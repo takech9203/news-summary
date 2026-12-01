@@ -1,0 +1,1675 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon EBS - 使用したストレージ分だけ課金される Adaptive Volumes (gp3a / io2a) を発表</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  /* グラフ用: ダーク面 #1A242F に対して検証済みの 2 系列 */
+  --series-legacy: #00A1C9;
+  --series-adaptive: #E07B00;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* ヘッダー */
+.header { margin-bottom: 28px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+.subtitle { font-size: 15px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+.subtitle .sep { margin: 0 8px; opacity: 0.5; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 24px 0 10px 0;
+}
+
+h3:first-of-type { margin-top: 8px; }
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+.note { font-size: 14px; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+strong { color: var(--aws-white); }
+
+/* キーメッセージ */
+.key-message {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 14px;
+  align-items: stretch;
+  margin: 18px 0;
+}
+
+.km-box {
+  border-radius: 8px;
+  padding: 16px;
+  text-align: center;
+}
+
+.km-box .km-icon { font-size: 30px; }
+.km-box .km-head { color: var(--aws-white); font-weight: 700; font-size: 17px; margin: 4px 0; }
+.km-box .km-sub { font-size: 13px; }
+
+.km-old { background: rgba(255, 255, 255, 0.04); border: 1px dashed rgba(255, 255, 255, 0.3); }
+.km-new { background: rgba(255, 153, 0, 0.14); border: 2px solid var(--aws-orange); }
+
+.km-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 34px;
+  font-weight: 700;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+  margin: 0 0 24px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.22), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 24px; }
+.stat-card .stat-value {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 2px;
+  line-height: 1.25;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; line-height: 1.5; }
+
+/* ボリュームカード */
+.vol-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.vol-card { border-radius: 8px; padding: 16px; font-size: 14px; }
+.vol-card .vol-name {
+  font-size: 26px;
+  font-weight: 700;
+  font-family: 'Courier New', monospace;
+  line-height: 1.2;
+}
+.vol-card .vol-full { font-size: 13px; margin-bottom: 8px; }
+.vol-card .vol-tag {
+  display: inline-block;
+  font-size: 12px;
+  padding: 2px 10px;
+  border-radius: 12px;
+  margin-bottom: 10px;
+  font-weight: 700;
+}
+.vol-card ul { margin: 0; padding-left: 18px; }
+.vol-card li { margin: 5px 0; }
+
+.vol-gp3a { background: rgba(255, 153, 0, 0.12); border: 1px solid rgba(255, 153, 0, 0.55); }
+.vol-gp3a .vol-name { color: var(--aws-smile-orange); }
+.vol-gp3a .vol-tag { background: var(--aws-orange); color: var(--aws-squid-ink); }
+
+.vol-io2a { background: rgba(0, 161, 201, 0.12); border: 1px solid rgba(0, 161, 201, 0.55); }
+.vol-io2a .vol-name { color: #4FC3E8; }
+.vol-io2a .vol-tag { background: var(--aws-teal); color: var(--aws-squid-ink); }
+
+/* ディスク使用量の図 */
+.disk-figure {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 18px 20px;
+  margin: 18px 0;
+}
+
+.fig-title { color: var(--aws-white); font-weight: 600; font-size: 15px; margin-bottom: 4px; }
+.fig-sub { font-size: 13px; margin-bottom: 14px; }
+
+.disk-row {
+  display: grid;
+  grid-template-columns: 150px 1fr 150px;
+  gap: 12px;
+  align-items: center;
+  margin: 12px 0;
+}
+
+.disk-label { font-size: 14px; color: var(--aws-white); font-weight: 600; line-height: 1.4; }
+.disk-label small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; }
+
+.disk-bar { display: flex; gap: 2px; min-height: 40px; }
+
+.disk-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 4px 6px;
+}
+
+.disk-seg:first-child { border-radius: 4px 0 0 4px; }
+.disk-seg:last-child { border-radius: 0 4px 4px 0; }
+
+.seg-used { background: var(--aws-orange); color: var(--aws-squid-ink); }
+.seg-tier2 {
+  background: repeating-linear-gradient(45deg, #FFB84D 0 6px, #FFC870 6px 12px);
+  color: var(--aws-squid-ink);
+}
+.seg-free-billed { background: rgba(255, 153, 0, 0.42); color: var(--aws-white); }
+.seg-free-unbilled {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--aws-light-gray);
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+}
+
+.disk-total { font-size: 14px; color: var(--aws-white); font-weight: 600; text-align: right; line-height: 1.4; }
+.disk-total small { display: block; font-weight: 400; font-size: 12px; color: var(--aws-light-gray); }
+
+.disk-legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; margin-top: 10px; }
+.disk-legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+.swatch.used { background: var(--aws-orange); }
+.swatch.tier2 { background: repeating-linear-gradient(45deg, #FFB84D 0 3px, #FFC870 3px 6px); }
+.swatch.free-billed { background: rgba(255, 153, 0, 0.42); }
+.swatch.free-unbilled { background: rgba(255, 255, 255, 0.06); border: 1px dashed rgba(255, 255, 255, 0.45); }
+.swatch.legacy { background: var(--series-legacy); }
+.swatch.adaptive { background: var(--series-adaptive); }
+
+/* Before/After */
+.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 機能カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card p { margin: 6px 0; font-size: 14px; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); }
+
+.feature-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 9px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.two-col .card { margin: 0; }
+
+/* 補足ボックス */
+.example-box {
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong { color: var(--aws-smile-orange); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  white-space: nowrap;
+}
+
+td {
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+
+th.adaptive-col { background: rgba(255, 153, 0, 0.3); color: var(--aws-white); }
+td.adaptive-col { background: rgba(255, 153, 0, 0.06); }
+
+tr.ref-row td { background: rgba(255, 255, 255, 0.03); font-style: italic; }
+tr.adaptive-row td { background: rgba(255, 153, 0, 0.06); }
+
+table.spec-table td:first-child { white-space: nowrap; }
+
+td.num { white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
+
+.ok { color: #4CAF50; font-weight: 600; }
+.ng { color: #FF6B4A; font-weight: 600; }
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+
+.flow-step {
+  background: var(--aws-squid-ink);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 120px;
+  font-size: 14px;
+  color: var(--aws-white);
+  line-height: 1.45;
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+}
+
+/* ステップ */
+.step {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 16px 0;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 13px;
+  border-radius: 12px;
+  padding: 2px 12px;
+  white-space: nowrap;
+}
+.step-title { color: var(--aws-white); font-weight: 600; font-size: 16px; }
+.step p { font-size: 14px; margin: 8px 0 0 0; }
+
+.prereq-list { list-style: none; padding: 0; margin: 10px 0; }
+.prereq-list li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 14px;
+  margin: 8px 0;
+}
+.prereq-list .pnum {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--aws-orange);
+  color: var(--aws-orange);
+  font-weight: 700;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code, .code-block code * {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, monospace;
+}
+
+.code-block code {
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 16px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid { display: flex; justify-content: center; margin: 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h3 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase .uc-label {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-smile-orange);
+  border-radius: 10px;
+  padding: 0 10px;
+  margin-right: 6px;
+}
+.usecase p { font-size: 14px; margin: 8px 0; }
+.usecase .uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 10px 14px;
+  border-radius: 4px;
+}
+.usecase .uc-effect .uc-label { background: #4CAF50; }
+
+/* 料金グラフ */
+.chart-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 18px 20px;
+  margin: 16px 0;
+}
+
+.chart-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.chart-title { color: var(--aws-white); font-weight: 600; font-size: 15px; }
+.chart-title small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; }
+.chart-legend { display: flex; gap: 16px; font-size: 13px; flex-wrap: wrap; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+.pair-group {
+  display: grid;
+  grid-template-columns: 200px 1fr 92px;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.chart-head + .pair-group { border-top: none; }
+
+.pair-label { font-size: 14px; color: var(--aws-white); font-weight: 600; line-height: 1.4; }
+.pair-label small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; }
+
+.pair-bars { display: flex; flex-direction: column; gap: 2px; }
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  cursor: default;
+  outline: none;
+}
+
+.bar-row:hover, .bar-row:focus-visible { background: rgba(255, 255, 255, 0.06); }
+.bar-row:focus-visible { box-shadow: 0 0 0 2px var(--aws-teal); }
+
+.bar-name { font-family: 'Courier New', monospace; font-size: 13px; color: var(--aws-light-gray); }
+
+.bar-track { display: flex; align-items: center; gap: 8px; min-height: 20px; border-left: 1px solid rgba(255, 255, 255, 0.35); }
+
+.bar {
+  height: 16px;
+  width: calc(var(--w) * 0.8%);
+  border-radius: 0 4px 4px 0;
+}
+
+.bar.legacy { background: var(--series-legacy); }
+.bar.adaptive { background: var(--series-adaptive); }
+
+.bar-val { font-size: 13px; color: var(--aws-white); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.pair-delta { font-size: 14px; color: var(--aws-white); font-weight: 600; text-align: right; line-height: 1.35; }
+.pair-delta small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; }
+
+.chart-tip {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  background: #0F161E;
+  color: var(--aws-white);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-line;
+  max-width: 280px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+/* 損益分岐 */
+.breakeven {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 10px;
+  align-items: center;
+  margin: 14px 0;
+  text-align: center;
+}
+
+.be-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.be-box .be-val { font-size: 20px; color: var(--aws-white); font-weight: 700; }
+.be-box.result { border: 2px solid var(--aws-orange); background: rgba(255, 153, 0, 0.12); }
+.be-op { color: var(--aws-orange); font-size: 22px; font-weight: 700; }
+
+/* リージョン */
+.region-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0; }
+.region-box { border-radius: 8px; padding: 16px; font-size: 14px; }
+.region-box h4 { margin: 0 0 10px 0; font-size: 15px; }
+.region-box ul { margin: 0; padding-left: 20px; }
+.region-box li { margin: 5px 0; }
+.region-ok { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.region-ok h4 { color: #4CAF50; }
+.region-ng { background: rgba(209, 50, 18, 0.1); border: 1px solid rgba(209, 50, 18, 0.5); }
+.region-ng h4 { color: #FF6B4A; }
+
+.region-chip {
+  display: inline-block;
+  background: rgba(29, 129, 2, 0.3);
+  color: var(--aws-white);
+  border: 1px solid #4CAF50;
+  border-radius: 14px;
+  padding: 2px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 4px 6px 4px 0;
+}
+
+/* 関連サービス */
+.related-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.related-item {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+.related-item .ri-name { color: var(--aws-white); font-weight: 600; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 14px; }
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+.summary-action strong { display: block; color: var(--aws-white); margin: 6px 0 4px 0; }
+.sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 11px;
+  border-radius: 10px;
+  padding: 0 9px;
+}
+
+/* リンク・フッター */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); text-decoration: underline; }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer ul { padding-left: 20px; margin: 8px 0 12px 0; }
+footer li { margin: 4px 0; }
+
+@media (max-width: 760px) {
+  body { padding: 12px; }
+  h1 { font-size: 24px; }
+  h2, .section-title { font-size: 20px; }
+  .section { padding: 16px; }
+  .key-message { grid-template-columns: 1fr; }
+  .km-arrow { transform: rotate(90deg); }
+  .vol-grid, .before-after, .two-col, .region-grid { grid-template-columns: 1fr; }
+  .disk-row { grid-template-columns: 1fr; gap: 6px; }
+  .disk-total { text-align: left; }
+  .pair-group { grid-template-columns: 1fr; gap: 6px; }
+  .pair-delta { text-align: left; }
+  .breakeven { grid-template-columns: 1fr; }
+  .be-op { transform: rotate(90deg); }
+  .flow-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+  .flow-diagram { flex-direction: column; align-items: stretch; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- タイトルエリア -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">💾 Amazon EBS</span>
+      <span class="service-badge outline">gp3a</span>
+      <span class="service-badge outline">io2a</span>
+      <span class="service-badge outline">💰 コスト最適化</span>
+    </div>
+    <h1>Amazon EBS - 使用したストレージ分だけ課金される Adaptive Volumes (gp3a / io2a) を発表</h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 11 月 30 日</span>
+      <span class="sep">|</span>
+      サービス: Amazon Elastic Block Store (Amazon EBS)
+      <span class="sep">|</span>
+      機能: General Purpose Adaptive SSD (<code class="inline">gp3a</code>) / Provisioned IOPS Adaptive SSD (<code class="inline">io2a</code>)
+    </div>
+  </div>
+
+  <!-- 統計 -->
+  <div class="stat-row">
+    <div class="stat-card">
+      <div class="stat-icon">📉</div>
+      <div class="stat-value">最大 50<small>%</small></div>
+      <div class="stat-label">gp3a のストレージコスト削減<br>(250 GB 超のボリュームで gp3 と比較)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🏦</div>
+      <div class="stat-value">最大 25<small>%</small></div>
+      <div class="stat-label">io2a のコスト削減<br>(io2 と比較)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🪜</div>
+      <div class="stat-value">最大 28<small>%</small></div>
+      <div class="stat-label">500 GB を超えた部分に<br>自動適用される低い単価</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">⚡</div>
+      <div class="stat-value">同等</div>
+      <div class="stat-label">gp3 / io2 と同じ<br>性能と耐久性</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">✂️</div>
+      <div class="stat-value">TRIM</div>
+      <div class="stat-label">デフォルトで有効<br>削除したデータは課金対象外</div>
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>Amazon Elastic Block Store (Amazon EBS) は、プロビジョニングしたボリュームサイズではなく、<span class="highlight">ボリュームに保存されているデータ量に対して課金される</span> Adaptive Volumes を発表しました。What's New では、Adaptive Volumes は「各ボリュームに保存されたデータに対して課金する唯一のクラウドブロックストレージ」と説明されています。将来の増加を見込んだサイズでボリュームを作成しても未使用領域には課金されないため、ボリュームのサイズ変更や低コストのストレージへのデータ移動にかける時間を削減できます。オンプレミスから移行する場合も、既存のボリュームサイズをそのまま使用できます。</p>
+
+    <div class="key-message">
+      <div class="km-box km-old">
+        <div class="km-icon">📐</div>
+        <div class="km-head">プロビジョニングサイズに課金</div>
+        <div class="km-sub">gp3 / io2: 未使用領域にもコストが発生</div>
+      </div>
+      <div class="km-arrow">→</div>
+      <div class="km-box km-new">
+        <div class="km-icon">🗄️</div>
+        <div class="km-head">保存したデータ量に課金</div>
+        <div class="km-sub">gp3a / io2a: 性能は gp3 / io2 と同じ</div>
+      </div>
+    </div>
+
+    <div class="vol-grid">
+      <div class="vol-card vol-gp3a">
+        <div class="vol-name">gp3a</div>
+        <div class="vol-full">General Purpose Adaptive SSD</div>
+        <span class="vol-tag">gp3 比 最大 50% 削減</span>
+        <ul>
+          <li>単一インスタンスのデータベースなど、大規模で長期間稼働するワークロードに最適</li>
+          <li>250 GB を超えるボリュームで、<code class="inline">gp3</code> と比較してストレージコストを最大 50% 削減</li>
+          <li><code class="inline">gp3</code> と同じ性能と耐久性</li>
+        </ul>
+      </div>
+      <div class="vol-card vol-io2a">
+        <div class="vol-name">io2a</div>
+        <div class="vol-full">Provisioned IOPS Adaptive SSD</div>
+        <span class="vol-tag">io2 比 最大 25% 削減</span>
+        <ul>
+          <li>I/O 負荷の高いミッションクリティカルなアプリケーション向け</li>
+          <li><code class="inline">io2</code> と比較してコストを最大 25% 削減</li>
+          <li><code class="inline">io2</code> と同じ性能と耐久性</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="example-box">
+      💡 製品ページの FAQ では、<code class="inline">gp3a</code> と <code class="inline">io2a</code> は新しいボリュームタイプのカテゴリーではなく、既存の General Purpose と Provisioned IOPS の中に追加されたボリュームであり、<strong>主な違いはストレージの課金方法</strong>であると説明されています。
+    </div>
+
+    <p>ストレージと性能は分離して課金されます。ストレージの GB 単価は <code class="inline">gp3</code> および <code class="inline">io2</code> と同じで、ボリュームに保存されたデータが 500 GB を超えると、超えた部分には最大 28% 低い単価が自動的に適用されます。TRIM がデフォルトで有効なため、アプリケーションがデータを削除し OS が TRIM を発行すると、ストレージコストも下がります。使用中のストレージは Amazon CloudWatch の <code class="inline">VolumeConsumedBytes</code> メトリクスで確認できます。</p>
+
+    <div class="disk-figure">
+      <div class="fig-title">📊 課金対象のイメージ: 2,000 GB のボリュームに 1,500 GB のデータを保存した場合</div>
+      <div class="fig-sub">米国東部 (バージニア北部) の単価、3,000 IOPS / 125 MB/s での概算 (「料金例」より)</div>
+      <div class="disk-row">
+        <div class="disk-label">gp3<small>プロビジョニングサイズに課金</small></div>
+        <div class="disk-bar">
+          <div class="disk-seg seg-used" style="width: 75%;">使用 1,500 GB<br>$0.08 / GB</div>
+          <div class="disk-seg seg-free-billed" style="width: 25%;">未使用 500 GB<br>課金あり</div>
+        </div>
+        <div class="disk-total">$160.00 / 月<small>性能はベースラインに含まれる</small></div>
+      </div>
+      <div class="disk-row">
+        <div class="disk-label">gp3a<small>使用ストレージに課金</small></div>
+        <div class="disk-bar">
+          <div class="disk-seg seg-used" style="width: 25%;">500 GB まで<br>$0.08 / GB</div>
+          <div class="disk-seg seg-tier2" style="width: 50%;">500 GB 超の 1,000 GB<br>$0.06 / GB</div>
+          <div class="disk-seg seg-free-unbilled" style="width: 25%;">未使用 500 GB<br>課金なし</div>
+        </div>
+        <div class="disk-total">$120.00 / 月<small>ストレージ $100 + 性能 $20</small></div>
+      </div>
+      <div class="disk-legend">
+        <span><i class="swatch used"></i>使用ストレージ (通常単価)</span>
+        <span><i class="swatch tier2"></i>使用ストレージ (500 GB 超の低単価)</span>
+        <span><i class="swatch free-billed"></i>未使用領域 (課金あり)</span>
+        <span><i class="swatch free-unbilled"></i>未使用領域 (課金なし)</span>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li><code class="inline">gp3</code> や <code class="inline">io2</code> ではプロビジョニングしたサイズ全体に課金されるため、将来のデータ増加を見込んで大きめのボリュームを確保すると、未使用領域にもコストが発生していた</li>
+          <li>コストを抑えるには、データの増加に合わせて Elastic Volumes でボリュームを少しずつ拡張する必要があった。また、Elastic Volumes ではサイズを縮小できないため、縮小するには複雑なコピー操作が必要だった</li>
+          <li>大きなデータセットのコストを下げるために、アクセス頻度の低いデータを別のストレージに移す階層化の仕組みを構築して運用する必要があった</li>
+          <li>オンプレミスから移行する際、コストを最適化するために事前にボリュームのライトサイジングが必要だった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li><code class="inline">gp3a</code> と <code class="inline">io2a</code> では、ボリュームに保存されているデータ量に対してのみストレージが課金されるようになった</li>
+          <li>ボリュームの使用ストレージが 500 GB を超えると、超えた部分に低い単価が自動的に適用されるため、設定や管理は不要になった</li>
+          <li>TRIM がデフォルトで有効になり、データを削除して TRIM が発行されると使用ストレージとコストが減るようになった</li>
+          <li>製品ページの FAQ によると、ボリュームサイズを拡張してもストレージコストは増えないため、余裕を持ったサイズで運用できるようになった</li>
+          <li>Elastic Volumes を使用して、<code class="inline">gp3</code> を <code class="inline">gp3a</code> に、<code class="inline">io2</code> を <code class="inline">io2a</code> にダウンタイムなしで変更できるようになった</li>
+          <li>AWS Compute Optimizer が、<code class="inline">gp3a</code> に移行するとコストが下がるワークロードを特定するようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <h3>💾 Adaptive Volumes の課金の仕組み</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph EC2["🖥️ Nitro ベースの EC2 インスタンス"]
+        direction LR
+        App(["📝 アプリケーション<br/>データの書き込みと削除"])
+        OS["🐧 OS とファイルシステム<br/>fstrim.timer などで TRIM を発行"]
+        App ~~~ OS
+    end
+
+    subgraph EBS["💾 EBS Adaptive Volume gp3a / io2a"]
+        direction LR
+        Prov["📐 プロビジョニングサイズ<br/>OS から見える最大容量"]
+        Used[("🗄️ 使用中ストレージ<br/>データが書き込まれたブロック")]
+        Perf["⚡ プロビジョニングした<br/>IOPS とスループット"]
+        Prov ~~~ Used ~~~ Perf
+    end
+
+    Quota["📊 EBS ストレージクォータ"]
+    CW["📈 CloudWatch<br/>VolumeConsumedBytes<br/>1 時間ごとに送信"]
+    Bill["💰 請求<br/>使用ストレージ + 性能"]
+
+    App --> OS
+    OS -->|書き込み| Used
+    OS -->|TRIM で解放| Used
+    Used --> CW
+    Used -->|500 GB 超の部分は低単価| Bill
+    Perf --> Bill
+    Prov -.->|サイズはクォータに計上| Quota
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class EC2,EBS cloud
+    class App user
+    class OS process
+    class Prov,Perf internal
+    class Used storage
+    class Quota warning
+    class CW,Bill input
+      </pre>
+    </div>
+    <p class="note">ストレージの課金対象は、プロビジョニングサイズではなくデータが書き込まれたブロック (使用中ストレージ) です。OS が TRIM を発行すると、削除済みのブロックが解放されて課金対象から外れます。IOPS とスループットはプロビジョニングした値で課金されます。プロビジョニングサイズは課金には影響しませんが、ストレージクォータには計上されます。</p>
+
+    <h3>🔍 ボリュームタイプの選び方</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Start(["🔍 ボリュームタイプを選択"]) --> Q0{"リージョンとロケーションで<br/>Adaptive Volumes を利用できるか"}
+    Q0 -->|いいえ| Legacy["gp3 または io2"]
+    Q0 -->|はい| Q1{"Provisioned IOPS の<br/>ワークロードか"}
+    Q1 -->|はい| Q2{"Multi-AZ ボリュームが<br/>必要か"}
+    Q2 -->|はい| IO2["io2"]
+    Q2 -->|いいえ| IO2A["✅ io2a"]
+    Q1 -->|いいえ| Q3{"Multi-AZ ボリュームが<br/>必要か"}
+    Q3 -->|はい| GP3M["gp3"]
+    Q3 -->|いいえ| Q4{"プロビジョニングサイズが<br/>250 GiB 未満か"}
+    Q4 -->|はい| GP3S["gp3<br/>ブートボリュームなど"]
+    Q4 -->|いいえ| Q5{"1.5 TiB 超<br/>または未使用領域が 250 GiB 超か"}
+    Q5 -->|はい| GP3A["✅ gp3a"]
+    Q5 -->|いいえ| GP3O["gp3"]
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef success fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class Start user
+    class Q0,Q1,Q2,Q3,Q4,Q5 decision
+    class Legacy,IO2,GP3M,GP3S,GP3O process
+    class IO2A,GP3A success
+      </pre>
+    </div>
+    <p class="note">ドキュメントと製品ページの FAQ に記載されている選択基準を図にしたものです。Provisioned IOPS のワークロードでは、Multi-AZ ボリュームが必要な場合を除いて <code class="inline">io2a</code> が推奨されます。General Purpose のワークロードでは、ボリュームサイズと未使用領域の量によって <code class="inline">gp3a</code> と <code class="inline">gp3</code> を使い分けます。</p>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+
+    <div class="card">
+      <h4><span class="feature-num">1</span>🗄️ 使用ストレージに基づく課金</h4>
+      <ul>
+        <li>ストレージは、プロビジョニングしたボリュームサイズではなく、ボリュームに保存されたデータ量 (使用ストレージ) に対して課金される</li>
+        <li>ストレージ料金は 2 段階で、使用ストレージが 500 GB を超えると、超えた部分の GB 単価が下がる</li>
+        <li>ストレージの GB 単価は、500 GB までは <code class="inline">gp3</code> / <code class="inline">io2</code> と同じ</li>
+        <li>使用ストレージ、プロビジョニングした IOPS、スループットは秒単位で課金される (最小 60 秒)</li>
+      </ul>
+    </div>
+
+    <div class="card teal">
+      <h4><span class="feature-num">2</span>⚡ ストレージと性能の分離</h4>
+      <ul>
+        <li>IOPS とスループットは、ストレージとは別にプロビジョニングして課金される</li>
+        <li><code class="inline">gp3</code> とは異なり、<code class="inline">gp3a</code> には 3,000 IOPS と 125 MiB/s のベースライン性能が無料で含まれない。<code class="inline">gp3a</code> では最小 1,000 IOPS と 125 MiB/s をプロビジョニングする</li>
+        <li><code class="inline">io2a</code> のスループットはプロビジョニングした IOPS に比例して拡張され、スループットに追加料金はかからない</li>
+      </ul>
+    </div>
+
+    <div class="card green">
+      <h4><span class="feature-num">3</span>✂️ デフォルトで有効な TRIM</h4>
+      <ul>
+        <li><code class="inline">gp3a</code> と <code class="inline">io2a</code> では TRIM がデフォルトで有効 (<code class="inline">TrimOnAttach</code> が <code class="inline">enabled</code>)。その他のボリュームタイプではデフォルトで無効</li>
+        <li>データを削除して OS が TRIM を発行すると、Adaptive Volumes は未使用領域を解放し、削除したデータは課金対象から外れる</li>
+        <li>TRIM を発行したあとに作成したスナップショットでは、TRIM されたブロックが除外されるため、スナップショットのサイズとストレージコストも削減される</li>
+      </ul>
+    </div>
+
+    <div class="card purple">
+      <h4><span class="feature-num">4</span>🛡️ gp3 / io2 と同じ性能と耐久性</h4>
+      <ul>
+        <li><code class="inline">gp3a</code> は <code class="inline">gp3</code> と同じ仕様 (最大 64 TiB、最大 80,000 IOPS、最大 2,000 MiB/s) で、1 桁ミリ秒のレイテンシーと 99.8% - 99.9% の耐久性を提供する</li>
+        <li><code class="inline">io2a</code> は <code class="inline">io2</code> と同じ Block Express アーキテクチャで構築され、99.999% の耐久性と、Nitro ベースのインスタンスで 16 KiB I/O の平均レイテンシー 500 マイクロ秒未満を提供する</li>
+        <li><code class="inline">io2a</code> は、最大 16 台の Nitro ベースのインスタンスでの EBS Multi-Attach (I/O フェンシング付き) をサポートする</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h4><span class="feature-num">5</span>🔄 既存ボリュームからの無停止移行と推奨</h4>
+      <ul>
+        <li>Elastic Volumes で <code class="inline">gp3</code> から <code class="inline">gp3a</code> へ、<code class="inline">io2</code> から <code class="inline">io2a</code> へ変更できる。変更が完了すると課金モデルが切り替わり、EC2 インスタンスは中断されない</li>
+        <li>AWS Compute Optimizer が、<code class="inline">gp3a</code> に移行するとコストが下がるボリュームを特定する。最上位の推奨が <code class="inline">gp3a</code> または <code class="inline">io2a</code> のボリュームは、検出結果が <strong>Not optimized</strong> になる</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3>📋 gp3a / io2a と従来のボリュームの比較</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead>
+          <tr>
+            <th>項目</th>
+            <th class="adaptive-col">gp3a</th>
+            <th>gp3</th>
+            <th class="adaptive-col">io2a</th>
+            <th>io2</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>ストレージの課金対象</td><td class="adaptive-col">使用ストレージ (2 段階)</td><td>プロビジョニングサイズ</td><td class="adaptive-col">使用ストレージ (2 段階)</td><td>プロビジョニングサイズ</td></tr>
+          <tr><td>性能の課金</td><td class="adaptive-col">IOPS とスループットを全量課金</td><td>3,000 IOPS と 125 MiB/s を超える分を課金</td><td class="adaptive-col">IOPS を課金 (3 段階)</td><td>IOPS を課金 (3 段階)</td></tr>
+          <tr><td>ボリュームサイズ</td><td class="adaptive-col">1 GiB - 64 TiB</td><td>1 GiB - 64 TiB</td><td class="adaptive-col">4 GiB - 64 TiB</td><td>4 GiB - 64 TiB</td></tr>
+          <tr><td>IOPS</td><td class="adaptive-col">1,000 - 80,000</td><td>3,000 - 80,000</td><td class="adaptive-col">100 - 256,000</td><td>100 - 256,000</td></tr>
+          <tr><td>最大スループット</td><td class="adaptive-col">2,000 MiB/s</td><td>2,000 MiB/s</td><td class="adaptive-col">4,000 MiB/s</td><td>4,000 MiB/s</td></tr>
+          <tr><td>耐久性</td><td class="adaptive-col">99.8% - 99.9%</td><td>99.8% - 99.9%</td><td class="adaptive-col">99.999%</td><td>99.999%</td></tr>
+          <tr><td>レイテンシー</td><td class="adaptive-col">1 桁ミリ秒</td><td>1 桁ミリ秒</td><td class="adaptive-col">平均 500 マイクロ秒未満 (16 KiB I/O)</td><td>平均 500 マイクロ秒未満 (16 KiB I/O)</td></tr>
+          <tr><td>TRIM のデフォルト</td><td class="adaptive-col"><span class="ok">✓ 有効</span></td><td><span class="ng">✗ 無効</span></td><td class="adaptive-col"><span class="ok">✓ 有効</span></td><td><span class="ng">✗ 無効</span></td></tr>
+          <tr><td>Multi-Attach</td><td class="adaptive-col"><span class="ng">✗ 非対応</span></td><td><span class="ng">✗ 非対応</span></td><td class="adaptive-col"><span class="ok">✓ 対応</span></td><td><span class="ok">✓ 対応</span></td></tr>
+          <tr><td>NVMe reservations</td><td class="adaptive-col"><span class="ng">✗ 非対応</span></td><td><span class="ng">✗ 非対応</span></td><td class="adaptive-col"><span class="ok">✓ 対応</span></td><td><span class="ok">✓ 対応</span></td></tr>
+          <tr><td>Multi-AZ ボリューム</td><td class="adaptive-col"><span class="ng">✗ 非対応</span></td><td><span class="ok">✓ 対応</span></td><td class="adaptive-col"><span class="ng">✗ 非対応</span></td><td><span class="ok">✓ 対応</span></td></tr>
+          <tr><td>ブートボリューム</td><td class="adaptive-col"><span class="ok">✓ 対応</span></td><td><span class="ok">✓ 対応</span></td><td class="adaptive-col"><span class="ok">✓ 対応</span></td><td><span class="ok">✓ 対応</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note"><code class="inline">gp3a</code> の IOPS は、作成時に指定しない場合のデフォルトが 3,000 です (AWS CLI リファレンスより)。<code class="inline">io2a</code> は IOPS:GiB 比が最大 1,000:1 で、スループットはプロビジョニングした IOPS あたり 0.256 MiB/s で拡張され、16,000 IOPS 以上で最大スループットに達します。256,000 IOPS までのボリュームをサポートするのは Nitro ベースのインスタンスです。</p>
+
+    <h3>✂️ TRIM の制御プロパティ</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>プロパティ</th><th>説明</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">TrimOnAttach</code></td><td>ボリュームレベルで設定するプロパティ。ボリュームを EC2 インスタンスにアタッチしたときに、OS に TRIM のサポートを通知するかを指定する (<code class="inline">enabled</code> / <code class="inline">disabled</code>)。作成時または変更時に設定する</td></tr>
+          <tr><td><code class="inline">TrimState</code></td><td>アタッチメントごとの読み取り専用プロパティ。アタッチした時点の <code class="inline">TrimOnAttach</code> の値を反映し、そのアタッチメントの間は変わらない。未アタッチのボリュームには存在しない</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note"><code class="inline">TrimOnAttach</code> を変更した場合、新しい値は次にボリュームをアタッチしたときに適用されます。スナップショットから作成したボリュームは、元のボリュームの設定を引き継ぎません。</p>
+
+    <h3>🔁 ボリュームタイプを変更したときの TRIM の設定</h3>
+    <p class="note">ドキュメントに掲載されている、アタッチ済みのボリュームを変更した場合の主な結果は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>変更元</th><th>変更元の TrimOnAttach</th><th>変更先</th><th>リクエストでの TrimOnAttach の指定</th><th>変更後の TrimOnAttach</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>gp3</td><td>disabled</td><td>gp3a</td><td>指定なし</td><td><span class="ok">enabled</span> (Adaptive Volumes のデフォルト)</td></tr>
+          <tr><td>gp3</td><td>disabled</td><td>gp3a</td><td>disabled</td><td>disabled</td></tr>
+          <tr><td>gp3a</td><td>disabled</td><td>gp3a</td><td>指定なし</td><td>disabled (明示的な設定を引き継ぐ)</td></tr>
+          <tr><td>gp3a</td><td>enabled</td><td>gp3</td><td>指定なし</td><td><span class="ok">enabled</span> (引き継ぐ)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">⚠️ いずれの場合も、<code class="inline">TrimState</code> はボリュームをデタッチして再アタッチするまで現在の値のままです。</div>
+
+    <h3>📈 使用ストレージの監視</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>項目</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr><td>メトリクス名</td><td><code class="inline">VolumeConsumedBytes</code> (名前空間 <code class="inline">AWS/EBS</code>)</td></tr>
+          <tr><td>内容</td><td>1 時間あたりのボリュームに書き込まれた総バイト数のピーク値。512 KiB ブロック単位で計測</td></tr>
+          <tr><td>送信間隔</td><td>1 時間ごと。ボリュームがアタッチされているかどうかに関係なく送信される</td></tr>
+          <tr><td>対象</td><td>すべてのボリュームタイプ。Adaptive Volumes では課金の確認に使用する</td></tr>
+          <tr><td>ディメンション</td><td><code class="inline">VolumeId</code></td></tr>
+          <tr><td>有効な統計</td><td><code class="inline">Minimum</code>、<code class="inline">Maximum</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <p class="note">本レポートの作成時点で、awsapichanges.com の Amazon EC2 の変更履歴 (2026/10/27 から 2026/11/29 までの各エントリ) では、<code class="inline">gp3a</code> / <code class="inline">io2a</code> に関する変更は確認できませんでした。一方、Amazon EC2 API リファレンスでは以下の内容が記載されています。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>API</th><th>内容</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">CreateVolume</code></td><td><code class="inline">VolumeType</code> の有効な値に <code class="inline">gp3a</code> と <code class="inline">io2a</code> が含まれる。<code class="inline">TrimOnAttach</code> パラメーターを指定でき、省略すると <code class="inline">gp3a</code> / <code class="inline">io2a</code> では <code class="inline">enabled</code>、その他では <code class="inline">disabled</code> になる</td></tr>
+          <tr><td><code class="inline">ModifyVolume</code></td><td><code class="inline">VolumeType</code> の有効な値に <code class="inline">gp3a</code> と <code class="inline">io2a</code> が含まれる。<code class="inline">TrimOnAttach</code> パラメーターを指定できる (変更を反映するにはデタッチと再アタッチが必要)</td></tr>
+          <tr><td><code class="inline">DescribeVolumes</code></td><td>ボリュームの <code class="inline">TrimOnAttach</code> と、各アタッチメントの <code class="inline">TrimState</code> が返される</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>📝 前提条件</h3>
+    <ul class="prereq-list">
+      <li><span class="pnum">1</span><span>Adaptive Volumes がサポートされているリージョンを利用していること (東京リージョンと大阪リージョンを含む商用リージョンで利用可能。対象外のリージョンとロケーションは「利用可能リージョン」を参照)</span></li>
+      <li><span class="pnum">2</span><span>削除したデータを課金対象から外すために、ボリュームを Nitro ベースの EC2 インスタンスにアタッチすること (TRIM は Nitro ベースのインスタンスにアタッチされたボリュームでのみサポートされる)</span></li>
+      <li><span class="pnum">3</span><span>OS が TRIM を発行するように設定されていること</span></li>
+      <li><span class="pnum">4</span><span><code class="inline">gp3a</code>、<code class="inline">io2a</code>、<code class="inline">--trim-on-attach</code> に対応したバージョンの AWS CLI を使用していること</span></li>
+    </ul>
+
+    <div class="flow-diagram">
+      <div class="flow-step">💾 STEP 1<small>gp3a を作成</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔗 STEP 2<small>アタッチして<br>TRIM の状態を確認</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🐧 STEP 3<small>OS で TRIM を<br>発行するよう設定</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔄 STEP 4<small>既存の gp3 を<br>gp3a に変更</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">📈 STEP 5<small>使用ストレージを<br>監視</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 1</span><span class="step-title">gp3a ボリュームを作成</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: gp3a ボリュームの作成</span></div>
+        <pre><code class="language-bash">aws ec2 create-volume \
+  --volume-type gp3a \
+  --size 2000 \
+  --iops 3000 \
+  --throughput 125 \
+  --availability-zone ap-northeast-1a</code></pre>
+      </div>
+      <p>2,000 GiB の <code class="inline">gp3a</code> ボリュームを作成するコマンドです。ストレージは使用量に対して課金されるため、将来の増加を見込んだサイズを指定できます。<code class="inline">gp3a</code> にはベースライン性能が含まれないため、必要な IOPS (1,000 - 80,000) とスループット (125 - 2,000 MiB/s) を指定します。TRIM はデフォルトで有効なため、<code class="inline">--trim-on-attach</code> の指定は不要です。<code class="inline">io2a</code> を作成する場合は <code class="inline">--volume-type io2a</code> と <code class="inline">--iops</code> (必須) を指定します。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 2</span><span class="step-title">ボリュームをアタッチして TRIM の状態を確認</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: アタッチと TrimState の確認</span></div>
+        <pre><code class="language-bash">aws ec2 attach-volume \
+  --volume-id vol-0123456789abcdef0 \
+  --instance-id i-0123456789abcdef0 \
+  --device /dev/sdf
+
+aws ec2 describe-volumes \
+  --volume-ids vol-0123456789abcdef0 \
+  --query "Volumes[0].{TrimOnAttach:TrimOnAttach,TrimState:Attachments[0].TrimState}"</code></pre>
+      </div>
+      <p>1 つ目のコマンドはボリュームをインスタンスにアタッチし、2 つ目のコマンドはボリュームの <code class="inline">TrimOnAttach</code> と、アタッチメントの <code class="inline">TrimState</code> を表示します。<code class="inline">TrimState</code> が <code class="inline">enabled</code> であれば、ボリュームは OS からの TRIM を受け付けます。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 3</span><span class="step-title">OS で TRIM を発行するように設定</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">Linux: 定期的な TRIM の有効化</span></div>
+        <pre><code class="language-bash"># Linux: 定期的な TRIM を有効化
+sudo systemctl enable --now fstrim.timer
+
+# Linux: タイマーが有効か確認
+systemctl is-enabled fstrim.timer</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">PowerShell</span><span class="code-title">Windows: TRIM の確認</span></div>
+        <pre><code class="language-powershell"># Windows: TRIM が有効か確認 (0 であれば有効)
+fsutil behavior query DisableDeleteNotify</code></pre>
+      </div>
+      <p>ボリューム側で TRIM を有効にするだけでは不十分で、OS が TRIM を発行する必要があります。Linux では <code class="inline">fstrim.timer</code> サービスが毎週ファイルシステムの領域を解放します。Amazon Linux 2023 と Amazon Linux 2027 では <code class="inline">fstrim.timer</code> がデフォルトで有効です。Windows Server 2016 以降では TRIM がデフォルトで有効です。ドキュメントでは、多くのワークロードで <code class="inline">discard</code> マウントオプションによる継続的な TRIM ではなく、定期的な TRIM が推奨されています。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 4</span><span class="step-title">既存の gp3 ボリュームを gp3a に変更 (移行する場合)</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: Elastic Volumes による変更</span></div>
+        <pre><code class="language-bash">aws ec2 modify-volume \
+  --volume-id vol-0123456789abcdef0 \
+  --volume-type gp3a \
+  --iops 3000 \
+  --throughput 125
+
+aws ec2 describe-volumes-modifications \
+  --volume-ids vol-0123456789abcdef0</code></pre>
+      </div>
+      <p>1 つ目のコマンドは Elastic Volumes で既存の <code class="inline">gp3</code> ボリュームを <code class="inline">gp3a</code> に変更し、2 つ目のコマンドは変更の進捗を確認します。AWS CLI リファレンスでは、ボリュームタイプを変更する場合の IOPS のデフォルトは 3,000 と記載されているため、現在の IOPS を維持するには <code class="inline">--iops</code> を明示的に指定します。変更すると <code class="inline">TrimOnAttach</code> は <code class="inline">enabled</code> になりますが、反映されるのはボリュームを 1 回デタッチして再アタッチしたあとです。<code class="inline">io2</code> から <code class="inline">io2a</code> への変更も同様に <code class="inline">--volume-type io2a</code> で実行できます。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 5</span><span class="step-title">使用ストレージを監視</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: VolumeConsumedBytes の取得</span></div>
+        <pre><code class="language-bash">aws cloudwatch get-metric-statistics \
+  --namespace AWS/EBS \
+  --metric-name VolumeConsumedBytes \
+  --dimensions Name=VolumeId,Value=vol-0123456789abcdef0 \
+  --start-time 2026-11-30T00:00:00Z \
+  --end-time 2026-12-01T00:00:00Z \
+  --period 3600 \
+  --statistics Maximum</code></pre>
+      </div>
+      <p><code class="inline">VolumeConsumedBytes</code> メトリクスを 1 時間単位で取得し、ボリュームの使用ストレージ (課金対象) を確認するコマンドです。TRIM の実行後に値が下がれば、TRIM されたブロックが使用中として扱われなくなったことを意味します。</p>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>✅ メリット</h2>
+    <div class="two-col">
+      <div class="card">
+        <h4>💼 ビジネス面</h4>
+        <ul>
+          <li><strong>ストレージコストの削減</strong>: 未使用領域に課金されなくなり、<code class="inline">gp3a</code> は 250 GB を超えるボリュームで <code class="inline">gp3</code> と比較して最大 50%、<code class="inline">io2a</code> は <code class="inline">io2</code> と比較して最大 25% のコストを削減できる</li>
+          <li><strong>移行計画の簡素化</strong>: オンプレミスのボリュームサイズをライトサイジングせずにそのまま持ち込み、実際のデータ量に基づいてコストを見積もれる</li>
+          <li><strong>キャパシティ管理の負担軽減</strong>: コストがデータの増減に連動するため、コスト管理のためにボリュームのサイズを調整する作業が不要になる</li>
+          <li><strong>io2 からの移行リスクが小さい</strong>: 製品ページの FAQ によると、<code class="inline">io2a</code> は <code class="inline">io2</code> と同じ性能と耐久性を持ち、<code class="inline">io2</code> よりコストが高くなることはない</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <ul>
+          <li><strong>同じ性能と耐久性</strong>: <code class="inline">gp3a</code> は <code class="inline">gp3</code> と、<code class="inline">io2a</code> は <code class="inline">io2</code> と同じ性能と耐久性を提供するため、アプリケーションの性能要件を変えずに課金モデルだけを変更できる</li>
+          <li><strong>性能を独立して設定可能</strong>: IOPS とスループットをストレージとは別にプロビジョニングするため、ボリュームサイズに関係なく必要な性能を設定できる</li>
+          <li><strong>データの階層化が不要</strong>: 500 GB を超える部分には低い単価が自動的に適用されるため、ウォームデータを別のストレージに移す複雑な階層化の仕組みを作らずに EBS に保持できる</li>
+          <li><strong>データサービスの所要時間の予測性</strong>: ボリュームの初期化、Elastic Volumes による変更、スナップショットの作成にかかる時間が、操作で移動するデータ量に比例するように設計されており、所要時間を予測しやすい</li>
+          <li><strong>スナップショットの削減</strong>: TRIM を発行したあとに作成したスナップショットでは TRIM されたブロックが除外されるため、スナップショットのストレージコストも下がる可能性がある</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚫 制限事項</h3>
+    <div class="card red">
+      <ul>
+        <li>中東 (UAE)、中東 (バーレーン)、AWS European Sovereign Cloud (ドイツ)、中国 (北京) および中国 (寧夏) の各リージョンでは利用できない</li>
+        <li>AWS Outposts、Local Zones、AWS Wavelength ではサポートされていない</li>
+        <li><code class="inline">gp3a</code> と <code class="inline">io2a</code> は Multi-AZ ボリュームとして構成できない。Multi-AZ が必要な場合は <code class="inline">gp3</code> または <code class="inline">io2</code> を使用する</li>
+        <li><code class="inline">gp3a</code> は Multi-Attach と NVMe reservations をサポートしていない</li>
+        <li><code class="inline">gp3a</code> には <code class="inline">gp3</code> のようなベースライン性能 (3,000 IOPS と 125 MiB/s) が含まれず、最小 1,000 IOPS と 125 MiB/s のプロビジョニングが必要</li>
+        <li>TRIM は Nitro ベースのインスタンスにアタッチされたボリュームでのみサポートされる。Xen ベースのインスタンスと、<code class="inline">trn2</code>、<code class="inline">trn2u</code>、<code class="inline">p6e-gb300</code> のインスタンスファミリーでは TRIM がサポートされていない</li>
+        <li>Adaptive Volumes のストレージクォータは、課金とは異なりプロビジョニングサイズに基づく</li>
+        <li>Elastic Volumes ではボリュームサイズを縮小できない (拡張のみ)</li>
+      </ul>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="two-col">
+      <div class="card">
+        <h4>📦 小さいボリュームは gp3 のほうが有利</h4>
+        <p>プロビジョニングサイズが 250 GiB 未満のボリューム (ブートボリュームなど) では <code class="inline">gp3</code> が推奨される。製品ページの FAQ の選択基準は、<code class="inline">gp3a</code> に <code class="inline">gp3</code> のベースラインと同じ 3,000 IOPS と 125 MB/s をプロビジョニングする前提で示されている</p>
+      </div>
+      <div class="card">
+        <h4>📏 サイズは適切な余裕を持たせて設定</h4>
+        <p>ドキュメントでは、常にボリュームタイプの最大サイズを選ぶことは推奨されていない。過大なサイズはストレージクォータを消費するため、想定するピーク使用量と必要な余裕に合わせてサイズを決める</p>
+      </div>
+      <div class="card">
+        <h4>🧪 データサービスの性能を事前に検証</h4>
+        <p><code class="inline">io2a</code> は <code class="inline">gp3a</code> よりもデータサービスの操作が高速である。<code class="inline">gp3</code> や <code class="inline">io2</code> から移行する場合は、ボリュームの初期化、変更、スナップショット作成の所要時間が要件を満たすか、ワークロードで事前にテストすることが推奨されている</p>
+      </div>
+      <div class="card">
+        <h4>⚡ TRIM はプロビジョニングした IOPS を消費</h4>
+        <p>TRIM コマンドは書き込みと同様に扱われ、プロビジョニングした IOPS とスループットを使用する。性能に余裕がないボリュームでは、負荷の低い時間帯に定期的な TRIM を実行する</p>
+      </div>
+      <div class="card">
+        <h4>🔌 移行後のデタッチと再アタッチ</h4>
+        <p><code class="inline">gp3</code> / <code class="inline">io2</code> から変更した場合、<code class="inline">TrimOnAttach</code> はデタッチと再アタッチのあとに反映される。それまでは OS が TRIM を発行してもボリュームが受け付けないため、メンテナンスウィンドウを計画する</p>
+      </div>
+      <div class="card">
+        <h4>🔢 IOPS の明示的な指定</h4>
+        <p>ボリュームタイプを変更する場合、IOPS を指定しないとデフォルトは 3,000 になると AWS CLI リファレンスに記載されている。現在の性能を維持するには、<code class="inline">--iops</code> を明示的に指定する</p>
+      </div>
+      <div class="card">
+        <h4>📊 Compute Optimizer の検出結果の変化</h4>
+        <p>最上位の推奨が <code class="inline">gp3a</code> または <code class="inline">io2a</code> のボリュームは <strong>Not optimized</strong> と判定されるため、既存のダッシュボードやレポートで最適化されていないボリュームの数が増える可能性がある</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h3>🐘 ユースケース 1: データが増え続ける単一インスタンスのデータベース</h3>
+      <p><span class="uc-label">シナリオ</span>EC2 上の PostgreSQL などのデータベースのデータ量が増え続けており、これまでは使用率を監視しながら Elastic Volumes で段階的に拡張していた。今後の増加分を見込んだサイズで最初から運用し、拡張作業を減らしたい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">gp3a の作成と使用率 80% のアラーム</span></div>
+        <pre><code class="language-bash"># 1. 将来の増加を見込んで 2,000 GiB の gp3a ボリュームを作成
+aws ec2 create-volume \
+  --volume-type gp3a \
+  --size 2000 \
+  --iops 6000 \
+  --throughput 250 \
+  --availability-zone ap-northeast-1a
+
+# 2. 使用ストレージがプロビジョニングサイズの 80% (1,600 GiB) に達したら通知
+aws cloudwatch put-metric-alarm \
+  --alarm-name gp3a-db-volume-usage-80pct \
+  --namespace AWS/EBS \
+  --metric-name VolumeConsumedBytes \
+  --dimensions Name=VolumeId,Value=vol-0123456789abcdef0 \
+  --statistic Maximum \
+  --period 3600 \
+  --evaluation-periods 1 \
+  --threshold 1717986918400 \
+  --comparison-operator GreaterThanOrEqualToThreshold \
+  --alarm-actions arn:aws:sns:ap-northeast-1:123456789012:ebs-alerts</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span>ストレージは書き込まれたデータ量に対してのみ課金されるため、大きめのサイズで作成しても未使用領域のコストは発生しません。製品ページの FAQ で紹介されているとおり、CloudWatch で使用ストレージを監視し、ボリュームサイズに達する前にアラートを受け取れます。容量が不足した場合も、Elastic Volumes でダウンタイムなしで拡張でき、拡張によるストレージコストの増加はありません。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>🏢 ユースケース 2: オンプレミスからのボリュームサイズを維持した移行</h3>
+      <p><span class="uc-label">シナリオ</span>オンプレミスのサーバーを EC2 に移行する。オンプレミスのボリュームは将来の増加に備えて大きめに確保されているが、移行前にボリュームごとのライトサイジングを行う時間がない。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">オンプレミスと同じサイズで gp3a を作成</span></div>
+        <pre><code class="language-bash"># オンプレミスと同じ 4,096 GiB のサイズで gp3a ボリュームを作成
+aws ec2 create-volume \
+  --volume-type gp3a \
+  --size 4096 \
+  --iops 3000 \
+  --throughput 125 \
+  --availability-zone ap-northeast-1a</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span>既存のボリュームサイズをそのまま使用しても、課金されるのは実際に移行したデータ量だけです。製品ページでは、実際のデータ量をもとに移行コストを計画できると説明されています。移行後は、データ量の増減に応じてコストも自動的に変わります。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>🏦 ユースケース 3: ミッションクリティカルなデータベースの io2 から io2a への移行</h3>
+      <p><span class="uc-label">シナリオ</span>SAP HANA、Oracle、Microsoft SQL Server などのミッションクリティカルなデータベースを <code class="inline">io2</code> ボリュームで運用している。性能と耐久性を維持したまま、ストレージコストを下げたい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">io2 から io2a への変更</span></div>
+        <pre><code class="language-bash"># 現在の IOPS (例: 16,000) を指定して io2 から io2a に変更
+aws ec2 modify-volume \
+  --volume-id vol-0123456789abcdef0 \
+  --volume-type io2a \
+  --iops 16000
+
+# 変更の進捗を確認
+aws ec2 describe-volumes-modifications \
+  --volume-ids vol-0123456789abcdef0</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span><code class="inline">io2a</code> は <code class="inline">io2</code> と同じアーキテクチャ、性能、耐久性を持ち、ストレージだけが使用量に基づいて課金されます。IOPS の単価は <code class="inline">io2</code> と同じため、製品ページの FAQ によると <code class="inline">io2a</code> は <code class="inline">io2</code> よりコストが高くなることはありません。Multi-Attach が有効なボリュームでも、<code class="inline">io1</code>、<code class="inline">io2</code>、<code class="inline">io2a</code> の間はアタッチしたまま変更できます。ただし、Multi-AZ ボリュームが必要な場合は <code class="inline">io2</code> を使用します。</p>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>Adaptive Volumes では、ストレージはボリュームに保存されたデータ量に対して課金され、IOPS とスループットはプロビジョニングした値に対して課金されます。使用ストレージ、プロビジョニングした IOPS、スループットは秒単位で課金されます (最小 60 秒)。料金ページでは、GB は 1024^3 バイトとして表記されています。また、<code class="inline">gp3a</code> は <code class="inline">gp3</code> や <code class="inline">gp2</code> と同様に AWS 無料利用枠の対象です。</p>
+
+    <h3>🏷️ 単価 (2026 年 12 月 1 日時点、料金ページの価格表より)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>項目</th><th>米国東部 (バージニア北部)</th><th>アジアパシフィック (東京)</th></tr></thead>
+        <tbody>
+          <tr class="adaptive-row"><td>gp3a ストレージ (使用量 500 GB まで)</td><td>$0.08 / GB-month</td><td>$0.096 / GB-month</td></tr>
+          <tr class="adaptive-row"><td>gp3a ストレージ (使用量 500 GB 超)</td><td>$0.06 / GB-month</td><td>$0.072 / GB-month</td></tr>
+          <tr class="adaptive-row"><td>gp3a IOPS</td><td>$0.005 / IOPS-month (全量)</td><td>$0.006 / IOPS-month (全量)</td></tr>
+          <tr class="adaptive-row"><td>gp3a スループット</td><td>$0.040 / MB/s-month (全量)</td><td>$0.048 / MB/s-month (全量)</td></tr>
+          <tr class="ref-row"><td>参考: gp3 ストレージ</td><td>$0.08 / GB-month (プロビジョニングサイズ)</td><td>$0.096 / GB-month (プロビジョニングサイズ)</td></tr>
+          <tr class="adaptive-row"><td>io2a ストレージ (使用量 500 GB まで)</td><td>$0.125 / GB-month</td><td>$0.142 / GB-month</td></tr>
+          <tr class="adaptive-row"><td>io2a ストレージ (使用量 500 GB 超)</td><td>$0.09 / GB-month</td><td>$0.108 / GB-month</td></tr>
+          <tr class="adaptive-row"><td>io2a IOPS (32,000 IOPS まで)</td><td>$0.065 / IOPS-month</td><td>$0.074 / IOPS-month</td></tr>
+          <tr class="adaptive-row"><td>io2a IOPS (32,001 - 64,000 IOPS)</td><td>$0.0455 / IOPS-month</td><td>$0.0518 / IOPS-month</td></tr>
+          <tr class="adaptive-row"><td>io2a IOPS (64,000 IOPS 超)</td><td>$0.03185 / IOPS-month</td><td>$0.03626 / IOPS-month</td></tr>
+          <tr class="ref-row"><td>参考: io2 ストレージ</td><td>$0.125 / GB-month (プロビジョニングサイズ)</td><td>$0.142 / GB-month (プロビジョニングサイズ)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note"><code class="inline">gp3</code> の IOPS とスループットは 3,000 IOPS と 125 MB/s を超える分だけが課金されますが (単価は米国東部で $0.005 / IOPS-month と $0.040 / MB/s-month)、<code class="inline">gp3a</code> ではプロビジョニングした全量が課金されます。<code class="inline">io2a</code> の IOPS の単価と段階は <code class="inline">io2</code> と同じです。</p>
+
+    <h3>📊 料金例: 月額の比較 (米国東部、30 日間の概算)</h3>
+
+    <div class="chart-card" aria-label="gp3 と gp3a の月額料金の比較">
+      <div class="chart-head">
+        <div class="chart-title">gp3 と gp3a の月額料金<small>3,000 IOPS と 125 MB/s で比較。横軸の目盛りは $0 - $160</small></div>
+        <div class="chart-legend">
+          <span><i class="swatch legacy"></i>gp3 (プロビジョニングサイズに課金)</span>
+          <span><i class="swatch adaptive"></i>gp3a (使用ストレージに課金)</span>
+        </div>
+      </div>
+
+      <div class="pair-group">
+        <div class="pair-label">1,000 GB のボリューム<small>使用量 400 GB</small></div>
+        <div class="pair-bars">
+          <div class="bar-row" tabindex="0" data-tip="gp3 1,000 GB&#10;使用量に関係なく 1,000 GB 分&#10;月額 $80.00">
+            <span class="bar-name">gp3</span>
+            <div class="bar-track"><div class="bar legacy" style="--w: 50;"></div><span class="bar-val">$80.00</span></div>
+          </div>
+          <div class="bar-row" tabindex="0" data-tip="gp3a 1,000 GB、使用量 400 GB&#10;ストレージ $32.00 + IOPS $15.00 + スループット $5.00&#10;月額 $52.00">
+            <span class="bar-name">gp3a</span>
+            <div class="bar-track"><div class="bar adaptive" style="--w: 32.5;"></div><span class="bar-val">$52.00</span></div>
+          </div>
+        </div>
+        <div class="pair-delta">▼ 35%<small>gp3a が安い</small></div>
+      </div>
+
+      <div class="pair-group">
+        <div class="pair-label">2,000 GB のボリューム<small>使用量 1,500 GB</small></div>
+        <div class="pair-bars">
+          <div class="bar-row" tabindex="0" data-tip="gp3 2,000 GB&#10;使用量に関係なく 2,000 GB 分&#10;月額 $160.00">
+            <span class="bar-name">gp3</span>
+            <div class="bar-track"><div class="bar legacy" style="--w: 100;"></div><span class="bar-val">$160.00</span></div>
+          </div>
+          <div class="bar-row" tabindex="0" data-tip="gp3a 2,000 GB、使用量 1,500 GB&#10;ストレージ 500 GB × $0.08 + 1,000 GB × $0.06 = $100.00&#10;性能 $20.00&#10;月額 $120.00">
+            <span class="bar-name">gp3a</span>
+            <div class="bar-track"><div class="bar adaptive" style="--w: 75;"></div><span class="bar-val">$120.00</span></div>
+          </div>
+        </div>
+        <div class="pair-delta">▼ 25%<small>gp3a が安い</small></div>
+      </div>
+
+      <div class="pair-group">
+        <div class="pair-label">200 GB のブートボリューム<small>使用量 50 GB</small></div>
+        <div class="pair-bars">
+          <div class="bar-row" tabindex="0" data-tip="gp3 200 GB のブートボリューム&#10;月額 $16.00">
+            <span class="bar-name">gp3</span>
+            <div class="bar-track"><div class="bar legacy" style="--w: 10;"></div><span class="bar-val">$16.00</span></div>
+          </div>
+          <div class="bar-row" tabindex="0" data-tip="gp3a 200 GB、使用量 50 GB&#10;ストレージ $4.00 + 性能 $20.00&#10;月額 $24.00">
+            <span class="bar-name">gp3a</span>
+            <div class="bar-track"><div class="bar adaptive" style="--w: 15;"></div><span class="bar-val">$24.00</span></div>
+          </div>
+        </div>
+        <div class="pair-delta">▲ 50%<small>gp3 が安い</small></div>
+      </div>
+    </div>
+
+    <div class="chart-card" aria-label="io2 と io2a の月額料金の比較">
+      <div class="chart-head">
+        <div class="chart-title">io2 と io2a の月額料金<small>16,000 IOPS で比較。横軸の目盛りは $0 - $1,540</small></div>
+        <div class="chart-legend">
+          <span><i class="swatch legacy"></i>io2 (プロビジョニングサイズに課金)</span>
+          <span><i class="swatch adaptive"></i>io2a (使用ストレージに課金)</span>
+        </div>
+      </div>
+      <div class="pair-group">
+        <div class="pair-label">4,000 GB のボリューム<small>使用量 2,000 GB、16,000 IOPS</small></div>
+        <div class="pair-bars">
+          <div class="bar-row" tabindex="0" data-tip="io2 4,000 GB、16,000 IOPS&#10;ストレージ $500.00 + IOPS $1,040.00&#10;月額 $1,540.00">
+            <span class="bar-name">io2</span>
+            <div class="bar-track"><div class="bar legacy" style="--w: 100;"></div><span class="bar-val">$1,540.00</span></div>
+          </div>
+          <div class="bar-row" tabindex="0" data-tip="io2a 4,000 GB、使用量 2,000 GB、16,000 IOPS&#10;ストレージ $197.50 + IOPS $1,040.00&#10;月額 $1,237.50">
+            <span class="bar-name">io2a</span>
+            <div class="bar-track"><div class="bar adaptive" style="--w: 80.36;"></div><span class="bar-val">$1,237.50</span></div>
+          </div>
+        </div>
+        <div class="pair-delta">▼ 約 20%<small>io2a が安い</small></div>
+      </div>
+    </div>
+    <p class="note">※ 2 つのグラフは金額の規模が異なるため、それぞれ独立した目盛りで表示しています。削減率は下表の月額から算出した参考値です。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>使用量</th><th>月額料金 (概算)</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">gp3</code> 1,000 GB (使用量に関係なく 1,000 GB 分)</td><td class="num">$80.00</td></tr>
+          <tr class="adaptive-row"><td><code class="inline">gp3a</code> 1,000 GB、使用量 400 GB (ストレージ $32.00 + IOPS $15.00 + スループット $5.00)</td><td class="num">$52.00</td></tr>
+          <tr><td><code class="inline">gp3</code> 2,000 GB (使用量に関係なく 2,000 GB 分)</td><td class="num">$160.00</td></tr>
+          <tr class="adaptive-row"><td><code class="inline">gp3a</code> 2,000 GB、使用量 1,500 GB (ストレージ 500 GB × $0.08 + 1,000 GB × $0.06 = $100.00 + 性能 $20.00)</td><td class="num">$120.00</td></tr>
+          <tr><td><code class="inline">gp3</code> 200 GB のブートボリューム</td><td class="num">$16.00</td></tr>
+          <tr class="adaptive-row"><td><code class="inline">gp3a</code> 200 GB、使用量 50 GB (ストレージ $4.00 + 性能 $20.00)</td><td class="num">$24.00</td></tr>
+          <tr><td><code class="inline">io2</code> 4,000 GB、16,000 IOPS (ストレージ $500.00 + IOPS $1,040.00)</td><td class="num">$1,540.00</td></tr>
+          <tr class="adaptive-row"><td><code class="inline">io2a</code> 4,000 GB、使用量 2,000 GB、16,000 IOPS (ストレージ $197.50 + IOPS $1,040.00)</td><td class="num">$1,237.50</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>⚖️ gp3a が有利になる分岐点</h3>
+    <div class="breakeven">
+      <div class="be-box">gp3a で gp3 と同じ性能をプロビジョニング<div class="be-val">月額 $20.00</div>3,000 IOPS + 125 MB/s</div>
+      <div class="be-op">=</div>
+      <div class="be-box">未使用領域のコスト<div class="be-val">250 GB × $0.08</div>gp3 で課金される未使用分</div>
+      <div class="be-op">→</div>
+      <div class="be-box result">未使用領域が<div class="be-val">250 GB 超</div>なら gp3a のほうが安い</div>
+    </div>
+    <p class="note"><code class="inline">gp3a</code> で <code class="inline">gp3</code> と同じ性能 (3,000 IOPS と 125 MB/s) をプロビジョニングすると、性能の料金が月額 $20.00 かかります。そのため、未使用領域が 250 GB (250 GB × $0.08 = $20.00) を超えると <code class="inline">gp3a</code> のほうが安くなり、これは「未使用領域が 250 GB を超える場合は <code class="inline">gp3a</code>」というガイダンスと一致します。小さいブートボリュームの例のように、未使用領域が少ない場合は <code class="inline">gp3</code> のほうが安くなります。実際の料金は、リージョン、使用率、プロビジョニングする性能によって異なります。料金ページの計算例 (Example 14 と Example 15) もあわせて参照してください。なお、Example 14 ではスループットの単価に $0.06 が使用されていますが、本レポートでは価格表の値を使用しています。</p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p>What's New では「大半の AWS リージョン」で利用可能と発表されています。ドキュメントによると、Adaptive Volumes はすべての商用 AWS リージョンと AWS GovCloud (US) リージョンで利用できますが、以下のリージョンは対象外です。</p>
+    <div class="region-grid">
+      <div class="region-box region-ok">
+        <h4>✅ 利用可能</h4>
+        <ul>
+          <li>すべての商用 AWS リージョン (下記の対象外を除く)</li>
+          <li>AWS GovCloud (US) リージョン</li>
+        </ul>
+        <div style="margin-top: 10px;">
+          <span class="region-chip">🗼 東京</span>
+          <span class="region-chip">🏯 大阪</span>
+        </div>
+        <p class="note" style="margin: 8px 0 0 0;">東京リージョンと大阪リージョンは対象外のリージョンに含まれておらず、料金ページにも両リージョンの価格が掲載されています。</p>
+      </div>
+      <div class="region-box region-ng">
+        <h4>❌ 対象外</h4>
+        <ul>
+          <li>中東 (UAE) リージョン、中東 (バーレーン) リージョン</li>
+          <li>AWS European Sovereign Cloud (ドイツ) リージョン</li>
+          <li>中国 (北京) リージョン (Sinnet が運営)、中国 (寧夏) リージョン (NWCD が運営)</li>
+          <li>AWS Outposts、Local Zones、AWS Wavelength</li>
+        </ul>
+      </div>
+    </div>
+    <p class="note">最新の対応リージョンは、Builder Center の AWS Capabilities ツールまたはユーザーガイドで確認できます。</p>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-item">
+        <div class="ri-name">🔄 Amazon EBS Elastic Volumes</div>
+        既存の <code class="inline">gp3</code> / <code class="inline">io2</code> ボリュームを <code class="inline">gp3a</code> / <code class="inline">io2a</code> にダウンタイムなしで変更できる。Adaptive Volumes のサイズ拡張にも使用する
+      </div>
+      <div class="related-item">
+        <div class="ri-name">✂️ Amazon EBS の TRIM サポート</div>
+        <code class="inline">TrimOnAttach</code> と <code class="inline">TrimState</code> でボリュームの TRIM を制御する。Adaptive Volumes では、TRIM によって削除済みのブロックが課金対象から外れる
+      </div>
+      <div class="related-item">
+        <div class="ri-name">📈 Amazon CloudWatch</div>
+        <code class="inline">VolumeConsumedBytes</code> メトリクスで使用ストレージ (Adaptive Volumes の課金対象) を監視し、アラームを設定できる
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🎯 AWS Compute Optimizer</div>
+        <code class="inline">gp3a</code> に移行するとコストが下がるボリュームを特定し、ボリュームごとに推奨を提示する
+      </div>
+      <div class="related-item">
+        <div class="ri-name">📸 Amazon EBS スナップショット</div>
+        TRIM を発行したあとに作成したスナップショットでは TRIM されたブロックが除外され、スナップショットのサイズとコストが削減される
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🧮 AWS Pricing Calculator</div>
+        製品ページの FAQ で、<code class="inline">gp3a</code> のコストの見積もりに使用できると紹介されている
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>🎯 まとめ</h2>
+    <p>Amazon EBS Adaptive Volumes により、<code class="inline">gp3</code> および <code class="inline">io2</code> と同じ性能と耐久性のまま、<span class="highlight">ボリュームに保存したデータ量だけにストレージ料金を支払える</span>ようになりました。<code class="inline">io2</code> で運用しているワークロードは Multi-AZ が必要な場合を除いて <code class="inline">io2a</code> への移行を検討し、<code class="inline">gp3</code> のボリュームは AWS Compute Optimizer の推奨や「未使用領域が 250 GB 超」の基準をもとに <code class="inline">gp3a</code> の候補を洗い出すことを推奨します。移行時には、<code class="inline">--iops</code> の明示的な指定、デタッチと再アタッチによる TRIM の有効化、OS 側の TRIM 設定、<code class="inline">VolumeConsumedBytes</code> による監視をあわせて計画してください。</p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>🔍 移行候補を洗い出す</strong>
+        <code class="inline">io2</code> は Multi-AZ 不要なら <code class="inline">io2a</code>、<code class="inline">gp3</code> は Compute Optimizer の推奨と「未使用領域 250 GB 超」の基準で選定する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>🔢 性能を維持して変更</strong>
+        Elastic Volumes で変更する際は <code class="inline">--iops</code> を明示的に指定し、現在の性能を維持する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>✂️ TRIM を有効にする</strong>
+        デタッチと再アタッチで <code class="inline">TrimState</code> を反映し、OS 側で <code class="inline">fstrim.timer</code> などを設定する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 4</span>
+        <strong>📈 使用ストレージを監視</strong>
+        <code class="inline">VolumeConsumedBytes</code> で課金対象を確認し、アラームでサイズ不足に備える
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/ebs-adaptive-volumes/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/ebs/adaptive-volumes/" target="_blank" rel="noopener noreferrer" class="aws-link">EBS Adaptive Volumes 製品ページ</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html#ebs-adaptive-volumes" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon EBS volume types (Amazon EBS Adaptive Volumes)</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/general-purpose.html#gp3a-ebs-volume-type" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: General Purpose Adaptive SSD (gp3a) volumes</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/provisioned-iops.html#io2a-ebs-volume-type" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Provisioned IOPS Adaptive SSD (io2a) volumes</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-trim.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon EBS volumes TRIM support</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/using_cloudwatch_ebs.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon CloudWatch metrics for Amazon EBS</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-modify-volume.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Modify an Amazon EBS volume using Elastic Volumes operations</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-resource-quotas.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Quotas for Amazon EBS</a></li>
+      <li><a href="https://docs.aws.amazon.com/compute-optimizer/latest/ug/view-ebs-recommendations.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Viewing Amazon EBS volume recommendations (AWS Compute Optimizer)</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_CreateVolume.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: CreateVolume</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_ModifyVolume.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: ModifyVolume</a></li>
+      <li><a href="https://builder.aws.com/build/capabilities" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Capabilities (Builder Center)</a></li>
+      <li><a href="https://aws.amazon.com/ebs/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon EBS</a></li>
+    </ul>
+    <p>本インフォグラフィックは AWS News レポート (2026-11-30) を基に作成されました。</p>
+  </footer>
+
+</div>
+
+<div class="chart-tip" id="chart-tip" role="tooltip" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: false,
+        theme: 'base',
+        fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+        themeVariables: {
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+    // Web フォントの読み込み完了後に描画し、ノード内の日本語テキストの幅を正しく計測する
+    const renderMermaid = () => mermaid.run({ querySelector: '.mermaid' });
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(renderMermaid, renderMermaid);
+    } else {
+        window.addEventListener('load', renderMermaid);
+    }
+</script>
+<script>
+    // 料金グラフのツールチップ (ホバーとキーボードフォーカスの両方に対応)
+    (function () {
+        const tip = document.getElementById('chart-tip');
+        const place = (x, y) => {
+            const pad = 12;
+            const w = tip.offsetWidth;
+            const h = tip.offsetHeight;
+            const left = Math.min(x + pad, window.innerWidth - w - pad);
+            const top = (y + pad + h > window.innerHeight) ? y - h - pad : y + pad;
+            tip.style.left = Math.max(pad, left) + 'px';
+            tip.style.top = Math.max(pad, top) + 'px';
+        };
+        document.querySelectorAll('.bar-row[data-tip]').forEach((row) => {
+            row.setAttribute('aria-label', row.dataset.tip.replace(/\n/g, '、'));
+            const show = () => { tip.textContent = row.dataset.tip; tip.hidden = false; };
+            row.addEventListener('mouseenter', (e) => { show(); place(e.clientX, e.clientY); });
+            row.addEventListener('mousemove', (e) => place(e.clientX, e.clientY));
+            row.addEventListener('mouseleave', () => { tip.hidden = true; });
+            row.addEventListener('focus', () => {
+                show();
+                const r = row.getBoundingClientRect();
+                place(r.left + r.width / 2, r.bottom);
+            });
+            row.addEventListener('blur', () => { tip.hidden = true; });
+        });
+    })();
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/languages/powershell.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

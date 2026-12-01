@@ -1,0 +1,1369 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Transform - 移行時に EBS Adaptive Volumes (gp3a / io2a) へ直接配置できるように</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card p { margin: 6px 0; font-size: 14px; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); }
+
+.feature-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 9px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* ディスク使用量の図 */
+.disk-figure {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 18px 20px;
+  margin: 18px 0;
+}
+
+.disk-figure .fig-title {
+  color: var(--aws-white);
+  font-weight: 600;
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+
+.disk-figure .fig-sub {
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+
+.disk-row {
+  display: grid;
+  grid-template-columns: 170px 1fr 130px;
+  gap: 12px;
+  align-items: center;
+  margin: 12px 0;
+}
+
+.disk-label {
+  font-size: 14px;
+  color: var(--aws-white);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.disk-label small {
+  display: block;
+  color: var(--aws-light-gray);
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.disk-bar {
+  display: flex;
+  gap: 2px;
+  min-height: 36px;
+}
+
+.disk-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 4px 6px;
+}
+
+.disk-seg:first-child { border-radius: 4px 0 0 4px; }
+.disk-seg:last-child { border-radius: 0 4px 4px 0; }
+
+.disk-seg.data { width: 36%; background: var(--aws-orange); color: var(--aws-squid-ink); }
+.disk-seg.free-billed { width: 64%; background: rgba(255, 153, 0, 0.45); color: var(--aws-white); }
+.disk-seg.free-unbilled { width: 64%; background: rgba(255, 255, 255, 0.08); color: var(--aws-light-gray); border: 1px dashed rgba(255, 255, 255, 0.3); }
+
+.disk-total {
+  font-size: 14px;
+  color: var(--aws-white);
+  font-weight: 600;
+  text-align: right;
+}
+
+.disk-total.good { color: #4CAF50; }
+
+.disk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  font-size: 13px;
+  margin-top: 10px;
+}
+
+.disk-legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.swatch.data { background: var(--aws-orange); }
+.swatch.free-billed { background: rgba(255, 153, 0, 0.45); }
+.swatch.free-unbilled { background: rgba(255, 255, 255, 0.08); border: 1px dashed rgba(255, 255, 255, 0.4); }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 例示ボックス */
+.example-box {
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.example-box strong { color: var(--aws-white); }
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong { color: var(--aws-smile-orange); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  white-space: nowrap;
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+
+tr.new-row td { background: rgba(255, 153, 0, 0.06); }
+
+td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.ok { color: #4CAF50; font-weight: 600; }
+.ng { color: #FF6B4A; font-weight: 600; }
+
+/* ボリュームタイプ比較 */
+.vol-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.vol-card {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.vol-card .vol-name {
+  font-size: 22px;
+  font-weight: 700;
+  font-family: 'Courier New', monospace;
+  margin-bottom: 4px;
+}
+
+.vol-card .vol-tag {
+  display: inline-block;
+  font-size: 12px;
+  padding: 2px 10px;
+  border-radius: 12px;
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+
+.vol-card ul { margin: 0; padding-left: 18px; }
+.vol-card li { margin: 5px 0; }
+
+.vol-gp3a { background: rgba(255, 153, 0, 0.12); border: 1px solid rgba(255, 153, 0, 0.55); }
+.vol-gp3a .vol-name { color: var(--aws-smile-orange); }
+.vol-gp3a .vol-tag { background: var(--aws-orange); color: var(--aws-squid-ink); }
+
+.vol-io2a { background: rgba(140, 79, 255, 0.12); border: 1px solid rgba(140, 79, 255, 0.55); }
+.vol-io2a .vol-name { color: #B28CFF; }
+.vol-io2a .vol-tag { background: #B28CFF; color: var(--aws-squid-ink); }
+
+.vol-gp3 { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.25); }
+.vol-gp3 .vol-name { color: var(--aws-light-gray); }
+.vol-gp3 .vol-tag { background: rgba(255, 255, 255, 0.2); color: var(--aws-white); }
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 12px 16px;
+  text-align: center;
+  min-width: 110px;
+  font-size: 14px;
+  color: var(--aws-white);
+  line-height: 1.5;
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; }
+.flow-step.user { border-color: var(--aws-teal); }
+.flow-step.done { border-color: #4CAF50; }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 24px;
+  font-weight: bold;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-smile-orange); font-size: 16px; flex-shrink: 0; }
+.arrow-icon { color: var(--aws-orange); font-size: 16px; flex-shrink: 0; font-weight: 700; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+.diagram-note {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+}
+
+/* ステップ */
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 20px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* 2 カラムグリッド */
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.grid-2 > .card { margin: 0; }
+
+/* リージョン */
+.region-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 16px 20px;
+}
+
+.region-box .region-icon { font-size: 36px; }
+.region-box .region-main { color: var(--aws-white); font-weight: 600; font-size: 17px; }
+.region-box .region-sub { font-size: 14px; }
+
+.region-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.region-chip {
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(209, 50, 18, 0.14);
+  border: 1px solid rgba(255, 107, 74, 0.55);
+  color: var(--aws-white);
+}
+
+.region-chip.ok-chip {
+  background: rgba(29, 129, 2, 0.15);
+  border-color: rgba(76, 175, 80, 0.6);
+}
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer ul { margin: 8px 0; padding-left: 20px; }
+footer li { margin: 4px 0; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .vol-grid, .summary-actions { grid-template-columns: 1fr; }
+  .disk-row { grid-template-columns: 1fr; gap: 6px; }
+  .disk-total { text-align: left; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+  .flow-arrow { transform: rotate(90deg); }
+  .flow-diagram { flex-direction: column; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS Transform</span>
+      <span class="service-badge">Amazon EBS</span>
+      <span class="service-badge">AWS Transform MGN</span>
+      <span class="service-badge outline">gp3a / io2a</span>
+    </div>
+    <h1>🚚 AWS Transform - 移行時に EBS Adaptive Volumes (gp3a / io2a) へ直接配置できるように</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 11 月 30 日</span> | AWS Transform for migrations | AWS Transform の Amazon EBS Adaptive Volumes サポート
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS Transform は、同日に発表された <strong>Amazon EBS Adaptive Volumes</strong> (General Purpose Adaptive SSD <code class="inline">gp3a</code> と Provisioned IOPS Adaptive SSD <code class="inline">io2a</code>) をサポートしました。Adaptive Volumes は、プロビジョニングしたボリュームサイズではなく、<span class="highlight">ボリュームに保存したデータ量に対してストレージが課金される</span> EBS ボリュームです。今回のアップデートにより、AWS Transform で移行したワークロードは、<strong>AWS での初日から</strong> Adaptive Volumes の課金モデルを利用できます。
+    </p>
+    <p>
+      What's New によると、オンプレミスのシンプロビジョニングされたストレージから移行する場合、移行前に削減見込みを確認でき、ボリュームごとの推奨を確認して承認すると、移行の一部としてワークロードが新しいボリュームタイプに配置されます。AWS Transform は削減効果が最も大きいサーバーを特定し、データを Adaptive Volumes に直接移行するため、<span class="highlight">カットオーバー後に追加の作業は必要ありません</span>。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">💾</div>
+        <div class="stat-value">180 <small>GB</small> / 500 <small>GB</small></div>
+        <div class="stat-label">VMware の例で課金対象になるストレージ (使用している 180 GB 分のみ)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📉</div>
+        <div class="stat-value">最大 50%</div>
+        <div class="stat-label"><code class="inline">gp3a</code>: 250 GB を超えるボリュームで <code class="inline">gp3</code> と比較したコスト削減</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📉</div>
+        <div class="stat-value">最大 25%</div>
+        <div class="stat-label"><code class="inline">io2a</code>: <code class="inline">io2</code> と比較したコスト削減</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧹</div>
+        <div class="stat-value">TRIM 自動</div>
+        <div class="stat-label">起動後に MGN がバックグラウンドで実行し、未使用ブロックを課金対象から除外</div>
+      </div>
+    </div>
+
+    <div class="disk-figure" role="img" aria-label="500 GB のシンディスクにデータ 180 GB がある VM の課金対象の比較。gp3 と io2 では 500 GB 全体、gp3a と io2a では 180 GB のみが課金対象">
+      <div class="fig-title">💡 What's New の VMware の例: 500 GB のシンディスクに 180 GB のデータを保存している VM</div>
+      <div class="fig-sub">オンプレミスのデータストア上では 180 GB しか消費しません。Adaptive Volumes を使用すると AWS でも同じモデルを維持できます。</div>
+      <div class="disk-row">
+        <div class="disk-label">🏢 オンプレミス<small>シンプロビジョニング</small></div>
+        <div class="disk-bar">
+          <div class="disk-seg data" title="データ 180 GB: データストア上で消費">データ 180 GB</div>
+          <div class="disk-seg free-unbilled" title="空き領域 320 GB: データストア上では消費しない">空き領域 320 GB</div>
+        </div>
+        <div class="disk-total">180 GB を消費</div>
+      </div>
+      <div class="disk-row">
+        <div class="disk-label">☁️ <code class="inline">gp3</code> / <code class="inline">io2</code><small>従来のボリュームタイプ</small></div>
+        <div class="disk-bar">
+          <div class="disk-seg data" title="データ 180 GB: 課金対象">データ 180 GB</div>
+          <div class="disk-seg free-billed" title="空き領域 320 GB: 課金対象">空き領域 320 GB も課金</div>
+        </div>
+        <div class="disk-total">500 GB 分を課金</div>
+      </div>
+      <div class="disk-row">
+        <div class="disk-label">☁️ <code class="inline">gp3a</code> / <code class="inline">io2a</code><small>Adaptive Volumes</small></div>
+        <div class="disk-bar">
+          <div class="disk-seg data" title="データ 180 GB: 課金対象">データ 180 GB</div>
+          <div class="disk-seg free-unbilled" title="空き領域 320 GB: 課金対象外">空き領域 320 GB は課金対象外</div>
+        </div>
+        <div class="disk-total good">180 GB 分のみ課金</div>
+      </div>
+      <div class="disk-legend">
+        <span><i class="swatch data"></i>データ (課金対象)</span>
+        <span><i class="swatch free-billed"></i>空き領域 (課金対象)</span>
+        <span><i class="swatch free-unbilled"></i>空き領域 (消費・課金なし)</span>
+      </div>
+    </div>
+
+    <div class="example-box">
+      <strong>👥 対象ユーザー</strong>: VMware などのオンプレミス環境から Amazon EC2 への大規模なリホスト移行を計画している移行チームやインフラ担当者
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>AWS Transform MGN (以下 MGN) は、ソースサーバーのディスクサイズをもとにボリュームサイズを自動的に設定する。<code class="inline">gp3</code> や <code class="inline">io2</code> ではプロビジョニングしたサイズ全体に課金されるため、オンプレミスでシンプロビジョニングにより大きめに確保していたディスクを移行すると、AWS では未使用領域にもストレージ料金が発生していた</li>
+          <li>ストレージコストを抑えるには、移行前にボリュームごとのライトサイジングを検討する必要があった</li>
+          <li>移行ツールが Adaptive Volumes に対応していない場合、<code class="inline">gp3</code> や <code class="inline">io2</code> で移行したあとに、Elastic Volumes でボリュームタイプを <code class="inline">gp3a</code> / <code class="inline">io2a</code> に変更する追加の手順が必要になる</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>AWS Transform で、Adaptive Volumes に移行した場合の削減見込みを移行前に確認できるようになった</li>
+          <li>ボリュームごとの推奨を確認して承認するだけで、移行の一部としてワークロードが <code class="inline">gp3a</code> / <code class="inline">io2a</code> に配置されるようになった</li>
+          <li>オンプレミスのディスクサイズを維持したまま、実際に使用しているデータ量に対してのみストレージ料金を支払えるようになった</li>
+          <li>MGN ドキュメントによると、テストインスタンスとカットオーバーインスタンスの起動後に MGN がバックグラウンドで TRIM を自動実行し、使用していないブロックが課金対象から外れるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph OnPrem["🏢 オンプレミス"]
+        direction LR
+        VM["🖥️ VMware VM<br/>500 GB のシンディスク<br/>データ 180 GB"]
+        Agent["📦 MGN<br/>レプリケーションエージェント"]
+        VM ~~~ Agent
+    end
+
+    subgraph Transform["🤖 AWS Transform"]
+        direction LR
+        Assess["📊 評価<br/>移行前に削減見込みを表示"]
+        Rec["📝 ボリュームごとの推奨<br/>gp3a / io2a"]
+        Approve(["👤 ユーザーが確認して承認"])
+        Assess ~~~ Rec ~~~ Approve
+    end
+
+    subgraph Target["☁️ ターゲット AWS アカウント"]
+        direction LR
+        MGN["⚙️ AWS Transform MGN<br/>レプリケーションと起動"]
+        Staging[("💾 ステージングディスク<br/>Adaptive Volumes の対象外")]
+        EC2["🖥️ テストと<br/>カットオーバーのインスタンス"]
+        Vol[("🗄️ EBS Adaptive Volume<br/>gp3a / io2a")]
+        MGN ~~~ Staging ~~~ EC2 ~~~ Vol
+    end
+
+    CW["📈 CloudWatch<br/>VolumeConsumedBytes"]
+    Bill["💰 請求<br/>使用ストレージ 180 GB 分と性能"]
+
+    VM -->|インベントリと使用率データ| Assess
+    Assess --> Rec
+    Rec --> Approve
+    Approve -->|推奨値をインベントリに反映| MGN
+    Agent -->|データレプリケーション| Staging
+    MGN -->|起動| EC2
+    EC2 --> Vol
+    MGN -.->|起動後に TRIM を自動実行| Vol
+    Vol --> CW
+    Vol --> Bill
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class OnPrem,Transform,Target cloud
+    class VM,Agent input
+    class Assess,MGN,EC2 process
+    class Rec decision
+    class Approve user
+    class Vol storage
+    class Staging warning
+    class CW,Bill internal
+      </pre>
+    </div>
+    <p class="diagram-note">
+      AWS Transform が評価で削減見込みを示し、ユーザーが承認したボリュームごとの推奨は、MGN が使用するインベントリの起動設定に反映されます。MGN はテストインスタンスとカットオーバーインスタンスを Adaptive Volumes で起動し、起動後に TRIM を実行して未使用ブロックを解放します。<strong>レプリケーション中のステージングディスクには Adaptive Volumes は使用されません。</strong>
+    </p>
+
+    <h3>🔄 移行の流れ (概要)</h3>
+    <div class="flow-diagram">
+      <div class="flow-step">📊 評価<small>削減見込みを表示</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step user">👤 推奨を承認<small>ボリュームごと</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🚀 起動<small>テストとカットオーバー</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🧹 TRIM<small>MGN が自動実行</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step done">💰 使用量のみ課金<small>追加作業なし</small></div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="feature-num">1</span>📊 移行前の削減見込みの表示</h4>
+        <ul>
+          <li>What's New によると、シンプロビジョニングされたオンプレミスのストレージから移行する場合、移行前に削減見込みを確認できる</li>
+          <li>AWS Transform は、<strong>削減効果が最も大きいサーバーを特定</strong>する</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="feature-num">2</span>📝 ボリュームごとの推奨と承認</h4>
+        <ul>
+          <li>What's New によると、ボリュームごとの推奨を確認して承認する</li>
+          <li>AWS Transform ユーザーガイドによると、ストレージの推奨はストレージ評価のデータに基づき、推奨値はサーバーのインベントリファイルに追加されるため、手動で入力する必要はない</li>
+          <li>推奨値は、エージェントとのチャット、または <a href="https://docs.aws.amazon.com/transform/latest/userguide/transform-vmware-ms-validate-inventory.html" target="_blank" rel="noopener noreferrer" class="aws-link">Step 2: Validate and confirm inventory</a> のインベントリファイル (<code class="inline">mgn:launch:default:ebs:*</code> フィールド) で確認および変更できる</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="feature-num">3</span>🗄️ 移行の一部として Adaptive Volumes に配置</h4>
+        <ul>
+          <li>承認したワークロードは、移行の一部として <code class="inline">gp3a</code> / <code class="inline">io2a</code> に配置される</li>
+          <li>データは Adaptive Volumes に直接移行され、カットオーバー後に追加の作業は不要</li>
+          <li>MGN の起動テンプレートでは、EBS ボリュームタイプとして <code class="inline">io1</code>、<code class="inline">io2</code>、<code class="inline">io2a</code>、<code class="inline">gp3</code>、<code class="inline">gp3a</code>、<code class="inline">st1</code>、<code class="inline">sc1</code> を選択できる</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="feature-num">4</span>🧹 起動後の TRIM の自動実行 (MGN)</h4>
+        <ul>
+          <li>MGN は、テストインスタンスとカットオーバーインスタンスの起動後に、Adaptive Volumes に対してバックグラウンドで TRIM を自動実行する</li>
+          <li>TRIM により、ファイルシステムが使用していないブロックが解放され、プロビジョニングした容量全体ではなく、使用しているストレージに対してのみ課金される</li>
+          <li>TRIM はベストエフォートの操作であり、ボリュームサイズと空き領域の量によっては完了まで時間がかかる場合がある</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3>⚙️ MGN での Adaptive Volumes の扱い</h3>
+    <p style="font-size: 14px;">MGN ユーザーガイドに記載されている内容は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr class="new-row"><td>対象</td><td>テストインスタンスとカットオーバーインスタンスのボリュームのみ。<span class="ng">ステージングディスクには適用されない</span></td></tr>
+          <tr><td>設定場所</td><td>MGN の起動テンプレート (Default EC2 launch template の <strong>EBS volume type</strong>)</td></tr>
+          <tr class="new-row"><td>選択できるボリュームタイプ</td><td><code class="inline">io1</code>、<code class="inline">io2</code>、<code class="inline">io2a</code>、<code class="inline">gp3</code>、<code class="inline">gp3a</code>、<code class="inline">st1</code>、<code class="inline">sc1</code></td></tr>
+          <tr><td>テストとカットオーバーのデフォルト</td><td>変更なし。ボリュームタイプを指定しない場合は <code class="inline">gp3</code> (3,000 IOPS、125 MiB/s)</td></tr>
+          <tr><td>ボリュームサイズ</td><td>ソースサーバーのディスクサイズをもとに MGN が自動的に設定する</td></tr>
+          <tr><td>ボリュームタイプの制限に合わないサイズ</td><td>MGN は代わりに <code class="inline">gp3</code> (3,000 IOPS、125 MiB/s) を使用する</td></tr>
+          <tr class="new-row"><td><code class="inline">gp3a</code> の IOPS</td><td>最小 1,000 IOPS、最大 80,000 IOPS</td></tr>
+          <tr class="new-row"><td><code class="inline">gp3a</code> のスループット</td><td>最大 2,000 MiB/s</td></tr>
+          <tr class="new-row"><td>起動後の処理</td><td>MGN が Adaptive Volumes に対して TRIM を自動実行する</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>⚖️ gp3a と io2a の選択の目安</h3>
+    <div class="vol-grid">
+      <div class="vol-card vol-gp3a">
+        <div class="vol-name">gp3a</div>
+        <span class="vol-tag">General Purpose Adaptive SSD</span>
+        <ul>
+          <li>ストレージの使用量が時間とともに変動する汎用ワークロード</li>
+          <li>空き領域や増加の余地が大きいボリューム</li>
+          <li>既存のボリュームサイズを維持したいオンプレミスのシンプロビジョニングストレージからの移行</li>
+          <li>単価は <code class="inline">gp3</code> と同じ GB-month 単価で、使用量に課金</li>
+        </ul>
+      </div>
+      <div class="vol-card vol-io2a">
+        <div class="vol-name">io2a</div>
+        <span class="vol-tag">Provisioned IOPS Adaptive SSD</span>
+        <ul>
+          <li>I/O 負荷の高いミッションクリティカルなアプリケーション</li>
+          <li>本来であれば <code class="inline">io2</code> を使用するワークロード</li>
+          <li>アプリケーションが使用するストレージに対してのみ支払いたい場合</li>
+          <li>単価は <code class="inline">io2</code> と同じ GB-month 単価。同じ耐久性と性能のまま、すべてのボリュームで <code class="inline">io2</code> よりコストが低い</li>
+        </ul>
+      </div>
+      <div class="vol-card vol-gp3">
+        <div class="vol-name">gp3</div>
+        <span class="vol-tag">250 GB 未満のボリューム</span>
+        <ul>
+          <li>MGN ドキュメントでは、250 GiB 未満のボリュームでは <code class="inline">gp3</code> が最もコスト効率の高い選択肢とされている</li>
+          <li>EBS の What's New でも、ブートボリュームなど 250 GB 未満のボリュームには <code class="inline">gp3</code>、未使用領域が 250 GB を超える汎用ワークロードには <code class="inline">gp3a</code> を使用するガイダンスが示されている</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>🧹 TRIM の動作と検証方法</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>実行タイミング</td><td>テストまたはカットオーバーの起動後に、バックグラウンドで自動実行 (ベストエフォート)</td></tr>
+          <tr><td>性能への影響</td><td>ワークロードの性能に影響しないように設計されている。TRIM 操作 1 回につきプロビジョニングした IOPS を 1 IOPS 消費し、Amazon EBS はボリュームごとに同時に 1 つの TRIM 操作に制限する</td></tr>
+          <tr><td>対象のボリュームタイプ</td><td>MGN は移行後の <code class="inline">gp3a</code> と <code class="inline">io2a</code> に対してデフォルトで TRIM を発行し、<code class="inline">VolumeConsumedBytes</code> を減らす</td></tr>
+          <tr><td>インスタンスタイプの要件</td><td>TRIM には NVMe のサポートが必要。<code class="inline">m3</code>、<code class="inline">c3</code>、<code class="inline">r3</code> などの旧世代の Xen ベースのインスタンスタイプでは機能しない。TRIM をサポートしないデバイスについては、MGN がログファイルに警告を書き込む</td></tr>
+          <tr class="new-row"><td>検証方法 1</td><td>CloudWatch の <code class="inline">VolumeConsumedBytes</code> メトリクスを確認する。TRIM の完了には数時間かかる場合があり、メトリクスは 1 時間ごとに更新される</td></tr>
+          <tr class="new-row"><td>検証方法 2</td><td>EBS スナップショットを作成し、そのサイズをプロビジョニングしたボリュームサイズと比較する</td></tr>
+          <tr class="new-row"><td>検証方法 3</td><td>MGN の TRIM ログファイルを確認する。Linux は <code class="inline">/var/log/mgn_trim_postboot.log</code>、Windows は <code class="inline">%SystemRoot%\Temp\mgn_trim_postboot.log</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📜 API 変更履歴</h3>
+    <div class="warn-box">
+      <strong>⚠️ 確認結果</strong>: 本レポートの作成時点 (2026 年 12 月 1 日) で、awsapichanges.com の過去 10 日間の変更履歴には、AWS Transform または MGN の Adaptive Volumes に関する変更は確認できませんでした。また、MGN API リファレンスの <code class="inline">LaunchTemplateDiskConf</code> の <code class="inline">volumeType</code> の有効な値は <code class="inline">io1 | io2 | gp3 | gp2 | st1 | sc1 | standard</code> で、<code class="inline">gp3a</code> と <code class="inline">io2a</code> は記載されていませんでした。MGN ユーザーガイドでは、起動テンプレートで <code class="inline">gp3a</code> と <code class="inline">io2a</code> を選択できると記載されています。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>✅ 前提条件</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span>AWS Transform for migrations で、ターゲットアカウントとコネクタが設定されていること</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>ターゲットリージョンで EBS Adaptive Volumes が利用できること (対象外のリージョンとロケーションは「利用可能リージョン」を参照)</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>TRIM で未使用ブロックを解放するため、移行先のインスタンスタイプが Nitro ベースであること</span></div>
+
+    <div class="warn-box">
+      <strong>📌 手順について</strong>: AWS Transform のユーザーガイドには、本レポートの作成時点で Adaptive Volumes 固有の手順は記載されていません。以下は、What's New の説明と、既存のストレージ推奨および MGN の手順をもとにした流れです。
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>📊 評価と移行デフォルトで推奨を確認</h4>
+        <p>AWS Transform のユーザーガイドによると、<a href="https://docs.aws.amazon.com/transform/latest/userguide/transform-vmware-ms-migration-defaults.html" target="_blank" rel="noopener noreferrer" class="aws-link">Configure Migration Defaults</a> の段階でエージェントに依頼すると、すべてのソースサーバーと推奨されるストレージプロパティ (ボリュームタイプ、IOPS、スループット) を表示でき、変更もチャットで依頼できます。What's New によると、シンプロビジョニングされたストレージから移行する場合は、この推奨とあわせて移行前に削減見込みを確認できます。</p>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Text</span><span class="code-title">チャットでの依頼例</span></div>
+          <pre><code class="language-plaintext"># チャットでの依頼例
+すべてのソースサーバーについて、推奨されるストレージのプロパティを表示してください。</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>📝 インベントリファイルで推奨値を確認して承認</h4>
+        <p><a href="https://docs.aws.amazon.com/transform/latest/userguide/transform-vmware-ms-validate-inventory.html" target="_blank" rel="noopener noreferrer" class="aws-link">Step 2: Validate and confirm inventory</a> で、インベントリファイルの <code class="inline">mgn:launch:default:ebs:*</code> フィールドを確認します。MGN はこのフィールドの値を、サーバー用に作成するすべての EBS ボリュームに使用します。</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>インベントリの値</th><th>MGN の動作</th></tr></thead>
+            <tbody>
+              <tr><td>ボリュームタイプが空</td><td><code class="inline">gp3</code> (3,000 IOPS、125 MiB/s) になる</td></tr>
+              <tr><td>ボリュームタイプのみ指定し、IOPS とスループットが空</td><td>ボリュームタイプとサイズで許容される<strong>最大</strong>の IOPS とスループットが使用される</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>⚠️ Adaptive Volumes では IOPS とスループットもプロビジョニングした量に対して課金されるため、値が入っていることを確認します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>🔍 起動後にボリュームタイプと TRIM の状態を確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">ボリュームタイプ、サイズ、TrimState の確認</span></div>
+          <pre><code class="language-bash">aws ec2 describe-volumes \
+  --filters Name=attachment.instance-id,Values=i-0123456789abcdef0 \
+  --query "Volumes[].{VolumeId:VolumeId,Type:VolumeType,SizeGiB:Size,TrimState:Attachments[0].TrimState}" \
+  --output table</code></pre>
+        </div>
+        <p>テストインスタンスまたはカットオーバーインスタンスにアタッチされたボリュームについて、ボリュームタイプ、サイズ、アタッチメントの <code class="inline">TrimState</code> を表示するコマンドです。EBS ドキュメントによると、ボリュームの作成時やインスタンスの起動時、Adaptive Volumes では TRIM がデフォルトで有効になります。<code class="inline">TrimState</code> が <code class="inline">enabled</code> であれば、ボリュームは OS からの TRIM を受け付けます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>📄 MGN の TRIM ログを確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">Linux</span></div>
+          <pre><code class="language-bash"># Linux
+sudo cat /var/log/mgn_trim_postboot.log</code></pre>
+        </div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">PowerShell</span><span class="code-title">Windows</span></div>
+          <pre><code class="language-powershell"># Windows
+Get-Content "$env:SystemRoot\Temp\mgn_trim_postboot.log"</code></pre>
+        </div>
+        <p>MGN が起動後に実行した TRIM のログを表示するコマンドです。TRIM をサポートしないデバイスがある場合、MGN はこのログファイルに警告を書き込みます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>📈 使用ストレージを CloudWatch で確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">VolumeConsumedBytes を 1 時間単位で取得</span></div>
+          <pre><code class="language-bash">aws cloudwatch get-metric-statistics \
+  --namespace AWS/EBS \
+  --metric-name VolumeConsumedBytes \
+  --dimensions Name=VolumeId,Value=vol-0123456789abcdef0 \
+  --start-time 2026-11-30T00:00:00Z \
+  --end-time 2026-12-01T00:00:00Z \
+  --period 3600 \
+  --statistics Maximum</code></pre>
+        </div>
+        <p>ボリュームの <code class="inline">VolumeConsumedBytes</code> (Adaptive Volumes の課金対象となる使用ストレージ) を 1 時間単位で取得するコマンドです。TRIM の完了には数時間かかる場合があり、メトリクスは 1 時間ごとに更新されるため、移行直後の値は最終的な状態を反映していない可能性があります。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>💼 ビジネス面</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>移行直後からのストレージコスト削減</strong>: オンプレミスのディスクサイズを維持したまま、実際に使用しているデータ量に対してのみストレージ料金を支払える。EBS の What's New によると、<code class="inline">gp3a</code> は 250 GB を超えるボリュームで <code class="inline">gp3</code> と比較して最大 50%、<code class="inline">io2a</code> は <code class="inline">io2</code> と比較して最大 25% コストを削減する</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>移行前のコスト見通し</strong>: 削減見込みを移行前に確認できるため、移行計画やビジネスケースにストレージコストの削減効果を反映しやすい</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>移行後の作業の削減</strong>: カットオーバー後にボリュームタイプを変更する追加の作業が不要になる</span></div>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>ライトサイジングの負担軽減</strong>: MGN はソースディスクのサイズでボリュームを作成するため、移行前にボリュームサイズを調整しなくても、未使用領域のコストを避けられる</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>TRIM の自動化</strong>: MGN が起動後に TRIM を実行するため、移行先で TRIM を手動で実行しなくても、未使用ブロックが課金対象から外れる</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>同じ性能と耐久性</strong>: EBS の What's New によると、<code class="inline">gp3a</code> と <code class="inline">io2a</code> は <code class="inline">gp3</code> および <code class="inline">io2</code> と同じ性能と耐久性を提供する</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>承認ベースの適用</strong>: 推奨はボリュームごとに確認して承認するため、どのワークロードを Adaptive Volumes に配置するかを制御できる</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚫 制限事項</h3>
+    <div class="card red">
+      <div class="check-item"><span class="cross-icon">✗</span><span>Adaptive Volumes は、MGN のテストインスタンスとカットオーバーインスタンスにのみ適用され、ステージングディスクには適用されない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>EBS ドキュメントによると、Adaptive Volumes は中東 (UAE)、中東 (バーレーン)、AWS European Sovereign Cloud (ドイツ)、中国 (北京)、中国 (寧夏) の各リージョンでは利用できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>AWS Transform は AWS Outposts と AWS Local Zones への移行をサポートしているが、EBS ドキュメントによると Adaptive Volumes は Outposts、Local Zones、AWS Wavelength ではサポートされていない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Adaptive Volumes は Multi-AZ ボリュームとして構成できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>TRIM には NVMe のサポートが必要で、<code class="inline">m3</code>、<code class="inline">c3</code>、<code class="inline">r3</code> などの Xen ベースのインスタンスタイプでは機能しない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">gp3a</code> には <code class="inline">gp3</code> のようなベースライン性能が含まれず、最小 1,000 IOPS が必要</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="grid-2">
+      <div class="card">
+        <h4>📚 ドキュメントの更新状況</h4>
+        <p>本レポートの作成時点で、AWS Transform ユーザーガイドのストレージ評価のページでは、評価で選択するボリュームタイプは <code class="inline">gp3</code>、<code class="inline">io2</code> Block Express、<code class="inline">sc1</code>、<code class="inline">st1</code> と記載されており、Adaptive Volumes については記載されていない。最新の動作は、実際のワークフローとドキュメントの更新で確認する</p>
+      </div>
+      <div class="card">
+        <h4>🖥️ サーバー単位のボリューム設定</h4>
+        <p>What's New ではボリュームごとの推奨と記載されている。一方、本レポートの作成時点の AWS Transform ユーザーガイドでは、MGN はサーバーごとに 1 つのボリュームテンプレートをサポートし、ブートボリュームとデータボリュームに同じパラメーターを適用すると記載されている。EBS の What's New では 250 GB 未満のブートボリュームには <code class="inline">gp3</code> が推奨されているため、ブートボリュームのボリュームタイプがどうなるかを推奨の確認時にチェックする</p>
+      </div>
+      <div class="card">
+        <h4>⚡ IOPS とスループットの値</h4>
+        <p>ボリュームタイプのみを指定して IOPS とスループットを空にすると、MGN はボリュームタイプとサイズで許容される最大値を使用する。Adaptive Volumes では性能もプロビジョニングした量に対して課金されるため、インベントリの値を確認する</p>
+      </div>
+      <div class="card">
+        <h4>⏳ TRIM の完了までの時間</h4>
+        <p>TRIM はベストエフォートで、完了まで数時間かかる場合がある。移行直後の <code class="inline">VolumeConsumedBytes</code> で削減効果を判断せず、時間をおいて確認する</p>
+      </div>
+      <div class="card">
+        <h4>📏 ストレージクォータ</h4>
+        <p>EBS ドキュメントによると、<code class="inline">gp3a</code> と <code class="inline">io2a</code> のクォータは、課金とは異なりプロビジョニングしたストレージに基づく。大きなシンディスクを持つサーバーを多数移行する場合は、ターゲットアカウントのクォータを事前に確認する</p>
+      </div>
+      <div class="card">
+        <h4>🕒 データサービスの所要時間</h4>
+        <p>EBS ドキュメントでは、<code class="inline">gp3</code> や <code class="inline">io2</code> から移行する場合、ボリュームの初期化、変更、スナップショット作成の所要時間が要件を満たすかを事前にワークロードでテストすることが推奨されている</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🏢 ユースケース 1: シンプロビジョニングされた VMware VM の大規模なリホスト</h4>
+      <p><span class="label">シナリオ</span>: VMware 環境の多数の VM で、ディスクを将来の増加に備えて大きめにシンプロビジョニングしている。移行前にディスクごとのライトサイジングを行う時間はないが、AWS での未使用領域のコストは避けたい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-plaintext">1. AWS Transform の評価で、Adaptive Volumes による削減見込みを確認する
+2. 削減効果が大きいサーバーについて、ボリュームごとの推奨 (gp3a) を確認して承認する
+3. ウェーブごとにテストとカットオーバーを実行する
+4. 起動後、VolumeConsumedBytes と MGN の TRIM ログで使用ストレージを確認する</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: What's New の例のように、500 GB のシンディスクに 180 GB のデータがある VM では、AWS でも使用している 180 GB 分のストレージ料金を支払います。カットオーバー後にボリュームタイプを変更する作業も不要です。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🏦 ユースケース 2: ミッションクリティカルなデータベースサーバーの io2a への移行</h4>
+      <p><span class="label">シナリオ</span>: I/O 負荷の高いデータベースサーバーを移行する。オンプレミスでは高性能なストレージを使用しており、AWS では <code class="inline">io2</code> 相当の性能と耐久性が必要だが、ストレージコストは抑えたい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-plaintext">1. インベントリファイルの mgn:launch:default:ebs:* フィールドで、推奨されたボリュームタイプ (io2a) と IOPS を確認する
+2. Multi-AZ ボリュームが不要であることを確認する
+3. テストインスタンスで性能とデータサービスの所要時間を検証してからカットオーバーする</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: MGN ドキュメントによると、<code class="inline">io2a</code> は同じ耐久性と性能のまま、すべてのボリュームで <code class="inline">io2</code> よりコストが低くなります。ストレージは使用量に対してのみ課金され、IOPS はプロビジョニングした量に対して課金されます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>📁 ユースケース 3: 空き領域が大きいファイルサーバーやログサーバーの移行</h4>
+      <p><span class="label">シナリオ</span>: ログの保存やファイル共有に使用しているサーバーで、データ量が時間とともに増減し、ディスクの空き領域も大きい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">使用ストレージが 80% に達したら通知するアラーム</span></div>
+        <pre><code class="language-bash"># 使用ストレージがプロビジョニングサイズの 80% (500 GiB のボリュームで 400 GiB) に達したら通知
+aws cloudwatch put-metric-alarm \
+  --alarm-name migrated-gp3a-usage-80pct \
+  --namespace AWS/EBS \
+  --metric-name VolumeConsumedBytes \
+  --dimensions Name=VolumeId,Value=vol-0123456789abcdef0 \
+  --statistic Maximum \
+  --period 3600 \
+  --evaluation-periods 1 \
+  --threshold 429496729600 \
+  --comparison-operator GreaterThanOrEqualToThreshold \
+  --alarm-actions arn:aws:sns:ap-northeast-1:123456789012:ebs-alerts</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: MGN ドキュメントでは、ストレージの使用量が変動するワークロードや空き領域の大きいボリュームが <code class="inline">gp3a</code> の利用例として挙げられています。移行後はデータの増減に応じてストレージ料金も変わり、<code class="inline">VolumeConsumedBytes</code> のアラームで容量の不足に備えられます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>
+      今回のアップデートで追加される AWS Transform の料金については、What's New に記載がありません。移行先の EBS ボリュームには EBS の料金が適用されます。
+    </p>
+    <div class="grid-2" style="margin: 14px 0;">
+      <div class="card green">
+        <h4>💾 ストレージ</h4>
+        <p>ボリュームに<strong>保存したデータ量</strong>に対して課金。使用ストレージが 500 GB を超えると、超えた部分には低いストレージ単価が自動的に適用される</p>
+      </div>
+      <div class="card">
+        <h4>⚡ IOPS とスループット</h4>
+        <p><strong>プロビジョニングした量</strong>に対して課金</p>
+      </div>
+    </div>
+
+    <h3>🧮 料金例</h3>
+    <p style="font-size: 14px;">What's New の VMware の例 (500 GB のディスクに 180 GB のデータ) について、料金ページの計算例 (Example 1、3、14、15) で使用されている単価をもとに、ストレージと IOPS の月額を算出した概算です。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th>月額料金 (概算)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">gp3</code> 500 GB (ストレージ 500 GB × $0.08、3,000 IOPS と 125 MB/s はベースラインに含まれる)</td><td class="num">$40.00</td></tr>
+          <tr class="new-row"><td><code class="inline">gp3a</code> 500 GB、使用量 180 GB (ストレージ 180 GB × $0.08 = $14.40 + 3,000 IOPS × $0.005 = $15.00)</td><td class="num"><span class="ok">$29.40</span> + スループット料金</td></tr>
+          <tr><td><code class="inline">io2</code> 500 GB (ストレージ 500 GB × $0.125、IOPS は別途)</td><td class="num">$62.50 + IOPS 料金</td></tr>
+          <tr class="new-row"><td><code class="inline">io2a</code> 500 GB、使用量 180 GB (ストレージ 180 GB × $0.125、IOPS は別途)</td><td class="num"><span class="ok">$22.50</span> + IOPS 料金</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="example-box">
+      <strong>📝 補足</strong>: <code class="inline">gp3a</code> では、<code class="inline">gp3</code> のベースラインに含まれる 125 MB/s のスループットも別途課金されます。スループットの単価や、リージョンごとの単価は料金ページで確認してください。<code class="inline">io2a</code> の IOPS の単価は <code class="inline">io2</code> と同じ段階制 (料金ページの計算例では最初の 32,000 IOPS まで $0.065 / IOPS-month) です。この例では未使用領域が 320 GB あり、EBS の What's New のガイダンス (未使用領域が 250 GB を超える場合は <code class="inline">gp3a</code>) に該当します。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <div class="region-box">
+      <div class="region-icon">🗺️</div>
+      <div>
+        <div class="region-main">商用 AWS リージョンと AWS GovCloud (US) リージョン</div>
+        <div class="region-sub">What's New による。AWS Transform for migrations のターゲットリージョンには、アジアパシフィック (東京) とアジアパシフィック (大阪) が含まれています。</div>
+      </div>
+    </div>
+    <div class="region-chips">
+      <span class="region-chip ok-chip">✓ アジアパシフィック (東京)</span>
+      <span class="region-chip ok-chip">✓ アジアパシフィック (大阪)</span>
+    </div>
+    <h3>🚫 Adaptive Volumes 自体が利用できないリージョンとロケーション (EBS ドキュメント)</h3>
+    <div class="region-chips">
+      <span class="region-chip">中東 (UAE)</span>
+      <span class="region-chip">中東 (バーレーン)</span>
+      <span class="region-chip">AWS European Sovereign Cloud (ドイツ)</span>
+      <span class="region-chip">中国 (北京)</span>
+      <span class="region-chip">中国 (寧夏)</span>
+      <span class="region-chip">AWS Outposts</span>
+      <span class="region-chip">AWS Local Zones</span>
+      <span class="region-chip">AWS Wavelength</span>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="card">
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Amazon EBS Adaptive Volumes</strong>: 使用したストレージに対して課金される <code class="inline">gp3a</code> / <code class="inline">io2a</code> ボリューム。今回のアップデートの移行先となるボリュームタイプ</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>AWS Transform MGN</strong>: AWS Transform が内部でデータレプリケーションに使用するサービス。起動テンプレートで <code class="inline">gp3a</code> / <code class="inline">io2a</code> を選択でき、起動後に TRIM を自動実行する</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>AWS Transform のストレージ評価</strong>: ソースストレージの容量と性能を分析し、ストレージの推奨の基になるデータを提供する</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Amazon EBS の TRIM サポート</strong>: <code class="inline">TrimOnAttach</code> と <code class="inline">TrimState</code> でボリュームの TRIM を制御する。Adaptive Volumes ではデフォルトで有効</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Amazon CloudWatch</strong>: <code class="inline">VolumeConsumedBytes</code> メトリクスで、Adaptive Volumes の使用ストレージを監視できる</span></div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      AWS Transform が EBS Adaptive Volumes をサポートしたことで、オンプレミスのシンプロビジョニングされたディスクを、<span class="highlight">サイズを変えずに移行しながら、使用しているデータ量に対してのみストレージ料金を支払える</span>ようになりました。VMware などからの大規模な移行を計画している場合は、以下の流れで進めることを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>📊 削減見込みと推奨を確認</strong>
+        移行前に表示される削減見込みとボリュームごとの推奨を確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🔍 前提をあわせて確認</strong>
+        ブートボリュームの扱い、IOPS とスループットの値、ターゲットリージョンでの Adaptive Volumes の対応状況、ストレージクォータを確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>📈 移行後に削減効果を検証</strong>
+        <code class="inline">VolumeConsumedBytes</code> と MGN の TRIM ログで削減効果を検証する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/aws-transform-ebs-adaptive-volumes/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/ebs-adaptive-volumes/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): Amazon EBS Adaptive Volumes</a></li>
+      <li><a href="https://aws.amazon.com/transform/migrations/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Transform for migrations</a></li>
+      <li><a href="https://docs.aws.amazon.com/transform/latest/userguide/transform-vmware-migrate-servers.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AWS Transform - Migrate servers</a></li>
+      <li><a href="https://docs.aws.amazon.com/transform/latest/userguide/transform-vmware-ms-migration-defaults.html#transform-vmware-ms-storage-recommendations" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AWS Transform - Configure Migration Defaults (Storage recommendations)</a></li>
+      <li><a href="https://docs.aws.amazon.com/transform/latest/userguide/transform-vmware-ms-validate-inventory.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AWS Transform - Step 2: Validate and confirm inventory</a></li>
+      <li><a href="https://docs.aws.amazon.com/transform/latest/userguide/transform-vmware-connect-target-account.html#transform-vmware-cta-supported-regions" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AWS Transform - Supported target Regions</a></li>
+      <li><a href="https://docs.aws.amazon.com/mgn/latest/ug/ebs-storage.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AWS Transform MGN - Amazon EBS configuration</a></li>
+      <li><a href="https://docs.aws.amazon.com/mgn/latest/ug/launch-template.html#default-ec2-launch-template" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AWS Transform MGN - Launch template</a></li>
+      <li><a href="https://docs.aws.amazon.com/mgn/latest/ug/Storage-Related-FAQ.html#ebs-adaptive-trim" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AWS Transform MGN - How does MGN use TRIM with Amazon EBS Adaptive Volumes?</a></li>
+      <li><a href="https://docs.aws.amazon.com/mgn/latest/ug/mgn-release-notes.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AWS Transform MGN - Release notes</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html#ebs-adaptive-volumes" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon EBS volume types (Amazon EBS Adaptive Volumes)</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-trim.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon EBS volumes TRIM support</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-resource-quotas.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Quotas for Amazon EBS</a></li>
+      <li><a href="https://aws.amazon.com/ebs/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon EBS</a></li>
+    </ul>
+    <p>本インフォグラフィックは AWS News レポート (2026-11-30) を基に作成されました。</p>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: false,
+        theme: 'base',
+        fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+        themeVariables: {
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+    // Web フォントの読み込み完了後に描画し、ノード内の日本語テキストの幅を正しく計測する
+    const renderMermaid = () => mermaid.run({ querySelector: '.mermaid' });
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(renderMermaid, renderMermaid);
+    } else {
+        window.addEventListener('load', renderMermaid);
+    }
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

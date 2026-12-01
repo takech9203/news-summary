@@ -1,0 +1,1594 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon EBS - すべてのボリュームタイプで TRIM をサポートし、スナップショットのストレージコストを削減</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.small-text { font-size: 14px; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card p { margin: 6px 0; font-size: 14px; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); }
+
+.card .tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 1px 10px;
+  border-radius: 10px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.tag.ok-tag { background: rgba(76, 175, 80, 0.25); color: #8BE08F; border: 1px solid rgba(76, 175, 80, 0.6); }
+.tag.ng-tag { background: rgba(255, 107, 74, 0.2); color: #FF9A85; border: 1px solid rgba(255, 107, 74, 0.6); }
+.tag.info-tag { background: rgba(0, 161, 201, 0.2); color: #7FD6EE; border: 1px solid rgba(0, 161, 201, 0.6); }
+
+.feature-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 9px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* ブロックの図 */
+.block-figure {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 18px 20px;
+  margin: 18px 0;
+}
+
+.block-figure .fig-title {
+  color: var(--aws-white);
+  font-weight: 600;
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+
+.block-figure .fig-sub {
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+
+.block-row {
+  display: grid;
+  grid-template-columns: 190px 1fr 170px;
+  gap: 12px;
+  align-items: center;
+  margin: 12px 0;
+}
+
+.block-label {
+  font-size: 14px;
+  color: var(--aws-white);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.block-label small {
+  display: block;
+  color: var(--aws-light-gray);
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.blocks {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+}
+
+.blk {
+  height: 36px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+
+.blk.live { background: var(--aws-orange); }
+.blk.deleted { background: rgba(209, 50, 18, 0.55); border: 1px solid rgba(255, 107, 74, 0.8); }
+.blk.deleted-os { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.3); }
+.blk.trimmed { background: transparent; border: 1px dashed rgba(76, 175, 80, 0.8); color: #8BE08F; font-size: 12px; }
+
+.block-total {
+  font-size: 14px;
+  color: var(--aws-white);
+  font-weight: 600;
+  text-align: right;
+  line-height: 1.4;
+}
+
+.block-total.bad { color: #FF9A85; }
+.block-total.good { color: #4CAF50; }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  font-size: 13px;
+  margin-top: 10px;
+}
+
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.swatch.live { background: var(--aws-orange); }
+.swatch.deleted-os { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.4); }
+.swatch.deleted { background: rgba(209, 50, 18, 0.55); border: 1px solid rgba(255, 107, 74, 0.8); }
+.swatch.trimmed { background: transparent; border: 1px dashed rgba(76, 175, 80, 0.9); }
+
+/* ボリュームタイプのデフォルト */
+.vt-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.vt-chip {
+  border-radius: 8px;
+  padding: 10px 4px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.vt-chip .vt-name {
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 17px;
+  display: block;
+}
+
+.vt-chip.on {
+  background: rgba(29, 129, 2, 0.18);
+  border: 1px solid rgba(76, 175, 80, 0.7);
+  color: #8BE08F;
+}
+
+.vt-chip.on .vt-name { color: var(--aws-white); }
+
+.vt-chip.off {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-light-gray);
+}
+
+.vt-chip.off .vt-name { color: var(--aws-light-gray); }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 例示ボックス */
+.example-box {
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.example-box strong { color: var(--aws-white); }
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong { color: var(--aws-smile-orange); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  white-space: nowrap;
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+
+tr.new-row td { background: rgba(255, 153, 0, 0.06); }
+
+td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.center { text-align: center; }
+
+.ok { color: #4CAF50; font-weight: 600; }
+.ng { color: #FF6B4A; font-weight: 600; }
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 12px 14px;
+  text-align: center;
+  min-width: 110px;
+  font-size: 14px;
+  color: var(--aws-white);
+  line-height: 1.5;
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; }
+.flow-step.old { border-color: rgba(255, 255, 255, 0.4); }
+.flow-step.user { border-color: var(--aws-teal); }
+.flow-step.done { border-color: #4CAF50; }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 24px;
+  font-weight: bold;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-smile-orange); font-size: 16px; flex-shrink: 0; }
+.arrow-icon { color: var(--aws-orange); font-size: 16px; flex-shrink: 0; font-weight: 700; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+.diagram-note {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+}
+
+/* ステップ */
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 20px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 14px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 4px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* グリッド */
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.grid-2 > .card, .grid-3 > .card { margin: 0; }
+.span-all { grid-column: 1 / -1; }
+
+/* リージョン */
+.region-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 16px 20px;
+}
+
+.region-box .region-icon { font-size: 36px; }
+.region-box .region-main { color: var(--aws-white); font-weight: 600; font-size: 17px; }
+.region-box .region-sub { font-size: 14px; }
+
+.region-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.region-chip {
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(209, 50, 18, 0.14);
+  border: 1px solid rgba(255, 107, 74, 0.55);
+  color: var(--aws-white);
+}
+
+.region-chip.ok-chip {
+  background: rgba(29, 129, 2, 0.15);
+  border-color: rgba(76, 175, 80, 0.6);
+}
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer ul { margin: 8px 0; padding-left: 20px; }
+footer li { margin: 4px 0; }
+
+@media (max-width: 860px) {
+  .vt-grid { grid-template-columns: repeat(4, 1fr); }
+  .summary-actions { grid-template-columns: 1fr 1fr; }
+  .grid-3 { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .summary-actions { grid-template-columns: 1fr; }
+  .block-row { grid-template-columns: 1fr; gap: 6px; }
+  .block-total { text-align: left; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+  .flow-arrow { transform: rotate(90deg); }
+  .flow-diagram { flex-direction: column; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon EBS</span>
+      <span class="service-badge">Amazon EBS スナップショット</span>
+      <span class="service-badge outline">TRIM</span>
+      <span class="service-badge outline">すべてのボリュームタイプ</span>
+    </div>
+    <h1>🧹 Amazon EBS - すべてのボリュームタイプで TRIM をサポートし、スナップショットのストレージコストを削減</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 11 月 30 日</span> | Amazon Elastic Block Store (Amazon EBS) | Amazon EBS volumes TRIM support (すべてのボリュームタイプでの TRIM サポート)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon Elastic Block Store (Amazon EBS) は、<strong>すべてのボリュームタイプで TRIM をサポート</strong>しました。TRIM は、ファイルの削除後などに、どのブロックがデータを保持していないかを OS からストレージに伝える業界標準のコマンドです。ボリュームで TRIM を有効にし、OS が TRIM を発行すると、<span class="highlight">それ以降に作成するスナップショットから TRIM されたブロックが除外</span>されます。その結果、削除済みのデータが新しいスナップショットに含まれなくなり、スナップショットのストレージコストを削減できます。TRIM の追加料金はかかりません。
+    </p>
+    <p>
+      What's New によると、ページの圧縮 (コンパクション) を行うデータベースや一時テーブルを削除するデータベースなど、<strong>データの書き込みと削除を定期的に繰り返すアプリケーション</strong>で最も効果があります。既存のスナップショットは変更されず、削減効果はデータを削除する頻度とスナップショットを作成する頻度によって異なります。
+    </p>
+    <p>
+      同日に発表された Amazon EBS Adaptive Volumes (<code class="inline">gp3a</code> と <code class="inline">io2a</code>) は、データが使用しているストレージに対して課金されるため、TRIM によって<strong>ボリュームのコストも下がります</strong>。その他のボリュームタイプでは、TRIM によって下がるのはスナップショットのコストで、ボリュームの料金は引き続きプロビジョニングサイズに基づきます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">💾</div>
+        <div class="stat-value">全ボリューム<small>タイプ</small></div>
+        <div class="stat-label"><code class="inline">gp2</code>、<code class="inline">gp3</code>、<code class="inline">io1</code>、<code class="inline">io2</code>、<code class="inline">st1</code>、<code class="inline">sc1</code>、<code class="inline">gp3a</code>、<code class="inline">io2a</code> で TRIM をサポート</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🆓</div>
+        <div class="stat-value">$0</div>
+        <div class="stat-label">TRIM の追加料金</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧱</div>
+        <div class="stat-value">512 <small>KiB</small></div>
+        <div class="stat-label">TRIM とスナップショットのブロックの処理単位</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📸</div>
+        <div class="stat-value">$0.05 <small>/ GB-month</small></div>
+        <div class="stat-label">EBS スナップショット Standard の単価 (東京、大阪、バージニア北部)</div>
+      </div>
+    </div>
+
+    <div class="block-figure" role="img" aria-label="TRIM の有無によるスナップショットの違いのイメージ。TRIM なしでは削除済みのブロックもスナップショットに含まれ、TRIM 後は TRIM 済みブロックが除外される">
+      <div class="fig-title">💡 イメージ図: 削除済みのデータとスナップショットの関係</div>
+      <div class="fig-sub">OS 上でファイルを削除しても、TRIM を発行しない限りストレージ側は「どのブロックが空いたか」を知りません。TRIM を有効にすると、TRIM 済みブロックが以降のスナップショットから除外されます。</div>
+      <div class="block-row">
+        <div class="block-label">🖥️ OS から見た状態<small>ファイルを一部削除</small></div>
+        <div class="blocks">
+          <div class="blk live" title="データ">📄</div>
+          <div class="blk live" title="データ">📄</div>
+          <div class="blk deleted-os" title="削除済み">🗑️</div>
+          <div class="blk live" title="データ">📄</div>
+          <div class="blk deleted-os" title="削除済み">🗑️</div>
+          <div class="blk deleted-os" title="削除済み">🗑️</div>
+          <div class="blk live" title="データ">📄</div>
+          <div class="blk deleted-os" title="削除済み">🗑️</div>
+        </div>
+        <div class="block-total">削除済みのファイルあり</div>
+      </div>
+      <div class="block-row">
+        <div class="block-label">📸 TRIM なし<small>アップデート前と同じ状態</small></div>
+        <div class="blocks">
+          <div class="blk live" title="データ">📄</div>
+          <div class="blk live" title="データ">📄</div>
+          <div class="blk deleted" title="削除済みでもスナップショットに含まれる">🗑️</div>
+          <div class="blk live" title="データ">📄</div>
+          <div class="blk deleted" title="削除済みでもスナップショットに含まれる">🗑️</div>
+          <div class="blk deleted" title="削除済みでもスナップショットに含まれる">🗑️</div>
+          <div class="blk live" title="データ">📄</div>
+          <div class="blk deleted" title="削除済みでもスナップショットに含まれる">🗑️</div>
+        </div>
+        <div class="block-total bad">削除済みのデータも<br>スナップショットに保存</div>
+      </div>
+      <div class="block-row">
+        <div class="block-label">✨ TRIM 後のスナップショット<small>TrimOnAttach + OS の TRIM</small></div>
+        <div class="blocks">
+          <div class="blk live" title="データ">📄</div>
+          <div class="blk live" title="データ">📄</div>
+          <div class="blk trimmed" title="TRIM 済み: スナップショットから除外">除外</div>
+          <div class="blk live" title="データ">📄</div>
+          <div class="blk trimmed" title="TRIM 済み: スナップショットから除外">除外</div>
+          <div class="blk trimmed" title="TRIM 済み: スナップショットから除外">除外</div>
+          <div class="blk live" title="データ">📄</div>
+          <div class="blk trimmed" title="TRIM 済み: スナップショットから除外">除外</div>
+        </div>
+        <div class="block-total good">TRIM 済みブロックを除外<br>コストを削減</div>
+      </div>
+      <div class="legend">
+        <span><i class="swatch live"></i>データを保持するブロック</span>
+        <span><i class="swatch deleted-os"></i>OS 上で削除済み</span>
+        <span><i class="swatch deleted"></i>削除済みでもスナップショットに含まれる</span>
+        <span><i class="swatch trimmed"></i>TRIM 済み (スナップショットから除外)</span>
+      </div>
+    </div>
+
+    <h3>⚙️ ボリュームタイプごとの TRIM のデフォルト</h3>
+    <p class="small-text">TRIM は Adaptive Volumes ではデフォルトで有効、その他のボリュームタイプではデフォルトで無効です。Amazon EBS API でボリュームを作成または変更するときに、有効と無効を切り替えられます。</p>
+    <div class="vt-grid">
+      <div class="vt-chip on"><span class="vt-name">gp3a</span>✓ 有効</div>
+      <div class="vt-chip on"><span class="vt-name">io2a</span>✓ 有効</div>
+      <div class="vt-chip off"><span class="vt-name">gp2</span>無効</div>
+      <div class="vt-chip off"><span class="vt-name">gp3</span>無効</div>
+      <div class="vt-chip off"><span class="vt-name">io1</span>無効</div>
+      <div class="vt-chip off"><span class="vt-name">io2</span>無効</div>
+      <div class="vt-chip off"><span class="vt-name">st1</span>無効</div>
+      <div class="vt-chip off"><span class="vt-name">sc1</span>無効</div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>ボリューム上で削除したデータも、新しく作成するスナップショットに含まれていた (What's New では、今回のアップデートで削除済みデータが新しいスナップショットに「含まれなくなる」と説明されている)</li>
+          <li>データベースのページの圧縮や一時テーブルの削除など、書き込みと削除を繰り返すワークロードでは、削除済みのデータもスナップショットのストレージコストの対象になっていた</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>すべてのボリュームタイプで TRIM を有効にできるようになり、OS が TRIM を発行したブロックは以降のスナップショットから除外されるようになった</li>
+          <li><code class="inline">TrimOnAttach</code> プロパティで、ボリュームの作成時または変更時に TRIM の有効と無効を設定できるようになった</li>
+          <li><code class="inline">gp3a</code> と <code class="inline">io2a</code> では、TRIM によってボリュームのストレージコストも下がるようになった</li>
+          <li>詳細パフォーマンス統計の <code class="inline">trim_ops</code> と、Amazon CloudWatch の <code class="inline">VolumeConsumedBytes</code> メトリクスで、TRIM の発行状況と使用中のストレージを確認できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <h3>📐 TRIM によってスナップショットが小さくなる仕組み</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph EC2["🖥️ Nitro ベースの EC2 インスタンス"]
+        direction LR
+        App(["📝 アプリケーション<br/>データの書き込みと削除"])
+        OS["🐧 OS とファイルシステム<br/>fstrim.timer などで TRIM を発行"]
+        App ~~~ OS
+    end
+
+    Setting["⚙️ TrimOnAttach = enabled<br/>アタッチ時に TrimState へ反映"]
+
+    subgraph EBS["💾 EBS ボリューム 全ボリュームタイプ"]
+        direction LR
+        Blocks[("🗄️ 書き込み済みブロック<br/>512 KiB 単位で処理")]
+    end
+
+    subgraph Snap["📸 EBS スナップショット"]
+        direction LR
+        Old[("🕒 TRIM 前のスナップショット<br/>変更されない")]
+        New[("✨ TRIM 後のスナップショット<br/>TRIM 済みブロックを除外")]
+        Old ~~~ New
+    end
+
+    SnapCost["💰 スナップショットの<br/>ストレージコストを削減<br/>全ボリュームタイプ"]
+    VolCost["💰 ボリュームの<br/>ストレージコストを削減<br/>gp3a と io2a のみ"]
+
+    App -->|ファイルを削除| OS
+    Setting -.->|TRIM サポートを OS に通知| OS
+    OS -->|NVMe deallocate で TRIM| Blocks
+    Blocks -->|以降に作成するスナップショット| New
+    New --> SnapCost
+    Old -.->|保持期間に応じて置き換え| SnapCost
+    Blocks -.->|Adaptive Volumes の場合| VolCost
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class EC2,EBS,Snap cloud
+    class App user
+    class OS process
+    class Setting internal
+    class Blocks,Old,New storage
+    class SnapCost,VolCost input
+      </pre>
+    </div>
+    <p class="diagram-note">
+      ボリュームの <code class="inline">TrimOnAttach</code> が有効な場合、アタッチ時に TRIM のサポートが OS に通知されます。OS が削除済みのブロックに TRIM を発行すると、以降に作成するスナップショットからそのブロックが除外されます。既存のスナップショットは変更されないため、<strong>保持ポリシーによって古いスナップショットが置き換わるにつれて、スナップショット全体のストレージコストが下がります</strong>。
+    </p>
+
+    <h3>⏳ 削減効果が現れるまでの流れ</h3>
+    <div class="flow-diagram">
+      <div class="flow-step old">🕒 既存のスナップショット<small>イミュータブルで変更されない</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step user">⚙️ TRIM を有効化<small>TrimOnAttach と OS の設定</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">✨ 新しいスナップショット<small>TRIM 済みブロックを除外</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">♻️ 保持ポリシーで置き換え<small>TRIM 後のスナップショットが大半に</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step done">💰 全体のコストが低下<small>削除頻度と取得頻度に依存</small></div>
+    </div>
+
+    <h3>🔄 アタッチ済みの既存ボリュームで TRIM を有効にする流れ</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 管理者
+    participant API as 🔌 Amazon EC2 API
+    participant I as 🖥️ EC2 インスタンス
+    participant V as 💾 EBS ボリューム
+    participant S as 📸 スナップショット
+
+    U->>API: ModifyVolume で TrimOnAttach=enabled
+    API-->>U: TrimOnAttach を更新
+    Note over V: TrimState は現在の値のまま
+    U->>I: ボリュームをアンマウント
+    U->>API: DetachVolume
+    U->>API: AttachVolume
+    API->>V: アタッチ時に TrimOnAttach を適用
+    V-->>I: NVMe デバイスとして TRIM サポートを通知
+    U->>API: DescribeVolumes で TrimState を確認
+    API-->>U: TrimState=enabled
+    I->>V: OS が定期的に TRIM を発行
+    U->>API: CreateSnapshot
+    API->>S: TRIM 済みブロックを除外して作成
+      </pre>
+    </div>
+    <p class="diagram-note">
+      アタッチ済みのボリュームで <code class="inline">TrimOnAttach</code> を変更しても、新しい値は<strong>次のアタッチ時に適用</strong>されます。そのため、変更後にボリュームをデタッチして再アタッチし、<code class="inline">TrimState</code> が <code class="inline">enabled</code> になったことを確認します。
+    </p>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="feature-num">1</span>💾 すべてのボリュームタイプでの TRIM サポート</h4>
+        <ul>
+          <li>TRIM は、Nitro ベースのインスタンスにアタッチされたすべての EBS ボリュームタイプでサポートされる</li>
+          <li>Nitro ベースのインスタンスでは EBS ボリュームが NVMe ブロックデバイスとして認識され、OS は標準の NVMe コマンドセットに含まれる <strong>deallocate リクエスト</strong>として TRIM を送信する。そのため、EBS は一般的な NVMe SSD と同じインターフェイスで TRIM を受け付ける</li>
+          <li>TRIM の追加料金はかからない</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="feature-num">2</span>📸 スナップショットのストレージコストの削減</h4>
+        <ul>
+          <li>OS が未使用のブロックに TRIM を発行すると、それ以降に作成するスナップショットからそのブロックが除外され、スナップショットのサイズとストレージコストが下がる</li>
+          <li>既存のスナップショットはイミュータブル (不変) で、変更されない。TRIM 後に作成したスナップショットがスナップショット履歴の大半を占めるようになるにつれて、ストレージコストが下がる</li>
+          <li>削減効果は、データを削除する頻度とスナップショットを作成する頻度によって異なる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="feature-num">3</span>🎛️ ボリュームレベルの TRIM 制御</h4>
+        <ul>
+          <li><code class="inline">TrimOnAttach</code> は、ボリュームを EC2 インスタンスにアタッチしたときに、OS に TRIM のサポートを通知するかどうかを指定する設定可能なプロパティで、ボリュームの作成時または変更時に設定する</li>
+          <li><code class="inline">TrimState</code> は、アタッチメントごとの読み取り専用のプロパティで、アタッチした時点の <code class="inline">TrimOnAttach</code> の値を反映する</li>
+          <li>アタッチ済みのボリュームで <code class="inline">TrimOnAttach</code> を変更した場合、新しい値は次のアタッチ時に適用される</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="feature-num">4</span>✨ Adaptive Volumes ではデフォルトで有効</h4>
+        <ul>
+          <li>TRIM は <code class="inline">gp3a</code> と <code class="inline">io2a</code> ではデフォルトで有効、<code class="inline">gp2</code>、<code class="inline">gp3</code>、<code class="inline">io1</code>、<code class="inline">io2</code>、<code class="inline">st1</code>、<code class="inline">sc1</code> ではデフォルトで無効</li>
+          <li>ボリュームを <code class="inline">gp3a</code> または <code class="inline">io2a</code> に変更すると、変更元で無効だった場合でも <code class="inline">TrimOnAttach</code> が有効になる。無効のままにするには、変更リクエストで <code class="inline">TrimOnAttach</code> に <code class="inline">disabled</code> を指定する</li>
+          <li>その他のボリュームタイプに変更した場合は、既存の <code class="inline">TrimOnAttach</code> の設定が引き継がれる</li>
+        </ul>
+      </div>
+      <div class="card span-all">
+        <h4><span class="feature-num">5</span>📈 TRIM の効果の監視</h4>
+        <p>以下の 3 つの方法で監視できます。</p>
+        <div class="grid-3" style="margin-top: 8px;">
+          <div class="check-item"><span class="arrow-icon">→</span><span><strong>スナップショットのコストの推移</strong></span></div>
+          <div class="check-item"><span class="arrow-icon">→</span><span>ボリュームで使用中のストレージ (<code class="inline">VolumeConsumedBytes</code>)</span></div>
+          <div class="check-item"><span class="arrow-icon">→</span><span>OS が送信した TRIM の量 (<code class="inline">trim_ops</code>)</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3>📏 TRIM の対応範囲</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr class="new-row"><td>対応ボリュームタイプ</td><td><span class="ok">すべてのボリュームタイプ</span></td></tr>
+          <tr><td>対応インスタンス</td><td>Nitro ベースのインスタンスにアタッチされたボリュームのみ。<span class="ng">Xen ベースのインスタンスは非対応</span></td></tr>
+          <tr><td>非対応のインスタンスファミリー</td><td><code class="inline">trn2</code>、<code class="inline">trn2u</code>、<code class="inline">p6e-gb300</code></td></tr>
+          <tr><td>非対応の構成とロケーション</td><td>Multi-AZ ボリューム、Local Zones、AWS Wavelength、AWS Outposts</td></tr>
+          <tr><td>Multi-Attach</td><td>利用可能。TRIM コマンドには書き込みと同じ書き込み順序と I/O フェンシングの要件が適用され、アタッチメントごとに <code class="inline">TrimState</code> を持つ</td></tr>
+          <tr class="new-row"><td>処理単位</td><td>512 KiB ブロック。512 KiB の境界に揃っていない TRIM で一部だけ TRIM されたブロックは変更済みとして扱われ、次のスナップショットに含まれる</td></tr>
+          <tr><td>デフォルト</td><td><code class="inline">gp3a</code> / <code class="inline">io2a</code>: <span class="ok">有効</span>、<code class="inline">gp2</code> / <code class="inline">gp3</code> / <code class="inline">io1</code> / <code class="inline">io2</code> / <code class="inline">st1</code> / <code class="inline">sc1</code>: 無効</td></tr>
+          <tr><td>OS</td><td>Linux と Windows を含む最新の OS の多くからの TRIM をサポート</td></tr>
+          <tr class="new-row"><td>追加料金</td><td><span class="ok">なし</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🎛️ TRIM の制御プロパティ</h3>
+    <div class="grid-2">
+      <div class="card teal">
+        <h4>⚙️ <code class="inline">TrimOnAttach</code><span class="tag info-tag">ボリュームレベル、設定可能</span></h4>
+        <p>ボリュームを EC2 インスタンスにアタッチしたときに、OS に TRIM のサポートを通知するかを指定する (<code class="inline">enabled</code> / <code class="inline">disabled</code>)。作成時または変更時に設定し、<strong>アタッチ時にのみ適用</strong>される</p>
+      </div>
+      <div class="card purple">
+        <h4>🔒 <code class="inline">TrimState</code><span class="tag info-tag">アタッチメントごと、読み取り専用</span></h4>
+        <p>アタッチした時点の <code class="inline">TrimOnAttach</code> の値を反映し、そのアタッチメントの間は変わらない。未アタッチのボリュームには存在しない</p>
+      </div>
+    </div>
+    <div class="example-box">
+      <strong>📝 補足</strong>: EBS は、ボリュームのアタッチ時に NVMe デバイスの構成に TRIM のサポートを設定し、OS はデバイスの検出時にその値を読み取ります。この値はアタッチメントの間は固定され、その場で変更できません。また、<strong>スナップショットから作成したボリュームは、元のボリュームの <code class="inline">TrimOnAttach</code> の設定を引き継ぎません</strong>。
+    </div>
+
+    <h3>🔀 ボリュームを変更したときの TrimOnAttach</h3>
+    <p class="small-text">ドキュメントに掲載されている、アタッチ済みのボリュームを変更した場合の結果は以下のとおりです。いずれの場合も、<code class="inline">TrimState</code> はボリュームをデタッチして再アタッチするまで現在の値のままです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>変更元</th><th>変更元の TrimOnAttach</th><th>変更先</th><th>リクエストでの TrimOnAttach</th><th>変更後の TrimOnAttach</th></tr>
+        </thead>
+        <tbody>
+          <tr class="new-row"><td><code class="inline">gp3</code></td><td>disabled</td><td><code class="inline">gp3a</code></td><td>指定なし</td><td><span class="ok">enabled</span> (Adaptive Volumes のデフォルト)</td></tr>
+          <tr><td><code class="inline">gp3</code></td><td>disabled</td><td><code class="inline">gp3a</code></td><td>disabled</td><td>disabled</td></tr>
+          <tr><td><code class="inline">gp3</code></td><td>disabled</td><td><code class="inline">gp3</code></td><td>指定なし</td><td>disabled</td></tr>
+          <tr><td><code class="inline">gp3</code></td><td>disabled</td><td><code class="inline">gp3</code></td><td>enabled</td><td><span class="ok">enabled</span></td></tr>
+          <tr><td><code class="inline">gp3a</code></td><td>disabled</td><td><code class="inline">gp3a</code></td><td>指定なし</td><td>disabled (明示的な設定を引き継ぐ)</td></tr>
+          <tr><td><code class="inline">gp3a</code></td><td>enabled</td><td><code class="inline">gp3a</code></td><td>disabled</td><td>disabled</td></tr>
+          <tr><td><code class="inline">gp3a</code></td><td>enabled</td><td><code class="inline">gp3</code></td><td>指定なし</td><td><span class="ok">enabled</span> (引き継ぐ)</td></tr>
+          <tr><td><code class="inline">gp3a</code></td><td>disabled</td><td><code class="inline">gp3</code></td><td>指定なし</td><td>disabled (引き継ぐ)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🐧 OS での TRIM の発行方法</h3>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>🗓️ 定期的な TRIM<span class="tag ok-tag">多くのワークロードで推奨</span></h4>
+        <p>スケジュール (例: 週 1 回) で TRIM を送信する。Linux の <code class="inline">fstrim.timer</code> サービスや Windows の Optimize Drives のスケジュールが該当する</p>
+      </div>
+      <div class="card red">
+        <h4>🔁 継続的な TRIM<span class="tag ng-tag">一般的に非推奨</span></h4>
+        <p>ファイルが削除されるたびに TRIM を送信する。Linux の <code class="inline">discard</code> マウントオプションが該当する。多くのワークロードでは一般的に推奨されない</p>
+      </div>
+    </div>
+    <div class="example-box">
+      <strong>🐧 OS のデフォルト</strong>: Amazon Linux 2023 と Amazon Linux 2027 では <code class="inline">fstrim.timer</code> がデフォルトで有効で、Windows Server 2016 以降では TRIM がデフォルトで有効です。
+    </div>
+
+    <h3>📊 TRIM の監視方法</h3>
+    <div class="grid-3">
+      <div class="card">
+        <h4>💰 スナップショットのコストの推移</h4>
+        <p>TRIM 後に作成したスナップショットは TRIM 済みブロックを含まない。保持ポリシーで古いスナップショットが置き換わるにつれて、スナップショット全体のストレージコストが下がる可能性がある</p>
+      </div>
+      <div class="card teal">
+        <h4>📈 <code class="inline">VolumeConsumedBytes</code> (CloudWatch)</h4>
+        <p>1 時間あたりのボリュームに書き込まれた総バイト数のピーク値。すべてのボリュームタイプで利用でき、512 KiB ブロック単位で計測される。1 時間ごとに、アタッチの有無に関係なく送信される。TRIM の実行後に値が下がれば、TRIM されたブロックが使用中として扱われなくなったことを意味する</p>
+      </div>
+      <div class="card purple">
+        <h4>🔢 <code class="inline">trim_ops</code> (詳細パフォーマンス統計)</h4>
+        <p>ボリュームが受け取り、完了した TRIM 操作の総数。ボリュームのアタッチ時 (同じインスタンスへの再アタッチを含む) にリセットされる。OS やアプリケーションが TRIM を送信しているかの確認に使用する</p>
+      </div>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ メトリクスの注意点</strong>: CloudWatch のメトリクスのうち、アプリケーションの書き込み I/O を含むメトリクスには TRIM の I/O も含まれます。一方、詳細パフォーマンス統計の書き込み I/O の統計には TRIM 操作は含まれません。
+    </div>
+
+    <h3>📜 API 変更履歴</h3>
+    <div class="warn-box">
+      <strong>🔍 確認結果</strong>: 本レポートの作成時点で、awsapichanges.com の Amazon EC2 の変更履歴 (2026/10/14 から 2026/11/29 までの各エントリ) では、<code class="inline">TrimOnAttach</code> や <code class="inline">TrimState</code> に関する変更は確認できませんでした。一方、Amazon EC2 API リファレンスでは以下の内容が記載されています。
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>API / データ型</th><th>内容</th></tr>
+        </thead>
+        <tbody>
+          <tr class="new-row"><td><code class="inline">CreateVolume</code></td><td><code class="inline">TrimOnAttach</code> パラメーター (<code class="inline">enabled</code> / <code class="inline">disabled</code>) を指定できる。省略すると、<code class="inline">gp3a</code> と <code class="inline">io2a</code> では <code class="inline">enabled</code>、<code class="inline">gp2</code>、<code class="inline">gp3</code>、<code class="inline">io1</code>、<code class="inline">io2</code>、<code class="inline">sc1</code>、<code class="inline">st1</code> では <code class="inline">disabled</code> になる</td></tr>
+          <tr class="new-row"><td><code class="inline">ModifyVolume</code></td><td><code class="inline">TrimOnAttach</code> パラメーターを指定できる。変更を反映するには、ボリュームをデタッチして再アタッチする必要がある</td></tr>
+          <tr><td><code class="inline">Volume</code> (<code class="inline">DescribeVolumes</code> のレスポンス)</td><td>ボリュームの <code class="inline">trimOnAttach</code> が返される</td></tr>
+          <tr><td><code class="inline">VolumeAttachment</code></td><td>アタッチメントごとの読み取り専用の <code class="inline">trimState</code> が返される</td></tr>
+          <tr><td><code class="inline">EbsInstanceBlockDevice</code> (<code class="inline">DescribeInstances</code> のレスポンス)</td><td>インスタンスのブロックデバイスごとに <code class="inline">trimState</code> が返される</td></tr>
+          <tr><td><code class="inline">VolumeModification</code> (<code class="inline">DescribeVolumesModifications</code> のレスポンス)</td><td>変更前の <code class="inline">originalTrimOnAttach</code> と、変更後の <code class="inline">targetTrimOnAttach</code> が返される</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="example-box">
+      <strong>🔜 近日提供予定</strong>: What's New によると、インスタンスの起動とイメージの作成に使用する Amazon EC2 API での TRIM の設定は、近日中にサポートされる予定です。本レポートの作成時点で、API リファレンスの <code class="inline">EbsBlockDevice</code> (ブロックデバイスマッピング) に <code class="inline">TrimOnAttach</code> は記載されていません。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>✅ 前提条件</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span>TRIM がサポートされているリージョンを利用していること (東京リージョンと大阪リージョンを含む商用リージョンで利用可能。対象外のリージョンは「利用可能リージョン」を参照)</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>ボリュームを Nitro ベースの EC2 インスタンス (<code class="inline">trn2</code>、<code class="inline">trn2u</code>、<code class="inline">p6e-gb300</code> を除く) にアタッチしていること</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>ボリュームが Multi-AZ ボリュームではないこと</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><code class="inline">--trim-on-attach</code> オプションに対応したバージョンの AWS CLI を使用していること</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>ボリュームのプロビジョニングした IOPS とスループットに、TRIM の I/O を処理できる余裕があること</span></div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>🔍 現在の TRIM の設定を確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">ボリュームとインスタンスの TRIM の設定を確認</span></div>
+          <pre><code class="language-bash">aws ec2 describe-volumes \
+  --volume-ids vol-0123456789abcdef0 \
+  --query "Volumes[0].{VolumeType:VolumeType,TrimOnAttach:TrimOnAttach,TrimState:Attachments[0].TrimState}"
+
+aws ec2 describe-instances \
+  --instance-ids i-0123456789abcdef0 \
+  --query "Reservations[].Instances[].BlockDeviceMappings[].{Device:DeviceName,VolumeId:Ebs.VolumeId,TrimState:Ebs.TrimState}"</code></pre>
+        </div>
+        <p>1 つ目のコマンドは、ボリュームのボリュームタイプ、<code class="inline">TrimOnAttach</code>、アタッチメントの <code class="inline">TrimState</code> を表示します。2 つ目のコマンドは、インスタンスにアタッチされているボリュームごとの <code class="inline">TrimState</code> を一覧で表示します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2a</div>
+      <div class="step-body">
+        <h4>🆕 新しいボリュームを TRIM を有効にして作成</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">gp3 ボリュームを TRIM 有効で作成</span></div>
+          <pre><code class="language-bash">aws ec2 create-volume \
+  --volume-type gp3 \
+  --size 500 \
+  --availability-zone ap-northeast-1a \
+  --trim-on-attach enabled</code></pre>
+        </div>
+        <p><code class="inline">gp3</code> ボリュームを TRIM を有効にして作成するコマンドです。<code class="inline">gp3</code> などの Adaptive Volumes 以外のボリュームタイプではデフォルトで無効のため、<code class="inline">--trim-on-attach enabled</code> を指定します。</p>
+        <p>💡 ドキュメントによると、スナップショットを使用せずに作成したボリュームはアタッチ前に完全に TRIM されているため、フォーマット時の TRIM を省略して高速にフォーマットできます (XFS では <code class="inline">sudo mkfs -t xfs -K /dev/xvdf</code>、ext4 では <code class="inline">sudo mkfs -t ext4 -E nodiscard /dev/xvdf</code>)。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2b</div>
+      <div class="step-body">
+        <h4>🔧 既存のボリュームで TRIM を有効化</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">TrimOnAttach の変更と変更状態の確認</span></div>
+          <pre><code class="language-bash">aws ec2 modify-volume \
+  --volume-id vol-0123456789abcdef0 \
+  --trim-on-attach enabled
+
+aws ec2 describe-volumes-modifications \
+  --volume-ids vol-0123456789abcdef0 \
+  --query "VolumesModifications[0].{State:ModificationState,Original:OriginalTrimOnAttach,Target:TargetTrimOnAttach}"</code></pre>
+        </div>
+        <p>1 つ目のコマンドは既存のボリュームの <code class="inline">TrimOnAttach</code> を <code class="inline">enabled</code> に変更し、2 つ目のコマンドは変更の状態と、変更前後の <code class="inline">TrimOnAttach</code> を表示します。<strong>この時点では、ボリュームはまだ TRIM を受け付けません。</strong></p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>🔌 ボリュームをデタッチして再アタッチ</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">アンマウント、デタッチ、再アタッチ</span></div>
+          <pre><code class="language-bash"># インスタンス上でボリュームをアンマウント (Linux の例)
+sudo umount -d /dev/sdf
+
+# ボリュームをデタッチ
+aws ec2 detach-volume --volume-id vol-0123456789abcdef0
+
+# デタッチの完了を待機
+aws ec2 wait volume-available --volume-ids vol-0123456789abcdef0
+
+# ボリュームを再アタッチ
+aws ec2 attach-volume \
+  --volume-id vol-0123456789abcdef0 \
+  --instance-id i-0123456789abcdef0 \
+  --device /dev/sdf</code></pre>
+        </div>
+        <p>変更した <code class="inline">TrimOnAttach</code> を反映するために、ボリュームをアンマウントしてからデタッチし、再アタッチするコマンドです。<strong>ルートボリュームの場合は、デタッチする前にインスタンスを停止する必要があります。</strong>再アタッチ後に、インスタンス上でボリュームを再度マウントします。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>✅ TrimState を確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">アタッチメントの TrimState を表示</span></div>
+          <pre><code class="language-bash">aws ec2 describe-volumes \
+  --volume-ids vol-0123456789abcdef0 \
+  --query "Volumes[0].Attachments[].TrimState"</code></pre>
+        </div>
+        <p>アタッチメントの <code class="inline">TrimState</code> を表示するコマンドです。<code class="inline">enabled</code> であれば、ボリュームは OS からの TRIM を受け付けます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>🐧 OS で TRIM を発行するように設定</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">Linux: 定期的な TRIM を有効化</span></div>
+          <pre><code class="language-bash"># Linux: 定期的な TRIM を有効化
+sudo systemctl enable --now fstrim.timer
+
+# Linux: タイマーが有効か確認
+systemctl is-enabled fstrim.timer</code></pre>
+        </div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">PowerShell</span><span class="code-title">Windows: TRIM の確認と有効化</span></div>
+          <pre><code class="language-powershell"># Windows: TRIM が有効か確認 (0 であれば有効)
+fsutil behavior query DisableDeleteNotify
+
+# Windows: TRIM を有効化
+fsutil behavior set DisableDeleteNotify 0</code></pre>
+        </div>
+        <p>ボリューム側で TRIM を有効にするだけでは不十分で、<strong>OS が TRIM を発行する必要があります</strong>。Linux の <code class="inline">fstrim.timer</code> サービスは、マウントされたファイルシステムの領域を毎週解放します。ドキュメントでは、負荷の低い時間帯かつ定期的なスナップショットの前に TRIM を実行する、定期的な TRIM が推奨されています。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">6</div>
+      <div class="step-body">
+        <h4>📈 TRIM の発行状況と効果を確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">詳細パフォーマンス統計で trim_ops を確認</span></div>
+          <pre><code class="language-bash"># nvme-cli で詳細パフォーマンス統計を表示 (trim_ops を確認)
+nvme amzn stats /dev/nvme1n1
+
+# ebsnvme スクリプトを使用する場合
+wget https://raw.githubusercontent.com/amazonlinux/amazon-ec2-utils/refs/heads/main/ebsnvme
+sudo chmod +x ./ebsnvme
+sudo ./ebsnvme stats /dev/nvme1n1</code></pre>
+        </div>
+        <p>インスタンス上で詳細パフォーマンス統計を表示するコマンドです。<code class="inline">trim_ops</code> が増えていれば、OS がボリュームに TRIM を送信しています。ドキュメントによると、2024 年 11 月 12 日より後にリリースされた Amazon Linux AMI には最新の <code class="inline">nvme-cli</code> が含まれています。あわせて、CloudWatch の <code class="inline">VolumeConsumedBytes</code> メトリクスで TRIM 実行後の使用中ストレージの変化を確認し、スナップショットのコストの推移を監視します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>💼 ビジネス面</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>スナップショットのストレージコストの削減</strong>: 削除済みのデータが新しいスナップショットに含まれなくなるため、バックアップのストレージコストを抑えられる</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>追加料金なし</strong>: TRIM の利用に追加料金はかからない</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>段階的な導入</strong>: ボリュームごとに TRIM を有効にできるため、効果の大きいワークロードから順に導入できる</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>Adaptive Volumes との相乗効果</strong>: <code class="inline">gp3a</code> と <code class="inline">io2a</code> では、スナップショットに加えてボリュームのストレージコストも下がる</span></div>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>業界標準の仕組み</strong>: EBS は NVMe の標準の deallocate リクエストで TRIM を受け付けるため、Linux や Windows の既存の TRIM の仕組み (<code class="inline">fstrim.timer</code>、Optimize Drives など) をそのまま利用できる</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>すべてのボリュームタイプで同じ制御</strong>: <code class="inline">gp2</code>、<code class="inline">gp3</code>、<code class="inline">io1</code>、<code class="inline">io2</code>、<code class="inline">st1</code>、<code class="inline">sc1</code>、<code class="inline">gp3a</code>、<code class="inline">io2a</code> で、同じ <code class="inline">TrimOnAttach</code> プロパティを使用して TRIM を制御できる</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>可観測性</strong>: <code class="inline">trim_ops</code>、<code class="inline">VolumeConsumedBytes</code>、<code class="inline">TrimState</code> によって、OS が TRIM を発行しているか、ボリュームが TRIM を受け付けているか、効果が出ているかを確認できる</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>アプリケーションの変更が不要</strong>: TRIM は OS とファイルシステムが発行するため、アプリケーションのコードを変更する必要がない</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚫 制限事項</h3>
+    <div class="card red">
+      <div class="check-item"><span class="cross-icon">✗</span><span>TRIM は Nitro ベースのインスタンスにアタッチされたボリュームでのみサポートされる。Xen ベースのインスタンスと、<code class="inline">trn2</code>、<code class="inline">trn2u</code>、<code class="inline">p6e-gb300</code> のインスタンスファミリーではサポートされていない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Multi-AZ ボリューム、Local Zones、AWS Wavelength、AWS Outposts ではサポートされていない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>中東 (UAE)、中東 (バーレーン)、AWS European Sovereign Cloud (ドイツ)、中国 (北京) および中国 (寧夏) の各リージョンではサポートされていない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>既存のスナップショットは変更されない。効果が出るのは TRIM 後に作成したスナップショットから</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">gp3a</code> と <code class="inline">io2a</code> 以外のボリュームタイプでは、ボリュームの料金は引き続きプロビジョニングサイズに基づく</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">TrimOnAttach</code> の変更は、デタッチと再アタッチのあとにのみ反映される</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>本レポートの作成時点で、インスタンスの起動とイメージの作成に使用する EC2 API での TRIM の設定は近日提供予定となっている</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="grid-2">
+      <div class="card">
+        <h4>⚡ TRIM は通常の I/O として扱われる</h4>
+        <p>EBS は TRIM コマンドを書き込みと同様に扱うため、プロビジョニングした IOPS とスループットを消費する。アプリケーションの負荷のピーク時に TRIM が実行されると、アプリケーションの I/O と競合して性能に影響する可能性がある</p>
+      </div>
+      <div class="card">
+        <h4>📊 性能の余裕を確認</h4>
+        <p>ボリュームが日常的にプロビジョニングした IOPS やスループットの上限付近で稼働している場合、TRIM を有効にすると上限を超える可能性がある。有効にする前に現在の使用量を確認し、必要に応じて余裕を追加する</p>
+      </div>
+      <div class="card">
+        <h4>🧪 ワークロードで事前にテスト</h4>
+        <p>TRIM が生成する I/O の量は、OS、ファイルシステム、TRIM の実行頻度、削除するデータ量によって異なる。独自にブロック I/O を管理するアプリケーションやストレージレイヤーでは動作が異なる場合もあるため、すべてのボリュームで有効にする前に性能要件を満たすことを確認する</p>
+      </div>
+      <div class="card">
+        <h4>🗓️ 継続的な TRIM より定期的な TRIM</h4>
+        <p>継続的な TRIM (<code class="inline">discard</code> マウントオプション) は削除のたびにコマンドを送信するため、データベースのコンパクションやログのローテーションなどの大量削除時に I/O のバーストが発生する可能性がある</p>
+      </div>
+      <div class="card">
+        <h4>🛑 TRIM を停止する手順を事前に計画</h4>
+        <p><code class="inline">TrimOnAttach</code> の変更はデタッチと再アタッチまで反映されないため、TRIM をすぐに停止する必要がある場合は、まず OS 側で TRIM を無効にし、次のメンテナンスウィンドウで <code class="inline">TrimOnAttach</code> を変更する</p>
+      </div>
+      <div class="card">
+        <h4>🕒 デタッチと再アタッチのメンテナンスウィンドウ</h4>
+        <p>既存のボリュームで TRIM を有効にするには、アンマウント、デタッチ、再アタッチが必要になる。ルートボリュームの場合は、インスタンスの停止も必要になる</p>
+      </div>
+      <div class="card">
+        <h4>♻️ スナップショットからの復元時の設定</h4>
+        <p>スナップショットから作成したボリュームは元のボリュームの <code class="inline">TrimOnAttach</code> を引き継がないため、復元の手順や自動化で <code class="inline">--trim-on-attach</code> を明示的に指定する</p>
+      </div>
+      <div class="card">
+        <h4>🧱 512 KiB の境界</h4>
+        <p>512 KiB のブロック境界に揃っていない TRIM で一部だけ TRIM されたブロックは変更済みとして扱われ、次のスナップショットに含まれる</p>
+      </div>
+      <div class="card">
+        <h4>🔔 CloudWatch の書き込みメトリクスへの影響</h4>
+        <p>CloudWatch の書き込み I/O を含むメトリクスには TRIM の I/O も含まれるため、TRIM を有効にすると書き込み関連のメトリクスの値や、それに基づくアラームの判定が変わる可能性がある</p>
+      </div>
+      <div class="card">
+        <h4>🔗 Multi-Attach のボリューム</h4>
+        <p>TRIM コマンドには書き込みと同じ書き込み順序と I/O フェンシングの要件が適用され、<code class="inline">TrimState</code> はアタッチメントごとに管理される</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🗄️ ユースケース 1: 書き込みと削除を繰り返すデータベースのスナップショットコストの削減</h4>
+      <p><span class="label">シナリオ</span>: EC2 上のデータベースで、ページのコンパクションや一時テーブルの削除が頻繁に発生している。毎日のスナップショットで、削除済みのデータの分もスナップショットのストレージコストがかかっている。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-bash"># 1. データボリュームで TRIM を有効化
+aws ec2 modify-volume \
+  --volume-id vol-0123456789abcdef0 \
+  --trim-on-attach enabled
+
+# 2. メンテナンスウィンドウでアンマウント、デタッチ、再アタッチ
+sudo umount -d /dev/sdf
+aws ec2 detach-volume --volume-id vol-0123456789abcdef0
+aws ec2 wait volume-available --volume-ids vol-0123456789abcdef0
+aws ec2 attach-volume \
+  --volume-id vol-0123456789abcdef0 \
+  --instance-id i-0123456789abcdef0 \
+  --device /dev/sdf
+
+# 3. 再マウント後、OS で定期的な TRIM を有効化
+sudo systemctl enable --now fstrim.timer</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: What's New によると、この種のアプリケーションで最も効果が得られます。ドキュメントでは、負荷の低い時間帯かつ定期的なスナップショットの前に TRIM を実行することが推奨されています。TRIM のスケジュールをスナップショットの取得前に設定すると、削除済みのデータを新しいスナップショットから除外しつつ、アプリケーションの I/O への影響を抑えられます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>♻️ ユースケース 2: スナップショットからの復元時に TRIM を有効化</h4>
+      <p><span class="label">シナリオ</span>: 障害復旧やテスト環境の作成のために、定期的にスナップショットからボリュームを復元している。元のボリュームでは TRIM を有効にしているが、復元したボリュームでも同じ設定にしたい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-bash">aws ec2 create-volume \
+  --snapshot-id snap-0123456789abcdef0 \
+  --volume-type gp3 \
+  --availability-zone ap-northeast-1a \
+  --trim-on-attach enabled</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: スナップショットから作成したボリュームは元のボリュームの <code class="inline">TrimOnAttach</code> を引き継がないため、復元時に <code class="inline">--trim-on-attach enabled</code> を指定しておくと、アタッチ直後から TRIM が有効になります。復元後のデタッチと再アタッチが不要になり、復元したボリュームから作成するスナップショットでも削除済みのデータを除外できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>📈 ユースケース 3: TRIM の発行状況と効果の監視</h4>
+      <p><span class="label">シナリオ</span>: 複数のボリュームで TRIM を有効にしたが、OS が実際に TRIM を発行しているか、使用中のストレージが減っているかを確認したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-bash"># 1. インスタンス上で TRIM 操作の回数を確認
+nvme amzn stats /dev/nvme1n1
+
+# 2. 使用中のストレージの推移を確認
+aws cloudwatch get-metric-statistics \
+  --namespace AWS/EBS \
+  --metric-name VolumeConsumedBytes \
+  --dimensions Name=VolumeId,Value=vol-0123456789abcdef0 \
+  --start-time 2026-11-30T00:00:00Z \
+  --end-time 2026-12-01T00:00:00Z \
+  --period 3600 \
+  --statistics Maximum</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: <code class="inline">trim_ops</code> で OS が TRIM を送信していることを確認し、<code class="inline">VolumeConsumedBytes</code> で TRIM の実行後に使用中のストレージが下がっていることを確認できます。詳細パフォーマンス統計は、CloudWatch エージェントでカスタムメトリクスとして収集することも、Amazon EBS CSI ドライバー経由で Prometheus に取り込むこともできます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>
+      <span class="highlight">TRIM の利用に追加料金はかかりません。</span>TRIM によって、スナップショットに保存されるデータ量が減ると、スナップショットのストレージ料金が下がります。Standard 階層の EBS スナップショットは増分で保存され、変更されたブロックに対してのみ課金されます。<code class="inline">gp3a</code> と <code class="inline">io2a</code> では、TRIM によってボリュームのストレージ料金も下がります (料金の詳細は Adaptive Volumes の料金を参照)。
+    </p>
+
+    <h3>📸 スナップショットのストレージ単価</h3>
+    <p class="small-text">料金ページの価格データから取得した単価です (2026 年 12 月 1 日時点)。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>米国東部 (バージニア北部)</th><th>アジアパシフィック (東京)</th><th>アジアパシフィック (大阪)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>EBS スナップショット Standard</td><td class="num">$0.05 / GB-month</td><td class="num">$0.05 / GB-month</td><td class="num">$0.05 / GB-month</td></tr>
+          <tr><td>EBS スナップショット Archive</td><td class="num">$0.0125 / GB-month</td><td class="num">$0.0125 / GB-month</td><td class="num">$0.0125 / GB-month</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ 性能の料金</strong>: TRIM コマンドはプロビジョニングした IOPS とスループットを消費します。TRIM のために性能の余裕を追加でプロビジョニングする場合は、その分の料金が発生します。
+    </div>
+
+    <h3>🧮 料金例</h3>
+    <p class="small-text">Standard 階層のスナップショットに保存されるデータ量が TRIM によって減った場合の、月額の削減額の概算です (単価 $0.05 / GB-month で計算)。</p>
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">📉</div>
+        <div class="stat-value">$5.00 <small>/ 月</small></div>
+        <div class="stat-label">スナップショットのデータ量を 100 GB 削減</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📉</div>
+        <div class="stat-value">$50.00 <small>/ 月</small></div>
+        <div class="stat-label">スナップショットのデータ量を 1,000 GB 削減</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📉</div>
+        <div class="stat-value">$500.00 <small>/ 月</small></div>
+        <div class="stat-label">スナップショットのデータ量を 10,000 GB 削減</div>
+      </div>
+    </div>
+    <div class="example-box">
+      <strong>📝 補足</strong>: 実際の削減量は、データを削除する頻度、スナップショットを作成する頻度、保持ポリシーによって異なります。既存のスナップショットは変更されないため、TRIM 後に作成したスナップショットが古いスナップショットに置き換わるにつれて削減効果が大きくなります。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <div class="region-box">
+      <div class="region-icon">🗺️</div>
+      <div>
+        <div class="region-main">すべての商用 AWS リージョンと AWS GovCloud (US) リージョン (一部を除く)</div>
+        <div class="region-sub">What's New では「大半の AWS リージョン」で利用可能と発表されています。ドキュメントによると、以下のリージョンとロケーションは対象外です。</div>
+      </div>
+    </div>
+    <div class="region-chips">
+      <span class="region-chip ok-chip">✓ アジアパシフィック (東京)</span>
+      <span class="region-chip ok-chip">✓ アジアパシフィック (大阪)</span>
+    </div>
+    <h3>🚫 サポートされていないリージョンとロケーション</h3>
+    <div class="region-chips">
+      <span class="region-chip">中東 (UAE)</span>
+      <span class="region-chip">中東 (バーレーン)</span>
+      <span class="region-chip">AWS European Sovereign Cloud (ドイツ)</span>
+      <span class="region-chip">中国 (北京) - Sinnet が運営</span>
+      <span class="region-chip">中国 (寧夏) - NWCD が運営</span>
+      <span class="region-chip">Local Zones</span>
+      <span class="region-chip">AWS Wavelength</span>
+      <span class="region-chip">AWS Outposts</span>
+    </div>
+    <p class="small-text">東京リージョンと大阪リージョンは対象外のリージョンに含まれていません。最新の対応リージョンは、Builder Center の <a href="https://builder.aws.com/build/capabilities" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Capabilities</a> ツールまたはユーザーガイドで確認できます。</p>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="card">
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Amazon EBS スナップショット</strong>: TRIM 後に作成したスナップショットでは TRIM 済みブロックが除外され、スナップショットのサイズとストレージコストが下がる</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Amazon EBS Adaptive Volumes (<code class="inline">gp3a</code> / <code class="inline">io2a</code>)</strong>: TRIM がデフォルトで有効で、TRIM によってボリュームのストレージコストも下がる</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Amazon EBS 詳細パフォーマンス統計</strong>: <code class="inline">trim_ops</code> 統計で、ボリュームが受け取った TRIM コマンドの数を確認できる</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Amazon CloudWatch</strong>: <code class="inline">VolumeConsumedBytes</code> メトリクスで、すべてのボリュームタイプの使用中のストレージを監視できる。書き込み I/O を含むメトリクスには TRIM の I/O も含まれる</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Amazon EBS Elastic Volumes</strong>: <code class="inline">ModifyVolume</code> で <code class="inline">TrimOnAttach</code> を変更できる。ボリュームタイプの変更によって <code class="inline">TrimOnAttach</code> が変わる場合がある</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Amazon EBS Multi-Attach</strong>: TRIM を利用でき、アタッチメントごとに <code class="inline">TrimState</code> を持つ。TRIM には書き込みと同じ I/O フェンシングの要件が適用される</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>AWS Backup</strong>: 料金ページによると、AWS Backup で管理する EBS スナップショットのストレージは EBS スナップショットと同じ料金で課金される。AWS Backup 経由で作成したスナップショットでの TRIM の効果は、ドキュメントで明示されていないため確認が必要</span></div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Amazon EBS のすべてのボリュームタイプで TRIM がサポートされ、<span class="highlight">追加料金なしで、削除済みのデータを新しいスナップショットから除外</span>できるようになりました。データの書き込みと削除を頻繁に繰り返すデータベースなどのボリュームから、プロビジョニングした性能の余裕を確認したうえで TRIM の有効化を検討することを推奨します。導入時には、以下をあわせて計画してください。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>⚙️ TrimOnAttach を設定</strong>
+        ボリュームの作成時または変更時に <code class="inline">TrimOnAttach</code> を <code class="inline">enabled</code> にする
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🔌 デタッチと再アタッチ</strong>
+        既存のボリュームは再アタッチで設定を反映し、<code class="inline">TrimState</code> を確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🐧 OS で定期的な TRIM</strong>
+        <code class="inline">fstrim.timer</code> や Optimize Drives で、負荷の低い時間帯かつスナップショットの前に実行する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 4</span>
+        <strong>📈 効果を確認</strong>
+        <code class="inline">trim_ops</code> と <code class="inline">VolumeConsumedBytes</code>、スナップショットのコストの推移で効果を確認する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/ebs-trim-command-all-volume-types/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/ebs-adaptive-volumes/" target="_blank" rel="noopener noreferrer" class="aws-link">関連発表: Amazon EBS Adaptive Volumes (What's New)</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-trim.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon EBS volumes TRIM support</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/how_snapshots_work.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: How Amazon EBS snapshots work (TRIM and snapshot size)</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon EBS volume types</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/using_cloudwatch_ebs.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon CloudWatch metrics for Amazon EBS</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/nvme-detailed-performance-stats.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon EBS detailed performance statistics</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-modify-volume.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Modify an Amazon EBS volume using Elastic Volumes operations</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-detaching-volume.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Detach an Amazon EBS volume from an Amazon EC2 instance</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volumes-multi.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Attach an EBS volume to multiple EC2 instances using Multi-Attach</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_CreateVolume.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: CreateVolume</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_ModifyVolume.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: ModifyVolume</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VolumeAttachment.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: VolumeAttachment</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_EbsInstanceBlockDevice.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: EbsInstanceBlockDevice</a></li>
+      <li><a href="https://docs.aws.amazon.com/cli/latest/reference/ec2/create-volume.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS CLI リファレンス: create-volume</a></li>
+      <li><a href="https://docs.aws.amazon.com/cli/latest/reference/ec2/modify-volume.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS CLI リファレンス: modify-volume</a></li>
+      <li><a href="https://builder.aws.com/build/capabilities" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Capabilities (Builder Center)</a></li>
+      <li><a href="https://aws.amazon.com/ebs/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon EBS</a></li>
+    </ul>
+    <p>本インフォグラフィックは AWS News レポート (2026-11-30) を基に作成されました。</p>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: false,
+        theme: 'base',
+        fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+        themeVariables: {
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+    // Web フォントの読み込み完了後に描画し、ノード内の日本語テキストの幅を正しく計測する
+    const renderMermaid = () => mermaid.run({ querySelector: '.mermaid' });
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(renderMermaid, renderMermaid);
+    } else {
+        window.addEventListener('load', renderMermaid);
+    }
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/languages/powershell.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

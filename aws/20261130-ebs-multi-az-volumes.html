@@ -1,0 +1,1807 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon EBS - マルチ AZ ボリュームをサポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 26px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+/* グリッド */
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* 構成比較 */
+.compare-arch {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 16px;
+  margin: 20px 0;
+}
+
+.arch-panel {
+  border-radius: 8px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.arch-panel.before { background: rgba(209, 50, 18, 0.08); border: 1px dashed rgba(255, 107, 74, 0.6); }
+.arch-panel.after { background: rgba(29, 129, 2, 0.1); border: 1px dashed rgba(76, 175, 80, 0.7); }
+
+.arch-title { font-weight: 700; font-size: 15px; }
+.arch-panel.before .arch-title { color: #FF6B4A; }
+.arch-panel.after .arch-title { color: #4CAF50; }
+
+.az-pair {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 8px;
+  align-items: center;
+}
+
+.az-box {
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  text-align: center;
+}
+
+.az-name { font-size: 13px; color: var(--aws-white); font-weight: 600; margin-bottom: 8px; }
+
+.vol {
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 13px;
+  color: var(--aws-white);
+  background: rgba(0, 161, 201, 0.18);
+  border: 1px solid rgba(0, 161, 201, 0.6);
+}
+
+.vol small { color: var(--aws-light-gray); font-size: 12px; }
+.vol.active { background: rgba(255, 153, 0, 0.18); border-color: var(--aws-orange); }
+.vol.standby { background: rgba(255, 255, 255, 0.05); border: 1px dashed rgba(255, 255, 255, 0.5); }
+
+.sync-arrow {
+  text-align: center;
+  color: var(--aws-orange);
+  font-weight: 700;
+  font-size: 22px;
+  line-height: 1.1;
+}
+
+.sync-arrow small { display: block; font-size: 11px; color: var(--aws-smile-orange); font-weight: 600; }
+
+.arch-caption { font-size: 13px; }
+
+/* 対象ワークロード */
+.target-box {
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.45);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 16px 0;
+  font-size: 14px;
+}
+
+.target-box strong { color: var(--aws-white); }
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.ng { border-color: rgba(255, 107, 74, 0.6); color: #FFB3A3; background: rgba(209, 50, 18, 0.1); }
+
+.state-chip {
+  display: inline-block;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  margin: 2px 2px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: var(--aws-white);
+  white-space: nowrap;
+}
+
+.state-chip.good { border-color: #4CAF50; color: #7CD67F; }
+.state-chip.mid { border-color: var(--aws-smile-orange); color: var(--aws-smile-orange); }
+.state-chip.bad { border-color: #FF6B4A; color: #FF8F75; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 例示ボックス */
+.example-box {
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.example-box strong { color: var(--aws-white); }
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+
+.ok { color: #4CAF50; font-weight: 600; }
+.ng { color: #FF6B4A; font-weight: 600; }
+.must { color: var(--aws-smile-orange); font-weight: 600; }
+
+/* 耐久性メーター */
+.nines-panel {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+}
+
+.nines-group { margin: 6px 0 14px 0; }
+.nines-group:last-of-type { margin-bottom: 4px; }
+
+.nines-group-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-bottom: 6px;
+}
+
+.nines-row {
+  display: grid;
+  grid-template-columns: 130px 1fr 190px;
+  gap: 12px;
+  align-items: center;
+  margin: 6px 0;
+  font-size: 13px;
+}
+
+.nines-label { color: var(--aws-light-gray); }
+.nines-label.multi { color: var(--aws-smile-orange); font-weight: 600; }
+
+.nines-dots { display: flex; gap: 5px; flex-wrap: wrap; }
+
+.dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+}
+
+.dot.on { background: var(--aws-teal); border-color: var(--aws-teal); }
+.dot.half { background: linear-gradient(90deg, var(--aws-teal) 50%, transparent 50%); border-color: var(--aws-teal); }
+.dot.on.multi { background: var(--aws-orange); border-color: var(--aws-orange); }
+
+.nines-value {
+  font-family: 'Courier New', monospace;
+  color: var(--aws-white);
+  font-weight: 700;
+  text-align: right;
+}
+
+.nines-value small { font-family: 'Noto Sans JP', sans-serif; font-weight: 500; color: var(--aws-light-gray); }
+
+.nines-legend { font-size: 12px; margin-top: 8px; }
+
+/* レイテンシーバー */
+.latency-panel {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 14px 0;
+}
+
+.latency-title { font-size: 14px; font-weight: 700; color: var(--aws-white); margin-bottom: 10px; }
+
+.latency-bar {
+  display: flex;
+  min-height: 46px;
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 13px;
+}
+
+.lat-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-weight: 600;
+  color: var(--aws-squid-ink);
+  padding: 4px 8px;
+  line-height: 1.3;
+}
+
+.lat-single { background: var(--aws-teal); width: 55.6%; }
+.lat-rtt { background: var(--aws-orange); width: 44.4%; }
+
+.latency-total {
+  margin-top: 10px;
+  font-size: 14px;
+  text-align: right;
+}
+
+.latency-total strong { color: var(--aws-white); font-size: 18px; }
+
+.formula-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: rgba(0, 161, 201, 0.1);
+  border: 1px dashed rgba(0, 161, 201, 0.6);
+  border-radius: 8px;
+  padding: 14px;
+  margin: 14px 0;
+  font-size: 14px;
+  text-align: center;
+}
+
+.formula-term {
+  background: var(--aws-dark-squid);
+  border: 1px solid rgba(0, 161, 201, 0.7);
+  border-radius: 6px;
+  padding: 6px 12px;
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.formula-op { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+.formula-note { width: 100%; font-size: 13px; margin-top: 4px; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-smile-orange); font-size: 16px; flex-shrink: 0; }
+.arrow-icon { color: var(--aws-orange); font-size: 16px; flex-shrink: 0; font-weight: 700; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 96px;
+}
+
+.step-chip.opt { border-style: dashed; border-color: var(--aws-teal); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 20px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-num.opt { background: var(--aws-teal); }
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+.optional-tag {
+  font-size: 12px;
+  color: var(--aws-teal);
+  border: 1px solid var(--aws-teal);
+  border-radius: 10px;
+  padding: 1px 8px;
+  margin-left: 6px;
+  font-weight: 500;
+}
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 考慮点 */
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; }
+
+.mini-table { font-size: 13px; margin-top: 8px; }
+.mini-table td, .mini-table th { padding: 6px 10px; }
+
+/* 料金 */
+.price-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.price-card {
+  background: rgba(29, 129, 2, 0.08);
+  border: 1px solid rgba(76, 175, 80, 0.45);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.price-card h4 { margin: 0 0 6px 0; color: #7CD67F; font-size: 15px; }
+.price-card p { margin: 4px 0; }
+
+.price-amount { color: var(--aws-white); font-weight: 700; font-size: 17px; white-space: nowrap; }
+
+/* リージョン */
+.region-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 16px 20px;
+}
+
+.region-box .region-icon { font-size: 36px; }
+.region-box .region-main { color: var(--aws-white); font-weight: 600; font-size: 17px; }
+.region-box .region-sub { font-size: 14px; }
+
+.region-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.region-list {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.region-list h4 { margin: 0 0 8px 0; font-size: 15px; }
+.region-list ul { margin: 0; padding-left: 20px; }
+.region-list li { margin: 4px 0; }
+.region-list.yes { background: rgba(29, 129, 2, 0.12); border: 1px dashed rgba(76, 175, 80, 0.7); }
+.region-list.yes h4 { color: #4CAF50; }
+.region-list.no { background: rgba(209, 50, 18, 0.1); border: 1px dashed rgba(255, 107, 74, 0.6); }
+.region-list.no h4 { color: #FF6B4A; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer ul { margin: 8px 0; padding-left: 20px; }
+footer li { margin: 4px 0; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .region-grid, .compare-arch, .consider-grid, .price-grid { grid-template-columns: 1fr; }
+  .nines-row { grid-template-columns: 1fr; gap: 4px; }
+  .nines-value { text-align: left; }
+  .az-pair { grid-template-columns: 1fr; }
+  .sync-arrow { transform: rotate(90deg); }
+  .sync-arrow small { transform: rotate(-90deg); }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon EBS</span>
+      <span class="service-badge">Amazon EC2</span>
+      <span class="service-badge outline">Multi-AZ</span>
+      <span class="service-badge outline">gp3 / io2</span>
+      <span class="service-badge outline">RPO ゼロ</span>
+    </div>
+    <h1>💾 Amazon EBS - マルチ AZ ボリュームをサポート</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 11 月 30 日</span> | Amazon EBS multi-Availability Zone volumes (マルチ AZ ボリューム)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon Elastic Block Store (Amazon EBS) は、リージョン内の耐障害性を高める<span class="highlight">マルチアベイラビリティーゾーン (マルチ AZ) ボリューム</span>のサポートを発表しました。これまで EBS はデータを単一のアベイラビリティーゾーン (AZ) 内でレプリケートしていましたが、マルチ AZ ボリュームではデータが <strong>2 つの独立した AZ に同期的に書き込まれ</strong>、可用性と耐久性が向上します。対象のボリュームタイプは汎用 SSD (gp3) とプロビジョンド IOPS SSD (io2) です。
+    </p>
+    <p>
+      マルチ AZ ボリュームは、アクティブ AZ のアクティブレプリカとスタンバイ AZ のスタンバイレプリカで構成されます。EBS は、両方のレプリカに書き込みを保存してからアプリケーションに書き込み完了を応答するため、目標復旧時点 (RPO: Recovery Point Objective) は<span class="highlight">ゼロ</span>になります。フェイルオーバーは <code class="inline">FailoverVolumes</code> API の 1 回の呼び出しで開始でき、ストレージのフェイルオーバーは 99% のケースで 10 秒未満に完了するよう設計されています。耐久性は io2 が 99.99999999% (10 ナイン)、gp3 が 99.9999% (6 ナイン) です。
+    </p>
+    <p>
+      レプリケーションは EBS のストレージレイヤーで実行されるため、オペレーティングシステムやアプリケーションに依存しません。また、スタンバイ AZ にインスタンスを用意する必要がないため、インフラストラクチャとライセンスのコストを抑えられます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🎯</div>
+        <div class="stat-value">RPO ゼロ</div>
+        <div class="stat-label">両方のレプリカに保存してから書き込み完了を応答</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">10 <small>秒未満</small></div>
+        <div class="stat-label">99% のケースでのストレージのフェイルオーバー (設計値)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🛡️</div>
+        <div class="stat-value">10 <small>ナイン</small></div>
+        <div class="stat-label">io2 マルチ AZ の耐久性 99.99999999%</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🛡️</div>
+        <div class="stat-value">6 <small>ナイン</small></div>
+        <div class="stat-label">gp3 マルチ AZ の耐久性 99.9999%</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔘</div>
+        <div class="stat-value">API 1 <small>回</small></div>
+        <div class="stat-label"><code class="inline">FailoverVolumes</code> でスタンバイ AZ に切り替え</div>
+      </div>
+    </div>
+
+    <h3>🔍 構成の違い</h3>
+    <div class="compare-arch">
+      <div class="arch-panel before">
+        <div class="arch-title">❌ シングル AZ ボリューム (従来)</div>
+        <div class="az-box">
+          <div class="az-name">🏢 AZ A</div>
+          <div class="vol">💾 ボリューム<br/><small>AZ 内の複数コンポーネントにのみレプリケート</small></div>
+        </div>
+        <div class="arch-caption">AZ レベルの障害への備え: スナップショットを作成し、別の AZ で復元</div>
+      </div>
+      <div class="arch-panel after">
+        <div class="arch-title">✅ マルチ AZ ボリューム (新機能)</div>
+        <div class="az-pair">
+          <div class="az-box">
+            <div class="az-name">🏢 アクティブ AZ</div>
+            <div class="vol active">💾 アクティブレプリカ<br/><small>読み取りと書き込みを処理</small></div>
+          </div>
+          <div class="sync-arrow">⟶<small>同期<br/>レプリケーション</small></div>
+          <div class="az-box">
+            <div class="az-name">🏢 スタンバイ AZ</div>
+            <div class="vol standby">💾 スタンバイレプリカ<br/><small>フェイルオーバーまで I/O 不可</small></div>
+          </div>
+        </div>
+        <div class="arch-caption">単一のボリューム ID | RPO ゼロ | API 1 回でフェイルオーバー | スタンバイ AZ のインスタンスは不要</div>
+      </div>
+    </div>
+
+    <div class="target-box">
+      <strong>🎯 主な対象ワークロード (製品ページより)</strong>: コミット済みの書き込みを失えないビジネスクリティカルなステートフルアプリケーションや、オンプレミスで SAN ベースの同期レプリケーションを利用しているワークロード
+      <div class="chip-row">
+        <span class="chip">💳 決済処理</span>
+        <span class="chip">🏦 勘定系システム</span>
+        <span class="chip">📈 トレーディングプラットフォーム</span>
+        <span class="chip">🚑 緊急サービス</span>
+        <span class="chip">🗄️ SAN 同期レプリケーションからの移行</span>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>EBS ボリュームのデータは単一 AZ 内の複数コンポーネントにのみレプリケートされており、AZ レベルの障害に備えるにはスナップショットを作成して別の AZ で復元する必要があった</li>
+          <li>スナップショットによる AZ レベルの保護では、RPO はスナップショットの取得頻度 (最短で数分) に依存し、復旧時間もスナップショットからのボリューム復元に左右された</li>
+          <li>AZ 間でデータを同期させるには、ユーザーが独自の AZ 間レプリケーションを構築・運用する必要があった</li>
+          <li>シングル AZ ボリュームの耐久性は gp3 で 99.8% から 99.9%、io2 で 99.999% にとどまっていた</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>gp3 と io2 のボリュームを 2 つの AZ 間で同期レプリケートでき、RPO ゼロ (コミット済みの書き込みを失わない) を実現できるようになった</li>
+          <li><code class="inline">FailoverVolumes</code> API の 1 回の呼び出しでスタンバイ AZ にフェイルオーバーでき、ストレージのフェイルオーバーは 99% のケースで 10 秒未満に完了するよう設計されている</li>
+          <li>耐久性が io2 で 99.99999999%、gp3 で 99.9999% に向上した</li>
+          <li>単一のボリューム ID と既存の EBS API でマルチ AZ ボリュームを管理でき、スタンバイ AZ のインスタンスも不要になった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <div class="diagram-caption">☁️ マルチ AZ ボリュームの構成とフェイルオーバー</div>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Ops(["👤 運用者 / 自動化"])
+    API["⚙️ Amazon EBS<br/>FailoverVolumes API"]
+    EB["📣 Amazon EventBridge<br/>EBS Failover Notification"]
+
+    subgraph Region["☁️ AWS リージョン"]
+        direction LR
+        subgraph AZA["🏢 アクティブ AZ"]
+            EC2A["🖥️ EC2 インスタンス<br/>アプリケーション実行中"]
+            Active[("💾 アクティブレプリカ<br/>読み取りと書き込みを処理")]
+            EC2A -->|読み取り / 書き込み| Active
+        end
+        subgraph AZB["🏢 スタンバイ AZ"]
+            EC2B["🖥️ スタンバイインスタンス<br/>事前アタッチは任意"]
+            Standby[("💾 スタンバイレプリカ<br/>フェイルオーバーまで I/O 不可")]
+            EC2B -.->|フェイルオーバー後に I/O| Standby
+        end
+        Active -->|同期レプリケーション<br/>EBS ストレージレイヤー| Standby
+    end
+
+    Ops -->|フェイルオーバーを開始| API
+    API -.->|スタンバイを昇格し AZ を入れ替え| Standby
+    API -.->|完了または停滞を通知| EB
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class Region cloud
+    class AZA,AZB layer
+    class EC2A,EC2B compute
+    class Active,Standby database
+    class Ops user
+    class API internal
+    class EB warning
+      </pre>
+    </div>
+    <div class="diagram-note">
+      アクティブ AZ のインスタンスはアクティブレプリカに対して読み書きを行い、EBS はストレージレイヤーで書き込みをスタンバイレプリカへ同期的にレプリケートします。<code class="inline">FailoverVolumes</code> を呼び出すとスタンバイレプリカがアクティブに昇格し、アクティブ AZ とスタンバイ AZ が入れ替わります。完了または停滞の結果は EventBridge に通知されます。
+    </div>
+
+    <div class="diagram-caption">🔄 書き込みからフェイルオーバー、アプリケーション再開までの流れ</div>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant App as 🖥️ アクティブ AZ の EC2
+    participant EBS as 💾 Amazon EBS
+    participant Ops as 👤 運用者または自動化
+    participant SB as 🖥️ スタンバイ AZ の EC2
+    participant EB as 📣 EventBridge
+
+    App->>EBS: 書き込み
+    Note over EBS: アクティブとスタンバイの両方に保存
+    EBS-->>App: 書き込み完了を応答
+    Ops->>EBS: DescribeVolumeStatus で FailoverReadiness を確認
+    Ops->>EBS: FailoverVolumes を呼び出し
+    Note over EBS: スタンバイを昇格し AZ を入れ替え
+    EBS-->>EB: EBS Failover Notification
+    Ops->>EBS: DescribeVolumes で AZ の入れ替えを確認
+    Ops->>SB: ファイルシステムをマウントしアプリを起動
+    Note over Ops,SB: DNS の更新などでトラフィックを切り替え
+      </pre>
+    </div>
+    <div class="diagram-note">
+      書き込みは両方のレプリカに保存されてから応答されるため、フェイルオーバー後もコミット済みのデータは失われません。ストレージのフェイルオーバー後、スタンバイ AZ のインスタンスでアプリケーションを再開し、クライアントのトラフィックを切り替えます。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>🔁 2 つの AZ 間の同期レプリケーション</h4>
+        <ul>
+          <li>1 つのボリュームが、アクティブ AZ のアクティブレプリカとスタンバイ AZ のスタンバイレプリカで構成される</li>
+          <li>各レプリカは、それぞれの AZ 内でも複数のコンポーネントにレプリケートされる</li>
+          <li>EBS は書き込みを両方のレプリカに保存してから応答するため、RPO はゼロになる</li>
+          <li>レプリケーションは EBS レイヤー内で完結し、インスタンス、OS、アプリケーションに依存しない</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">2</span>🔘 API 1 回でのフェイルオーバー</h4>
+        <ul>
+          <li><code class="inline">FailoverVolumes</code> API で、単一ボリューム (<code class="inline">VolumeId</code> を指定) またはインスタンス単位 (<code class="inline">InstanceId</code> を指定) でフェイルオーバーできる</li>
+          <li>インスタンス単位のフェイルオーバーは複数ボリューム間でクラッシュ整合性があり、すべてのボリュームがフェイルオーバーするか、いずれもフェイルオーバーしないかのどちらかになる</li>
+          <li>ストレージのフェイルオーバーは 99% のケースで 10 秒未満に完了するよう設計されている</li>
+          <li>EBS は自動ではフェイルオーバーしない。ボリュームの性能シグナルや Amazon Application Recovery Controller (ARC) のゾーンオートシフトのオブザーバー通知などを基に、ユーザーがフェイルオーバーを判断する</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">3</span>🆔 既存の EBS API と単一のボリューム ID</h4>
+        <ul>
+          <li><code class="inline">CreateVolume</code> API、または <code class="inline">RunInstances</code> のブロックデバイスマッピングでマルチ AZ 構成を指定して作成する</li>
+          <li>マルチ AZ ボリュームは単一のボリューム ID を持ち、一部の例外を除き標準の EBS ボリューム API で操作できる</li>
+          <li>同じボリューム ID で、スタンバイ AZ のインスタンス (実行中または停止中) に事前にアタッチしておくことも可能 (フェイルオーバーまでは読み取り、書き込み、マウントは不可)</li>
+          <li>ブートボリュームとデータボリュームの両方でマルチ AZ を有効化できる</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">4</span>📡 レプリケーション状態の監視と通知</h4>
+        <ul>
+          <li><code class="inline">DescribeVolumeStatus</code> API、CloudWatch メトリクス、NVMe ログページで、レプリケーションデータ状態とフェイルオーバー準備状況を確認できる</li>
+          <li>フェイルオーバー後は、EBS Failover Notification イベントが Amazon EventBridge に送信される (<span class="state-chip good">completed</span> または <span class="state-chip mid">stalled</span>)</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4><span class="card-num">5</span>📸 スナップショットとバックアップ</h4>
+        <ul>
+          <li>スナップショットはアクティブ AZ から作成され、フェイルオーバー後のスナップショットもフェイルオーバー前のスナップショットに対する増分となる</li>
+          <li>Amazon Data Lifecycle Manager の MultiAvailabilityZone ポリシーで、リージョン内の各マルチ AZ ボリュームのスナップショットを 15 分ごとに自動作成し、最新の 1 つのみを保持できる (最大 3 つの他リージョンへのコピーも可能)</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">6</span>🔀 スタンバイ AZ の変更</h4>
+        <ul>
+          <li><code class="inline">ModifyVolume</code> でスタンバイ AZ を変更できる。例えば、AZ 障害でフェイルオーバーした後に、正常な AZ へスタンバイを移して 2 つの正常な AZ による冗長性を回復できる</li>
+          <li>新しいスタンバイレプリカへのデータ複製中はフェイルオーバーできない (<code class="inline">FailoverNotAllowed</code> エラー)</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📐 マルチ AZ ボリュームの仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="width: 28%;">項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>対応ボリュームタイプ</td><td>gp3、io2 (ブートボリュームとデータボリュームの両方)</td></tr>
+          <tr><td>構成タイプ</td><td><code class="inline">multi-az-1</code> (スタンバイ AZ を 1 つ指定)</td></tr>
+          <tr><td>レプリケーション方式</td><td>同期レプリケーション (両方のレプリカへの保存後に書き込み完了を応答)</td></tr>
+          <tr><td>RPO</td><td><span class="ok">ゼロ</span></td></tr>
+          <tr><td>フェイルオーバー時間</td><td>ストレージのフェイルオーバーは 99% のケースで 10 秒未満に完了するよう設計。エンドツーエンドの復旧時間はインスタンス、アプリケーション、ネットワーク構成に依存</td></tr>
+          <tr><td>フェイルオーバーの開始方法</td><td><code class="inline">FailoverVolumes</code> API による手動開始 (<span class="must">自動フェイルオーバーなし</span>)</td></tr>
+          <tr><td>スタンバイレプリカへの I/O</td><td><span class="ng">フェイルオーバーするまで不可</span></td></tr>
+          <tr><td>対応インスタンス</td><td>ほとんどの Nitro ベースの EC2 インスタンス (p6e-gb300 ファミリーは非対応)</td></tr>
+          <tr><td>1 インスタンスあたりのアタッチ数</td><td>最大 64 ボリューム (インスタンスタイプのアタッチ上限の範囲内)</td></tr>
+          <tr><td>シングル AZ からの変換</td><td><span class="ng">インプレース変換は不可</span>。スナップショットを作成し、そこからマルチ AZ ボリュームを作成する</td></tr>
+          <tr><td>シングル AZ への変換</td><td><span class="ng">不可</span></td></tr>
+          <tr><td>ボリュームタイプの変更</td><td>Elastic Volumes で gp3 と io2 の間のみ変更可能</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🛡️ 耐久性の比較</h3>
+    <div class="nines-panel">
+      <div class="nines-group">
+        <div class="nines-group-title">gp3 (汎用 SSD)</div>
+        <div class="nines-row">
+          <div class="nines-label">シングル AZ</div>
+          <div class="nines-dots">
+            <span class="dot on"></span><span class="dot on"></span><span class="dot half"></span>
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          </div>
+          <div class="nines-value">99.8% <small>から</small> 99.9%</div>
+        </div>
+        <div class="nines-row">
+          <div class="nines-label multi">マルチ AZ</div>
+          <div class="nines-dots">
+            <span class="dot on multi"></span><span class="dot on multi"></span><span class="dot on multi"></span><span class="dot on multi"></span><span class="dot on multi"></span><span class="dot on multi"></span>
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          </div>
+          <div class="nines-value">99.9999% <small>(6 ナイン)</small></div>
+        </div>
+      </div>
+      <div class="nines-group">
+        <div class="nines-group-title">io2 (プロビジョンド IOPS SSD)</div>
+        <div class="nines-row">
+          <div class="nines-label">シングル AZ</div>
+          <div class="nines-dots">
+            <span class="dot on"></span><span class="dot on"></span><span class="dot on"></span><span class="dot on"></span><span class="dot on"></span>
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          </div>
+          <div class="nines-value">99.999% <small>(5 ナイン)</small></div>
+        </div>
+        <div class="nines-row">
+          <div class="nines-label multi">マルチ AZ</div>
+          <div class="nines-dots">
+            <span class="dot on multi"></span><span class="dot on multi"></span><span class="dot on multi"></span><span class="dot on multi"></span><span class="dot on multi"></span><span class="dot on multi"></span><span class="dot on multi"></span><span class="dot on multi"></span><span class="dot on multi"></span><span class="dot on multi"></span>
+          </div>
+          <div class="nines-value">99.99999999% <small>(10 ナイン)</small></div>
+        </div>
+      </div>
+      <div class="nines-legend">● は耐久性の「9」の数を表します (◐ は gp3 シングル AZ の 99.8% から 99.9% の幅を表します)。</div>
+    </div>
+
+    <h3>🚀 レイテンシーとパフォーマンス</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="width: 28%;">項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>読み取りレイテンシー</td><td>シングル AZ ボリュームと同等 (アクティブレプリカから読み取るため)</td></tr>
+          <tr><td>書き込みレイテンシー</td><td>同等のシングル AZ ボリュームの書き込みレイテンシーに、AZ 間のネットワーク往復時間と小さなレプリケーションオーバーヘッドを加えた値</td></tr>
+          <tr><td>gp3 の目安</td><td>読み取り、書き込みともに 1 桁ミリ秒</td></tr>
+          <tr><td>io2 の目安</td><td>読み取りはミリ秒未満。書き込みは一部の AZ ペアでミリ秒未満</td></tr>
+          <tr><td>書き込みレイテンシーの見積もり例</td><td>AZ ペアの往復時間の中央値が 400 マイクロ秒の場合、io2 (シングル AZ での平均書き込みレイテンシーは 500 マイクロ秒未満) では少なくとも 900 マイクロ秒</td></tr>
+          <tr><td>達成可能な書き込み IOPS</td><td>おおよそ「キュー深度 ÷ 書き込みレイテンシー」。例えば、900 マイクロ秒で 10,000 書き込み IOPS を得るにはキュー深度 9 以上が必要</td></tr>
+          <tr><td>IOPS とスループットの設定</td><td>読み取りと書き込みで共通の 1 つの IOPS 設定 (gp3 はスループット設定も共通)。読み書き合計のピークに合わせて設定する</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="latency-panel">
+      <div class="latency-title">📏 io2 マルチ AZ の書き込みレイテンシー見積もり例</div>
+      <div class="latency-bar">
+        <div class="lat-seg lat-single">シングル AZ の書き込み<br/>500 マイクロ秒未満 (平均)</div>
+        <div class="lat-seg lat-rtt">AZ 間の往復<br/>400 マイクロ秒 (中央値)</div>
+      </div>
+      <div class="latency-total">+ 小さなレプリケーションオーバーヘッド → 書き込みレイテンシーは <strong>少なくとも 900 マイクロ秒</strong></div>
+    </div>
+
+    <div class="formula-box">
+      <span class="formula-term">達成可能な書き込み IOPS</span>
+      <span class="formula-op">≈</span>
+      <span class="formula-term">キュー深度</span>
+      <span class="formula-op">÷</span>
+      <span class="formula-term">書き込みレイテンシー</span>
+      <div class="formula-note">例: 書き込みレイテンシー 900 マイクロ秒で 10,000 書き込み IOPS を得るには、<strong>キュー深度 9 以上</strong>が必要</div>
+    </div>
+
+    <div class="example-box">
+      <strong>💡 AZ ペアの比較</strong>: AZ ペアごとの AZ 間レイテンシーは、AWS Network Manager の Infrastructure performance で AZ 間レイテンシーメトリクス (P50) を確認して比較できます。
+    </div>
+
+    <h3>📊 マルチ AZ 固有のステータス</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ステータス</th><th><code class="inline">DescribeVolumeStatus</code> のフィールド</th><th>CloudWatch メトリクス</th><th>値</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>レプリケーションデータ状態</td>
+            <td><code class="inline">ReplicationDataState</code></td>
+            <td><code class="inline">VolumeReplicationDataState</code></td>
+            <td><span class="state-chip good">in-sync</span> (0)<br/><span class="state-chip mid">catching-up</span> (1)<br/><span class="state-chip bad">out-of-sync</span> (2)<br/><span class="state-chip">insufficient-data</span></td>
+          </tr>
+          <tr>
+            <td>フェイルオーバー準備状況</td>
+            <td><code class="inline">FailoverReadiness</code></td>
+            <td><code class="inline">VolumeFailoverReadiness</code></td>
+            <td><span class="state-chip good">ready</span> (0)<br/><span class="state-chip bad">not-ready</span> (1)<br/><span class="state-chip">insufficient-data</span></td>
+          </tr>
+          <tr>
+            <td>キャッチアップの進捗と総量</td>
+            <td><code class="inline">CatchupProgress</code>、<code class="inline">CatchupTotalBytes</code></td>
+            <td>公開されない</td>
+            <td>0 から 100 の割合、および複製が必要な総バイト数</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ 準備状況の扱い</strong>: CloudWatch では <code class="inline">insufficient-data</code> はデータポイントなしとして表示されます。<code class="inline">FailoverReadiness</code> は直近のメトリクスに基づく値であり、リアルタイムの状態を反映しない場合があります。EBS は <code class="inline">FailoverVolumes</code> の呼び出し時に準備状況を評価し、準備ができていない場合は <code class="inline">FailoverNotReady</code> エラーでリクエストを拒否します。なお、<code class="inline">FailoverVolumes</code> の <code class="inline">DryRun</code> オプションは権限の確認のみを行い、準備状況は確認しません。
+    </div>
+
+    <h3>🔌 関連する API</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="width: 24%;">API</th><th>マルチ AZ ボリュームでの用途</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">CreateVolume</code></td><td><code class="inline">MultiAvailabilityZoneConfiguration</code> (<code class="inline">ConfigurationType</code>: <code class="inline">multi-az-1</code>、<code class="inline">StandbyAvailabilityZones</code>) を指定してマルチ AZ ボリュームを作成</td></tr>
+          <tr><td><code class="inline">RunInstances</code></td><td>ブロックデバイスマッピングにマルチ AZ 構成を指定し、インスタンス起動時にマルチ AZ ボリュームを作成</td></tr>
+          <tr><td><code class="inline">FailoverVolumes</code></td><td>単一ボリュームまたはインスタンス単位でフェイルオーバーを開始 (<code class="inline">VolumeId</code> または <code class="inline">InstanceId</code>、<code class="inline">SourceActiveAvailabilityZone</code> または <code class="inline">SourceActiveAvailabilityZoneId</code> を指定)</td></tr>
+          <tr><td><code class="inline">DescribeVolumeStatus</code></td><td><code class="inline">MultiAvailabilityZoneStatusDetails</code> でレプリケーション状態とフェイルオーバー準備状況を取得</td></tr>
+          <tr><td><code class="inline">DescribeVolumes</code></td><td>アクティブ AZ とスタンバイ AZ を確認 (フェイルオーバー完了の最も早い確認方法)</td></tr>
+          <tr><td><code class="inline">ModifyVolume</code></td><td><code class="inline">MultiAvailabilityZoneConfiguration</code> の <code class="inline">StandbyAvailabilityZones</code> でスタンバイ AZ を変更 (<code class="inline">ForceDetachStandby</code> で強制デタッチも可能)</td></tr>
+          <tr><td><code class="inline">DetachVolume</code></td><td>スタンバイ AZ のインスタンス ID を指定して、スタンバイ側のアタッチメントを解除</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="example-box">
+      <strong>📝 API 情報の確認元</strong>: 執筆時点で、awsapichanges.com に今回のアップデートに対応する Amazon EC2 API の変更エントリは確認できませんでした。API の仕様は Amazon EC2 API Reference と AWS CLI Command Reference で確認しています。
+    </div>
+
+    <h3>🔐 IAM によるアクセス制御</h3>
+    <p style="font-size: 15px;">
+      <code class="inline">ec2:MultiAzConfigurationType</code> 条件キー (値は <code class="inline">multi-az-1</code>) を使用して、マルチ AZ ボリュームの作成や操作を制御できます。この条件キーは <code class="inline">CreateVolume</code>、<code class="inline">ModifyVolume</code>、<code class="inline">CreateSnapshot</code>、<code class="inline">CreateSnapshots</code>、<code class="inline">AttachVolume</code>、<code class="inline">DetachVolume</code>、<code class="inline">FailoverVolumes</code> などで評価されます。
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="width: 24%;">アクション</th><th>必要な権限</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">CreateVolume</code></td><td>アクティブ AZ とスタンバイ AZ の両方でボリュームを作成する権限</td></tr>
+          <tr><td><code class="inline">FailoverVolumes</code></td><td>ボリュームと、アクティブ AZ およびスタンバイ AZ のインスタンスに対する権限。インスタンス単位の場合は、アタッチされたすべてのマルチ AZ ボリュームとスタンバイインスタンスに対する権限</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">マルチ AZ ボリュームの作成のみを許可するポリシー例 (ドキュメント掲載)</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "ec2:CreateVolume",
+      "Resource": "arn:aws:ec2:us-east-1:123456789012:volume/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:MultiAzConfigurationType": "multi-az-1"
+        }
+      }
+    }
+  ]
+}</code></pre>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ AZ を限定する条件キーとの併用</strong>: <code class="inline">ec2:AvailabilityZone</code> や <code class="inline">ec2:AvailabilityZoneId</code> 条件キーで AZ を限定している場合は、現在のアクティブ AZ とスタンバイ AZ に加え、将来スタンバイ AZ として変更する可能性のある AZ も含めておく必要があります。含まれていない場合、<code class="inline">ModifyVolume</code> によるスタンバイ AZ の変更が拒否されます。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>マルチ AZ ボリュームに対応したリージョンを利用していること (非対応リージョンは「利用可能リージョン」を参照)</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>マルチ AZ ボリュームに対応した Nitro ベースの EC2 インスタンスを利用していること (スポットインスタンス、Auto Scaling グループ、マネージドインスタンスは非対応)</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span><code class="inline">create-volume</code> の <code class="inline">--multi-availability-zone-configuration</code> オプションと <code class="inline">failover-volumes</code> コマンドを利用できるバージョンの AWS CLI を使用していること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>アクティブ AZ とスタンバイ AZ の両方でボリュームを作成する IAM 権限があること</span></div>
+    <div class="check-item"><span class="prereq-num">5</span><span>AWS Network Manager の Infrastructure performance で AZ ペアごとのレイテンシーを比較し、要件を満たす AZ ペアを選定していること</span></div>
+
+    <h3>📝 手順</h3>
+    <div class="step-flow">
+      <div class="step-chip">① 💾 作成</div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">② 🔗 アタッチ</div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">③ 📊 状態確認</div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">④ 🔀 フェイルオーバー</div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">⑤ ✅ 完了確認と再開</div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip opt">⑥ 🔁 スタンバイ AZ 変更 (任意)</div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>マルチ AZ ボリュームを作成</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+          <pre><code class="language-bash">aws ec2 create-volume \
+  --volume-type io2 \
+  --size 500 \
+  --iops 16000 \
+  --availability-zone-id use1-az1 \
+  --multi-availability-zone-configuration '{"ConfigurationType":"multi-az-1","StandbyAvailabilityZones":[{"AvailabilityZoneId":"use1-az4"}]}'</code></pre>
+        </div>
+        <p><code class="inline">use1-az1</code> をアクティブ AZ、<code class="inline">use1-az4</code> をスタンバイ AZ とする 500 GiB、16,000 IOPS の io2 マルチ AZ ボリュームを作成します。AZ ID は AWS アカウント間で一貫しているため、AZ 名ではなく <strong>AZ ID の指定が推奨</strong>されています。マルチ AZ はボリューム作成時にのみ有効化でき、スタンバイ AZ は 1 つだけ指定します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>インスタンスにアタッチ</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+          <pre><code class="language-bash"># アクティブ AZ のインスタンスにアタッチ
+aws ec2 attach-volume \
+  --volume-id vol-0123456789abcdef0 \
+  --instance-id i-0aaaaaaaaaaaaaaaa \
+  --device /dev/sdf
+
+# (任意) 同じボリューム ID をスタンバイ AZ のインスタンスにも事前にアタッチ
+aws ec2 attach-volume \
+  --volume-id vol-0123456789abcdef0 \
+  --instance-id i-0bbbbbbbbbbbbbbbb \
+  --device /dev/sdf</code></pre>
+        </div>
+        <p>1 つ目のコマンドで、アクティブ AZ のインスタンスにボリュームをアタッチします。2 つ目のコマンドは任意で、同じボリューム ID をスタンバイ AZ のインスタンスにアタッチします。スタンバイ側のインスタンスからはデバイスが見えますが、フェイルオーバーするまで読み取り、書き込み、ファイルシステムのマウントはできません。事前にアタッチしておくと、フェイルオーバー後にアタッチする手順を省略できます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>レプリケーション状態とフェイルオーバー準備状況を確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+          <pre><code class="language-bash">aws ec2 describe-volume-status \
+  --volume-ids vol-0123456789abcdef0 \
+  --query 'VolumeStatuses[].MultiAvailabilityZoneStatusDetails'</code></pre>
+        </div>
+        <p>マルチ AZ 固有のステータス (<code class="inline">ReplicationDataState</code>、<code class="inline">FailoverReadiness</code>、キャッチアップ中の <code class="inline">CatchupProgress</code> と <code class="inline">CatchupTotalBytes</code>) を取得します。<code class="inline">ReplicationDataState</code> が <span class="state-chip good">in-sync</span>、<code class="inline">FailoverReadiness</code> が <span class="state-chip good">ready</span> であれば、フェイルオーバー可能な状態の目安になります。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>フェイルオーバーを実行</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+          <pre><code class="language-bash"># 単一ボリュームのフェイルオーバー
+aws ec2 failover-volumes \
+  --volume-id vol-0123456789abcdef0 \
+  --source-active-availability-zone-id use1-az1
+
+# インスタンス単位のフェイルオーバー (アタッチされたマルチ AZ ボリュームをまとめて切り替え)
+aws ec2 failover-volumes \
+  --instance-id i-0aaaaaaaaaaaaaaaa \
+  --source-active-availability-zone-id use1-az1</code></pre>
+        </div>
+        <p>1 つ目のコマンドは、指定したボリュームをスタンバイ AZ にフェイルオーバーします。2 つ目のコマンドは、指定したインスタンスにアタッチされ、アクティブレプリカがそのインスタンスの AZ にあるすべてのマルチ AZ ボリュームを、クラッシュ整合性を保ちながらまとめてフェイルオーバーします。</p>
+        <div class="warn-box"><strong>⚠️ 注意</strong>: <code class="inline">FailoverVolumes</code> は準備状況のチェックではなく実際にフェイルオーバーを実行するため、フェイルオーバーする意図がある場合にのみ呼び出します。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>フェイルオーバーの完了を確認し、アプリケーションを再開</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+          <pre><code class="language-bash">aws ec2 describe-volumes \
+  --volume-ids vol-0123456789abcdef0 \
+  --query 'Volumes[].{Active:AvailabilityZone,Standby:MultiAvailabilityZoneConfiguration.StandbyAvailabilityZones[].AvailabilityZone}'</code></pre>
+        </div>
+        <p>アクティブ AZ とスタンバイ AZ が入れ替わっていれば、フェイルオーバーは完了しています。その後、スタンバイ AZ のインスタンスでファイルシステムをマウントしてアプリケーションを起動し、DNS の更新などでクライアントのトラフィックを切り替えます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num opt">6</div>
+      <div class="step-body">
+        <h4>スタンバイ AZ を変更<span class="optional-tag">任意</span></h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+          <pre><code class="language-bash">aws ec2 modify-volume \
+  --volume-id vol-0123456789abcdef0 \
+  --multi-availability-zone-configuration '{"StandbyAvailabilityZones":[{"AvailabilityZoneId":"use1-az2"}]}'</code></pre>
+        </div>
+        <p>スタンバイ AZ を <code class="inline">use1-az2</code> に変更します。AZ 障害によるフェイルオーバー後は、障害が発生した AZ がスタンバイ AZ になっているため、正常な AZ に変更して冗長性を回復します。スタンバイ側にインスタンスがアタッチされている場合は事前にデタッチするか、スタンバイ AZ が利用できない場合は <code class="inline">ForceDetachStandby</code> を <code class="inline">true</code> に設定します。この操作は<strong>有料</strong>で、複製中はフェイルオーバーできません。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>✓ ダウンタイムとデータ損失のリスク低減</strong>計画メンテナンスや予期しない障害の際も、RPO ゼロのままスタンバイ AZ に切り替えてビジネスクリティカルなアプリケーションを継続できる</div>
+        <div class="merit-item"><strong>✓ インフラストラクチャとライセンスのコスト削減</strong>スタンバイ AZ にインスタンスを常時用意する必要がないため、スタンバイ用のインスタンスやソフトウェアライセンスのコストを抑えられる</div>
+        <div class="merit-item"><strong>✓ オンプレミスからの移行の容易化</strong>オンプレミスで SAN ベースの同期レプリケーションを利用しているワークロードを、同じストレージレベルのレプリケーションモデルのまま AWS に移行できる</div>
+        <div class="merit-item"><strong>✓ 構築・運用負荷の削減</strong>AZ 間レプリケーションを自前で構築・運用する必要がなくなり、チームがアプリケーションの価値向上に集中できる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>⚙️ 技術面</h3>
+        <div class="merit-item"><strong>✓ RPO ゼロの同期レプリケーション</strong>書き込みは両方のレプリカに保存されてから応答されるため、フェイルオーバー時にコミット済みの書き込みを失わない</div>
+        <div class="merit-item"><strong>✓ OS とアプリケーションに依存しない</strong>レプリケーションは EBS のストレージレイヤーで実行され、アプリケーションの変更や追加のレプリケーションツールが不要</div>
+        <div class="merit-item"><strong>✓ 既存の運用手順を活用可能</strong>単一のボリューム ID と既存の EBS API でボリュームとそのライフサイクルを管理できる</div>
+        <div class="merit-item"><strong>✓ 耐久性の大幅な向上</strong>io2 は 99.999% から 99.99999999% へ、gp3 は 99.8% から 99.9% の範囲から 99.9999% へ向上する</div>
+        <div class="merit-item"><strong>✓ 複数ボリュームの整合性維持</strong>インスタンス単位のフェイルオーバーはクラッシュ整合性があり、アトミックに実行される</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>対応ボリュームタイプは gp3 と io2 のみ。Elastic Volumes によるタイプ変更も gp3 と io2 の間に限られる</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>既存のシングル AZ ボリュームをインプレースでマルチ AZ に変換することはできず (<code class="inline">ModifyVolume</code> では不可)、マルチ AZ からシングル AZ への変換もできない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>以下の機能はサポートされない</span></div>
+    <div class="chip-row" style="margin: 4px 0 12px 26px;">
+      <span class="chip ng">マルチアタッチ</span>
+      <span class="chip ng">NVMe 予約</span>
+      <span class="chip ng">高速スナップショット復元</span>
+      <span class="chip ng">ボリュームのコピー</span>
+      <span class="chip ng">マネージドインスタンス</span>
+      <span class="chip ng">AWS Fault Injection Service</span>
+      <span class="chip ng">Auto Scaling グループ</span>
+      <span class="chip ng">スポットインスタンス</span>
+      <span class="chip ng">CreateReplaceRootVolumeTask API</span>
+    </div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>p6e-gb300 Nitro インスタンスファミリーでは利用できない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>マルチ AZ ボリュームがアタッチされている間は、<code class="inline">ModifyInstanceAttribute</code> でインスタンスタイプを変更できない (デタッチして変更後に再アタッチする)</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>EBS は自動でフェイルオーバーしないため、フェイルオーバーの判断と実行の仕組みをユーザーが用意する必要がある</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>スタンバイレプリカは、フェイルオーバーするまで読み取りと書き込みができない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>米国西部 (北カリフォルニア)、中東 (バーレーン)、中東 (UAE)、AWS GovCloud (US) リージョン、中国リージョンでは利用できない</span></div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🐢 書き込みレイテンシーの増加</h4>
+        <p>書き込みごとに AZ 間の往復が発生するため、書き込みレイテンシーが増え、達成可能な書き込み IOPS が下がる場合がある。本番利用前にアプリケーションを代表するワークロードでベンチマークを実施し、ベンチマーク結果を上回る書き込みレイテンシーにも耐えられるよう設計することが推奨されている</p>
+      </div>
+      <div class="consider-card">
+        <h4>⏳ エンドツーエンドの復旧時間</h4>
+        <p>10 秒未満はストレージのフェイルオーバーの設計値であり、アプリケーションの再開やトラフィックの切り替えを含む復旧時間はインスタンス、アプリケーション、ネットワーク構成に依存する。復旧を早めるにはフェイルオーバーのワークフローの自動化が推奨されている</p>
+      </div>
+      <div class="consider-card">
+        <h4>🖥️ EC2 キャパシティの確保</h4>
+        <p>フェイルオーバー後はスタンバイ AZ でインスタンスを実行する必要があるが、EC2 キャパシティはオンデマンドキャパシティ予約などで予約しない限り保証されない</p>
+      </div>
+      <div class="consider-card">
+        <h4>📸 スナップショットと AMI</h4>
+        <p>マルチ AZ ボリュームから作成したスナップショットや AMI はマルチ AZ 構成を保持しない。また、<code class="inline">CreateSnapshots</code> や <code class="inline">CreateImage</code> は現在のアクティブ AZ のインスタンスに対して実行する必要があり、スタンバイ側がアタッチされたインスタンスに対して実行すると <code class="inline">InstanceVolumeActiveAvailabilityZoneMismatch</code> エラーになる</p>
+      </div>
+      <div class="consider-card wide">
+        <h4>🩹 スタンバイ側の障害時の挙動</h4>
+        <p>スタンバイレプリカ、スタンバイ AZ、レプリケーションリンクに問題が発生してもボリュームは利用可能なままだが、<span class="state-chip bad">out-of-sync</span> への移行中に I/O が一時停止する場合がある (通常最大 60 秒程度)。スタンバイが回復できない場合は再構築され、追いつくまではフェイルオーバーできない。再構築時間の目安 (ベストエフォート) は以下のとおり。</p>
+        <div class="table-wrap">
+          <table class="mini-table">
+            <thead><tr><th>ボリュームサイズ</th><th>再構築時間の目安</th></tr></thead>
+            <tbody>
+              <tr><td>最初の 1 TiB</td><td>最大 6 時間</td></tr>
+              <tr><td>16 TiB まで</td><td>1 TiB あたり約 1.2 時間</td></tr>
+              <tr><td>16 TiB 超</td><td>最大 24 時間</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="consider-card">
+        <h4>🗃️ バックアップの保持期間</h4>
+        <p>Data Lifecycle Manager の MultiAvailabilityZone ポリシーは 15 分ごとに最新の 1 つの復旧ポイントのみを保持するため、誤削除やランサムウェアなどの論理的な破損に備えるには、保持期間の長い別のスナップショットポリシーも併用する必要がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>🧱 ストライピング構成</h4>
+        <p>複数のマルチ AZ ボリュームでストライプセットを構成する場合や 1 つのアプリケーションのデータを保持する場合は、同じスタンバイ AZ を使用し、インスタンス単位でまとめてフェイルオーバーする</p>
+      </div>
+      <div class="consider-card">
+        <h4>🪟 Windows のブートボリューム</h4>
+        <p>EC2Launch v1 を実行するインスタンスでは、フェイルオーバー後に新しい AZ でインスタンスメタデータサービス (IMDS) にアクセスできず、SSM Agent や CloudWatch エージェントが起動しない。フェイルオーバー前に、毎回の起動時に初期化を実行するよう EC2Launch v1 を設定する必要がある (EC2Launch v2 は影響を受けない)</p>
+      </div>
+      <div class="consider-card">
+        <h4>🌡️ ボリューム初期化中のレイテンシー</h4>
+        <p>プロビジョンドレートのボリューム初期化を使用してスナップショットから作成した場合、初期化中は書き込みレイテンシーが通常より高くなることがある (特に gp3)</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🏦 ユースケース 1: ミッションクリティカルなデータベースの AZ 障害対策</h4>
+      <p><span class="label">シナリオ</span>: 決済処理や勘定系システムのデータベースを EC2 上で自己管理しており、複数の io2 ボリュームをストライピングして性能を確保している。AZ 障害時にもコミット済みのトランザクションを失わずに、別の AZ で処理を再開したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-bash"># ストライプセットを構成するボリュームは同じスタンバイ AZ で作成する
+for i in 1 2 3 4; do
+  aws ec2 create-volume \
+    --volume-type io2 --size 1000 --iops 32000 \
+    --availability-zone-id use1-az1 \
+    --multi-availability-zone-configuration '{"ConfigurationType":"multi-az-1","StandbyAvailabilityZones":[{"AvailabilityZoneId":"use1-az4"}]}'
+done
+
+# フェイルオーバー時はインスタンス単位で実行し、ボリューム間のクラッシュ整合性を保つ
+aws ec2 failover-volumes \
+  --instance-id i-0aaaaaaaaaaaaaaaa \
+  --source-active-availability-zone-id use1-az1</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: RPO ゼロでスタンバイ AZ に切り替えられ、インスタンス単位のフェイルオーバーによりストライプセット全体の整合性を保ったまま復旧できます。データベースのレプリケーション機能や追加のスタンバイインスタンスに依存せずに、ストレージレイヤーで AZ 間の冗長性を確保できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🔄 ユースケース 2: 既存のシングル AZ ボリュームのマルチ AZ 化</h4>
+      <p><span class="label">シナリオ</span>: オンプレミスでは SAN の同期レプリケーションでデータセンター間の高可用性を確保していたアプリケーションを、すでに EC2 にリフトアンドシフトしている。現在のシングル AZ の gp3 ボリュームを、アプリケーションを変更せずにマルチ AZ 構成にしたい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-bash"># 1. 既存ボリュームのスナップショットを作成
+aws ec2 create-snapshot \
+  --volume-id vol-0existing00000000 \
+  --description "Source for multi-AZ volume"
+
+# 2. スナップショットからマルチ AZ ボリュームを作成
+aws ec2 create-volume \
+  --volume-type gp3 \
+  --snapshot-id snap-0123456789abcdef0 \
+  --availability-zone-id use1-az1 \
+  --multi-availability-zone-configuration '{"ConfigurationType":"multi-az-1","StandbyAvailabilityZones":[{"AvailabilityZoneId":"use1-az4"}]}'</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: インプレース変換はできませんが、スナップショット経由でマルチ AZ ボリュームを作成することで、OS やアプリケーションを変更せずに AZ 間の同期レプリケーションを導入できます。gp3 の耐久性も 99.8% から 99.9% の範囲から 99.9999% に向上します。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>📣 ユースケース 3: フェイルオーバーの監視と運用通知の自動化</h4>
+      <p><span class="label">シナリオ</span>: 計画メンテナンスや AZ の大規模障害時にフェイルオーバーを実施する運用手順を整備しており、フェイルオーバーが 2 分以内に完了しなかった場合に運用チームへ即座に通知したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">EventBridge イベントパターン</span></div>
+        <pre><code class="language-json">{
+  "source": ["aws.ec2"],
+  "detail-type": ["EBS Failover Notification"],
+  "detail": {
+    "status": ["stalled"]
+  }
+}</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: 上記のイベントパターンを持つ EventBridge ルールを作成し、Amazon SNS などのターゲットに通知することで、停滞したフェイルオーバーを早期に把握できます。<code class="inline">stalled</code> はフェイルオーバーの停止を意味せず、EBS は再試行を続けるため、最終結果は <code class="inline">DescribeVolumes</code> で確認します。AZ レベルの判断材料には ARC のゾーンオートシフトのオブザーバー通知を、ボリュームレベルの判断材料には CloudWatch メトリクスを組み合わせると、フェイルオーバーの判断を自動化しやすくなります。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>
+      マルチ AZ ボリュームは、プロビジョニングした <strong>GB-月、IOPS、スループット</strong>に基づいて課金されます。料金には、書き込みのレプリケーションで発生するデータ転送を含む <span class="highlight">AZ 間レプリケーションの費用が含まれます</span>。
+    </p>
+    <div class="price-grid">
+      <div class="price-card">
+        <h4>💾 gp3 マルチ AZ</h4>
+        <p>シングル AZ の gp3 と同様に、3,000 IOPS と 125 MB/s のベースライン性能が無料で含まれ、それを超える IOPS とスループットは別途課金されます。</p>
+      </div>
+      <div class="price-card">
+        <h4>🚀 io2 マルチ AZ</h4>
+        <p>無料のベースライン性能はなく、プロビジョンド IOPS は段階的に課金されます (32,000 IOPS まで、32,001 から 64,000 IOPS、64,000 IOPS 超)。スループットはプロビジョンド IOPS に応じて自動でスケールし、別途課金されません。</p>
+      </div>
+      <div class="price-card">
+        <h4>🔀 スタンバイ AZ の変更</h4>
+        <p><code class="inline">ModifyVolume</code> でスタンバイ AZ を変更すると、新しいスタンバイ AZ に転送されるデータ量 (<code class="inline">CatchupTotalBytes</code>) に応じて GB 単位で課金されます。</p>
+      </div>
+      <div class="price-card">
+        <h4>🌡️ プロビジョンドレートのボリューム初期化</h4>
+        <p>マルチ AZ ボリューム向けの料金 (<code class="inline">multi-az-1</code> 構成) が適用されます。</p>
+      </div>
+    </div>
+
+    <h3>🧮 料金例</h3>
+    <p style="font-size: 14px;">以下は、Amazon EBS 料金ページに掲載されている計算例です (例示の単価に基づくため、実際の料金はリージョンによって異なります)。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>構成</th><th style="width: 34%;">料金 (30 日間の月)</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>gp3 マルチ AZ: 1,024 GB、10,000 IOPS、500 MB/s<br/><small style="color: var(--aws-light-gray); font-weight: 400;">単価: $0.16/GB-月、$0.010/IOPS-月、$0.080/MB/s-月</small></td>
+            <td><span class="price-amount">$263.84</span><br/>ストレージ $163.84 + IOPS $70.00 + スループット $30.00</td>
+          </tr>
+          <tr>
+            <td>io2 マルチ AZ: 1,024 GB、100,000 IOPS<br/><small style="color: var(--aws-light-gray); font-weight: 400;">単価: $0.250/GB-月、IOPS は $0.130 / $0.091 / $0.0637 の段階制</small></td>
+            <td><span class="price-amount">$9,621.20</span><br/>ストレージ $256.00 + IOPS $9,365.20</td>
+          </tr>
+          <tr>
+            <td>スタンバイ AZ の変更: <code class="inline">CatchupTotalBytes</code> が 500 GB<br/><small style="color: var(--aws-light-gray); font-weight: 400;">単価: $0.005/GB</small></td>
+            <td><span class="price-amount">$2.50</span><br/>変更 1 回あたり</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-box">
+      <div class="region-icon">🗺️</div>
+      <div>
+        <div class="region-main">大半の AWS リージョンで利用可能</div>
+        <div class="region-sub">非対応リージョンでマルチ AZ 構成を指定して <code class="inline">CreateVolume</code> を呼び出すと、リクエストは失敗します。</div>
+      </div>
+    </div>
+    <div class="region-grid">
+      <div class="region-list no">
+        <h4>✗ 利用できないリージョン (ユーザーガイド記載)</h4>
+        <ul>
+          <li>米国西部 (北カリフォルニア)</li>
+          <li>中東 (バーレーン)</li>
+          <li>中東 (UAE)</li>
+          <li>AWS GovCloud (US) リージョン</li>
+          <li>中国リージョン</li>
+        </ul>
+      </div>
+      <div class="region-list yes">
+        <h4>🇯🇵 日本のリージョン</h4>
+        <p style="margin: 0;">アジアパシフィック (東京) とアジアパシフィック (大阪) は、非対応リージョンとして記載されていません。</p>
+        <p style="margin: 8px 0 0 0;">最新の対応リージョンは、Builder Center の <a href="https://builder.aws.com/build/capabilities" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Capabilities ツール</a>またはユーザーガイドで確認してください。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🖥️ Amazon EC2</strong>マルチ AZ ボリュームは、ほとんどの Nitro ベースのインスタンスにアタッチできます。フェイルオーバー後のキャパシティ確保にはオンデマンドキャパシティ予約が利用できます</div>
+      <div class="related-card"><strong>🗓️ Amazon Data Lifecycle Manager</strong>MultiAvailabilityZone ポリシーで、マルチ AZ ボリュームのスナップショットを 15 分ごとに自動作成し、最大 3 つの他リージョンにコピーできます</div>
+      <div class="related-card"><strong>📣 Amazon EventBridge</strong>フェイルオーバーの完了または停滞を EBS Failover Notification イベントで受け取り、通知や自動化のトリガーにできます</div>
+      <div class="related-card"><strong>🧭 Amazon Application Recovery Controller (ARC)</strong>ゾーンオートシフトのオブザーバー通知で、AZ で大規模なイベントが発生していることを把握でき、フェイルオーバー判断のシグナルとして利用できます</div>
+      <div class="related-card"><strong>📈 Amazon CloudWatch</strong><code class="inline">VolumeReplicationDataState</code> と <code class="inline">VolumeFailoverReadiness</code> メトリクスに加え、<code class="inline">StatusCheckFailed_AttachedEBS</code> メトリクスでインスタンスとボリュームの接続状態を監視できます</div>
+      <div class="related-card"><strong>🌐 AWS Network Manager</strong>Infrastructure performance の AZ 間レイテンシーメトリクスで、AZ ペアごとの往復時間 (P50) を比較できます</div>
+      <div class="related-card"><strong>📸 Amazon EBS Snapshots</strong>スナップショットからマルチ AZ ボリュームを作成でき、リージョンレベルの保護にはスナップショットのリージョン間コピーを利用します</div>
+    </div>
+    <div class="example-box">
+      <strong>📊 同日発表の関連アップデート</strong>: AWS Elastic Disaster Recovery (AWS DRS) も EBS マルチ AZ ボリュームをサポートしました。詳細は <a href="https://takech9203.github.io/news-summary/aws/20261130-aws-drs-supports-ebs-multi-az.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS DRS が Amazon EBS マルチ AZ ボリュームをサポート (インフォグラフィック)</a> を参照してください。
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>🎯 まとめ</h2>
+    <p>
+      Amazon EBS マルチ AZ ボリュームにより、gp3 と io2 のボリュームを 2 つの AZ 間で同期レプリケートし、<span class="highlight">RPO ゼロ</span>と <span class="highlight">API 1 回でのフェイルオーバー</span>をストレージレイヤーで実現できるようになりました。AZ 間レプリケーションを自前で構築していたビジネスクリティカルなワークロードや、オンプレミスの SAN 同期レプリケーションからの移行を検討しているワークロードでは、運用負荷とスタンバイインスタンスのコストを削減できる可能性があります。
+    </p>
+    <p>まずは以下の観点を含めた設計を検討することを推奨します。</p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>📏 書き込みレイテンシーのベンチマーク</strong>
+        代表的なワークロードで書き込みレイテンシーと達成可能な IOPS を測定する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🌐 AZ ペアの選定</strong>
+        AWS Network Manager で AZ 間レイテンシー (P50) を比較し、要件を満たす AZ ペアを選ぶ
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🤖 フェイルオーバー手順の自動化</strong>
+        判断シグナル、<code class="inline">FailoverVolumes</code> の実行、アプリケーションの再開、トラフィックの切り替えを自動化する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 4</span>
+        <strong>🖥️ EC2 キャパシティの確保</strong>
+        スタンバイ AZ のキャパシティをオンデマンドキャパシティ予約などで確保する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/ebs-multi-az-volumes/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/ebs/multi-az" target="_blank" rel="noopener noreferrer" class="aws-link">製品ページ: Amazon EBS multi-AZ volumes</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-multi-az-volumes.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon EBS Multi-AZ volumes</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_FailoverVolumes.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: FailoverVolumes</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/multi-az-policies.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon Data Lifecycle Manager MultiAvailabilityZone ポリシー</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-cloud-watch-events.html#ebs-volume-failover-events" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: EBS multi-AZ volume failover event</a></li>
+      <li><a href="https://builder.aws.com/build/capabilities" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Capabilities ツール (Builder Center)</a></li>
+      <li><a href="https://aws.amazon.com/ebs/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+      <li><a href="https://takech9203.github.io/news-summary/aws/20261130-aws-drs-supports-ebs-multi-az.html" target="_blank" rel="noopener noreferrer" class="aws-link">関連インフォグラフィック: AWS DRS が Amazon EBS マルチ AZ ボリュームをサポート</a></li>
+    </ul>
+    <p>本インフォグラフィックは AWS News レポート (2026-11-30) を基に作成されました。</p>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
