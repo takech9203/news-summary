@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon S3 Metadata - ライブインベントリテーブルの月額料金を撤廃</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header {
+  margin-bottom: 32px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+  margin-bottom: 12px;
+}
+
+h1, .title {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 20px 0 10px 0;
+}
+
+.subtitle {
+  font-size: 15px;
+  color: var(--aws-light-gray);
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card-title {
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-bottom: 8px;
+  font-size: 16px;
+}
+
+.aws-link {
+  color: var(--aws-teal);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+/* Before / After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.1);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box .ba-title { color: #FF8A73; font-weight: 700; margin-bottom: 8px; }
+.after-box .ba-title { color: #6FCF52; font-weight: 700; margin-bottom: 8px; }
+
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; }
+.before-box li, .after-box li { margin: 6px 0; font-size: 14px; }
+
+/* 統計カード */
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.18), rgba(255, 153, 0, 0.05));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 18px 14px;
+  text-align: center;
+}
+
+.stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-orange);
+  line-height: 1.3;
+}
+
+.stat-label {
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  margin-top: 6px;
+}
+
+/* テーブル */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  vertical-align: top;
+}
+
+tr:nth-child(even) td { background: rgba(255, 255, 255, 0.03); }
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.check-icon { color: #6FCF52; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF8A73; font-size: 16px; flex-shrink: 0; }
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 16px 0;
+  border: 1px solid rgba(255, 153, 0, 0.25);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 14px 0;
+}
+
+.usecase-title {
+  font-weight: 700;
+  color: var(--aws-smile-orange);
+  margin-bottom: 8px;
+  font-size: 16px;
+}
+
+.usecase p { margin: 8px 0; font-size: 14px; }
+
+/* ステップ */
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 18px 0;
+}
+
+.step-number {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-title { font-weight: 700; color: var(--aws-white); margin-bottom: 6px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+
+/* メリット・デメリット 2 カラム */
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.merit-box, .caution-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.merit-box {
+  background: rgba(29, 129, 2, 0.1);
+  border: 1px solid rgba(29, 129, 2, 0.5);
+}
+
+.caution-box {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+}
+
+.merit-box h3, .caution-box h3 { margin-top: 0; }
+
+/* 日付バッジ */
+.date-banner {
+  background: linear-gradient(90deg, rgba(140, 79, 255, 0.25), rgba(0, 161, 201, 0.2));
+  border: 1px solid rgba(140, 79, 255, 0.5);
+  border-radius: 8px;
+  padding: 14px 18px;
+  margin: 16px 0;
+  font-size: 15px;
+  color: var(--aws-white);
+}
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer ul { margin: 8px 0; padding-left: 20px; }
+footer li { margin: 4px 0; }
+
+@media (max-width: 700px) {
+  .before-after, .two-col { grid-template-columns: 1fr; }
+  h1 { font-size: 24px; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <span class="service-badge">Amazon S3 / S3 Metadata</span>
+    <h1>🪣 S3 Metadata ライブインベントリテーブルの月額料金を撤廃</h1>
+    <div class="subtitle">📅 リリース日: 2026 年 11 月 29 日 | 💰 新料金適用: 2026 年 12 月 1 日から</div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      Amazon S3 Metadata のライブインベントリテーブルが、<span class="highlight">バケットのサイズにかかわらず同一料金</span>になりました。
+      これまで <span class="highlight">10 億オブジェクトを超えるバケット</span>に課されていた、テーブルを最新状態に保つための月額料金が撤廃されます。
+    </p>
+    <p>
+      ライブインベントリテーブルは、バケット内の全オブジェクトとメタデータを継続的に更新し、<span class="highlight">Apache Iceberg テーブル</span>として提供する機能です。
+      アプリケーションや AI エージェントが SQL でクエリすることで、バケットの内容を把握できます。
+    </p>
+
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-value">月額料金 0</div>
+        <div class="stat-label">バケットサイズ問わず維持料金が不要に</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">10 億+</div>
+        <div class="stat-label">超大規模バケットでも同一料金</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">約 1 時間</div>
+        <div class="stat-label">オブジェクト更新がテーブルに反映される目安</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">作業不要</div>
+        <div class="stat-label">既存テーブルにも自動適用</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <div class="ba-title">❌ Before: アップデート前の課題</div>
+        <ul>
+          <li>10 億オブジェクト超のバケットでは、テーブル維持のための月額料金が発生</li>
+          <li>バケット規模で料金体系が異なり、大規模データレイクのコスト予測が複雑</li>
+          <li>月額料金が大規模バケットでの採用障壁になっていた</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <div class="ba-title">✅ After: アップデート後の改善</div>
+        <ul>
+          <li>すべてのバケットで同一のライブインベントリテーブル料金を適用</li>
+          <li>10 億オブジェクト超のバケットの月額料金を撤廃し、大規模環境のコストを削減</li>
+          <li>既存テーブルにも自動適用され、移行作業が不要</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="date-banner">
+      🗓️ 新料金は <strong>2026 年 12 月 1 日</strong>から、S3 Metadata が利用可能な<strong>すべての AWS リージョン</strong>で適用。既存のライブインベントリテーブルにも自動的に適用されるため、ユーザー側での作業は不要です。
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph GPB["🪣 S3 汎用バケット"]
+        direction LR
+        OBJ["📦 オブジェクト<br/>数十億規模でも同一料金"]
+    end
+
+    subgraph Meta["🗂️ S3 Metadata"]
+        direction LR
+        JT[("📒 ジャーナルテーブル<br/>変更イベントを記録")]
+        LIT[("📋 ライブインベントリテーブル<br/>全オブジェクトの最新状態<br/>Apache Iceberg 形式")]
+    end
+
+    subgraph Query["🔍 クエリレイヤー"]
+        direction LR
+        ATHENA["🔎 Amazon Athena"]
+        RS["🧮 Amazon Redshift"]
+        AI["🤖 AI エージェント"]
+        ATHENA ~~~ RS ~~~ AI
+    end
+
+    OBJ -->|メタデータを自動キャプチャ| JT
+    OBJ -->|継続的に更新| LIT
+    LIT -->|SQL クエリ| ATHENA
+    LIT -->|SQL クエリ| RS
+    LIT -->|SQL クエリ| AI
+
+    classDef bucket fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+
+    class GPB,Meta,Query bucket
+    class OBJ storage
+    class JT,LIT database
+    class ATHENA,RS,AI compute
+      </pre>
+    </div>
+    <p style="font-size: 14px;">
+      S3 汎用バケット内のオブジェクトのメタデータは、S3 Metadata によって自動的にキャプチャされ、Apache Iceberg 形式のライブインベントリテーブルに継続的に反映されます。
+      アプリケーションや AI エージェントは Athena や Redshift などを通じて SQL でクエリできます。
+      今回のアップデートで、バケットサイズにかかわらずテーブルの維持に追加の月額料金が不要になりました。
+    </p>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+
+    <div class="card">
+      <div class="card-title">💰 1. 月額料金の撤廃</div>
+      <div class="check-item"><span class="check-icon">✓</span><span>10 億オブジェクト超のバケットに課されていた、テーブルを最新状態に保つための月額料金を撤廃</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>バケットのサイズにかかわらず、すべてのバケットで同一の料金体系</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>2026 年 12 月 1 日から有効、既存テーブルにも自動適用</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">📋 2. ライブインベントリテーブルの価値</div>
+      <div class="check-item"><span class="check-icon">✓</span><span>全オブジェクトとバージョンの最新状態を、継続的に更新されるクエリ可能な一覧として提供</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>特定ストレージクラス、特定タグ、SSE-KMS 未暗号化のオブジェクトなどを SQL で特定可能</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>バックフィル完了後、更新は通常 1 時間以内に反映</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">🤖 3. AI エージェントやアプリケーションからの活用</div>
+      <div class="check-item"><span class="check-icon">✓</span><span>Apache Iceberg 形式のため、Athena、Redshift、EMR、Apache Spark、Apache Trino など Iceberg 対応ツールからクエリ可能</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>AI エージェントが SQL でバケットの内容を把握し、トレーニングデータセットの発見などに活用</span></div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3>🗂️ S3 Metadata のテーブル構成</h3>
+    <table>
+      <tr><th>項目</th><th>詳細</th></tr>
+      <tr><td>ジャーナルテーブル</td><td>オブジェクトの変更イベント (アップロード、更新、削除) をほぼリアルタイムで記録。メタデータテーブル設定に必須</td></tr>
+      <tr><td>ライブインベントリテーブル</td><td>バケット内の全オブジェクトとバージョンの最新状態を提供。オプションで有効化</td></tr>
+      <tr><td>アノテーションテーブル</td><td>オブジェクトに付与された最新のアノテーションを記録。オプションで有効化</td></tr>
+      <tr><td>保存形式</td><td>Apache Iceberg (読み取り専用、AWS マネージド)</td></tr>
+      <tr><td>保存先</td><td>AWS マネージドテーブルバケット <code>aws-s3</code> (リージョンごとにアカウント単位で 1 つ)</td></tr>
+      <tr><td>反映時間</td><td>バックフィル完了後、通常 1 時間以内に更新を反映</td></tr>
+      <tr><td>バックフィル時間</td><td>オブジェクト数に応じて最短 15 分から数時間</td></tr>
+      <tr><td>暗号化</td><td>デフォルトは SSE-S3。テーブル作成時に SSE-KMS を選択可能</td></tr>
+    </table>
+
+    <h3>🔍 クエリ方法</h3>
+    <table>
+      <tr><th>クエリエンジン</th><th>接続方法</th></tr>
+      <tr><td>Amazon Athena / Amazon EMR / Amazon Redshift</td><td>AWS Glue Data Catalog 統合 (Amazon SageMaker Lakehouse 経由)</td></tr>
+      <tr><td>Apache Spark / Apache Trino</td><td>AWS Glue Iceberg REST エンドポイント、S3 Tables Iceberg REST エンドポイントなど</td></tr>
+    </table>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>✅ 前提条件</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span>S3 汎用バケットが存在すること</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>メタデータテーブル設定を作成・管理するための IAM 権限があること</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>クエリに AWS 分析サービスを使用する場合、テーブルバケットと AWS 分析サービスの統合を有効化していること</span></div>
+
+    <div class="step">
+      <div class="step-number">1</div>
+      <div class="step-body">
+        <div class="step-title">メタデータテーブル設定の作成</div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+          <pre><code class="language-bash">aws s3api create-bucket-metadata-configuration \
+  --bucket amzn-s3-demo-bucket \
+  --metadata-configuration '{
+    "JournalTableConfiguration": {
+      "RecordExpiration": { "Expiration": "DISABLED" }
+    },
+    "InventoryTableConfiguration": {
+      "ConfigurationState": "ENABLED"
+    }
+  }'</code></pre>
+        </div>
+        <p>ジャーナルテーブルとライブインベントリテーブルを有効化します。有効化すると既存オブジェクトのメタデータを取り込むバックフィル処理が開始されます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-number">2</div>
+      <div class="step-body">
+        <div class="step-title">設定とバックフィル状況の確認</div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+          <pre><code class="language-bash">aws s3api get-bucket-metadata-configuration \
+  --bucket amzn-s3-demo-bucket</code></pre>
+        </div>
+        <p>ライブインベントリテーブルのステータスが <code>BACKFILLING</code> から <code>ACTIVE</code> に変わると、クエリ可能な状態になります。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-number">3</div>
+      <div class="step-body">
+        <div class="step-title">ライブインベントリテーブルへのクエリ</div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">Athena でのクエリ例</span></div>
+          <pre><code class="language-sql">-- SSE-KMS で暗号化されていないオブジェクトを検索
+SELECT key, storage_class, encryption_status
+FROM "b_amzn_s3_demo_bucket"."inventory"
+WHERE encryption_status != 'SSE-KMS'
+LIMIT 100;</code></pre>
+        </div>
+        <p>Athena などの分析サービスから SQL でクエリし、暗号化設定やストレージクラスなどの条件でオブジェクトを特定します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット / 制約 -->
+  <div class="section">
+    <h2>⚖️ メリットと制約事項</h2>
+    <div class="two-col">
+      <div class="merit-box">
+        <h3>💪 メリット</h3>
+        <p style="font-weight: 700; color: #6FCF52; font-size: 14px; margin-bottom: 4px;">ビジネス面</p>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>大規模環境でのコスト削減</strong>: 10 億オブジェクト超のバケットの月額料金が撤廃</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>コスト予測の簡素化</strong>: 規模にかかわらず一貫した料金モデルで予算を計画可能</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>移行作業が不要</strong>: 既存テーブルに自動適用</span></div>
+        <p style="font-weight: 700; color: #6FCF52; font-size: 14px; margin-bottom: 4px;">技術面</p>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>採用障壁の解消</strong>: 大規模バケットでも有効化しやすく</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>S3 Inventory からの移行促進</strong>: 日次/週次のレポートに対し、通常 1 時間以内の反映を低コストで実現</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>AI / 分析ワークロードの強化</strong>: 数十億オブジェクト規模でも追加の月額負担なく SQL でデータ発見・ガバナンス確認</span></div>
+      </div>
+      <div class="caution-box">
+        <h3>⚠️ 制約・考慮点</h3>
+        <p style="font-weight: 700; color: var(--aws-smile-orange); font-size: 14px; margin-bottom: 4px;">制限事項</p>
+        <div class="check-item"><span class="cross-icon">✗</span><span>有効化時のバックフィルには引き続き料金が発生</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>メタデータテーブルは読み取り専用で、Amazon S3 以外の IAM プリンシパルからは変更不可 (削除は可能)</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>テーブルの暗号化設定は作成時のみ指定可能で、作成後は変更不可</span></div>
+        <p style="font-weight: 700; color: var(--aws-smile-orange); font-size: 14px; margin-bottom: 4px;">考慮すべき点</p>
+        <div class="check-item"><span class="cross-icon">!</span><span>新料金の適用は 2026 年 12 月 1 日から。それ以前の利用分は従来料金</span></div>
+        <div class="check-item"><span class="cross-icon">!</span><span>テーブル自体のストレージ・メンテナンス・リクエストに対する S3 Tables の料金は引き続き発生</span></div>
+        <div class="check-item"><span class="cross-icon">!</span><span>ジャーナルテーブルの更新に対する料金は従来どおり発生</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <div class="usecase-title">🤖 1. AI / ML トレーニングデータセットの発見</div>
+      <p><strong>シナリオ</strong>: 数十億オブジェクトを保存するデータレイクから、特定のタグやプレフィックスを持つトレーニングデータセットを迅速に特定したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span></div>
+        <pre><code class="language-sql">SELECT key, size, last_modified_date
+FROM "b_ml_datalake"."inventory"
+WHERE object_tags['dataset'] = 'training'
+  AND storage_class = 'STANDARD';</code></pre>
+      </div>
+      <p><strong>効果</strong>: バケット全体をリスト操作でスキャンすることなく、SQL クエリだけで必要なデータセットを特定。月額料金の撤廃により、大規模バケットでも追加の固定費なしで運用可能。</p>
+    </div>
+
+    <div class="usecase">
+      <div class="usecase-title">🔒 2. セキュリティ・コンプライアンス監査</div>
+      <p><strong>シナリオ</strong>: 組織のポリシーで SSE-KMS による暗号化が必須。数十億オブジェクトの中から非準拠のオブジェクトを定期的に検出したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span></div>
+        <pre><code class="language-sql">SELECT key, encryption_status, kms_key_arn
+FROM "b_compliance_bucket"."inventory"
+WHERE encryption_status != 'SSE-KMS';</code></pre>
+      </div>
+      <p><strong>効果</strong>: 最新のオブジェクト状態 (通常 1 時間以内に反映) に対して監査クエリを実行でき、コンプライアンス違反を早期に検出。</p>
+    </div>
+
+    <div class="usecase">
+      <div class="usecase-title">📊 3. ストレージコスト最適化の分析</div>
+      <p><strong>シナリオ</strong>: 大規模バケット内のストレージクラス分布を把握し、ライフサイクルポリシーの最適化余地を特定したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span></div>
+        <pre><code class="language-sql">SELECT storage_class, COUNT(*) AS object_count, SUM(size) AS total_bytes
+FROM "b_archive_bucket"."inventory"
+GROUP BY storage_class
+ORDER BY total_bytes DESC;</code></pre>
+      </div>
+      <p><strong>効果</strong>: ストレージクラスごとのオブジェクト数と容量を即座に集計し、Glacier 系ストレージクラスへの移行候補をデータに基づいて判断可能。</p>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>
+      バケットのサイズにかかわらずライブインベントリテーブルの料金が統一されました。
+      新料金は <span class="highlight">2026 年 12 月 1 日</span>から有効で、既存のライブインベントリテーブルにも自動的に適用されます。
+    </p>
+    <h3>料金構成 (米国西部オレゴンの例)</h3>
+    <table>
+      <tr><th>項目</th><th>料金</th></tr>
+      <tr><td>ジャーナルテーブルの更新</td><td>100 万更新あたり 0.30 USD</td></tr>
+      <tr><td>ライブインベントリテーブルのバックフィル (有効化時の 1 回のみ)</td><td>100 万オブジェクトあたり 0.30 USD</td></tr>
+      <tr><td>ライブインベントリテーブルの月額維持料金</td><td><span class="highlight">撤廃 (バケットサイズ問わず不要)</span></td></tr>
+      <tr><td>メタデータテーブル自体のストレージ・メンテナンス・リクエスト</td><td>S3 Tables の料金が別途適用</td></tr>
+    </table>
+    <p style="font-size: 13px;">最新の料金は <a href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon S3 の料金ページ</a>を確認してください。</p>
+  </div>
+
+  <!-- リージョン / 関連サービス -->
+  <div class="section">
+    <h2>🌍 利用可能リージョンと関連サービス</h2>
+    <p>🗺️ <strong>リージョン</strong>: S3 Metadata が利用可能な<span class="highlight">すべての AWS リージョン</span>で、2026 年 12 月 1 日から新料金が適用されます。</p>
+
+    <h3>🔗 関連サービス・機能</h3>
+    <div class="card">
+      <div class="card-title">🧊 Amazon S3 Tables</div>
+      <p style="margin: 0; font-size: 14px;">メタデータテーブルの保存先となる、Apache Iceberg に最適化されたフルマネージドのテーブルストレージ</p>
+    </div>
+    <div class="card">
+      <div class="card-title">🔎 Amazon Athena / Amazon Redshift / Amazon EMR</div>
+      <p style="margin: 0; font-size: 14px;">AWS Glue Data Catalog 統合を通じてメタデータテーブルを SQL でクエリできる分析サービス</p>
+    </div>
+    <div class="card">
+      <div class="card-title">📄 S3 Inventory</div>
+      <p style="margin: 0; font-size: 14px;">日次または週次でバケットのインベントリレポートを生成する従来機能。ライブインベントリテーブルはよりリアルタイム性の高い代替手段</p>
+    </div>
+    <div class="card">
+      <div class="card-title">🗃️ AWS Glue Data Catalog / AWS Lake Formation</div>
+      <p style="margin: 0; font-size: 14px;">テーブルバケットと AWS 分析サービスの統合を実現するカタログおよびアクセス管理サービス</p>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>🎯 まとめ</h2>
+    <div class="check-item"><span class="check-icon">✓</span><span>10 億オブジェクト超の大規模バケットでも、ライブインベントリテーブルを<strong>月額料金なし</strong>で利用可能になり、S3 Metadata の採用障壁が大きく低下</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>コストを理由に導入を見送っていた場合は、<strong>2026 年 12 月 1 日の新料金適用</strong>を機に有効化の検討を推奨</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>データ発見、コンプライアンス監査、AI / ML ワークロードにおける SQL ベースのメタデータ活用が、よりコスト効率よく実現可能に</span></div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典:</p>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-s3-metadata-removes-monthly-fee-live-inventory-tables/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-s3-metadata-removes-monthly-fee-live-inventory-tables/</a></li>
+      <li><a href="https://aws.amazon.com/s3/features/metadata/" target="_blank" rel="noopener noreferrer" class="aws-link">S3 Metadata 概要ページ: https://aws.amazon.com/s3/features/metadata/</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/metadata-tables-overview.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Discovering your data with S3 Metadata tables</a></li>
+      <li><a href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: https://aws.amazon.com/s3/pricing/</a></li>
+    </ul>
+    <p>生成日: 2026 年 11 月 30 日 | AWS News Summary</p>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon CloudWatch - Observations によるプロアクティブなインシデント検出 (プレビュー)</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header {
+  margin-bottom: 24px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.preview-badge {
+  display: inline-block;
+  background: var(--aws-purple);
+  color: var(--aws-white);
+  font-weight: 700;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  margin-bottom: 12px;
+  margin-left: 8px;
+}
+
+h1, .title {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 20px 0 8px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card-title {
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-bottom: 6px;
+  font-size: 16px;
+}
+
+.aws-link {
+  color: var(--aws-teal);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.aws-link:hover {
+  color: var(--aws-smile-orange);
+}
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+@media (max-width: 760px) {
+  .before-after { grid-template-columns: 1fr; }
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.1);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box .box-title { color: #FF7B5C; font-weight: 700; margin-bottom: 8px; }
+.after-box .box-title { color: #6CCB5F; font-weight: 700; margin-bottom: 8px; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 24px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 12px 20px;
+  text-align: center;
+  min-width: 100px;
+  font-size: 14px;
+}
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 24px;
+  font-weight: bold;
+}
+
+/* テーブル */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  vertical-align: top;
+}
+
+.sev-high { color: #FF7B5C; font-weight: 700; }
+.sev-medium { color: var(--aws-smile-orange); font-weight: 700; }
+.sev-low { color: #6CCB5F; font-weight: 700; }
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.check-icon { color: #6CCB5F; font-size: 18px; flex-shrink: 0; }
+.cross-icon { color: #FF7B5C; font-size: 18px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-smile-orange); font-size: 18px; flex-shrink: 0; }
+
+/* 統計カード */
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin: 16px 0;
+}
+
+@media (max-width: 760px) {
+  .stats-row { grid-template-columns: 1fr; }
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.25), rgba(140, 79, 255, 0.2));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px;
+  text-align: center;
+}
+
+.stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--aws-white);
+}
+
+.stat-label {
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  margin-top: 4px;
+}
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+}
+
+.usecase-title {
+  font-weight: 700;
+  color: var(--aws-orange);
+  margin-bottom: 8px;
+  font-size: 16px;
+}
+
+.usecase-label {
+  font-weight: 700;
+  color: var(--aws-white);
+}
+
+/* ステップ */
+.step-item {
+  display: flex;
+  gap: 12px;
+  margin: 12px 0;
+  align-items: flex-start;
+}
+
+.step-number {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 14px;
+}
+
+/* コードブロック */
+.code-block {
+  background: #10151c;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  overflow-x: auto;
+  color: var(--aws-light-gray);
+  white-space: pre-wrap;
+  margin: 10px 0;
+  line-height: 1.5;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+.diagram-caption {
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  text-align: center;
+  margin-top: 8px;
+}
+
+/* リージョン */
+.region-list {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+
+.region-badge {
+  background: rgba(0, 161, 201, 0.15);
+  border: 1px solid var(--aws-teal);
+  border-radius: 999px;
+  padding: 6px 16px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer ul { margin: 8px 0; padding-left: 20px; }
+footer li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div>
+      <span class="service-badge">Amazon CloudWatch</span><span class="preview-badge">Preview</span>
+    </div>
+    <h1>🔭 Observations によるプロアクティブなインシデント検出</h1>
+    <div class="subtitle">📅 リリース日: 2026 年 11 月 29 日 | 機能: Observations in Amazon CloudWatch for proactive incident detection (Preview)</div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon CloudWatch が <span class="highlight">observations (オブザベーション)</span> を発表しました。テレメトリを継続的に分析し、サービスや AI エージェントの問題を<span class="highlight">プロアクティブに検出</span>するインテリジェンス機能です。CloudWatch がサービス・AI エージェントごとに「正常な状態」を学習し、監視すべきシグナルを自動選択してトラフィック変化に適応するため、<span class="highlight">しきい値や検出ルールの管理は不要</span>です。
+    </p>
+    <p>
+      関連するアノマリーは、サービス依存関係・GitHub のコードコンテキスト・デプロイや設定変更の情報でグループ化され、リスクの大きさでランク付けされます。各 observation は「何が起きている可能性が高いか」「どこから始まった可能性が高いか」「次に何を確認すべきか」を説明します。本機能は新しいオブザーバビリティ体験 <span class="highlight">CloudWatch Omni</span> で利用でき、プレビュー期間中は追加料金なしです。
+    </p>
+
+    <div class="before-after">
+      <div class="before-box">
+        <div class="box-title">❌ Before: 従来の課題</div>
+        <ul>
+          <li>アラームは事前に想定した条件しか捕捉できず、徐々に進行する悪化や未監視領域のエラーを見逃す可能性</li>
+          <li>サービスごとにしきい値・検出ルールの設計とチューニングを続ける運用負荷</li>
+          <li>障害調査で大量の生テレメトリを横断探索する必要があり、根本原因特定に時間とトークンコストが発生</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <div class="box-title">✅ After: アップデート後</div>
+        <ul>
+          <li>ベースラインを自動学習し、シグナル選択とチューニングも自動化。しきい値・検出ルール管理が不要に</li>
+          <li>依存関係・コードコンテキスト・変更イベントで関連アノマリーをグループ化し、リスクでランク付けして提示</li>
+          <li>エンジニアと AI エージェント (DevOps Agent / ResolveAI / Kiro / Claude Code / Cursor / Codex) が observation を起点に高速調査</li>
+          <li>PagerDuty / Slack で新しい observation を通知</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Sources["📡 テレメトリソース"]
+        direction LR
+        Metrics["📈 メトリクス"]
+        Logs["📜 ログ"]
+        Traces["🔗 トレース"]
+        Metrics ~~~ Logs ~~~ Traces
+    end
+
+    subgraph Omni["☁️ CloudWatch Omni"]
+        Learn["🧠 学習<br/>シグナル選択と<br/>ベースライン学習"]
+        Detect["🔍 検出<br/>ベースライン逸脱を<br/>アノマリーとして報告"]
+        Correlate["🧩 相関分析<br/>コンテキストグラフ・変更イベント・<br/>コードで関連付け"]
+        Explain["📋 Observation<br/>原因の推定・影響サービス・<br/>重要度ランク付け"]
+    end
+
+    subgraph Consumers["👥 調査と通知"]
+        direction LR
+        Engineer(["👤 エンジニア"])
+        Agents["🤖 AI エージェント<br/>DevOps Agent / ResolveAI /<br/>Kiro / Claude Code など"]
+        Notify["🔔 通知<br/>PagerDuty / Slack"]
+        Engineer ~~~ Agents ~~~ Notify
+    end
+
+    Sources --> Learn
+    Learn --> Detect
+    Detect --> Correlate
+    Correlate --> Explain
+    Explain --> Engineer
+    Explain --> Agents
+    Explain --> Notify
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class Sources,Omni,Consumers cloud
+    class Metrics,Logs,Traces input
+    class Learn,Detect,Correlate internal
+    class Explain process
+    class Engineer,Agents,Notify user
+      </pre>
+    </div>
+    <p class="diagram-caption">テレメトリをもとに学習・検出・相関分析・説明のステップを経て observation が生成され、エンジニアや AI エージェントが調査の起点として利用する流れ</p>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+
+    <div class="card">
+      <div class="card-title">🔍 自動的なアノマリー検出</div>
+      <div>単一シグナル (メトリクス、ログパターン、トレースオペレーション) の逸脱をアノマリーとして検出。監視するシグナルと検出器を CloudWatch が自動で優先順位付けし、ベースラインから一定時間逸脱すると報告。<span class="highlight">しきい値設定・検出ルール作成は不要</span>。</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">🧩 アノマリーのグループ化と Observation の生成</div>
+      <div>時間的に近接したアノマリーをコンテキストグラフでサービス横断に関連付け。変更イベント、リポジトリのコード、プロファイルテレメトリで相関精度を強化。各 observation にはタイトル、サマリー、因果関係の推論、影響サービス、裏付けとなる証拠が含まれる。</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">📊 重要度によるランク付け</div>
+      <div>High / Medium / Low の重要度を付与。重要度は「システムのどれだけがリスクにさらされているか」を表し、影響コンポーネントの劣化度合いと依存するエントリポイント数を反映。<span class="highlight">診断の確信度を表すものではない</span>点に注意。</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">🤖 AI エージェントとの連携</div>
+      <div>AWS DevOps Agent、ResolveAI などのパートナーエージェントが observation とアノマリーを読み取って調査。自動トリガー調査を有効にすると、指定重要度以上の observation ごとに自動で調査を開始。Kiro、Claude Code、Cursor、Codex などのコーディングエージェントも調査の起点に利用可能。</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">🔔 通知連携</div>
+      <div>PagerDuty や Slack と接続して、新しい observation の通知を受信可能。</div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3>📈 重要度の定義</h3>
+    <table>
+      <tr><th>重要度</th><th>意味</th><th>例</th></tr>
+      <tr>
+        <td class="sev-high">High</td>
+        <td>クリティカルパス上の依存先が深刻に劣化し余力がほとんどない、またはその状態に向かっている。もしくはデータ損失が確認されている</td>
+        <td>チェックアウト用データベースがスロットリングし、すべての顧客向け API がそれに依存している</td>
+      </tr>
+      <tr>
+        <td class="sev-medium">Medium</td>
+        <td>サービス提供経路上のコンポーネントが劣化しているが、余力または冗長性が残っている。あるいは障害は発生していないが冗長性を使い切っている</td>
+        <td>3 台のキャッシュノードのうち 1 台が故障し、残り 2 台で負荷を処理している</td>
+      </tr>
+      <tr>
+        <td class="sev-low">Low</td>
+        <td>利用を直接妨げない軽微な異常またはパフォーマンス異常。多くは短時間で自己解決し、クリティカルパス上のリスクはない</td>
+        <td>レポートジョブの一時的なレイテンシー上昇が自然に回復した</td>
+      </tr>
+    </table>
+
+    <h3>⚙️ 動作の仕組み (5 ステップ)</h3>
+    <div class="flow-diagram">
+      <div class="flow-step">🧠 1. 学習<br/>Learn</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔍 2. 検出<br/>Detect</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🧩 3. 相関分析<br/>Correlate</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">📋 4. 説明<br/>Explain</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🚀 5. 対応<br/>Act</div>
+    </div>
+    <table>
+      <tr><th>ステップ</th><th>内容</th></tr>
+      <tr><td>1. 学習 (Learn)</td><td>各サービスについて監視するシグナルを選択し、ベースラインを学習する</td></tr>
+      <tr><td>2. 検出 (Detect)</td><td>シグナルがベースラインから逸脱するとアノマリーとして報告する</td></tr>
+      <tr><td>3. 相関分析 (Correlate)</td><td>コンテキストグラフ、変更イベント、リポジトリのコード、プロファイルテレメトリを使って関連アノマリーを接続する</td></tr>
+      <tr><td>4. 説明 (Explain)</td><td>グループごとに 1 つの observation として、推定原因、影響サービス、裏付けとなる証拠を説明する</td></tr>
+      <tr><td>5. 対応 (Act)</td><td>Omni の Web UI、API、通知、またはエージェントへの引き渡しによって observation を活用する</td></tr>
+    </table>
+
+    <h3>⏱️ 学習期間</h3>
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-value">約 2 時間</div>
+        <div class="stat-label">学習期間後にアノマリーの表示開始</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">約 24 時間</div>
+        <div class="stat-label">データ蓄積後にベースラインが安定化</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">+α</div>
+        <div class="stat-label">低トラフィックサービスはベースライン確立により長い時間がかかる場合あり</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>✅ 前提条件</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span>AWS アカウントと CloudWatch へのアクセス権限</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>CloudWatch Omni の有効化 (observations は CloudWatch Omni の機能として提供)</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>CloudWatch へのテレメトリ (メトリクス、ログ、トレース) の送信</span></div>
+
+    <h3>📝 手順</h3>
+    <div class="step-item">
+      <div class="step-number">1</div>
+      <div><strong style="color: var(--aws-white);">CloudWatch Omni を有効化する</strong><br/>CloudWatch コンソールから新しいオブザーバビリティ体験 CloudWatch Omni を有効化。observations は Omni 上で利用可能。</div>
+    </div>
+    <div class="step-item">
+      <div class="step-number">2</div>
+      <div><strong style="color: var(--aws-white);">ベースライン学習を待つ</strong><br/>テレメトリ送信開始後、約 2 時間でアノマリーが表示され始め、約 24 時間でベースラインが安定。</div>
+    </div>
+    <div class="step-item">
+      <div class="step-number">3</div>
+      <div><strong style="color: var(--aws-white);">Observation のエンリッチメントを設定する (オプション)</strong><br/>GitHub リポジトリのコードコンテキスト、デプロイ・設定変更の変更イベント、プロファイルテレメトリを接続すると相関精度が向上。</div>
+    </div>
+    <div class="step-item">
+      <div class="step-number">4</div>
+      <div><strong style="color: var(--aws-white);">エージェントと通知を設定する (オプション)</strong><br/>AWS DevOps Agent または ResolveAI などをセットアップ。自動トリガー調査の有効化で、指定重要度以上の observation ごとに調査を自動開始。PagerDuty / Slack 接続で通知を受信。</div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+
+    <h3>💼 ビジネス面</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">インシデントの早期発見</strong>: アラームで想定していなかった問題 (徐々に進行するレイテンシー悪化や未監視領域のエラー) をプロアクティブに検出し、顧客影響を最小化</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">MTTR の短縮</strong>: 推定原因・影響範囲・次に確認すべき事項が整理された observation から調査を開始でき、根本原因への到達が高速化</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">運用コストの削減</strong>: しきい値や検出ルールの設計・チューニングが不要になり、AI エージェント調査のトークン消費も削減</span></div>
+
+    <h3>⚙️ 技術面</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">自動ベースライン学習</strong>: サービス・AI エージェントごとに正常状態を学習し、トラフィック変化に自動適応</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">コンテキストに基づく相関分析</strong>: サービス依存関係のコンテキストグラフ、GitHub のコードコンテキスト、デプロイ・設定変更の情報でサービス横断にアノマリーを関連付け</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">エージェントエコシステムとの統合</strong>: AWS DevOps Agent、パートナーエージェント、コーディングエージェントが observation を調査の起点として直接利用可能</span></div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚧 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>プレビュー段階の機能であり、仕様は変更される可能性がある</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>利用可能リージョンは米国東部 (バージニア北部)、米国西部 (オレゴン)、欧州 (アイルランド) の 3 リージョンに限定</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>利用には CloudWatch Omni の有効化が必要</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>アノマリー表示に約 2 時間、ベースライン安定化に約 24 時間の学習期間が必要。低トラフィックサービスはさらに時間がかかる場合あり</span></div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="check-item"><span class="warn-icon">⚠</span><span>重要度はリスクの大きさを表すものであり診断の確信度ではないため、High 以外の observation も内容を確認する運用が望ましい</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span>GitHub のコードコンテキストや変更イベントなどのエンリッチメント情報を接続しない場合、相関分析の精度が限定的になる可能性</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span>プレビュー期間中は追加料金なしだが、GA 後の料金体系は未発表。本番運用の計画時には最新の料金情報の確認が必要</span></div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <div class="usecase-title">1️⃣ アラーム設定の漏れをカバーするプロアクティブ監視</div>
+      <p><span class="usecase-label">シナリオ</span>: マイクロサービスが多数あり、すべてのサービス・メトリクスに適切なアラームを設定しきれていない。徐々に進行するレイテンシー悪化が顧客からの問い合わせで初めて発覚することがある。</p>
+      <div class="code-block">1. CloudWatch Omni を有効化し、既存のテレメトリ送信を継続
+2. 約 24 時間の学習期間後、ベースラインが安定
+3. アラーム未設定のサービスでも、ベースラインからの逸脱が
+   アノマリーとして自動検出され、observation として提示される</div>
+      <p style="margin-bottom: 0;"><span class="usecase-label">効果</span>: アラームでカバーしきれていない領域の問題を自動検出でき、顧客影響が顕在化する前に対応を開始できる。</p>
+    </div>
+
+    <div class="usecase">
+      <div class="usecase-title">2️⃣ デプロイ起因の障害の迅速な切り分け</div>
+      <p><span class="usecase-label">シナリオ</span>: 複数チームが頻繁にデプロイを行う環境で、障害発生時に「どのデプロイが原因か」の切り分けに時間がかかっている。</p>
+      <div class="code-block">1. GitHub リポジトリと変更イベントを observation の
+   エンリッチメントとして接続
+2. 障害発生時、CloudWatch が関連アノマリーを最近のデプロイ・
+   設定変更・コードコンテキストと関連付けて observation を生成
+3. observation の「どこから始まった可能性が高いか」の説明から
+   原因となった変更を特定</div>
+      <p style="margin-bottom: 0;"><span class="usecase-label">効果</span>: デプロイと障害の関連付けが自動化され、ロールバック判断までの時間を大幅に短縮できる。</p>
+    </div>
+
+    <div class="usecase">
+      <div class="usecase-title">3️⃣ AI エージェントによる自動調査と通知のパイプライン</div>
+      <p><span class="usecase-label">シナリオ</span>: オンコール体制の負荷が高く、一次調査の自動化と確実な通知の仕組みを構築したい。</p>
+      <div class="code-block">1. AWS DevOps Agent または ResolveAI をセットアップ
+2. 自動トリガー調査を有効化し、重要度 Medium 以上の
+   observation で調査を自動開始するよう設定
+3. PagerDuty / Slack 連携を設定し、新しい observation を
+   オンコールチャンネルに通知
+4. エンジニアはエージェントの調査結果 (根本原因と緩和策) を
+   確認してから対応を開始</div>
+      <p style="margin-bottom: 0;"><span class="usecase-label">効果</span>: 一次調査が自動化され、オンコールエンジニアは整理された調査結果から対応を開始できるため、対応負荷と MTTR を削減できる。</p>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="check-item"><span class="check-icon">✓</span><span>プレビュー期間中は<span class="highlight">追加料金なし</span>で利用可能</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span>GA 後の料金体系は現時点で未発表。最新情報は CloudWatch の料金ページを確認</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span>CloudWatch に送信するテレメトリ (メトリクス、ログ、トレース) 自体には通常の CloudWatch 料金が適用</span></div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン (プレビュー時点)</h2>
+    <div class="region-list">
+      <span class="region-badge">🇺🇸 米国東部 (バージニア北部)</span>
+      <span class="region-badge">🇺🇸 米国西部 (オレゴン)</span>
+      <span class="region-badge">🇮🇪 欧州 (アイルランド)</span>
+    </div>
+    <p style="font-size: 13px; margin-bottom: 0;">最新のサポートリージョンは <a class="aws-link" href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-supported-regions.html" target="_blank" rel="noopener noreferrer">CloudWatch Omni supported Regions</a> を参照。</p>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="card">
+      <div class="card-title">☁️ CloudWatch Omni</div>
+      <div>AI エージェント・アプリケーション・インフラストラクチャ向けの新しいオブザーバビリティ体験。observations は Omni の機能として提供。</div>
+    </div>
+    <div class="card">
+      <div class="card-title">🤖 AWS DevOps Agent</div>
+      <div>observation をもとに根本原因と緩和策を自動で特定する AWS のエージェント。</div>
+    </div>
+    <div class="card">
+      <div class="card-title">⏰ CloudWatch アラーム</div>
+      <div>事前に定義した条件に基づく従来の監視機能。observations は想定外の問題を検出する補完的な役割を担う。</div>
+    </div>
+    <div class="card">
+      <div class="card-title">🔔 PagerDuty / Slack</div>
+      <div>新しい observation の通知先として連携可能。</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Amazon CloudWatch observations は、しきい値や検出ルールの管理なしに、テレメトリから「正常な状態」を自動学習して<span class="highlight">想定外の問題をプロアクティブに検出</span>する、オブザーバビリティの大きな転換点となる機能です。アラームでは捕捉しきれない問題の検出と、AI エージェントを起点とした調査の高速化を両立できるため、対象リージョンでワークロードを運用しているお客様は、<span class="highlight">プレビュー期間中 (追加料金なし) に CloudWatch Omni を有効化して効果を検証</span>することを推奨します。
+    </p>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典:</p>
+    <ul>
+      <li><a class="aws-link" href="https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-cloudwatch-observations-preview/" target="_blank" rel="noopener noreferrer">公式発表 (What's New): Observations in Amazon CloudWatch for proactive incident detection (Preview)</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-observations.html" target="_blank" rel="noopener noreferrer">ドキュメント: Observations in CloudWatch Omni</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-supported-regions.html" target="_blank" rel="noopener noreferrer">ドキュメント: CloudWatch Omni supported Regions</a></li>
+      <li><a class="aws-link" href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer">料金ページ</a></li>
+    </ul>
+    <p>本インフォグラフィックは AWS News レポート (2026-11-29) をもとに生成されています。</p>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+</script>
+</body>
+</html>

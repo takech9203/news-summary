@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Multicloud Placement Advisor - マルチクラウドワークロード配置判断ツール</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header {
+  margin-bottom: 24px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+  margin-bottom: 12px;
+}
+
+h1, .title {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 20px 0 10px 0;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.meta-row {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  margin-top: 8px;
+}
+
+.meta-item {
+  background: var(--aws-dark-squid);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 6px;
+  padding: 4px 12px;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.card {
+  background: var(--aws-squid-ink);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+}
+
+.feature-card {
+  background: var(--aws-squid-ink);
+  border-left: 4px solid var(--aws-orange);
+  border-radius: 0 8px 8px 0;
+  padding: 16px;
+  margin: 12px 0;
+}
+
+.feature-card h3 {
+  margin: 0 0 8px 0;
+  color: var(--aws-orange);
+  font-size: 17px;
+}
+
+.feature-card ul { margin: 8px 0 0 0; padding-left: 20px; }
+.feature-card li { margin: 4px 0; }
+
+.aws-link {
+  color: var(--aws-teal);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+/* Before/After 比較 */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+@media (max-width: 720px) {
+  .before-after { grid-template-columns: 1fr; }
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.5);
+}
+
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-smile-orange); font-size: 16px; flex-shrink: 0; }
+
+/* 統計カード */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.25), rgba(140, 79, 255, 0.2));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 18px;
+  text-align: center;
+}
+
+.stat-value {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--aws-white);
+  line-height: 1.2;
+}
+
+.stat-label {
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  margin-top: 6px;
+}
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+
+.flow-step {
+  background: var(--aws-squid-ink);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 12px 16px;
+  text-align: center;
+  min-width: 110px;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.flow-step .step-num {
+  color: var(--aws-orange);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 24px;
+  font-weight: bold;
+  align-self: center;
+}
+
+/* テーブル */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 2px solid var(--aws-orange);
+  white-space: nowrap;
+}
+
+td {
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  vertical-align: top;
+}
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 14px 0;
+}
+
+.usecase h3 {
+  margin: 0 0 8px 0;
+  color: var(--aws-orange);
+  font-size: 17px;
+}
+
+.usecase .effect {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--aws-green);
+  border-radius: 0 6px 6px 0;
+  font-size: 14px;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 14px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* リージョンバッジ */
+.region-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.region-card {
+  background: var(--aws-squid-ink);
+  border: 1px solid rgba(0, 161, 201, 0.5);
+  border-radius: 8px;
+  padding: 12px 16px;
+  text-align: center;
+  font-size: 14px;
+}
+
+.region-card .region-code {
+  color: var(--aws-teal);
+  font-weight: 700;
+  font-family: 'Courier New', monospace;
+}
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer ul { margin: 8px 0; padding-left: 20px; }
+footer li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <span class="service-badge">AWS What's New</span>
+    <h1>🧭 AWS Multicloud Placement Advisor (MPA)</h1>
+    <div class="subtitle">マルチクラウドワークロード配置判断を支援するオープンソースツールの発表</div>
+    <div class="meta-row">
+      <span class="meta-item">📅 リリース日: 2026 年 11 月 29 日</span>
+      <span class="meta-item">🏷️ ライセンス: Apache 2.0 (オープンソース)</span>
+      <span class="meta-item">🐙 awslabs GitHub で公開</span>
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📝 概要</h2>
+    <p>
+      AWS は <span class="highlight">Multicloud Placement Advisor (MPA)</span> を発表しました。複数のクラウドプロバイダーを利用する環境で「各ワークロードをどのクラウドに配置すべきか」という判断を、<span class="highlight">再現可能・説明可能・定量化可能</span>なアプローチで支援するオープンソースツールです。
+    </p>
+    <p>
+      <span class="highlight">多属性効用理論 (MAUT)</span> に基づいて計算され、<span class="highlight">カイ二乗有意性検定</span>で検証された証拠ベースのスコアが得られます。Amazon Bedrock の AI がアセスメントを支援し、すべての AI による推論・入力・計算は完全に監査可能です。主な対象は、エンタープライズの IT 意思決定者、クラウドアーキテクト、CCoE (Cloud Center of Excellence) チームです。
+    </p>
+
+    <h3>🎯 対処する 5 つの配置判断リスク</h3>
+    <div class="flow-diagram">
+      <div class="flow-step">🧠 判断バイアス</div>
+      <div class="flow-step">🔒 ロックイン・<br/>ポータビリティ</div>
+      <div class="flow-step">💰 財務<br/>エクスポージャー</div>
+      <div class="flow-step">📍 集中リスク</div>
+      <div class="flow-step">⚖️ コンプライアンス・<br/>規制リスク</div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ Before: アップデート前の課題</h3>
+        <div class="check-item"><span class="cross-icon">✗</span><span>配置判断が慣性、ベンダーとの関係性、組織内の力学に依存し、客観的な根拠を欠いていた</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>不適切な配置により、不要なコスト、運用上のギャップ、リソースの重複が発生</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>集中・ロックイン・コンプライアンスのエクスポージャーを定量的に評価できない</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>判断プロセスが属人的で、再現性や説明責任の証跡が残らない</span></div>
+      </div>
+      <div class="after-box">
+        <h3>✅ After: アップデート後の改善</h3>
+        <div class="check-item"><span class="check-icon">✓</span><span>MAUT とカイ二乗検定に基づく証拠ベースの定量スコアリングで配置を判断</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>戦略ドライバーへの優先度の重み付けで組織固有の判断基準を反映</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>Amazon Bedrock の AI が回答を支援し、推論・入力・計算がすべて監査可能</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>Apache 2.0 のオープンソースとして自社環境で繰り返しアセスメント可能</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    User(["👤 ユーザー<br/>アーキテクト / CCoE"]) --> CF["🌐 CloudFront + S3<br/>React SPA"]
+    CF --> APIGW["🔌 API Gateway"]
+    APIGW --> Lambda["⚡ Lambda<br/>FastAPI バックエンド"]
+
+    subgraph Framework["📐 3 層フレームワーク"]
+        direction LR
+        L1["1️⃣ 優先度の重み付け<br/>戦略ドライバー"]
+        L2["2️⃣ ワークロード評価<br/>AI ガイド付き質問"]
+        L3["3️⃣ スコアリング<br/>MAUT + カイ二乗検定"]
+        L1 ~~~ L2 ~~~ L3
+    end
+
+    Lambda --> Framework
+    Lambda --> Bedrock["🤖 Amazon Bedrock<br/>AI モデルレイヤー + Guardrail"]
+    Lambda --> DDB[("📋 DynamoDB<br/>ジョブステータス")]
+    Lambda --> S3B[("🪣 S3<br/>レポート保存")]
+    Framework --> Result["📊 証拠ベースのスコア<br/>監査可能なレポート"]
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef ai fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef output fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef layer fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+
+    class User user
+    class CF,APIGW,Lambda compute
+    class S3B storage
+    class DDB database
+    class Bedrock ai
+    class Result output
+    class Framework layer
+    class L1,L2,L3 process
+      </pre>
+    </div>
+    <p style="font-size: 14px;">
+      ユーザーは CloudFront 経由の SPA からアセスメントを実行し、Lambda 上の FastAPI バックエンドが Amazon Bedrock の AI 支援と数理的なスコアリングエンジンを組み合わせて、監査可能な配置判断レポートを生成します。
+    </p>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+
+    <div class="feature-card">
+      <h3>🛡️ 1. 5 つの配置判断リスクへの対処</h3>
+      <ul>
+        <li><strong>判断バイアス</strong>: 慣性や組織内の力学ではなく、客観的な基準で判断</li>
+        <li><strong>ロックイン・ポータビリティリスク</strong>: ワークロードの技術的な移行可能性を評価</li>
+        <li><strong>財務エクスポージャー</strong>: 配置に起因するコストリスクを可視化</li>
+        <li><strong>集中リスク</strong>: 特定プロバイダーへの依存度を評価</li>
+        <li><strong>コンプライアンス・規制リスク</strong>: 規制要件への適合性を判断材料に組み込み</li>
+      </ul>
+    </div>
+
+    <div class="feature-card">
+      <h3>📐 2. 3 層フレームワークによる定量評価</h3>
+      <ul>
+        <li><strong>第 1 層</strong>: 顧客自身が戦略ドライバーに対する優先度の重みを設定</li>
+        <li><strong>第 2 層</strong>: ワークロードの技術的ポータビリティと組織能力に関する質問に回答</li>
+        <li><strong>第 3 層</strong>: 多属性効用理論 (MAUT) でスコアを計算し、カイ二乗有意性検定で検証</li>
+      </ul>
+    </div>
+
+    <div class="feature-card">
+      <h3>🤖 3. Amazon Bedrock による AI 支援と完全な監査可能性</h3>
+      <ul>
+        <li>AI モデルレイヤーが、質問への回答を十分な詳細度で行えるよう支援</li>
+        <li>AI による推論・入力・計算のすべてが監査可能な形式で提供</li>
+        <li>シンプルな Q&amp;A のための AI チャット機能を搭載</li>
+        <li>「<span class="highlight">AI が提案し、ユーザーがレビューし、数学がスコアリングし、最終判断は人間が行う</span>」という設計思想</li>
+      </ul>
+    </div>
+
+    <div class="feature-card">
+      <h3>📊 4. 2 つの評価軸: Readiness と Gravity</h3>
+      <ul>
+        <li><strong>Readiness (移行準備度)</strong>: 「このワークロードは移行できるか」を 0〜100 で評価</li>
+        <li><strong>Gravity (プロバイダー引力)</strong>: 「どのプロバイダーに引き寄せられているか」を評価</li>
+        <li>人・プロセス・技術の 3 観点で構造化されたアセスメントを実施</li>
+      </ul>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-value">5 つ</div>
+        <div class="stat-label">対処する配置判断リスク</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">3 層</div>
+        <div class="stat-label">重み付け → 評価 → スコアリングのフレームワーク</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">0〜100</div>
+        <div class="stat-label">Readiness スコアで移行準備度を定量化</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">$0</div>
+        <div class="stat-label">ツール自体のライセンス費用 (Apache 2.0)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+    <h3>アーキテクチャ構成要素</h3>
+    <table>
+      <tr><th>項目</th><th>詳細</th></tr>
+      <tr><td>フロントエンド</td><td>React + TypeScript + Vite + Cloudscape による SPA (CloudFront + S3 で配信)</td></tr>
+      <tr><td>バックエンド</td><td>Python 3.13 の FastAPI を Lambda 上で実行 (API Gateway 経由)</td></tr>
+      <tr><td>データストア</td><td>DynamoDB (非同期ジョブステータス管理)、S3 バケット</td></tr>
+      <tr><td>AI レイヤー</td><td>Amazon Bedrock (デフォルトモデルは Claude Sonnet 系の推論プロファイル、Bedrock Guardrail 適用)</td></tr>
+      <tr><td>認証</td><td>Amazon Cognito (招待制がデフォルト)</td></tr>
+      <tr><td>暗号化</td><td>AWS KMS</td></tr>
+      <tr><td>スコアリング手法</td><td>多属性効用理論 (MAUT)、SMAA、感度分析、カイ二乗有意性検定</td></tr>
+      <tr><td>デプロイ方式</td><td>Python スクリプトによる CloudFormation スタックのデプロイ</td></tr>
+      <tr><td>ライセンス</td><td>Apache 2.0 (オープンソース)</td></tr>
+    </table>
+
+    <h3>分析ワークフロー (5 ステージ)</h3>
+    <div class="flow-diagram">
+      <div class="flow-step"><span class="step-num">STAGE 1</span>📋 コンテキスト設定<br/><small>戦略ドライバーの優先度付け</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="step-num">STAGE 2</span>🤖 AI ガイド付き<br/>アセスメント</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="step-num">STAGE 3</span>👀 レビューと調整<br/><small>人間が確認・上書き</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="step-num">STAGE 4</span>🧮 分析<br/><small>Readiness + Gravity</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="step-num">STAGE 5</span>📊 結果サマリー<br/><small>推奨・確度・複雑さ</small></div>
+    </div>
+    <table>
+      <tr><th>ステージ</th><th>内容</th></tr>
+      <tr><td>1. コンテキスト設定</td><td>ワークロードの背景情報の入力と 5 つの戦略ドライバーの優先度付け</td></tr>
+      <tr><td>2. AI ガイド付きアセスメント</td><td>AI がフォローアップ質問を行いながら評価情報を収集</td></tr>
+      <tr><td>3. レビューと調整</td><td>AI が提案したスコアリング入力をユーザーが確認・上書き</td></tr>
+      <tr><td>4. 分析</td><td>スコアリングエンジンが Readiness と Gravity を計算</td></tr>
+      <tr><td>5. 結果サマリー</td><td>推奨プロバイダー、判定の確度、移行の複雑さを提示</td></tr>
+    </table>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>前提条件</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span>Python 3.13 以上、Node.js 20 以上 (npm を含む)、AWS CLI v2</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>Amazon Bedrock の推論プロファイルにアクセスできる AWS アカウント</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>CloudFormation スタックをデプロイするための十分な IAM 権限</span></div>
+
+    <h3>ステップ 1: リポジトリのクローン</h3>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">GitHub からソースコードを取得</span></div>
+      <pre><code class="language-bash">git clone https://github.com/awslabs/multicloud-workload-placement-advisor.git
+cd multicloud-workload-placement-advisor</code></pre>
+    </div>
+
+    <h3>ステップ 2: AWS 認証情報の確認</h3>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">認証情報とアカウントの確認</span></div>
+      <pre><code class="language-bash">aws sso login
+aws sts get-caller-identity</code></pre>
+    </div>
+
+    <h3>ステップ 3: デプロイの実行</h3>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">CloudFormation スタックのデプロイ</span></div>
+      <pre><code class="language-bash">python3 scripts/deploy.py dev mcp-agent us-east-1 --user-email owner@example.com</code></pre>
+    </div>
+    <p style="font-size: 14px;">環境名、スタック識別子、リージョン、管理ユーザーのメールアドレスを指定します。テスト済みリージョンには東京リージョン (ap-northeast-1) も含まれます。</p>
+
+    <h3>ステップ 4: ローカル実行 (オプション)</h3>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">ローカルモードでの起動</span></div>
+      <pre><code class="language-bash">python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+python scripts/run_local.py --install --profile &lt;your-aws-profile&gt;</code></pre>
+    </div>
+    <p style="font-size: 14px;">ローカルモードでは API がポート 8000、UI がポート 5173 で起動します。ログインは不要ですが、分析時には指定した認証情報で Amazon Bedrock を呼び出します。</p>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <div class="before-after">
+      <div class="card" style="margin: 0;">
+        <h3 style="margin-top: 0; color: var(--aws-orange);">💼 ビジネス面</h3>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>客観的な意思決定</strong>: 慣性やベンダーとの関係性ではなく、定量的な証拠に基づいて判断</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>説明責任の確保</strong>: すべての推論・入力・計算が監査可能な形で記録され、経営層や監査部門への説明が容易</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>リスクの可視化</strong>: ロックイン、集中リスク、コンプライアンスリスクなど 5 つの判断リスクを体系的に評価</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>無償で利用可能</strong>: Apache 2.0 ライセンスのオープンソースで、ツール自体のライセンス費用は不要</span></div>
+      </div>
+      <div class="card" style="margin: 0;">
+        <h3 style="margin-top: 0; color: var(--aws-orange);">⚙️ 技術面</h3>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>数理的に裏付けられたスコアリング</strong>: MAUT とカイ二乗検定により、AI の出力に依存しない再現性のある評価</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>AI による評価支援</strong>: Amazon Bedrock の AI が質問回答を支援し、評価の質と効率を向上</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>柔軟な実行方法</strong>: ブラウザ UI、シナリオファイル、REST API の 3 つの入力経路に対応し、CI/CD への組み込みも可能</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>再現可能なアセスメント</strong>: シナリオファイルによる再実行や、JSON / PDF 形式の監査レポート出力に対応</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+    <h3>制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>マネージドサービスではなく、自社の AWS アカウントへのデプロイと運用が必要</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>WAF、アラーム、SNS 通知、予算設定はスタックに含まれず、運用者が自ら構成する必要がある</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>Amazon Bedrock の推論プロファイルが利用可能なリージョンでの利用が前提</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>デプロイがテストされたリージョンは us-east-1、eu-west-1、ap-southeast-2、ap-northeast-1 の 4 つに限られる</span></div>
+
+    <h3>考慮すべき点</h3>
+    <div class="check-item"><span class="warn-icon">⚡</span><span>分析のたびに Amazon Bedrock の利用料金が発生するため、予算とアラームの設定が推奨される</span></div>
+    <div class="check-item"><span class="warn-icon">⚡</span><span>AI が提案するスコアリング入力はあくまで提案であり、最終的なレビューと判断は人間が行う設計</span></div>
+    <div class="check-item"><span class="warn-icon">⚡</span><span>スコアの妥当性は入力する優先度の重みと回答の質に依存するため、関係者間での事前合意が重要</span></div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h3>1️⃣ マルチクラウド戦略におけるワークロード配置の標準化</h3>
+      <p><strong>シナリオ</strong>: 複数のクラウドプロバイダーを利用する大企業で、新規ワークロードの配置先がチームごとの経験や好みで決まっており、全社的な一貫性がない。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-text">1. CCoE が全社共通の戦略ドライバーの優先度 (コスト、コンプライアンス、
+   ポータビリティなど) を MPA に設定
+2. 各チームが新規ワークロードについて AI ガイド付きアセスメントを実施
+3. MAUT ベースのスコアと監査レポートを配置判断の標準プロセスに組み込む</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: 配置判断が標準化・文書化され、チーム間で一貫性のある意思決定と説明責任の確保が可能になる。</div>
+    </div>
+
+    <div class="usecase">
+      <h3>2️⃣ 既存ワークロードの集中リスク・ロックイン評価</h3>
+      <p><strong>シナリオ</strong>: 特定プロバイダーへの依存度が高まっており、経営層から集中リスクとロックインリスクの定量的な評価を求められている。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-text">1. 主要ワークロードごとに MPA でアセスメントを実行
+2. Readiness スコアで「移行できるか」を、Gravity で「どのプロバイダーに
+   引き寄せられているか」を評価
+3. PDF/A-3b 形式の監査レポートを経営層・監査部門に提出</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: 感覚的な議論ではなく、検証済みの定量スコアに基づいてリスク評価と移行計画の優先順位付けができる。</div>
+    </div>
+
+    <div class="usecase">
+      <h3>3️⃣ API 経由でのアセスメントの自動化</h3>
+      <p><strong>シナリオ</strong>: ワークロードのポートフォリオレビューを定期的に実施しており、アセスメントをパイプラインに組み込んで自動化したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-bash"># 分析ジョブの作成
+curl -X POST https://&lt;api-endpoint&gt;/api/v1/analyses \
+  -H "Content-Type: application/json" \
+  -d @scenario.json
+
+# ジョブステータスのポーリング後、再計算や監査 PDF の取得も API で実行可能</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: シナリオファイルと REST API により、定期的なポートフォリオレビューを再現性のある形で自動化できる。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>
+      MPA 自体は <span class="highlight">Apache 2.0 ライセンスのオープンソースツールであり、無償</span>で利用できます。ただし、デプロイして利用する際には、自社の AWS アカウントに以下のサービス利用料金が発生します。
+    </p>
+    <div class="card">
+      <div class="icon-text" style="display: flex; align-items: flex-start; gap: 8px; margin: 8px 0;"><span class="arrow" style="color: var(--aws-orange);">→</span><span><strong>Amazon Bedrock</strong>: 各分析で AI モデルの推論 (トークン) 料金が発生 (主要なコストドライバー)</span></div>
+      <div class="icon-text" style="display: flex; align-items: flex-start; gap: 8px; margin: 8px 0;"><span class="arrow" style="color: var(--aws-orange);">→</span><span><strong>その他</strong>: Lambda、API Gateway、S3、CloudFront、DynamoDB、KMS、Cognito、CloudWatch、CodeBuild の利用料金</span></div>
+    </div>
+    <div class="check-item"><span class="warn-icon">⚡</span><span>API スロットリング (50 リクエスト/秒) や Lambda の予約同時実行数 (10) などのガードレールが組み込まれていますが、コストを完全に抑制するものではないため、AWS Budgets やアラームの設定が推奨されます。</span></div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <p>MPA は GitHub で公開されているオープンソースツールであり、自社の AWS アカウントにデプロイして利用します。デプロイがテストされているリージョンは以下のとおりです。</p>
+    <div class="region-grid">
+      <div class="region-card">🇺🇸 米国東部 (バージニア北部)<br/><span class="region-code">us-east-1</span></div>
+      <div class="region-card">🇮🇪 欧州 (アイルランド)<br/><span class="region-code">eu-west-1</span></div>
+      <div class="region-card">🇦🇺 アジアパシフィック (シドニー)<br/><span class="region-code">ap-southeast-2</span></div>
+      <div class="region-card">🇯🇵 アジアパシフィック (東京)<br/><span class="region-code">ap-northeast-1</span></div>
+    </div>
+    <div class="check-item"><span class="warn-icon">⚡</span><span>Amazon Bedrock の推論プロファイルが利用可能であることが前提条件となります。</span></div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="feature-card">
+      <h3>🤖 Amazon Bedrock</h3>
+      <p style="margin: 0;">MPA の AI モデルレイヤーとして、アセスメントの質問回答支援と AI チャット機能を提供。Bedrock Guardrail も適用される。</p>
+    </div>
+    <div class="feature-card">
+      <h3>⚡ AWS Lambda / Amazon API Gateway</h3>
+      <p style="margin: 0;">FastAPI バックエンドの実行基盤として、サーバーレスで API を提供。</p>
+    </div>
+    <div class="feature-card">
+      <h3>🌐 Amazon CloudFront / Amazon S3</h3>
+      <p style="margin: 0;">React SPA フロントエンドの配信基盤。</p>
+    </div>
+    <div class="feature-card">
+      <h3>🔐 Amazon Cognito</h3>
+      <p style="margin: 0;">招待制のユーザー認証を提供。</p>
+    </div>
+    <div class="feature-card">
+      <h3>🚚 AWS Migration Hub / Migration Evaluator</h3>
+      <p style="margin: 0;">AWS への移行評価を行う関連サービス。MPA はマルチクラウド間の配置判断という異なる観点を補完する。</p>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📌 まとめ</h2>
+    <p>
+      AWS Multicloud Placement Advisor は、これまで慣性や組織内の力学に左右されがちだったマルチクラウドのワークロード配置判断を、<span class="highlight">多属性効用理論と統計的検証に基づく定量的かつ監査可能なプロセス</span>に変えるオープンソースツールです。
+    </p>
+    <div class="check-item"><span class="check-icon">✓</span><span>AI が評価を支援しつつ、最終判断は人間が行う設計で、説明責任が求められるエンタープライズの意思決定に適している</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>マルチクラウド戦略を検討中の組織は、GitHub からクローンしてアセスメントを試すことを推奨</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>AWS アカウントチームに連絡して、AWS のマルチクラウドエキスパートによるウォークスルーを依頼することも可能</span></div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典:</p>
+    <ul>
+      <li>公式発表 (What's New): <a href="https://aws.amazon.com/about-aws/whats-new/2026/11/multicloud-placement-advisor/" target="_blank" rel="noopener noreferrer" class="aws-link">https://aws.amazon.com/about-aws/whats-new/2026/11/multicloud-placement-advisor/</a></li>
+      <li>GitHub リポジトリ: <a href="https://github.com/awslabs/multicloud-workload-placement-advisor" target="_blank" rel="noopener noreferrer" class="aws-link">https://github.com/awslabs/multicloud-workload-placement-advisor</a></li>
+      <li>Amazon Bedrock: <a href="https://aws.amazon.com/bedrock/" target="_blank" rel="noopener noreferrer" class="aws-link">https://aws.amazon.com/bedrock/</a></li>
+    </ul>
+    <p>本インフォグラフィックは AWS News レポート (2026-11-29) をもとに生成されています。</p>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

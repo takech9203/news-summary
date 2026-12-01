@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Connect Customer - セルフサービス AI エージェント単位での評価スコアの帰属</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+  margin-bottom: 12px;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle { font-size: 16px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 20px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.ui {
+  background: rgba(0, 161, 201, 0.15);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  color: #7FD8F0;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  white-space: nowrap;
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.9em;
+  word-break: break-all;
+}
+
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.4); border-left-width: 4px; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.4); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.4); border-left-width: 4px; }
+
+.feature-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 13px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  white-space: nowrap;
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td.name { color: var(--aws-white); font-weight: 600; white-space: nowrap; }
+
+.ok { color: #4CAF50; font-weight: 600; }
+.ng { color: #FF6B4A; font-weight: 600; }
+.must { color: var(--aws-smile-orange); font-weight: 600; }
+
+.tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 10px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.tag-new { background: rgba(76, 175, 80, 0.2); color: #6FD46F; border: 1px solid rgba(76, 175, 80, 0.6); }
+.tag-old { background: rgba(255, 255, 255, 0.06); color: #AAB7B8; border: 1px solid rgba(255, 255, 255, 0.2); }
+.tag-session { background: rgba(0, 161, 201, 0.15); color: #7FD8F0; border: 1px solid rgba(0, 161, 201, 0.5); }
+.tag-agent { background: rgba(140, 79, 255, 0.18); color: #C3A6FF; border: 1px solid rgba(140, 79, 255, 0.55); }
+.tag-tool { background: rgba(255, 153, 0, 0.15); color: var(--aws-smile-orange); border: 1px solid rgba(255, 153, 0, 0.5); }
+
+tr.added td { background: rgba(76, 175, 80, 0.07); }
+
+/* スコープカード */
+.scope-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.scope-card {
+  border-radius: 8px;
+  padding: 16px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: 4px solid var(--aws-teal);
+}
+
+.scope-card.agent { border-top-color: var(--aws-purple); background: rgba(140, 79, 255, 0.08); }
+.scope-card.lex { border-top-color: var(--aws-orange); }
+
+.scope-card .scope-icon { font-size: 28px; }
+.scope-card .scope-name { font-size: 18px; font-weight: 700; color: var(--aws-white); margin: 4px 0; }
+.scope-card .scope-api { margin-bottom: 8px; }
+.scope-card p { font-size: 13px; margin: 6px 0; }
+
+/* ターン帰属の図 */
+.turn-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.turn-panel {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.turn-panel h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.turn-panel .desc { font-size: 13px; margin: 0 0 12px 0; }
+
+.turn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  margin: 6px 0;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.04);
+  border-left: 4px solid #777;
+}
+
+.turn.a { border-left-color: var(--aws-teal); }
+.turn.b { border-left-color: var(--aws-purple); }
+.turn .who { color: var(--aws-white); }
+
+.attr {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.attr.a { background: rgba(0, 161, 201, 0.25); color: #7FD8F0; }
+.attr.b { background: rgba(140, 79, 255, 0.28); color: #D2BEFF; }
+
+.turn-divider {
+  text-align: center;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  margin: 4px 0;
+  font-weight: 600;
+}
+
+.turn-note {
+  font-size: 12px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+}
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 12px 16px;
+  text-align: center;
+  min-width: 140px;
+  max-width: 210px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.flow-step .flow-icon { font-size: 24px; display: block; }
+.flow-step small { display: block; color: var(--aws-light-gray); margin-top: 4px; }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 24px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 14px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-smile-orange); font-size: 16px; flex-shrink: 0; }
+.arrow-icon { color: var(--aws-orange); font-size: 16px; flex-shrink: 0; font-weight: 700; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 14px 0;
+}
+
+.usecase h4 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 16px; }
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .label { color: var(--aws-white); font-weight: 600; }
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid { display: flex; justify-content: center; }
+
+.diagram-note {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-note {
+  font-size: 14px;
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+/* ステップ */
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 18px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+.step-body ol, .step-body ul { margin: 6px 0; padding-left: 22px; font-size: 14px; }
+.step-body li { margin: 4px 0; }
+
+/* 2 カラムグリッド */
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.grid-2 > .card { margin: 0; }
+
+/* 前提条件 */
+.prereq {
+  counter-reset: prereq;
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+
+.prereq li {
+  counter-increment: prereq;
+  position: relative;
+  padding: 10px 12px 10px 48px;
+  margin: 8px 0;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.prereq li::before {
+  content: counter(prereq);
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(255, 153, 0, 0.25);
+  color: var(--aws-orange);
+  font-weight: 700;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 自動化方式 */
+.auto-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 8px 0;
+}
+
+.auto-item {
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.4);
+  border-radius: 6px;
+  padding: 10px;
+  font-size: 13px;
+}
+
+.auto-item strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リージョン */
+.region-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.region {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+
+.region.tokyo {
+  background: rgba(255, 153, 0, 0.18);
+  border-color: var(--aws-orange);
+  color: var(--aws-white);
+  font-weight: 700;
+}
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(140, 79, 255, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 28px; }
+.stat-card .stat-value { font-size: 20px; font-weight: 700; color: var(--aws-white); margin-top: 4px; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer ul { margin: 8px 0; padding-left: 20px; }
+footer li { margin: 4px 0; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .turn-grid, .scope-grid, .auto-grid { grid-template-columns: 1fr; }
+  h1 { font-size: 24px; }
+  .flow-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+  .flow-step { max-width: none; width: 100%; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <span class="service-badge">Amazon Connect Customer</span>
+    <h1>🤖 セルフサービス AI エージェント単位での評価スコアの帰属</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 11 月 29 日</span> ｜ Automated participant によるスコープ指定でセルフサービス AI エージェントごとのパフォーマンス評価
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon Connect Customer において、<span class="highlight">1 つのコンタクトに関与した AI エージェントを個別に評価</span>できるようになりました。これにより、コンタクトセンターのマネージャーは、どの AI エージェントのパフォーマンスが高く、どの AI エージェントに改善が必要かを把握できます。
+    </p>
+    <p>
+      マネージャーは、<strong>ハンドオフ率や応答の完全性</strong>といった標準の評価基準、または「AI エージェントが追加の問題解決を提案したか」といった<strong>カスタム基準</strong>を使用して、自動評価を設定できます。評価結果は分析ダッシュボード上で <span class="highlight">AI エージェントごとに集計</span>して表示でき、傾向の監視と継続的な改善に活用できます。
+    </p>
+    <p>
+      ドキュメントによると、評価フォームの <span class="ui">Automated participant</span> 設定で <span class="ui">AI agent</span> を選択すると、評価はセッション全体ではなく、<strong>指定した AI エージェントが担当したターンと、その AI エージェントに向けられた顧客のターンのみ</strong>を対象とします。複数の AI エージェントが連携するマルチエージェント構成のセルフサービスを運用しているお客様、および Amazon Lex ボットと AI エージェントを組み合わせて運用しているお客様が主な対象です。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🎯</div>
+        <div class="stat-value">3 つの評価スコープ</div>
+        <div class="stat-label">Overall / AI agent / Lex bot</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔀</div>
+        <div class="stat-value">2 つの帰属ルール</div>
+        <div class="stat-label">委任 (Delegation) / ハンドオフ (Handoff)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📐</div>
+        <div class="stat-value">2 つの新メトリクス</div>
+        <div class="stat-label">AI_AGENT_GOAL_SUCCESS / AI_AGENT_INVOCATION_SUCCESS</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌏</div>
+        <div class="stat-value">9 リージョン</div>
+        <div class="stat-label">東京リージョンを含む</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ Before (アップデート前)</h3>
+        <ul>
+          <li>セルフサービスインタラクションの評価は<strong>セッション全体が対象</strong>であり、複数の AI エージェントが関与した場合にどの AI エージェントが品質に影響したかを切り分けにくかった</li>
+          <li>ハンドオフや委任を伴うマルチエージェント構成では、各 AI エージェントの担当範囲に限定したスコアを取得する<strong>標準的な手段がなかった</strong></li>
+          <li>AI エージェント単位の評価スコアを集計して比較するには、<strong>独自の仕組みを構築</strong>する必要があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ After (アップデート後)</h3>
+        <ul>
+          <li>評価フォームの対象を <span class="ui">Overall</span>、<span class="ui">AI agent</span>、<span class="ui">Lex bot</span> から選択し、<strong>特定の AI エージェントや Amazon Lex ボットに絞った評価</strong>ができるようになった</li>
+          <li>ハンドオフと委任のそれぞれについて<strong>ターンの帰属ルール</strong>が定義され、各 AI エージェント自身の担当部分のみを評価できるようになった</li>
+          <li><span class="ui">AI agent log is available</span> イベントソースのルールで、すべての AI エージェント、または特定の AI エージェントを選択して<strong>自動評価を送信</strong>できるようになった</li>
+          <li><strong>AI エージェントごとの集計評価スコア</strong>を分析ダッシュボードで確認できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Customer(["👤 顧客"])
+
+    subgraph Contact["📞 セルフサービスコンタクト"]
+        direction LR
+        AgentA["🤖 AI エージェント A<br/>受付担当"]
+        AgentB["🤖 AI エージェント B<br/>請求担当"]
+        SubAgent["🧩 サブエージェント<br/>委任先"]
+        AgentA -->|ハンドオフ| AgentB
+        AgentB -.->|委任| SubAgent
+    end
+
+    Log[("📝 AI エージェントログ")]
+
+    subgraph Rules["⚙️ 会話分析ルール"]
+        Rule{"🔍 AI agent log is available<br/>条件判定"}
+        Action["📤 Submit automated evaluation<br/>参加者選択 ALL または SPECIFIC"]
+        Rule --> Action
+    end
+
+    subgraph Evals["📋 AI エージェント単位の評価"]
+        direction LR
+        EvalA["📊 A の評価<br/>A が担当したターンのみ"]
+        EvalB["📊 B の評価<br/>B と委任分のターン"]
+        EvalA ~~~ EvalB
+    end
+
+    Dashboard["📈 分析ダッシュボード<br/>AI エージェント別の集計スコア"]
+
+    Customer --> AgentA
+    Contact --> Log
+    Log --> Rule
+    Action --> EvalA
+    Action --> EvalB
+    Evals --> Dashboard
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef output fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class Contact,Rules,Evals container
+    class Customer user
+    class AgentA,AgentB,SubAgent process
+    class Log database
+    class Rule decision
+    class Action internal
+    class EvalA,EvalB,Dashboard output
+      </pre>
+    </div>
+    <div class="diagram-note">
+      💡 顧客とのセルフサービス対話で AI エージェント A から B へハンドオフが発生した場合、ハンドオフ後のターンは B に、ハンドオフを実行したターンは A に帰属します。B がサブエージェントに委任したターンは、会話の制御を保持している B に帰属します。AI エージェントログが利用可能になるとルールが評価を送信し、AI エージェントごとの評価結果がダッシュボードに集計されます。
+    </div>
+
+    <h3>🔀 ターンの帰属イメージ (ハンドオフと委任)</h3>
+    <div class="turn-grid">
+      <div class="turn-panel">
+        <h4>🤝 ハンドオフ (Handoff)</h4>
+        <p class="desc">AI エージェントが会話の制御を別の AI エージェントに移す</p>
+        <div class="turn a"><span class="who">👤 顧客 → 🤖 A への発話</span><span class="attr a">A に帰属</span></div>
+        <div class="turn a"><span class="who">🤖 A の応答</span><span class="attr a">A に帰属</span></div>
+        <div class="turn a"><span class="who">🤖 A がハンドオフを実行</span><span class="attr a">A に帰属</span></div>
+        <div class="turn-divider">⬇ 制御が B に移る ⬇</div>
+        <div class="turn b"><span class="who">👤 顧客 → 🤖 B への発話</span><span class="attr b">B に帰属</span></div>
+        <div class="turn b"><span class="who">🤖 B の応答</span><span class="attr b">B に帰属</span></div>
+        <div class="turn-note">ハンドオフ後のターンは引き継いだ AI エージェント、ハンドオフを実行したターンは引き渡した AI エージェントに帰属</div>
+      </div>
+      <div class="turn-panel">
+        <h4>🧩 委任 (Delegation)</h4>
+        <p class="desc">AI エージェントが会話の制御を保持したまま、別の AI エージェントに応答の生成を依頼する</p>
+        <div class="turn b"><span class="who">👤 顧客 → 🤖 B への発話</span><span class="attr b">B に帰属</span></div>
+        <div class="turn b"><span class="who">🤖 B がサブエージェントに委任</span><span class="attr b">B に帰属</span></div>
+        <div class="turn b"><span class="who">🧩 サブエージェントによる応答の生成</span><span class="attr b">B に帰属</span></div>
+        <div class="turn b"><span class="who">🤖 B から顧客への応答</span><span class="attr b">B に帰属</span></div>
+        <div class="turn-note">委任元の AI エージェントに帰属。委任先にスコープしたフォームでは、委任先のターンは返されない</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+
+    <div class="card">
+      <h4><span class="feature-num">1</span>🎯 評価対象の参加者 (Automated participant) の指定</h4>
+      <ul>
+        <li>評価フォームの <span class="ui">Additional settings</span> で <span class="ui">Contact interaction type</span> を <span class="ui">Automated interaction</span> に設定した後、<span class="ui">Automated participant</span> を選択します</li>
+        <li><span class="ui">Overall</span> はセッション全体を評価する既定値であり、<span class="ui">Automated participant</span> 導入前に作成されたフォームも変更なしで動作します</li>
+        <li><span class="ui">AI agent</span> または <span class="ui">Lex bot</span> を選択すると、その参加者固有のメトリクスを質問で利用できるようになり、評価開始時に対象参加者の ARN の指定が必要になります</li>
+      </ul>
+    </div>
+
+    <div class="card purple">
+      <h4><span class="feature-num">2</span>🔀 ターンの帰属ロジック</h4>
+      <ul>
+        <li><span class="ui">AI agent</span> スコープの評価には、選択した AI エージェントが生成したターンと、その AI エージェントに向けられた顧客のターンが含まれ、他の AI エージェントのターンは含まれません</li>
+        <li><span class="ui">Lex bot</span> スコープの評価には、その Lex ボットが呼び出した AI エージェントのターンも含め、Lex ボット配下で発生したすべてのターンが含まれます</li>
+        <li>委任 (Delegation) では会話の制御を保持する委任元の AI エージェントにターンが帰属し、ハンドオフ (Handoff) では制御を引き継いだ AI エージェントにハンドオフ後のターンが帰属します</li>
+      </ul>
+    </div>
+
+    <div class="card teal">
+      <h4><span class="feature-num">3</span>📏 標準基準とカスタム基準による自動評価</h4>
+      <ul>
+        <li>What's New によると、ハンドオフ率や応答の完全性といった標準の評価基準を使用できます</li>
+        <li>生成 AI による自動回答を使用して、「AI エージェントが顧客の発言を理解できずに繰り返しを求めたか」といったカスタム基準を評価できます</li>
+        <li>API の更新では、評価フォームの条件や自動回答で使用する <code class="inline">AiMetricsField</code> に <code class="inline">AI_AGENT_GOAL_SUCCESS</code> と <code class="inline">AI_AGENT_INVOCATION_SUCCESS</code> が追加されています</li>
+      </ul>
+    </div>
+
+    <div class="card green">
+      <h4><span class="feature-num">4</span>📤 AI エージェントログをトリガーとする自動評価の送信</h4>
+      <ul>
+        <li>会話分析ルールの <span class="ui">When</span> で <span class="ui">AI agent log is available</span> を選択すると、セルフサービス AI エージェントの対話完了後にルールが実行されます</li>
+        <li><span class="ui">Submit automated evaluation</span> アクションでは、<span class="ui">All</span> で全 AI エージェントと Lex ボットを評価するか、特定の AI エージェントや Lex ボットを選択できます</li>
+        <li>API では、選択した参加者ごとに 1 件の評価が送信されます</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h4><span class="feature-num">5</span>📈 AI エージェント別の集計スコアの可視化</h4>
+      <ul>
+        <li>評価スコアを AI エージェントごとに集計して分析ダッシュボードで表示できます</li>
+        <li><code class="inline">ListContactEvaluations</code> と <code class="inline">SearchContactEvaluations</code> のレスポンスに、参加者ロールとして <code class="inline">AI_AGENT</code> と <code class="inline">LEX_BOT</code> が返されるようになりました</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💼 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🏢 ユースケース 1: マルチエージェント構成での専門 AI エージェントの品質比較</h4>
+      <p><span class="label">シナリオ</span>: 受付用のオーケストレーター AI エージェントが、請求、配送、解約などの専門 AI エージェントにハンドオフする構成で、どの専門 AI エージェントが顧客の要件を解決できていないかを把握したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">設定イメージ</span><span class="code-title">評価フォームとルール</span></div>
+        <pre><code class="language-plaintext">評価フォーム: AI エージェント行動評価
+  Contact interaction type: Automated interaction
+  Automated participant: AI agent
+  質問: AI エージェントは顧客の要件に完全に回答したか (生成 AI で自動回答)
+
+ルール:
+  When: AI agent log is available
+  Action: Submit automated evaluation
+    参加者選択: All</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: 専門 AI エージェントごとに評価が送信されるため、ダッシュボードで AI エージェント別のスコアを比較し、スコアの低い AI エージェントのプロンプトやナレッジベースを優先的に改善できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🔄 ユースケース 2: AI エージェントのバージョン更新後の品質監視</h4>
+      <p><span class="label">シナリオ</span>: 特定の AI エージェントのプロンプトを更新して新しいバージョンをリリースした後、品質が低下していないかを継続的に監視したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">設定イメージ</span><span class="code-title">特定バージョンを対象とするルール</span></div>
+        <pre><code class="language-plaintext">ルール:
+  When: AI agent log is available
+  Condition: AI agent = BillingAgent, Version = 新バージョン
+  Action: Submit automated evaluation
+    評価フォーム: AI エージェント行動評価
+    参加者選択: BillingAgent</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: 新バージョンが関与したコンタクトのみを自動評価できるため、リリース後のスコア推移を確認し、問題があれば早期にロールバックやプロンプトの修正を判断できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🧭 ユースケース 3: Amazon Lex ボットと AI エージェントのハイブリッド構成の評価</h4>
+      <p><span class="label">シナリオ</span>: 定型的な受付を Amazon Lex ボットが担当し、複雑な問い合わせを AI エージェントが処理する構成で、ボットと AI エージェントのどちらに課題があるかを切り分けたい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">設定イメージ</span><span class="code-title">目的別に 3 つの評価フォームを使い分け</span></div>
+        <pre><code class="language-plaintext">評価フォーム A: Automated participant = Overall
+  質問: 人間のエージェントに転送されずにセルフサービスで完結したか
+
+評価フォーム B: Automated participant = Lex bot
+  質問: ボットは顧客の意図を正しく認識したか
+
+評価フォーム C: Automated participant = AI agent
+  質問: AI エージェントは顧客に同じ説明を繰り返させなかったか</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: セッション全体の成果と、Lex ボット、AI エージェントそれぞれの振る舞いを分けて評価できるため、改善対象を的確に絞り込めます。</div>
+      <div class="warn-note">⚠️ Lex ボットが AI エージェントを呼び出した場合、<span class="ui">Lex bot</span> スコープの評価には AI エージェントのターンも含まれる点に注意が必要です。</div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4>💼 ビジネス面</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>改善対象の特定</strong>: AI エージェントごとのスコアにより、品質の低い AI エージェントを特定して優先的に改善できます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>AI 投資の効果測定</strong>: AI エージェント単位で評価スコアの傾向を追跡でき、プロンプトや構成の変更による効果を定量的に確認できます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>一貫した品質管理</strong>: 人間のエージェントと同じ評価フォームの仕組みで AI エージェントの品質を管理できます</span></div>
+      </div>
+      <div class="card purple">
+        <h4>🔧 技術面</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>明確な責任範囲</strong>: 委任とハンドオフのそれぞれに帰属ルールが定義されており、マルチエージェント構成でも各 AI エージェントの担当範囲を評価できます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>フルマネージドな自動評価</strong>: AI エージェントログをトリガーとするルールにより、独自の評価パイプラインを構築せずに評価を自動送信できます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>API による統合</strong>: <code class="inline">StartContactEvaluation</code>、<code class="inline">CreateRule</code>、<code class="inline">SearchContactEvaluations</code> などの API で、評価の開始や結果の取得を既存の運用ツールに組み込めます</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔬 技術仕様</h2>
+
+    <h3>🎯 評価対象の参加者 (Automated participant)</h3>
+    <div class="scope-grid">
+      <div class="scope-card">
+        <div class="scope-icon">🌐</div>
+        <div class="scope-name">Overall</div>
+        <div class="scope-api"><code class="inline">SYSTEM</code> <span style="font-size: 12px;">に対応すると考えられる (要確認)</span></div>
+        <p>📏 セルフサービスインタラクション全体 (タッチトーン、Lex ボット、AI エージェント、カスタムボットを問わない)</p>
+        <p>🔑 評価開始時の ARN 指定: <span class="ok">不要</span></p>
+      </div>
+      <div class="scope-card agent">
+        <div class="scope-icon">🤖</div>
+        <div class="scope-name">AI agent</div>
+        <div class="scope-api"><code class="inline">AI_AGENT</code></div>
+        <p>📏 選択した AI エージェントが担当したターンと、その AI エージェントに向けられた顧客のターン</p>
+        <p>🔑 評価開始時の ARN 指定: <span class="must">必要</span></p>
+      </div>
+      <div class="scope-card lex">
+        <div class="scope-icon">🗣️</div>
+        <div class="scope-name">Lex bot</div>
+        <div class="scope-api"><code class="inline">LEX_BOT</code></div>
+        <p>📏 選択した Lex ボット配下のすべてのターン (Lex ボットが呼び出した AI エージェントのターンを含む)</p>
+        <p>🔑 評価開始時の ARN 指定: <span class="must">必要</span></p>
+      </div>
+    </div>
+    <div class="diagram-note">
+      <code class="inline">AutomatedParticipantRole</code> は <code class="inline">ContactInteractionType</code> が <code class="inline">AUTOMATED</code> の場合に適用されるフィールドです。API ドキュメントには <code class="inline">LEX_BOT</code>、<code class="inline">AI_AGENT</code>、<code class="inline">SYSTEM</code> の 3 つの値が記載されています。
+    </div>
+
+    <h3>🔀 マルチエージェント構成におけるターンの帰属</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>連携方式</th><th>動作</th><th>ターンの帰属先</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="name">🧩 委任 (Delegation)</td>
+            <td>AI エージェントが会話の制御を保持したまま、別の AI エージェントに応答の生成を依頼する</td>
+            <td>委任元の AI エージェント。委任先にスコープしたフォームでは、委任先のターンは返されない</td>
+          </tr>
+          <tr>
+            <td class="name">🤝 ハンドオフ (Handoff)</td>
+            <td>AI エージェントが会話の制御を別の AI エージェントに移す</td>
+            <td>ハンドオフ後のターンは引き継いだ AI エージェント。ハンドオフを実行したターンは引き渡した AI エージェント</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📐 評価フォームで利用できる AI メトリクス</h3>
+    <p style="font-size: 14px;">
+      API の <code class="inline">AiMetricsField</code> で指定できる値は以下のとおりです。ドキュメントによると、<strong>セッションレベルとツールレベルの AI メトリクスはどの <span class="ui">Automated participant</span> でも使用でき</strong>、<strong>AI エージェント固有のメトリクスは <span class="ui">AI agent</span> を対象とするフォームでのみ使用できます</strong>。
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>フィールド名</th><th>名称上のレベル</th><th>今回の API 更新</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">AI_SESSION_IS_HANDED_OFF</code></td><td><span class="tag tag-session">セッション</span></td><td><span class="tag tag-old">既存</span></td></tr>
+          <tr><td><code class="inline">AI_SESSION_SELF_SERVICE_DURATION</code></td><td><span class="tag tag-session">セッション</span></td><td><span class="tag tag-old">既存</span></td></tr>
+          <tr><td><code class="inline">AI_SESSION_GOAL_SUCCESS_RATE</code></td><td><span class="tag tag-session">セッション</span></td><td><span class="tag tag-old">既存</span></td></tr>
+          <tr><td><code class="inline">AI_SESSION_COMPLETENESS_SCORE</code></td><td><span class="tag tag-session">セッション</span></td><td><span class="tag tag-old">既存</span></td></tr>
+          <tr><td><code class="inline">AI_SESSION_FAITHFULNESS_SCORE</code></td><td><span class="tag tag-session">セッション</span></td><td><span class="tag tag-old">既存</span></td></tr>
+          <tr><td><code class="inline">AI_AGENT_MAX_PROMPT_LATENCY</code></td><td><span class="tag tag-agent">AI エージェント</span></td><td><span class="tag tag-old">既存</span></td></tr>
+          <tr class="added"><td><code class="inline">AI_AGENT_INVOCATION_SUCCESS</code></td><td><span class="tag tag-agent">AI エージェント</span></td><td><span class="tag tag-new">✨ 追加</span></td></tr>
+          <tr class="added"><td><code class="inline">AI_AGENT_GOAL_SUCCESS</code></td><td><span class="tag tag-agent">AI エージェント</span></td><td><span class="tag tag-new">✨ 追加</span></td></tr>
+          <tr><td><code class="inline">AI_TOOL_MAX_LATENCY</code></td><td><span class="tag tag-tool">ツール</span></td><td><span class="tag tag-old">既存</span></td></tr>
+          <tr><td><code class="inline">AI_TOOL_SELECTION_ACCURACY</code></td><td><span class="tag tag-tool">ツール</span></td><td><span class="tag tag-old">既存</span></td></tr>
+          <tr><td><code class="inline">AI_TOOL_PARAMETER_ACCURACY</code></td><td><span class="tag tag-tool">ツール</span></td><td><span class="tag tag-old">既存</span></td></tr>
+          <tr><td><code class="inline">AI_TOOL_UTILIZATION_ACCURACY</code></td><td><span class="tag tag-tool">ツール</span></td><td><span class="tag tag-old">既存</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="diagram-note">
+      ➕ 数値型の質問の自動回答で使用するラベルとして、<code class="inline">AI_AGENT_CONTEXT_FIDELITY_SCORE</code>、<code class="inline">AI_AGENT_CONVERSATION_TURNS</code>、<code class="inline">LEX_BOT_INTENTS_SUCCESS_RATE</code> が追加されています。
+    </div>
+
+    <h3>🗂️ API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="name">2026/11/30</td>
+            <td><a href="https://awsapichanges.com/archive/changes/ba3471-connect.html" target="_blank" rel="noopener noreferrer" class="aws-link">connect</a></td>
+            <td>
+              <strong>21 updated api methods</strong> - re:Invent 向けの統合リリース。評価関連では以下が含まれます。
+              <div class="check-item"><span class="arrow-icon">→</span><span>評価フォームへの <code class="inline">TargetConfiguration.AutomatedParticipantRole</code> の追加</span></div>
+              <div class="check-item"><span class="arrow-icon">→</span><span><code class="inline">StartContactEvaluation</code> への <code class="inline">ContactParticipant</code> (<code class="inline">AI_AGENT</code>、<code class="inline">LEX_BOT</code> を含む) の追加</span></div>
+              <div class="check-item"><span class="arrow-icon">→</span><span>ルールへの <code class="inline">OnAIAgentLogAvailable</code> イベントソースと <code class="inline">SubmitAutoEvaluationAction.ParticipantSelection</code> の追加</span></div>
+              <div class="check-item"><span class="arrow-icon">→</span><span><code class="inline">AiMetricsField</code> への AI エージェントメトリクスの追加</span></div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- API 設定例 -->
+  <div class="section">
+    <h2>💻 API 設定例</h2>
+    <p style="font-size: 14px;">評価フォームを AI エージェント対象にする場合の <code class="inline">CreateEvaluationForm</code> / <code class="inline">UpdateEvaluationForm</code> のパラメーター例です。</p>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">CreateEvaluationForm / UpdateEvaluationForm</span></div>
+      <pre><code class="language-json">{
+  "TargetConfiguration": {
+    "ContactInteractionType": "AUTOMATED",
+    "AutomatedParticipantRole": "AI_AGENT"
+  }
+}</code></pre>
+    </div>
+
+    <p style="font-size: 14px;">特定の AI エージェントを自動評価するルールの <code class="inline">CreateRule</code> のパラメーター例です (<code class="inline">InstanceId</code>、<code class="inline">Name</code>、<code class="inline">Function</code>、<code class="inline">PublishStatus</code> などは省略しています)。</p>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">CreateRule</span></div>
+      <pre><code class="language-json">{
+  "TriggerEventSource": {
+    "EventSourceName": "OnAIAgentLogAvailable"
+  },
+  "Actions": [
+    {
+      "ActionType": "SUBMIT_AUTO_EVALUATION",
+      "SubmitAutoEvaluationAction": {
+        "EvaluationFormId": "&lt;評価フォーム ID&gt;",
+        "ParticipantSelection": {
+          "ParticipantType": "AI_AGENT",
+          "SelectionMode": "SPECIFIC",
+          "ParticipantIdentifiers": [
+            "&lt;AI エージェントのリソース ID または ARN&gt;"
+          ]
+        }
+      }
+    }
+  ]
+}</code></pre>
+    </div>
+
+    <h3>📌 ParticipantSelection のルール</h3>
+    <div class="card teal">
+      <div class="check-item"><span class="arrow-icon">→</span><span><code class="inline">ParticipantSelection</code> は <code class="inline">OnAIAgentLogAvailable</code> イベントソースでのみ必須かつサポートされます</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><code class="inline">SelectionMode</code> が <code class="inline">SPECIFIC</code> の場合は <code class="inline">ParticipantIdentifiers</code> が<span class="must">必須</span>で、<code class="inline">ALL</code> の場合は<span class="ng">指定できません</span></span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><code class="inline">ParticipantIdentifiers</code> には AI エージェントまたは Amazon Lex ボットエイリアスのリソース ID または ARN を指定し、バージョン修飾子は無視されます</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span>評価フォームに参加者ロールが設定されている場合、<code class="inline">ParticipantType</code> はそのロールと一致する必要があります</span></div>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>✅ 前提条件</h3>
+    <ol class="prereq">
+      <li><strong>Amazon Connect Customer (unlimited AI)</strong> を利用していること (セルフサービスインタラクションのパフォーマンス評価は unlimited AI の一部としてのみ提供されます)</li>
+      <li>Connect Customer の<strong>会話分析 (Conversational analytics)</strong> が有効化されていること</li>
+      <li><strong>Amazon Q in Connect</strong> を利用したセルフサービス用の AI エージェントがインスタンスで有効化されていること (AI エージェントを名前で選択する場合は、Amazon Q in Connect アシスタントの関連付けと AI エージェントの閲覧権限が必要です)</li>
+      <li>ルールを作成するユーザーに <strong>CallCenterManager</strong> セキュリティプロファイル、または <strong>Rules</strong> 権限が付与されていること</li>
+    </ol>
+
+    <h3>🚀 セットアップの流れ</h3>
+    <div class="flow-diagram">
+      <div class="flow-step"><span class="flow-icon">📝</span>評価フォーム作成<small>Automated participant = AI agent</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="flow-icon">🤖</span>質問の自動化<small>生成 AI / ルール / メトリクス</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="flow-icon">⚙️</span>ルール作成<small>AI agent log is available</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="flow-icon">🔌</span>API で評価開始<small>任意</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>AI エージェント対象の評価フォームを作成</h4>
+        <p>Connect Customer 管理ウェブサイトで以下の操作を実行します。</p>
+        <ol>
+          <li><span class="ui">Analytics and optimization</span>、<span class="ui">Evaluation forms</span> の順に選択します</li>
+          <li><span class="ui">Create new form</span> で新しいフォームを作成します</li>
+          <li><span class="ui">Additional settings</span> で <span class="ui">Contact interaction type</span> を <span class="ui">Automated interaction</span> に設定します</li>
+          <li><span class="ui">Automated participant</span> で <span class="ui">AI agent</span> を選択します</li>
+          <li>AI エージェントの振る舞いに関するセクションと質問を追加します</li>
+        </ol>
+        <div class="warn-note">💡 <span class="ui">AI agent</span> スコープの評価はその AI エージェント自身のターンのみを対象とするため、AI エージェントの振る舞いに関する質問に適しています。「人間のエージェントに転送されずにすべての要件が解決したか」のようなセッション全体の成果に関する質問は、<span class="ui">Overall</span> のフォームで評価することが推奨されています。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>質問ごとの自動化を設定</h4>
+        <p>各質問の <span class="ui">Automation</span> タブで、以下のいずれかの方法を設定します。</p>
+        <div class="auto-grid">
+          <div class="auto-item"><strong>✨ 生成 AI</strong>質問文と指示文をもとに、生成 AI がトランスクリプトを分析して回答を選択します</div>
+          <div class="auto-item"><strong>🏷️ ルール (Contact categories)</strong>会話分析ルールで作成したカテゴリーに基づいて回答します</div>
+          <div class="auto-item"><strong>📊 メトリクス</strong>数値型の質問に対して、顧客センチメントスコアや AI エージェントメトリクスなどを使用して回答します</div>
+        </div>
+        <p>すべての質問に自動化を設定した後、<span class="ui">Enable automated submission of evaluations</span> をオンにしてフォームを有効化します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>AI エージェントログをトリガーとするルールを作成</h4>
+        <ol>
+          <li><span class="ui">Analytics and optimization</span>、<span class="ui">Rules</span> の順に選択します</li>
+          <li><span class="ui">Create a rule</span>、<span class="ui">Conversational analytics</span> の順に選択します</li>
+          <li><span class="ui">When</span> で <span class="ui">AI agent log is available</span> を選択します</li>
+          <li>必要に応じて <span class="ui">AI agent</span> (特定の AI エージェントとバージョン)、<span class="ui">AI Agent - Escalation</span>、<span class="ui">Contact attributes</span> などの条件を追加します</li>
+          <li><span class="ui">Define actions</span> で <span class="ui">Submit automated evaluation</span> を追加し、ステップ 1 で作成したフォームを選択します</li>
+          <li>評価対象の参加者として <span class="ui">All</span> または特定の AI エージェントを選択して保存します</li>
+        </ol>
+        <div class="warn-note">⚠️ ルールは作成後に発生した新しいセルフサービス AI エージェントの対話にのみ適用されます。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>API から AI エージェントを指定して評価を開始 (任意)</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: start-contact-evaluation</span></div>
+          <pre><code class="language-bash"># 特定の AI エージェントを対象にコンタクト評価を開始し、自動評価を有効にする
+aws connect start-contact-evaluation \
+  --instance-id &lt;インスタンス ID&gt; \
+  --contact-id &lt;コンタクト ID&gt; \
+  --evaluation-form-id &lt;評価フォーム ID&gt; \
+  --contact-participant ContactParticipantRole=AI_AGENT,ContactParticipantId=&lt;評価対象 AI エージェントの ARN&gt; \
+  --auto-evaluation-configuration Enabled=true</code></pre>
+        </div>
+        <p>このコマンドは、指定したコンタクトに対して、<span class="ui">AI agent</span> を対象とする評価フォームで評価を開始します。<code class="inline">--contact-participant</code> で評価対象の AI エージェントを指定し、<code class="inline">--auto-evaluation-configuration</code> で自動評価を有効にしています。マネージャーが AI による自動入力の結果を確認、修正してから送信する <strong>AI 支援型評価</strong>や、ルール設定前の<strong>自動化の検証</strong>に利用できます。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+    <div class="grid-2">
+      <div class="card" style="border-left-color: #FF6B4A; border-color: rgba(209, 50, 18, 0.5); border-left-width: 4px;">
+        <h4>🚫 制限事項</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>セルフサービスインタラクションのパフォーマンス評価は、Connect Customer (unlimited AI) の一部としてのみ利用できます</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>AI エージェントログルールは、Amazon Q in Connect を利用したセルフサービス AI エージェントのみが対象で、ルール作成前の過去の対話には適用されません</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span><span class="ui">AI agent</span> または <span class="ui">Lex bot</span> を対象とするフォームでは、評価開始時に対象参加者の ARN の指定が必要です</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>参加者固有のメトリクスは、対応する <span class="ui">Automated participant</span> を対象とするフォームでのみ使用できます</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>委任先の AI エージェントにスコープしたフォームでは、委任先のターンは返されません (ターンは委任元に帰属するため)</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>利用可能なリージョンは 9 つに限定されています</span></div>
+      </div>
+      <div class="card">
+        <h4>🤔 考慮すべき点</h4>
+        <div class="check-item"><span class="warn-icon">!</span><span>委任とハンドオフのどちらで AI エージェントを連携させるかによって評価対象のターンが変わるため、<strong>マルチエージェントの設計と評価フォームの設計をあわせて検討</strong>する必要があります</span></div>
+        <div class="check-item"><span class="warn-icon">!</span><span>セッション全体の成果は <span class="ui">Overall</span> のフォーム、AI エージェントの振る舞いは <span class="ui">AI agent</span> のフォームというように、<strong>目的に応じてフォームを使い分ける</strong>ことが推奨されます</span></div>
+        <div class="check-item"><span class="warn-icon">!</span><span>生成 AI で自動回答する質問は、1 コンタクトあたりの生成 AI 評価質問数のクォータにカウントされます</span></div>
+        <div class="check-item"><span class="warn-icon">!</span><span>AI エージェント別の集計スコアを表示する具体的なダッシュボードやウィジェットの名称は、レポート作成時点で参照したドキュメントでは確認できなかったため、<strong>利用前に確認が必要</strong>です</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>
+      ドキュメントによると、セルフサービスインタラクションのパフォーマンス評価は <span class="highlight">Connect Customer (unlimited AI) の一部としてのみ提供</span>されます。Connect Customer の料金ページでは、<strong>シート単位のライセンスやトークン課金のない、チャネルごとの従量課金モデル</strong>が示されています。
+    </p>
+    <h3>💵 料金例 (チャネルごとの単価)</h3>
+    <p style="font-size: 14px;">料金ページに記載されているチャネルごとの単価は以下のとおりです。料金はリージョン、通信の種類、サードパーティプロバイダーによって異なる場合があります。</p>
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">📞</div>
+        <div class="stat-value">0.038 USD</div>
+        <div class="stat-label">音声: 1 分あたり (通常のテレフォニー料金は別途)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💬</div>
+        <div class="stat-value">0.010 USD</div>
+        <div class="stat-label">チャット: 送受信 1 メッセージあたり</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📧</div>
+        <div class="stat-value">0.080 USD</div>
+        <div class="stat-label">メール: 送受信 1 通あたり</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📱</div>
+        <div class="stat-value">0.014 USD</div>
+        <div class="stat-label">SMS およびサードパーティメッセージング: 送受信 1 メッセージあたり</div>
+      </div>
+    </div>
+    <div class="warn-note">
+      ⚠️ 評価機能がこれらの単価にどのように含まれるかの詳細は料金ページの付録で確認が必要です。最新の料金は <a href="https://aws.amazon.com/products/connect/customer/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a> を参照してください。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p>以下の <span class="highlight">9 つのリージョン</span>で利用できます。<strong>東京リージョンも対象</strong>です。</p>
+    <div class="region-grid">
+      <div class="region">🇺🇸 米国東部 (バージニア北部)</div>
+      <div class="region">🇺🇸 米国西部 (オレゴン)</div>
+      <div class="region">🇨🇦 カナダ (中部)</div>
+      <div class="region">🇩🇪 欧州 (フランクフルト)</div>
+      <div class="region">🇬🇧 欧州 (ロンドン)</div>
+      <div class="region">🇸🇬 アジアパシフィック (シンガポール)</div>
+      <div class="region">🇦🇺 アジアパシフィック (シドニー)</div>
+      <div class="region">🇰🇷 アジアパシフィック (ソウル)</div>
+      <div class="region tokyo">🇯🇵 アジアパシフィック (東京)</div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="card">
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Amazon Q in Connect</strong>: 評価対象となるセルフサービス AI エージェントを提供します。AI エージェントログルールは Amazon Q in Connect を利用した AI エージェントが対象です</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Amazon Lex</strong>: <span class="ui">Lex bot</span> を対象とする評価フォームで、ボット単位の評価が可能です</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Connect Customer 会話分析</strong>: セルフサービスインタラクションの自動評価に必要な前提機能であり、ルールやメトリクスによる自動回答を提供します</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>AI Agent performance dashboard</strong>: ハンドオフ率、目標達成率、完全性スコア、忠実性スコアなどの AI エージェントメトリクスを確認できるダッシュボードです</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>自動評価の Gen AI モデルバージョン管理</strong>: 評価フォームごとに自動評価で使用するモデルバージョンを <span class="ui">Latest</span>、<span class="ui">Preview</span>、<span class="ui">Specific version</span> から選択できます</span></div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Amazon Connect Customer で、1 つのコンタクトに関与した複数のセルフサービス AI エージェントを<span class="highlight">個別に評価し、AI エージェントごとに評価スコアを集計</span>できるようになりました。マルチエージェント構成や Amazon Lex ボットとの併用でセルフサービスを運用しているお客様は、<span class="ui">Overall</span> と <span class="ui">AI agent</span> の評価フォームを使い分けて <span class="ui">AI agent log is available</span> ルールで自動評価を設定し、<span class="highlight">AI エージェント単位で品質を継続的に改善</span>することを推奨します。
+    </p>
+    <div class="flow-diagram">
+      <div class="flow-step"><span class="flow-icon">🎯</span>スコープを選ぶ<small>Overall / AI agent / Lex bot</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="flow-icon">⚙️</span>自動評価する<small>AI エージェントログルール</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="flow-icon">📈</span>比較・改善する<small>AI エージェント別の集計スコア</small></div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-connect-customer-attributes-evaluation-scores-self-service-ai-agents/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/performance-evaluations-automated-interactions.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: セルフサービスインタラクションのパフォーマンス評価</a></li>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/ai-agent-log-rules.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: セルフサービス AI エージェントの対話に対するルールの作成</a></li>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/create-evaluation-forms.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: 評価フォームの作成</a></li>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/ai-agent-performance-dashboard.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AI Agent performance dashboard</a></li>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/APIReference/API_StartContactEvaluation.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: StartContactEvaluation</a></li>
+      <li><a href="https://aws.amazon.com/products/connect/customer/conversational-analytics/" target="_blank" rel="noopener noreferrer" class="aws-link">製品ページ: Amazon Connect Customer 会話分析</a></li>
+      <li><a href="https://aws.amazon.com/products/connect/customer/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/ba3471-connect.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: connect (2026/11/30)</a></li>
+    </ul>
+    <p>本インフォグラフィックは AWS News レポート (2026-11-29) を基に作成されました。</p>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: false,
+        theme: 'base',
+        fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+        themeVariables: {
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+    // Web フォント読み込み後に描画し、日本語ラベルのサイズ計算を正しく行う
+    const renderMermaid = () => mermaid.run({ querySelector: '.mermaid' });
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(renderMermaid, renderMermaid);
+    } else {
+        window.addEventListener('load', renderMermaid);
+    }
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

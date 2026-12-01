@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amazon SageMaker AI - AWS Glue Data Catalog への AI アセット自動カタログ化</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --aws-squid-ink: #232F3E;
+      --aws-dark-squid: #1A242F;
+      --aws-orange: #FF9900;
+      --aws-smile-orange: #FFAD33;
+      --aws-white: #FFFFFF;
+      --aws-light-gray: #D5DBDB;
+      --aws-teal: #00A1C9;
+      --aws-purple: #8C4FFF;
+      --aws-green: #1D8102;
+      --aws-red: #D13212;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--aws-squid-ink);
+      font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--aws-light-gray);
+      font-size: 16px;
+      line-height: 1.6;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .header {
+      margin-bottom: 24px;
+    }
+
+    .service-badge {
+      display: inline-block;
+      background: var(--aws-orange);
+      color: var(--aws-squid-ink);
+      font-weight: 700;
+      font-size: 13px;
+      padding: 4px 12px;
+      border-radius: 4px;
+      margin-bottom: 12px;
+      margin-right: 8px;
+    }
+
+    .date-badge {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--aws-light-gray);
+      font-size: 13px;
+      padding: 4px 12px;
+      border-radius: 4px;
+      margin-bottom: 12px;
+    }
+
+    h1, .title {
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--aws-white);
+      margin: 0 0 8px 0;
+      line-height: 1.3;
+    }
+
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--aws-orange);
+      margin: 0 0 16px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--aws-white);
+      margin: 20px 0 8px 0;
+    }
+
+    .subtitle {
+      font-size: 16px;
+      color: var(--aws-light-gray);
+    }
+
+    .section {
+      background: var(--aws-dark-squid);
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .highlight {
+      background-color: rgba(255, 153, 0, 0.2);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--aws-orange);
+    }
+
+    .card {
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: 8px;
+      padding: 16px;
+      margin: 12px 0;
+      border: 1px solid rgba(255, 153, 0, 0.3);
+      border-left: 4px solid var(--aws-orange);
+    }
+
+    .card h4 {
+      margin: 0 0 8px 0;
+      color: var(--aws-white);
+      font-size: 16px;
+    }
+
+    .card p, .card ul {
+      margin: 0;
+      font-size: 14px;
+    }
+
+    .card ul { padding-left: 20px; }
+    .card li { margin: 4px 0; }
+
+    .aws-link {
+      color: var(--aws-teal);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .aws-link:hover { color: var(--aws-smile-orange); }
+
+    /* Before/After */
+    .before-after {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .before-box, .after-box {
+      border-radius: 8px;
+      padding: 16px;
+    }
+
+    .before-box {
+      background: rgba(209, 50, 18, 0.1);
+      border: 1px solid rgba(209, 50, 18, 0.5);
+    }
+
+    .after-box {
+      background: rgba(29, 129, 2, 0.1);
+      border: 1px solid rgba(29, 129, 2, 0.6);
+    }
+
+    .before-box h3, .after-box h3 { margin-top: 0; }
+    .before-box h3 { color: #FF6B5B; }
+    .after-box h3 { color: #4CAF50; }
+
+    .before-box ul, .after-box ul {
+      padding-left: 4px;
+      list-style: none;
+      margin: 0;
+      font-size: 14px;
+    }
+
+    .before-box li, .after-box li {
+      margin: 8px 0;
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    .cross-icon { color: #FF6B5B; flex-shrink: 0; }
+    .check-icon { color: #4CAF50; flex-shrink: 0; }
+
+    /* Flow diagram */
+    .flow-diagram {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin: 24px 0;
+    }
+
+    .flow-step {
+      background: var(--aws-dark-squid);
+      border: 2px solid var(--aws-orange);
+      border-radius: 8px;
+      padding: 12px 20px;
+      text-align: center;
+      min-width: 100px;
+      font-size: 14px;
+    }
+
+    .flow-arrow {
+      color: var(--aws-orange);
+      font-size: 24px;
+      font-weight: bold;
+    }
+
+    /* Tables */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 16px 0;
+      font-size: 14px;
+    }
+
+    th {
+      background: rgba(255, 153, 0, 0.15);
+      color: var(--aws-orange);
+      text-align: left;
+      padding: 10px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    td {
+      padding: 10px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: var(--aws-light-gray);
+    }
+
+    td code, li code, p code {
+      background: rgba(255, 255, 255, 0.1);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      color: var(--aws-smile-orange);
+    }
+
+    /* Mermaid container */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      border: 2px solid rgba(255, 153, 0, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+    }
+
+    /* Code block */
+    .code-block {
+      background: #1a1a2e;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 16px 0;
+    }
+
+    .code-header {
+      background: #16213e;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+
+    .code-lang {
+      color: var(--aws-orange);
+      font-weight: bold;
+    }
+
+    .code-title { color: var(--aws-light-gray); }
+
+    .code-block pre {
+      margin: 0;
+      padding: 0;
+      overflow-x: auto;
+    }
+
+    .code-block code {
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 16px !important;
+      display: block;
+    }
+
+    /* Use case */
+    .usecase {
+      background: rgba(255, 153, 0, 0.08);
+      border: 1px solid rgba(255, 153, 0, 0.4);
+      border-radius: 8px;
+      padding: 16px;
+      margin: 16px 0;
+    }
+
+    .usecase h4 {
+      margin: 0 0 8px 0;
+      color: var(--aws-smile-orange);
+      font-size: 16px;
+    }
+
+    .usecase p { margin: 8px 0; font-size: 14px; }
+
+    .usecase .effect {
+      background: rgba(29, 129, 2, 0.15);
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 14px;
+      margin-top: 12px;
+    }
+
+    /* Steps */
+    .step-item {
+      display: flex;
+      gap: 12px;
+      margin: 16px 0;
+      align-items: flex-start;
+    }
+
+    .step-number {
+      background: var(--aws-orange);
+      color: var(--aws-squid-ink);
+      font-weight: 700;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 14px;
+    }
+
+    .step-content { flex: 1; min-width: 0; }
+    .step-content h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+    .step-content p { margin: 4px 0; font-size: 14px; }
+
+    /* Benefit grid */
+    .benefit-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    /* Warning card */
+    .warning-card {
+      background: rgba(255, 153, 0, 0.08);
+      border: 1px solid rgba(255, 153, 0, 0.5);
+      border-left: 4px solid var(--aws-orange);
+      border-radius: 8px;
+      padding: 16px;
+      margin: 12px 0;
+      font-size: 14px;
+    }
+
+    .warning-card h4 { margin: 0 0 8px 0; color: var(--aws-smile-orange); font-size: 15px; }
+    .warning-card ul { margin: 0; padding-left: 20px; }
+    .warning-card li { margin: 6px 0; }
+
+    .icon-text {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin: 8px 0;
+      color: var(--aws-light-gray);
+    }
+
+    .arrow { color: var(--aws-orange); font-size: 18px; flex-shrink: 0; }
+
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.2);
+      font-size: 12px;
+      color: var(--aws-light-gray);
+    }
+
+    footer ul { padding-left: 20px; margin: 8px 0; }
+    footer li { margin: 4px 0; }
+
+    @media (max-width: 700px) {
+      .before-after, .benefit-grid { grid-template-columns: 1fr; }
+      h1 { font-size: 24px; }
+      body { padding: 12px; }
+      .section { padding: 16px; }
+    }
+  </style>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header -->
+    <div class="header">
+      <div>
+        <span class="service-badge">Amazon SageMaker AI</span>
+        <span class="service-badge">AWS Glue Data Catalog</span>
+        <span class="date-badge">📅 2026 年 11 月 29 日リリース</span>
+      </div>
+      <h1>🗂️ AI アセットの自動カタログ化</h1>
+      <div class="subtitle">モデル・特徴量グループ・評価器・データセットを AWS Glue Data Catalog に自動登録し、エンドツーエンドのリネージを実現</div>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📋 概要</h2>
+      <p>
+        Amazon SageMaker AI が、<span class="highlight">モデル、特徴量グループ、評価器、データセット</span>といった AI アセットを AWS Glue Data Catalog に自動的にカタログ化する機能をサポートしました。既存のデータアセット (テーブルなど) と AI アセットを<span class="highlight">同じカタログで一元的に検索、再利用、トレース</span>できます。
+      </p>
+      <p>
+        SageMaker AI は、トレーニング、ファインチューニング、モデルデプロイから発行される <span class="highlight">OpenLineage イベント</span>を AWS Glue や Amazon EMR のリネージ (列レベルまで) と組み合わせ、ソースデータからモデルまでの<span class="highlight">エンドツーエンドリネージ</span>を自動構築します。任意のモデルをソースデータまで数分でトレース可能です。
+      </p>
+
+      <div class="flow-diagram">
+        <div class="flow-step">👤 管理者が<br/>一度有効化</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">🤖 AI アセットを<br/>自動登録</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">🔗 リネージを<br/>自動構築</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">🔍 検索・再利用<br/>SQL 監査</div>
+      </div>
+
+      <div class="before-after">
+        <div class="before-box">
+          <h3>❌ Before: アップデート前の課題</h3>
+          <ul>
+            <li><span class="cross-icon">✗</span><span>AI アセットとデータアセットが別々の場所で管理され、横断検索が困難</span></li>
+            <li><span class="cross-icon">✗</span><span>モデルのソースデータ追跡には手動記録や個別ツールの組み合わせが必要</span></li>
+            <li><span class="cross-icon">✗</span><span>チーム間の再利用が難しく、同様のアセットが重複して作成されがち</span></li>
+            <li><span class="cross-icon">✗</span><span>監査用のモデル構築過程レポート作成に多大な工数</span></li>
+          </ul>
+        </div>
+        <div class="after-box">
+          <h3>✅ After: アップデート後の改善</h3>
+          <ul>
+            <li><span class="check-icon">✓</span><span>一度の有効化で既存・新規の AI アセットがメタデータとともに自動登録</span></li>
+            <li><span class="check-icon">✓</span><span>OpenLineage + AWS Glue / Amazon EMR による列レベルのエンドツーエンドリネージ</span></li>
+            <li><span class="check-icon">✓</span><span>SageMaker AI Studio でチーム横断検索とビジネスコンテキスト付与</span></li>
+            <li><span class="check-icon">✓</span><span>S3 テーブルに Athena / Iceberg 互換エンジンから SQL クエリして監査レポート作成</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    Admin(["👤 管理者"]) -->|自動検出を有効化| GlueConsole["🖥️ AWS Glue コンソール"]
+
+    subgraph SageMaker["🤖 Amazon SageMaker AI"]
+        direction LR
+        Model["📦 モデル"]
+        FG["🧩 特徴量グループ"]
+        Eval["📏 評価器"]
+        DS["📁 データセット"]
+        Model ~~~ FG ~~~ Eval ~~~ DS
+    end
+
+    subgraph Lineage["🔗 リネージソース"]
+        direction LR
+        OL["📡 OpenLineage イベント&lt;br/&gt;トレーニング / デプロイ"]
+        GlueEMR["⚙️ AWS Glue / Amazon EMR&lt;br/&gt;列レベルリネージ"]
+        OL ~~~ GlueEMR
+    end
+
+    GlueConsole -->|カタログ化 ON| Catalog[("📚 AWS Glue Data Catalog&lt;br/&gt;AI アセット + データアセット")]
+    SageMaker -->|メタデータを自動登録| Catalog
+    Lineage -->|エンドツーエンドリネージ| Catalog
+
+    Dev(["👩‍💻 AI 開発者 / ML エンジニア"]) -->|検索・リネージ確認・再利用| Studio["🎨 SageMaker AI Studio&lt;br/&gt;カタログ体験"]
+    Steward(["🏷️ データスチュワード"]) -->|用語集・メタデータフォーム| Studio
+    Studio --> Catalog
+
+    Audit(["🔍 監査 / プラットフォームチーム"]) -->|SQL クエリ| Athena["⚡ Amazon Athena&lt;br/&gt;Iceberg 互換エンジン"]
+    Athena --> S3T[("🪣 S3 テーブル&lt;br/&gt;アセット / リネージ")]
+    Catalog -.-> S3T
+
+    classDef service fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef group fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+
+    class Admin,Dev,Steward,Audit user
+    class GlueConsole,Studio,Athena service
+    class Model,FG,Eval,DS,OL,GlueEMR internal
+    class Catalog database
+    class S3T storage
+    class SageMaker,Lineage group
+        </pre>
+      </div>
+      <p style="font-size: 14px;">
+        管理者が AWS Glue コンソールでカタログ化を有効にすると、SageMaker AI の AI アセットが AWS Glue Data Catalog に自動登録され、OpenLineage イベントと AWS Glue / Amazon EMR のリネージが統合されます。ユーザーは SageMaker AI Studio で検索・注釈付けを行い、監査チームは Athena で SQL クエリを実行できます。
+      </p>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>⚡ 主要機能</h2>
+
+      <div class="card">
+        <h4>1️⃣ AI アセットの自動登録</h4>
+        <ul>
+          <li>AWS Glue コンソールで<strong>一度有効化するだけ</strong>で、既存・新規のモデル、特徴量グループ、評価器、データセットをメタデータとともに自動登録</li>
+          <li>手動登録や個別のインベントリ管理は不要</li>
+          <li>リソース削除時はカタログからも利用不可になり、常に現在のリソース状態を反映</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h4>2️⃣ エンドツーエンドのリネージ構築</h4>
+        <ul>
+          <li>トレーニング、ファインチューニング、モデルデプロイから発行される <strong>OpenLineage イベント</strong>を収集</li>
+          <li>AWS Glue と Amazon EMR の<strong>列レベルリネージ</strong>と組み合わせてリネージグラフを構築</li>
+          <li>任意のモデルをソースデータまで<strong>数分でトレース</strong>可能</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h4>3️⃣ SageMaker AI Studio 内のカタログ体験</h4>
+        <ul>
+          <li>Studio の Catalogs ページから離れることなくカタログを参照・検索</li>
+          <li>データスチュワードは<strong>用語集やカスタムメタデータフォーム</strong> (ビジネスオーナー、リスク階層など) で注釈付け</li>
+          <li>AI 開発者は名前やメタデータでチーム横断検索し、カタログ化されたデータセットや評価器でモデルをカスタマイズ</li>
+          <li>カスタマイズ済みモデルを新バージョンとして登録し、他チームが発見・再利用</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h4>4️⃣ SQL によるアセットとリネージのクエリ</h4>
+        <ul>
+          <li>S3 テーブルに格納されたアセットとリネージを <strong>Amazon Athena または Apache Iceberg 互換エンジン</strong>から SQL でクエリ</li>
+          <li>モデル構築過程の<strong>監査レポート作成</strong>に活用</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>🔧 技術仕様</h2>
+
+      <h3>カタログ化の仕組み</h3>
+      <table>
+        <tr><th>項目</th><th>詳細</th></tr>
+        <tr><td>有効化の単位</td><td>AWS アカウントおよびリージョンごと (オプトイン方式)</td></tr>
+        <tr><td>有効化の方法</td><td>AWS Glue コンソールの Search ページ、または <code>PutCatalogDiscovery</code> API</td></tr>
+        <tr><td>対象アセット</td><td>モデル、特徴量グループ、評価器、データセット</td></tr>
+        <tr><td>リネージソース</td><td>SageMaker AI (OpenLineage イベント)、AWS Glue、Amazon EMR (列レベル)</td></tr>
+        <tr><td>検索方法</td><td>SageMaker AI Studio の Catalogs ページ、AWS Glue コンソールの Search ページ (セマンティック検索対応)</td></tr>
+        <tr><td>SQL クエリ</td><td>S3 テーブルに対して Amazon Athena または Apache Iceberg 互換エンジンを使用</td></tr>
+        <tr><td>カタログの共有範囲</td><td>アカウント内の全ユーザーが同じカタログを検索し、権限のあるアセットにアクセス</td></tr>
+        <tr><td>暗号化</td><td>カスタマーマネージド KMS キーで Data Catalog を暗号化している場合、同じキーでアセット・ビジネスコンテキスト・検索インデックスを暗号化</td></tr>
+      </table>
+
+      <h3>必要な IAM 権限</h3>
+      <table>
+        <tr><th>操作</th><th>必要な権限</th></tr>
+        <tr><td>自動検出の有効化・状態確認</td><td><code>aws-catalog:PutCatalogDiscovery</code>, <code>aws-catalog:GetCatalogDiscovery</code></td></tr>
+        <tr><td>アセットの検索・表示</td><td><code>glue:SearchAssets</code>, <code>glue:GetAsset</code></td></tr>
+        <tr><td>列詳細・列のビジネスコンテキスト表示</td><td><code>glue:ListIterableForms</code>, <code>glue:BatchGetIterableForms</code></td></tr>
+        <tr><td>ビジネスコンテキストの追加</td><td><code>glue:AssociateGlossaryTerms</code>, <code>glue:PutAttachment</code>, <code>glue:PutAsset</code></td></tr>
+        <tr><td>ビジネスコンテキストの削除</td><td><code>glue:DisassociateGlossaryTerms</code>, <code>glue:DeleteAttachment</code></td></tr>
+      </table>
+
+      <h3>自動検出 API</h3>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">自動検出の有効化と状態確認</span>
+        </div>
+        <pre><code class="language-bash"># 自動検出を有効化
+aws catalog put-catalog-discovery --mode OPTED_IN
+
+# 自動検出の状態を確認
+aws catalog get-catalog-discovery</code></pre>
+      </div>
+      <p style="font-size: 14px;"><code>PutCatalogDiscovery</code> はアカウントとリージョン単位で自動検出を有効化・無効化し、<code>GetCatalogDiscovery</code> は現在の状態を返します。</p>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>🛠️ 設定方法</h2>
+
+      <h3>前提条件</h3>
+      <div class="icon-text"><span class="arrow">→</span><span>AWS Glue Data Catalog の自動検出を有効化できる管理者権限 (<code>aws-catalog:PutCatalogDiscovery</code> など) を持っていること</span></div>
+      <div class="icon-text"><span class="arrow">→</span><span>Amazon SageMaker AI Studio が利用可能なリージョンであること</span></div>
+      <div class="icon-text"><span class="arrow">→</span><span>Data Catalog をカスタマーマネージド KMS キーで暗号化している場合、AWS Glue がキーを使用できること (AWS マネージドキー <code>aws/glue</code> で暗号化されたカタログでは検索とビジネスコンテキストは利用不可)</span></div>
+
+      <div class="step-item">
+        <div class="step-number">1</div>
+        <div class="step-content">
+          <h4>自動検出の有効化</h4>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">Bash</span></div>
+            <pre><code class="language-bash">aws catalog put-catalog-discovery --mode OPTED_IN</code></pre>
+          </div>
+          <p>アカウントとリージョンに対して自動検出を有効化します。AWS Glue コンソールの場合は [Search] → [Enable auto-discovery] を選択します。多くのアセットは数分以内に表示されますが、一部のアセットは表示まで数日かかる場合があります。</p>
+        </div>
+      </div>
+
+      <div class="step-item">
+        <div class="step-number">2</div>
+        <div class="step-content">
+          <h4>検索権限の付与</h4>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">IAM ポリシー例</span></div>
+            <pre><code class="language-json">{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Action": [
+                "glue:SearchAssets",
+                "glue:GetAsset",
+                "glue:ListIterableForms",
+                "glue:BatchGetIterableForms"
+            ],
+            "Resource": "*"
+        }
+    ]
+}</code></pre>
+          </div>
+          <p>AWS Glue の権限はカタログのメタデータへのアクセスのみを制御し、基盤となるリソースやデータへのアクセスは所有サービス側のアクセス制御に従います。</p>
+        </div>
+      </div>
+
+      <div class="step-item">
+        <div class="step-number">3</div>
+        <div class="step-content">
+          <h4>カタログの利用</h4>
+          <p>SageMaker AI Studio の Catalogs ページでアセットを検索し、各アセットの詳細ページでリネージグラフを確認します。データスチュワードは用語集やメタデータフォームで注釈付けし、監査チームは Amazon Athena で S3 テーブルに SQL クエリを実行して監査レポートを作成します。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>💡 メリット</h2>
+      <div class="benefit-grid">
+        <div class="card">
+          <h4>💼 ビジネス面</h4>
+          <ul>
+            <li><strong>ガバナンスと監査の効率化</strong>: モデル構築過程を可視化し、SQL で監査レポートを作成でき、コンプライアンス対応の工数を削減</li>
+            <li><strong>アセット再利用による生産性向上</strong>: チーム横断の発見・再利用で重複開発を防止し、モデルカスタマイズとデプロイを加速</li>
+            <li><strong>組織共通の用語での検索</strong>: 用語集やメタデータフォームで、ビジネスユーザーが既存の用語でアセットを発見</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h4>⚙️ 技術面</h4>
+          <ul>
+            <li><strong>運用負荷の低減</strong>: 一度の有効化で自動登録され、手動カタログ登録やインベントリ維持が不要</li>
+            <li><strong>標準仕様 OpenLineage の採用</strong>: AWS Glue や Amazon EMR のリネージと統合した列レベルのエンドツーエンドリネージを実現</li>
+            <li><strong>オープンなクエリアクセス</strong>: S3 テーブル (Apache Iceberg) 格納のため、Iceberg 互換の任意のエンジンから分析可能</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+
+      <div class="warning-card">
+        <h4>🚫 制限事項</h4>
+        <ul>
+          <li>中国リージョンおよび AWS GovCloud (US) リージョンでは利用不可</li>
+          <li>AWS マネージドキー (<code>aws/glue</code>) で Data Catalog を暗号化している場合、検索とビジネスコンテキスト機能は利用不可 (カスタマーマネージドキーまたは暗号化なしが必要)</li>
+          <li>自動検出を無効化してから 90 日を超えて再有効化した場合、ビジネスコンテキストとアセットの関連付けは完全に削除されており、再付与が必要</li>
+        </ul>
+      </div>
+
+      <div class="warning-card">
+        <h4>🤔 考慮すべき点</h4>
+        <ul>
+          <li>有効化はアカウント・リージョン単位であり、検索権限を持つアカウント内の全ユーザーが参加サービスのメタデータを発見できるため、高権限ユーザーによる判断が必要</li>
+          <li>カタログの権限はメタデータへのアクセスのみを制御し、基盤データへのアクセスは各サービス側のアクセス制御が適用される点を理解した権限設計が必要</li>
+          <li>アセットによってはカタログへの反映に数日かかる場合がある</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>🎯 ユースケース</h2>
+
+      <div class="usecase">
+        <h4>🔄 ユースケース 1: チーム間でのモデル再利用</h4>
+        <p><strong>シナリオ</strong>: 不正検知チームがトランザクションテーブルからモデルをトレーニングして登録。決済チームが自チームで使える不正検知モデルを探している。</p>
+        <div class="flow-diagram">
+          <div class="flow-step">📦 モデルを<br/>自動登録</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🔍 Studio で<br/>「不正検知」を検索</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🔗 リネージ・<br/>メタデータ確認</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">✅ 利用可否を<br/>判断</div>
+        </div>
+        <div class="effect">✨ <strong>効果</strong>: モデルの重複開発を防ぎ、チーム間のナレッジ共有と再利用を促進</div>
+      </div>
+
+      <div class="usecase">
+        <h4>📊 ユースケース 2: 監査レポートの自動作成</h4>
+        <p><strong>シナリオ</strong>: プラットフォームチームが、本番デプロイされた全モデルについて、トレーニングに使用されたデータソースを示す監査レポートを定期的に作成。</p>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">Amazon Athena での監査クエリ例</span></div>
+          <pre><code class="language-sql">-- Amazon Athena で S3 テーブルに対して SQL クエリを実行し、
+-- モデルとそのリネージ (ソースデータ) を抽出して監査レポートを作成
+SELECT ...
+FROM "ai_assets"."models"
+JOIN "ai_assets"."lineage" ON ...</code></pre>
+        </div>
+        <div class="effect">✨ <strong>効果</strong>: 手動での証跡収集が不要になり、SQL ベースで再現性のある監査レポートを迅速に作成</div>
+      </div>
+
+      <div class="usecase">
+        <h4>🧪 ユースケース 3: モデルカスタマイズのためのデータセット・評価器の発見</h4>
+        <p><strong>シナリオ</strong>: 生成 AI アプリを開発する AI 開発者が、基盤モデルのファインチューニングに使える社内のキュレーション済みデータセットと評価器を探している。</p>
+        <div class="flow-diagram">
+          <div class="flow-step">🏷️ 用語集の用語で<br/>検索</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🔗 リネージ・<br/>コンテキスト確認</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🧪 ファイン<br/>チューニング・評価</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">📤 新バージョン登録<br/>他チームへ共有</div>
+        </div>
+        <div class="effect">✨ <strong>効果</strong>: 信頼できるデータセットと評価器を迅速に発見し、モデルカスタマイズのサイクルを短縮</div>
+      </div>
+    </div>
+
+    <!-- 料金・リージョン -->
+    <div class="section">
+      <h2>💰 料金・利用可能リージョン</h2>
+      <div class="card">
+        <h4>💵 料金</h4>
+        <p>What's New での発表に本機能固有の追加料金の記載はありません。関連サービスの利用に応じて、AWS Glue Data Catalog、Amazon SageMaker AI、Amazon Athena (SQL クエリ実行時)、Amazon S3 (S3 テーブル) の料金が適用されます。最新の料金は各サービスの料金ページを確認してください。</p>
+      </div>
+      <div class="card">
+        <h4>🌍 利用可能リージョン</h4>
+        <p>Amazon SageMaker AI Studio が利用可能なすべての AWS リージョンで利用できます (中国リージョンおよび AWS GovCloud (US) リージョンを除く)。</p>
+      </div>
+    </div>
+
+    <!-- 関連サービス -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="icon-text"><span class="arrow">→</span><span><strong>AWS Glue Data Catalog</strong>: AI アセットとデータアセットの統合カタログとして、自動検出、セマンティック検索、ビジネスコンテキスト管理を提供</span></div>
+      <div class="icon-text"><span class="arrow">→</span><span><strong>Amazon SageMaker AI Studio</strong>: カタログの検索・参照・注釈付けを行うユーザーインターフェイスを提供</span></div>
+      <div class="icon-text"><span class="arrow">→</span><span><strong>Amazon EMR / AWS Glue (ETL)</strong>: データ処理のリネージ (列レベル) を提供し、エンドツーエンドリネージの一部を構成</span></div>
+      <div class="icon-text"><span class="arrow">→</span><span><strong>Amazon Athena</strong>: S3 テーブルに格納されたアセットとリネージへの SQL クエリを提供</span></div>
+      <div class="icon-text"><span class="arrow">→</span><span><strong>Amazon S3 Tables (Apache Iceberg)</strong>: アセットとリネージの格納先として、Iceberg 互換エンジンからのオープンなアクセスを実現</span></div>
+    </div>
+
+    <!-- まとめ -->
+    <div class="section">
+      <h2>📝 まとめ</h2>
+      <p>
+        Amazon SageMaker AI の AI アセットが AWS Glue Data Catalog に自動カタログ化され、データアセットと同じ場所で<span class="highlight">検索・再利用・リネージ追跡</span>が可能になりました。一度の有効化で既存・新規アセットが自動登録され、OpenLineage ベースのエンドツーエンドリネージにより <span class="highlight">AI ガバナンスと監査対応が大幅に効率化</span>されます。
+      </p>
+      <p>
+        ML / 生成 AI のガバナンスやアセット再利用に課題を持つ組織は、AWS Glue コンソールでの自動検出の有効化と権限設計の検討から始めることを推奨します。
+      </p>
+    </div>
+
+    <!-- フッター -->
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/sagemaker-ai-asset-cataloging/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/11/sagemaker-ai-asset-cataloging/</a></li>
+        <li><a href="https://docs.aws.amazon.com/glue/latest/dg/catalog-auto-discovery.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Glue Data Catalog ドキュメント - Enabling auto-discovery</a></li>
+        <li><a href="https://docs.aws.amazon.com/sagemaker/latest/dg/catalog-assets.html" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon SageMaker AI ドキュメント - Catalog your AI and data assets</a></li>
+        <li><a href="https://aws.amazon.com/glue/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Glue 料金ページ</a></li>
+        <li><a href="https://aws.amazon.com/sagemaker/ai/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon SageMaker AI 料金ページ</a></li>
+      </ul>
+      <p>本インフォグラフィックは AWS News レポート (2026-11-29) をもとに生成されています。</p>
+    </footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+  </script>
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>

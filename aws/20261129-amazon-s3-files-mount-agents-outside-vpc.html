@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon S3 Files - VPC 外のエージェントからのファイルシステムマウント対応</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header {
+  margin-bottom: 32px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+  margin-bottom: 12px;
+}
+
+h1, .title {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 20px 0 10px 0;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.release-date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card-title {
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-bottom: 6px;
+  font-size: 16px;
+}
+
+.aws-link {
+  color: var(--aws-teal);
+  text-decoration: none;
+  word-break: break-all;
+}
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+/* Before / After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 16px;
+}
+@media (max-width: 720px) {
+  .before-after { grid-template-columns: 1fr; }
+}
+.ba-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+.ba-before {
+  background: rgba(209, 50, 18, 0.1);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+.ba-after {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+.ba-title {
+  font-weight: 700;
+  font-size: 16px;
+  margin-bottom: 10px;
+}
+.ba-before .ba-title { color: #FF6B4A; }
+.ba-after .ba-title { color: #4CAF50; }
+.ba-box ul { margin: 0; padding-left: 20px; }
+.ba-box li { margin: 6px 0; font-size: 14px; }
+
+/* Check / Cross items */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+}
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-smile-orange); font-size: 16px; flex-shrink: 0; }
+
+/* Stat cards */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.18), rgba(140, 79, 255, 0.12));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 18px;
+  text-align: center;
+}
+.stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--aws-orange);
+  line-height: 1.2;
+}
+.stat-label {
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  margin-top: 6px;
+}
+
+/* Table */
+.table-wrap { overflow-x: auto; }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  margin: 12px 0;
+}
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  white-space: nowrap;
+}
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  vertical-align: top;
+}
+td:first-child {
+  color: var(--aws-white);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* Code blocks */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 16px 0;
+  border: 1px solid rgba(255, 153, 0, 0.25);
+}
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+code.inline {
+  background: rgba(255, 255, 255, 0.1);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--aws-smile-orange);
+  font-family: 'Courier New', monospace;
+}
+
+/* Steps */
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 14px 0;
+  align-items: flex-start;
+}
+.step-number {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+.step-content { flex: 1; }
+.step-title { font-weight: 700; color: var(--aws-white); margin-bottom: 4px; }
+
+/* Use cases */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 14px 0;
+}
+.usecase-title {
+  font-weight: 700;
+  color: var(--aws-smile-orange);
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+.usecase-label {
+  font-weight: 600;
+  color: var(--aws-white);
+}
+.usecase-effect {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+/* Flow diagram */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 12px 20px;
+  text-align: center;
+  min-width: 100px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 24px;
+  font-weight: bold;
+}
+
+ul.plain { margin: 8px 0; padding-left: 22px; }
+ul.plain li { margin: 6px 0; }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+footer ul { margin: 8px 0; padding-left: 20px; }
+footer li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <span class="service-badge">Amazon S3 (S3 Files)</span>
+    <h1>📁 Amazon S3 Files<br>VPC 外のエージェントからのファイルシステムマウント対応</h1>
+    <div class="subtitle">
+      <span class="release-date">📅 リリース日: 2026 年 11 月 29 日</span> |
+      機能: VPC 外で実行されるエージェントからの S3 Files ファイルシステムのマウント
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📝 概要</h2>
+    <p>
+      Amazon S3 Files が、<span class="highlight">VPC の外部で実行されるエージェントからのファイルシステムマウント</span>に対応しました。
+      Amazon Bedrock AgentCore Runtime のコンテナや AWS Lambda MicroVM など、デフォルトでは VPC に接続されていない環境で動作する
+      AI エージェントが、<span class="highlight">VPC 設定なし</span>で Amazon S3 のデータにファイルとして直接アクセスできます。
+    </p>
+    <p>
+      この機能は <span class="highlight">S3 Files Endpoints</span> という新しいネットワークパスによって実現されます。
+      従来の VPC 内のマウントターゲット (ポート 2049) に加えて、同一リージョン内の AWS コンピューティングリソースから
+      <span class="highlight">ポート 443 経由</span>で直接ファイルシステムに接続できます。
+      ネットワークリソースの作成は不要で、IAM 権限の付与のみで有効化できます。
+      同様の機能は Amazon EFS でも利用可能で、どちらも追加料金なしで提供されます。
+    </p>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-value">ポート 443</div>
+        <div class="stat-label">S3 Files Endpoints 経由の接続 (TLS 暗号化)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">IAM のみ</div>
+        <div class="stat-label">ネットワークリソースの作成不要</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">追加料金なし</div>
+        <div class="stat-label">S3 Files / EFS ともに無料で利用可能</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="ba-box ba-before">
+        <div class="ba-title">❌ アップデート前の課題</div>
+        <ul>
+          <li>AgentCore Runtime や Lambda MicroVM はデフォルトで VPC 非接続のため、マウントには VPC アクセスの設定が必要だった</li>
+          <li>サブネット、セキュリティグループ、マウントターゲットなどのネットワークリソース管理が必要で、セットアップに手間がかかった</li>
+          <li>多数のエージェントをスケールさせる際に、VPC ベースのネットワーク構成が複雑化しやすかった</li>
+        </ul>
+      </div>
+      <div class="ba-box ba-after">
+        <div class="ba-title">✅ アップデート後の改善</div>
+        <ul>
+          <li>VPC 設定なしでファイルシステムをマウントでき、エージェント向け共有ファイルストレージのセットアップが大幅に簡素化</li>
+          <li>ネットワークリソースの作成が不要になり、IAM 権限の付与のみで利用を開始できる</li>
+          <li>VPC 構成に依存しないため、エージェントのスケールが容易に</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph OutsideVPC["🤖 VPC 外のエージェント環境"]
+        direction LR
+        AgentCore["🧠 Bedrock AgentCore<br/>Runtime コンテナ"]
+        Lambda["⚡ AWS Lambda<br/>MicroVM"]
+        AgentCore ~~~ Lambda
+    end
+
+    subgraph VPC["🔒 お客様の VPC"]
+        EC2["🖥️ EC2 / EKS / ECS"]
+        MT["🔌 マウントターゲット<br/>ポート 2049 / NFS"]
+        EC2 --> MT
+    end
+
+    subgraph S3Files["📁 Amazon S3 Files"]
+        EP["🌐 S3 Files Endpoints<br/>ポート 443 / TLS"]
+        FS[("🗂️ S3 ファイルシステム<br/>高性能ストレージ")]
+        EP --> FS
+    end
+
+    Bucket[("🪣 Amazon S3 バケット")]
+
+    AgentCore -->|"IAM 認証 + TLS"| EP
+    Lambda -->|"IAM 認証 + TLS"| EP
+    MT --> FS
+    FS <-->|"双方向の自動同期"| Bucket
+
+    classDef outside fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef vpc fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef svc fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef endpoint fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#33691E
+    classDef storage fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+
+    class OutsideVPC outside
+    class VPC vpc
+    class S3Files svc
+    class AgentCore,Lambda,EC2,MT compute
+    class EP endpoint
+    class FS,Bucket storage
+      </pre>
+    </div>
+    <p>
+      VPC 内のコンピューティングは従来どおりマウントターゲット経由で接続し、VPC 外のエージェントは新しい
+      S3 Files Endpoints 経由でポート 443 から接続します。2 つのネットワークパスは<span class="highlight">独立して動作し、併用が可能</span>です。
+    </p>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="card">
+      <div class="card-title">🌐 1. S3 Files Endpoints による VPC 外からの接続</div>
+      <div class="check-item"><span class="check-icon">✓</span><span>同一 AWS リージョン内の AWS コンピューティングリソースから、VPC アタッチメントなしでファイルシステムに接続可能</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>ポート 443 へのアウトバウンドアクセスがあれば接続でき、専用のネットワークリソース作成は不要</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>トラフィックは AWS グローバルネットワーク内に留まり、TLS で暗号化される</span></div>
+    </div>
+    <div class="card">
+      <div class="card-title">🔐 2. IAM のみで完結するアクセス制御</div>
+      <div class="check-item"><span class="check-icon">✓</span><span>S3 Files Endpoints 経由のアクセスは<strong>デフォルトで無効 (拒否)</strong> であり、明示的に権限を付与した IAM ロール / ユーザーのみがアクセス可能</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span><code class="inline">s3files-endpoint</code> という独立した IAM 名前空間を使用するため、<code class="inline">s3files:*</code> や <code class="inline">AmazonS3FilesFullAccess</code> 管理ポリシーなど既存の広範な権限では S3 Files Endpoints 経由のアクセスは許可されない</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>条件キーでネットワークパス別にアクセスを許可 / 拒否でき、VPC ベースのアクセスのみに制限することも可能</span></div>
+    </div>
+    <div class="card">
+      <div class="card-title">🔀 3. マウントヘルパーによる自動パス選択</div>
+      <div class="check-item"><span class="check-icon">✓</span><span>マウントヘルパー (amazon-efs-utils バージョン 4.0.0 以降) が、到達可能なマウントターゲットがあればポート 2049 で接続し、なければ S3 Files Endpoints 経由でポート 443 で接続</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>どちらのパスでもマウント方法は同一で、既存のファイルベースアプリケーションは変更なしで動作</span></div>
+    </div>
+    <div class="card">
+      <div class="card-title">🗄️ 4. Amazon EFS でも同様の機能を提供</div>
+      <div class="check-item"><span class="check-icon">✓</span><span>Amazon EFS ファイルシステムも VPC 外のエージェントからマウント可能</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>S3 Files、EFS ともに追加料金なしで利用可能</span></div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔬 技術仕様: ネットワークパスの比較</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>項目</th>
+            <th>VPC マウントターゲット</th>
+            <th>S3 Files Endpoints</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>クライアントの実行場所</td>
+            <td>ファイルシステムのマウントターゲットがある VPC 内</td>
+            <td>同一リージョン内の AWS コンピューティング (VPC アタッチメント不要)</td>
+          </tr>
+          <tr>
+            <td>ポート</td>
+            <td>2049 (NFS)</td>
+            <td>443</td>
+          </tr>
+          <tr>
+            <td>必要な設定</td>
+            <td>各 AZ のマウントターゲットと NFS トラフィックを許可するセキュリティグループ</td>
+            <td>IAM 権限のみ (ネットワークリソースの作成不要)</td>
+          </tr>
+          <tr>
+            <td>マウントヘルパー</td>
+            <td>amazon-efs-utils 3.0.0 以降</td>
+            <td>amazon-efs-utils 4.0.0 以降</td>
+          </tr>
+          <tr>
+            <td>IAM アクション</td>
+            <td><code class="inline">s3files:Client*</code></td>
+            <td><code class="inline">s3files:Client*</code> および対応する <code class="inline">s3files-endpoint:Client*</code></td>
+          </tr>
+          <tr>
+            <td>レイテンシー</td>
+            <td>最も低く安定</td>
+            <td>マウントターゲットよりわずかに高い</td>
+          </tr>
+          <tr>
+            <td>追加料金</td>
+            <td>なし</td>
+            <td>なし</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔑 IAM 権限の例</h3>
+    <p>
+      S3 Files Endpoints 経由の接続には、マウントヘルパーが接続情報を取得するための <code class="inline">s3files:CreateMountSession</code> と、
+      使用する各クライアントアクションを <code class="inline">s3files</code> と <code class="inline">s3files-endpoint</code> の
+      両方の名前空間で許可する必要があります。
+    </p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">IAM ポリシー例</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3files:CreateMountSession",
+        "s3files:ClientMount",
+        "s3files:ClientWrite",
+        "s3files-endpoint:ClientMount",
+        "s3files-endpoint:ClientWrite"
+      ],
+      "Resource": "arn:aws:s3files:ap-northeast-1:123456789012:file-system/fs-0123456789abcdef0"
+    }
+  ]
+}</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>📋 前提条件</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span>S3 Files ファイルシステムが作成済みであること</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>エージェント (クライアント) がファイルシステムと同一 AWS リージョンで実行されていること</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>クライアントに amazon-efs-utils バージョン 4.0.0 以降がインストールされていること</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>クライアントからポート 443 へのアウトバウンドアクセスが可能であること</span></div>
+
+    <h3>🚀 手順</h3>
+    <div class="flow-diagram">
+      <div class="flow-step">🔑 IAM 権限<br>の付与</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔌 マウントヘルパー<br>でマウント</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">📂 ファイル操作<br>を実行</div>
+    </div>
+
+    <div class="step">
+      <div class="step-number">1</div>
+      <div class="step-content">
+        <div class="step-title">IAM 権限の付与</div>
+        <p style="margin: 4px 0;">
+          エージェントの実行ロールに、<code class="inline">s3files:CreateMountSession</code> と、必要なクライアントアクション
+          (<code class="inline">s3files:ClientMount</code> / <code class="inline">s3files-endpoint:ClientMount</code> など) を付与します。
+          S3 Files Endpoints 経由のアクセスはデフォルトで無効のため、<code class="inline">s3files-endpoint</code> 名前空間のアクションを明示的に許可しない限り接続できません。
+        </p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-number">2</div>
+      <div class="step-content">
+        <div class="step-title">マウントヘルパーでファイルシステムをマウント</div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">マウントコマンド</span>
+          </div>
+          <pre><code class="language-bash"># amazon-efs-utils 4.0.0 以降を使用してマウント
+# マウントヘルパーが到達可能なネットワークパスを自動選択する
+sudo mount -t efs -o iam fs-0123456789abcdef0 /mnt/s3files</code></pre>
+        </div>
+        <p style="margin: 4px 0;">
+          マウントヘルパーは、到達可能なマウントターゲットがあればポート 2049 で接続し、なければ S3 Files Endpoints 経由でポート 443 で接続します。
+          いずれの場合も IAM 認証と TLS 暗号化が適用されます。
+        </p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-number">3</div>
+      <div class="step-content">
+        <div class="step-title">エージェントからファイル操作を実行</div>
+        <p style="margin: 4px 0;">
+          マウント後は、エージェントから通常のファイル / ディレクトリ操作で S3 のデータを読み書きできます。
+          変更は S3 Files によって S3 バケットと<span class="highlight">双方向に自動同期</span>されます。
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <h3>💼 ビジネス面</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong>セットアップの簡素化</strong>: VPC、サブネット、セキュリティグループなどのネットワーク設計が不要になり、エージェント向け共有ストレージの導入までの時間を短縮できる</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong>追加コストなし</strong>: S3 Files Endpoints の利用に追加料金は発生せず、既存の S3 Files / EFS の料金体系のまま利用できる</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong>スケールの容易さ</strong>: VPC の構成やマウントターゲットの上限を意識せずに、多数のエージェントから同一ファイルシステムへアクセスできる</span></div>
+
+    <h3>🔧 技術面</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong>デフォルトで安全な設計</strong>: VPC 外からのアクセスはデフォルトで無効であり、独立した IAM 名前空間 (<code class="inline">s3files-endpoint</code>) による明示的な許可が必須のため、意図しないアクセス経路の開放を防げる</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong>既存アプリケーションとの互換性</strong>: マウント後の操作は従来と同一で、既存のファイルベースアプリケーションを変更なしで利用できる</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong>常時暗号化と IAM 認証</strong>: すべての接続が IAM で認証され、TLS で暗号化される。匿名アクセスはサポートされない</span></div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+    <h3>🚧 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>エージェント (クライアント) はファイルシステムと<strong>同一 AWS リージョン</strong>で実行されている必要がある (他リージョンやオンプレミスからの接続はレイテンシーの観点からサポートされない)</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>S3 Files Endpoints には amazon-efs-utils バージョン 4.0.0 以降が必要</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>S3 Files Endpoints のレイテンシーは VPC マウントターゲットよりわずかに高い</span></div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="check-item"><span class="warn-icon">⚠</span><span>VPC 内で実行されるコンピューティングには、最も低レイテンシーでアウトバウンドアクセスも不要な VPC マウントターゲットの利用が引き続き推奨される</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span>VPC 内から S3 Files Endpoints を使用する場合は、インターネットゲートウェイまたは NAT ゲートウェイが必要となり、NAT ゲートウェイのデータ処理料金が発生する</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span>両方のパスが利用可能な場合、マウントヘルパーはマウントターゲット経由の接続を優先する</span></div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <div class="usecase-title">🧠 ユースケース 1: Bedrock AgentCore Runtime 上のエージェントの共有メモリ</div>
+      <p><span class="usecase-label">シナリオ</span>: Amazon Bedrock AgentCore Runtime 上で複数の AI エージェントを実行し、エージェント間で作業状態や中間成果物をファイルとして共有したい。</p>
+      <div class="step"><div class="step-number">1</div><div class="step-content">S3 バケットにリンクした S3 ファイルシステムを作成</div></div>
+      <div class="step"><div class="step-number">2</div><div class="step-content">AgentCore Runtime の実行ロールに <code class="inline">s3files</code> / <code class="inline">s3files-endpoint</code> のクライアントアクションを付与</div></div>
+      <div class="step"><div class="step-number">3</div><div class="step-content">エージェントの起動時にファイルシステムをマウントし、共有ディレクトリとして利用</div></div>
+      <div class="usecase-effect">✨ <strong>効果</strong>: VPC 設定なしでエージェント間の状態共有が可能になり、エージェントのメモリ永続化と成果物の共有を迅速に実現できる。</div>
+    </div>
+
+    <div class="usecase">
+      <div class="usecase-title">⚡ ユースケース 2: Lambda MicroVM 上のエージェントによる S3 データのファイル処理</div>
+      <p><span class="usecase-label">シナリオ</span>: AWS Lambda 上で動作するエージェントが、S3 バケット内の大量のドキュメントをファイルとして読み書きしながら処理したい。従来は Lambda の VPC 設定が必要だった。</p>
+      <div class="step"><div class="step-number">1</div><div class="step-content">対象 S3 バケット (またはプレフィックス) にリンクした S3 ファイルシステムを作成</div></div>
+      <div class="step"><div class="step-number">2</div><div class="step-content">Lambda 実行ロールに必要な IAM 権限を付与</div></div>
+      <div class="step"><div class="step-number">3</div><div class="step-content">Lambda 関数内でファイルシステムをマウントし、POSIX ファイル操作でドキュメントを処理</div></div>
+      <div class="usecase-effect">✨ <strong>効果</strong>: Lambda の VPC 設定 (ENI 作成に伴うコールドスタートへの影響やネットワーク管理) を回避しつつ、S3 データへの低レイテンシーなファイルアクセスを実現できる。</div>
+    </div>
+
+    <div class="usecase">
+      <div class="usecase-title">🔐 ユースケース 3: ネットワークパス別のアクセス制御</div>
+      <p><span class="usecase-label">シナリオ</span>: 本番データを格納するファイルシステムは VPC 内からのアクセスのみに制限し、開発用のファイルシステムは VPC 外のエージェントからの利用も許可したい。</p>
+      <div class="step"><div class="step-number">1</div><div class="step-content"><strong>本番用ファイルシステム</strong>: <code class="inline">s3files-endpoint</code> アクションを付与せず、条件キーで VPC ベースのアクセスのみに制限</div></div>
+      <div class="step"><div class="step-number">2</div><div class="step-content"><strong>開発用ファイルシステム</strong>: 特定の IAM ロールにのみ <code class="inline">s3files-endpoint:Client*</code> アクションを付与</div></div>
+      <div class="usecase-effect">✨ <strong>効果</strong>: デフォルト無効の設計と IAM 条件キーにより、ファイルシステムごとに許可するネットワークパスをきめ細かく制御できる。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="check-item"><span class="check-icon">✓</span><span>S3 Files Endpoints および VPC 外からのマウント機能自体に<strong>追加料金はありません</strong>。Amazon EFS での同機能も追加料金なしで利用できます</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>S3 Files 自体の料金は、高性能ストレージ上のアクティブデータに対するストレージ料金と、高性能ストレージへの読み書きに対するファイルシステムアクセス料金で構成されます</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>S3 バケットから直接ストリーミングされる読み取りは、標準の S3 GET リクエスト料金のみでファイルシステムアクセス料金は発生しません</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span>VPC 内から S3 Files Endpoints を使用する場合、NAT ゲートウェイ経由のトラフィックには NAT ゲートウェイのデータ処理料金が適用される点に注意してください</span></div>
+    <p>詳細は <a class="aws-link" href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer">S3 の料金ページ</a>を参照してください。</p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <p>
+      S3 Files および Amazon EFS が利用可能な<span class="highlight">すべての AWS リージョン</span>で、本機能を利用できます。
+      エージェントはファイルシステムと同一リージョンで実行されている必要があります。
+    </p>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="card">
+      <div class="card-title">🗄️ Amazon EFS</div>
+      <p style="margin: 0;">S3 Files の基盤技術であり、EFS ファイルシステムも同様に VPC 外のエージェントからマウント可能になった</p>
+    </div>
+    <div class="card">
+      <div class="card-title">🧠 Amazon Bedrock AgentCore Runtime</div>
+      <p style="margin: 0;">本機能の主要なターゲットの 1 つ。コンテナ上のエージェントが VPC 設定なしでファイルシステムを利用できる</p>
+    </div>
+    <div class="card">
+      <div class="card-title">⚡ AWS Lambda</div>
+      <p style="margin: 0;">MicroVM 上で実行される関数 / エージェントが VPC 設定なしでファイルシステムをマウント可能</p>
+    </div>
+    <div class="card">
+      <div class="card-title">🔑 AWS IAM</div>
+      <p style="margin: 0;">S3 Files Endpoints のアクセス制御はすべて IAM で行われ、<code class="inline">s3files-endpoint</code> 名前空間と条件キーによるパス別制御をサポート</p>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📌 まとめ</h2>
+    <p>
+      今回のアップデートにより、Bedrock AgentCore Runtime や Lambda MicroVM 上の AI エージェントが、
+      <span class="highlight">VPC 設定なしで S3 のデータにファイルとしてアクセス</span>できるようになりました。
+      アクセスはデフォルトで無効かつ IAM による明示的な許可が必須という安全な設計のため、
+      エージェント向け共有ストレージを安心して導入できます。
+      AI エージェントのファイルストレージ構成を検討している場合は、
+      <span class="highlight">S3 Files Endpoints の IAM 権限設計から着手</span>することを推奨します。
+    </p>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク</p>
+    <ul>
+      <li><a class="aws-link" href="https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-s3-files-mount-agents-outside-vpc/" target="_blank" rel="noopener noreferrer">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-s3-files-mount-agents-outside-vpc/</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-files.html" target="_blank" rel="noopener noreferrer">ドキュメント: Working with Amazon S3 Files</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-files-networking.html" target="_blank" rel="noopener noreferrer">ドキュメント: Connecting to your file system over VPC mount targets and S3 Files Endpoints</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-files-mounting.html" target="_blank" rel="noopener noreferrer">ドキュメント: S3 Files ユーザーガイドのマウント手順</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/efs/latest/ug/getting-started.html" target="_blank" rel="noopener noreferrer">ドキュメント: Amazon EFS ユーザーガイド</a></li>
+      <li><a class="aws-link" href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer">料金ページ: https://aws.amazon.com/s3/pricing/</a></li>
+    </ul>
+    <p>本インフォグラフィックは AWS News レポート (2026-11-29) を基に生成されました。</p>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

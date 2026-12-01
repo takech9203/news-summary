@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AWS IAM - 信頼される ID の伝播 (TIP) の簡素化と IAM フェデレーションへの拡張</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --aws-squid-ink: #232F3E;
+      --aws-dark-squid: #1A242F;
+      --aws-orange: #FF9900;
+      --aws-smile-orange: #FFAD33;
+      --aws-white: #FFFFFF;
+      --aws-light-gray: #D5DBDB;
+      --aws-teal: #00A1C9;
+      --aws-purple: #8C4FFF;
+      --aws-green: #1D8102;
+      --aws-red: #D13212;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--aws-squid-ink);
+      font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--aws-light-gray);
+      font-size: 16px;
+      line-height: 1.6;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .header {
+      margin-bottom: 32px;
+    }
+
+    h1, .title {
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--aws-white);
+      margin: 0 0 8px 0;
+      line-height: 1.4;
+    }
+
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--aws-orange);
+      margin: 0 0 16px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--aws-white);
+      margin: 20px 0 10px 0;
+    }
+
+    .subtitle {
+      font-size: 16px;
+      color: var(--aws-light-gray);
+    }
+
+    .release-date {
+      display: inline-block;
+      background: rgba(255, 153, 0, 0.15);
+      border: 1px solid var(--aws-orange);
+      color: var(--aws-orange);
+      border-radius: 20px;
+      padding: 4px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+
+    .service-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .service-badge {
+      background: var(--aws-orange);
+      color: var(--aws-squid-ink);
+      border-radius: 4px;
+      padding: 3px 10px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .section {
+      background: var(--aws-dark-squid);
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .highlight {
+      background-color: rgba(255, 153, 0, 0.2);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--aws-orange);
+    }
+
+    .card {
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: 8px;
+      padding: 16px;
+      margin: 12px 0;
+      border: 1px solid rgba(255, 153, 0, 0.3);
+      border-left: 4px solid var(--aws-orange);
+    }
+
+    .card-title {
+      font-weight: 700;
+      color: var(--aws-white);
+      font-size: 16px;
+      margin-bottom: 8px;
+    }
+
+    .card ul { margin: 8px 0 0 0; padding-left: 20px; }
+    .card li { margin: 6px 0; font-size: 14px; }
+
+    /* Before/After */
+    .before-after {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    @media (max-width: 720px) {
+      .before-after { grid-template-columns: 1fr; }
+    }
+
+    .before-box, .after-box {
+      border-radius: 8px;
+      padding: 16px;
+    }
+
+    .before-box {
+      background: rgba(209, 50, 18, 0.1);
+      border: 1px solid rgba(209, 50, 18, 0.5);
+    }
+
+    .after-box {
+      background: rgba(29, 129, 2, 0.12);
+      border: 1px solid rgba(29, 129, 2, 0.6);
+    }
+
+    .before-box h3 { color: #FF6B4A; margin-top: 0; }
+    .after-box h3 { color: #4CAF50; margin-top: 0; }
+
+    .before-box ul, .after-box ul { margin: 0; padding-left: 4px; list-style: none; }
+    .before-box li, .after-box li {
+      margin: 10px 0;
+      font-size: 14px;
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+    .before-box li::before { content: "✗"; color: var(--aws-red); font-weight: bold; flex-shrink: 0; }
+    .after-box li::before { content: "✓"; color: #4CAF50; font-weight: bold; flex-shrink: 0; }
+
+    /* 統計カード */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(140, 79, 255, 0.15));
+      border: 1px solid rgba(255, 153, 0, 0.4);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .stat-value {
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--aws-orange);
+      line-height: 1.2;
+    }
+
+    .stat-label {
+      font-size: 13px;
+      color: var(--aws-light-gray);
+      margin-top: 6px;
+    }
+
+    /* テーブル */
+    .table-wrap { overflow-x: auto; margin: 12px 0; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th {
+      background: rgba(255, 153, 0, 0.15);
+      color: var(--aws-orange);
+      text-align: left;
+      padding: 10px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 10px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      vertical-align: top;
+    }
+
+    td code, li code, p code {
+      background: rgba(0, 161, 201, 0.15);
+      color: var(--aws-teal);
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      word-break: break-all;
+    }
+
+    /* Mermaid */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      border: 2px solid rgba(255, 153, 0, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+    }
+
+    .diagram-caption {
+      font-size: 13px;
+      color: var(--aws-light-gray);
+      text-align: center;
+      margin-top: 8px;
+    }
+
+    /* ステップ */
+    .step-list { counter-reset: step; list-style: none; padding: 0; margin: 0; }
+
+    .step-item {
+      display: flex;
+      gap: 14px;
+      margin: 14px 0;
+      align-items: flex-start;
+    }
+
+    .step-number {
+      counter-increment: step;
+      background: var(--aws-orange);
+      color: var(--aws-squid-ink);
+      border-radius: 50%;
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .step-body { flex: 1; }
+    .step-title { font-weight: 700; color: var(--aws-white); }
+    .step-desc { font-size: 14px; margin-top: 4px; }
+
+    /* ユースケース */
+    .usecase {
+      background: linear-gradient(135deg, rgba(255, 153, 0, 0.12), rgba(255, 173, 51, 0.06));
+      border: 1px solid rgba(255, 153, 0, 0.4);
+      border-radius: 8px;
+      padding: 18px;
+      margin: 14px 0;
+    }
+
+    .usecase-title {
+      font-weight: 700;
+      color: var(--aws-orange);
+      font-size: 16px;
+      margin-bottom: 8px;
+    }
+
+    .usecase p { margin: 8px 0; font-size: 14px; }
+
+    .usecase-effect {
+      background: rgba(29, 129, 2, 0.15);
+      border-left: 4px solid var(--aws-green);
+      border-radius: 4px;
+      padding: 10px 12px;
+      font-size: 14px;
+      margin-top: 10px;
+    }
+
+    /* コードブロック */
+    .code-block {
+      background: #1a1a2e;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 12px 0;
+    }
+
+    .code-header {
+      background: #16213e;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+
+    .code-lang { color: var(--aws-orange); font-weight: bold; }
+    .code-title { color: var(--aws-light-gray); }
+    .code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+    .code-block code {
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 16px !important;
+      display: block;
+    }
+
+    /* チェックリスト */
+    .check-item, .warn-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin: 10px 0;
+      font-size: 15px;
+    }
+
+    .check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; margin-top: 2px; }
+    .warn-icon { color: var(--aws-smile-orange); font-size: 16px; flex-shrink: 0; margin-top: 2px; }
+    .cross-icon { color: var(--aws-red); font-size: 16px; flex-shrink: 0; margin-top: 2px; }
+
+    .benefit-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 720px) {
+      .benefit-grid { grid-template-columns: 1fr; }
+    }
+
+    .aws-link {
+      color: var(--aws-teal);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .aws-link:hover { color: var(--aws-smile-orange); }
+
+    .link-list { list-style: none; padding: 0; margin: 0; }
+    .link-list li { margin: 8px 0; font-size: 14px; display: flex; gap: 8px; align-items: flex-start; }
+    .link-list li::before { content: "🔗"; flex-shrink: 0; }
+
+    .summary-box {
+      background: linear-gradient(135deg, rgba(255, 153, 0, 0.15), rgba(0, 161, 201, 0.1));
+      border: 1px solid rgba(255, 153, 0, 0.5);
+      border-radius: 8px;
+      padding: 18px;
+      font-size: 15px;
+    }
+
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.2);
+      font-size: 12px;
+      color: var(--aws-light-gray);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- ヘッダー -->
+    <div class="header">
+      <div class="release-date">📅 リリース日: 2026 年 11 月 29 日</div>
+      <h1>🔐 信頼される ID の伝播 (TIP) が IAM フェデレーションに対応、セットアップも大幅に簡素化</h1>
+      <div class="subtitle">共有 IAM ロールのままでも「実際に誰がデータにアクセスしたか」を制御・監査できるように</div>
+      <div class="service-badges">
+        <span class="service-badge">AWS IAM</span>
+        <span class="service-badge">IAM Identity Center</span>
+        <span class="service-badge">SageMaker</span>
+        <span class="service-badge">Lake Formation</span>
+        <span class="service-badge">Glue</span>
+        <span class="service-badge">EMR</span>
+        <span class="service-badge">Redshift</span>
+        <span class="service-badge">MWAA Serverless</span>
+        <span class="service-badge">S3 Access Grants</span>
+      </div>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📋 概要</h2>
+      <p>
+        AWS は、<span class="highlight">信頼される ID の伝播 (TIP)</span> を IAM Identity Center に加えて
+        <span class="highlight">IAM フェデレーション</span>でも利用できるように拡張しました。
+        Okta、Microsoft Entra ID、Ping Identity などの外部 ID プロバイダーからサインインする組織では、
+        多数のユーザーが同一の IAM ロールを共有していても、<strong style="color: var(--aws-white);">個々のユーザー単位でデータアクセスを許可</strong>し、
+        すべてのリクエストを実際の人物に紐付けて監査できます。あわせて、IAM Identity Center を利用する場合の TIP セットアップも大幅に簡素化されました。
+      </p>
+      <p>
+        サインイン時に AWS がユーザーの ID と属性 (部署など) を IAM ロールセッションに付与し、この ID は<strong style="color: var(--aws-white);">セッション中に変更できず</strong>、
+        ロールチェーンやサービス間の呼び出しを通じて引き継がれます。<span class="highlight">追加料金なし</span>で利用でき、既存のアクセス許可は変更不要です。
+      </p>
+
+      <div class="stats-row">
+        <div class="stat-card">
+          <div class="stat-value">7+</div>
+          <div class="stat-label">IAM フェデレーション TIP に対応した分析・ストレージサービス</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">250+</div>
+          <div class="stat-label">簡素化された TIP の ID コンテキストを利用できる AWS サービス</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">10 個</div>
+          <div class="stat-label">マッピング可能な追加属性 (ランタイムクレーム) の上限</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">$0</div>
+          <div class="stat-label">追加料金 (各サービスの通常料金のみ)</div>
+        </div>
+      </div>
+
+      <div class="before-after">
+        <div class="before-box">
+          <h3>😣 Before: アップデート前の課題</h3>
+          <ul>
+            <li>共有 IAM ロールのため、Lake Formation や S3 Access Grants で個人単位のアクセス許可を設定できなかった</li>
+            <li>CloudTrail にはロール名しか記録されず、「誰が操作したか」は ID プロバイダー側のログと突き合わせが必要だった</li>
+            <li>個人単位の制御には IAM Identity Center への認証経路の変更が必須だった</li>
+            <li><code>sts:SetContext</code> の信頼ポリシー追加や OAuth スコープ設定など、多くの構成作業が必要だった</li>
+          </ul>
+        </div>
+        <div class="after-box">
+          <h3>😊 After: アップデート後の改善</h3>
+          <ul>
+            <li>IAM フェデレーションのまま、ユーザー・グループ・属性単位でデータアクセスを許可できる</li>
+            <li>Glue / EMR / SageMaker / MWAA Serverless が ID を下流に伝搬し、Lake Formation と S3 Access Grants が個人の許可で認可する</li>
+            <li>CloudTrail がロールの背後にいる個々のユーザーを記録し、個人単位の監査が可能になった</li>
+            <li><code>sts:SetContext</code> と OAuth スコープ設定が不要になり、FAS を含むロールチェーンで ID 伝搬が自動化された</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    User(["👤 ワークフォースユーザー"]) --> IdP["🔐 外部 ID プロバイダー<br/>Okta / Entra ID / Ping Identity"]
+    IdP -->|SAML / OIDC フェデレーション| STS["🛡️ AWS STS<br/>ID コンテキストを検証し付与"]
+    STS --> Session["🎫 IAM ロールセッション<br/>ユーザー ID と属性を保持<br/>セッション中は変更不可"]
+
+    subgraph Compute["⚙️ コンピュート / 分析サービス"]
+        direction LR
+        Glue["🧩 AWS Glue"]
+        EMR["🔥 Amazon EMR"]
+        SM["🤖 Amazon SageMaker"]
+        MWAA["🌀 MWAA Serverless"]
+        Glue ~~~ EMR ~~~ SM ~~~ MWAA
+    end
+
+    subgraph Authz["🗄️ データアクセス認可"]
+        direction LR
+        LF["🏞️ AWS Lake Formation"]
+        S3AG["🪣 S3 Access Grants"]
+        RS["📊 Amazon Redshift<br/>マスキング / 行フィルタリング"]
+        LF ~~~ S3AG ~~~ RS
+    end
+
+    Session --> Compute
+    Compute -->|ユーザー ID を下流へ伝搬| Authz
+    Authz --> CT["📝 AWS CloudTrail<br/>ロールではなく個人を記録"]
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef layer fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+
+    class User user
+    class IdP input
+    class STS,Session process
+    class Glue,EMR,SM,MWAA internal
+    class Compute,Authz layer
+    class LF,S3AG,RS,CT storage
+        </pre>
+      </div>
+      <p class="diagram-caption">
+        外部 ID プロバイダーからのフェデレーション時に AWS STS がユーザー ID をロールセッションへ付与し、コンピュートサービスを経由してデータアクセス認可と監査まで同一の ID が伝搬される流れ
+      </p>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>⭐ 主要機能</h2>
+
+      <div class="card">
+        <div class="card-title">1️⃣ IAM フェデレーションでの TIP サポート</div>
+        <ul>
+          <li>IAM の SAML / OIDC ID プロバイダーに TIP を設定し、アサーションのフィールドまたはトークンのクレームから Subject を選択</li>
+          <li>オプションで Subject タイプの指定と、最大 10 個の追加属性 (ランタイムクレーム) のマッピングが可能</li>
+          <li>AWS STS がトークンを検証し、ID コンテキストをロールセッションに付与。セッション中は変更不可</li>
+          <li>伝搬境界 (同一アカウントまたは同一 AWS Organizations 組織) 内のロールチェーンを通じて引き継がれる</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">2️⃣ 分析・ストレージサービスでの個人単位の認可</div>
+        <ul>
+          <li>Glue、EMR (EC2 / EKS / Serverless)、SageMaker、MWAA Serverless がユーザー ID を下流に伝搬</li>
+          <li>Lake Formation と S3 Access Grants が個人のアクセス許可に基づいて各リクエストを認可</li>
+          <li>Redshift では個人またはチーム単位のアクセス許可、マスキング、行フィルタリングをウェアハウス全体に適用</li>
+          <li>属性ベースの許可では、新しいチームメンバーが参加しても権限変更が不要</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">3️⃣ IAM Identity Center での TIP セットアップの簡素化</div>
+        <ul>
+          <li>ロールの信頼ポリシーへの <code>sts:SetContext</code> 追加が不要に (既存の記述は無視され、残しても安全)</li>
+          <li>ID コンテキストを含む SigV4 リクエストに対する OAuth スコープ検証が無効化され、アプリごとのスコープ設定が不要に</li>
+          <li>Forward Access Sessions (FAS) を含むロールチェーン全体で ID コンテキストが自動伝搬</li>
+          <li>すべてのアクセス経路で同一の ID コンテキストが伝搬され、250 以上の AWS サービスで利用可能</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">4️⃣ グループベースのアクセス許可 (オプション)</div>
+        <ul>
+          <li>TIP for IAM federation は IAM Identity Center なしで利用可能</li>
+          <li>グループ単位の判断が必要な場合は、IAM Identity Center インスタンスを IAM ID プロバイダーに関連付け</li>
+          <li>認証は外部 ID プロバイダーが担い、IAM Identity Center は Subject とグループを解決するディレクトリとして機能 (SCIM プロビジョニング)</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">5️⃣ 個人単位の監査</div>
+        <ul>
+          <li>CloudTrail の <code>userIdentity.onBehalfOf</code> にコアの Origin Identity を記録</li>
+          <li>ランタイムクレームは <code>userIdentity.transactionContext.IdentityProvider</code> に記録</li>
+          <li>IAM ロールも引き続き AWS プリンシパルとして記録されるため、既存の監査プロセスと互換</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>🔧 技術仕様</h2>
+
+      <h3>📌 TIP for IAM federation の構成要素</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>項目</th><th>詳細</th></tr>
+          <tr><td>対応フェデレーション方式</td><td>SAML 2.0 および OpenID Connect (OIDC)</td></tr>
+          <tr><td>Subject</td><td>SAML アサーションのフィールドまたは OIDC トークンのクレームから 1 つ選択。不変で不透明な識別子の使用を推奨</td></tr>
+          <tr><td>Subject タイプ</td><td>固定値またはマッピング値をオプションで設定可能</td></tr>
+          <tr><td>ランタイムクレーム</td><td>最大 10 個の追加属性 (部署など) をマッピング可能</td></tr>
+          <tr><td>伝搬境界</td><td>同一 AWS アカウントまたは同一 AWS Organizations 組織内。境界外へのロール引き受けは成功するが ID コンテキストは伝搬されない</td></tr>
+          <tr><td>監査</td><td>CloudTrail の <code>userIdentity.onBehalfOf</code> および <code>userIdentity.transactionContext.IdentityProvider</code> に記録</td></tr>
+        </table>
+      </div>
+
+      <h3>🔑 簡素化された TIP で利用できる主な IAM ポリシー条件キー</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>条件キー</th><th>内容</th></tr>
+          <tr><td><code>aws:OriginIdentity/Subject</code></td><td>ユーザーのユーザー名 (識別子)</td></tr>
+          <tr><td><code>aws:OriginIdentity/SubjectType</code></td><td>Subject のタイプ</td></tr>
+          <tr><td><code>aws:OriginIdentity/Issuer</code></td><td>ID コンテキストの発行元 (IAM Identity Center インスタンスの ARN など)</td></tr>
+          <tr><td><code>aws:OriginIdentity/IdentityProviderOrgID</code></td><td>インスタンスを所有するアカウントの AWS Organizations 組織 ID</td></tr>
+          <tr><td><code>aws:OriginIdentity/IdentityProviderAccount</code></td><td>インスタンスを作成した AWS アカウント ID</td></tr>
+        </table>
+      </div>
+
+      <h3>⚖️ 従来方式と簡素化された方式の比較 (IAM Identity Center)</h3>
+      <div class="table-wrap">
+        <table>
+          <tr><th>構成項目</th><th>従来 (レガシー)</th><th>簡素化後</th></tr>
+          <tr><td>SigV4 リクエストの OAuth スコープ</td><td>強制</td><td>強制されない (IAM ポリシーとサービスネイティブの制御で認可)</td></tr>
+          <tr><td>信頼ポリシーの <code>sts:SetContext</code></td><td>必須</td><td>不要 (記述があっても無視)</td></tr>
+          <tr><td>ロールチェーンでの ID 伝搬</td><td>すべてのロールで信頼ポリシー更新が必要</td><td>FAS を含むチェーン全体で自動伝搬</td></tr>
+          <tr><td>CloudTrail のユーザー ID フィールド</td><td><code>userId</code>、<code>identityStoreArn</code> など</td><td>上記に加えて <code>subject</code>、<code>subjectType</code>、<code>issuer</code> を追加</td></tr>
+          <tr><td>ユーザーバックグラウンドセッション</td><td>デフォルト無効</td><td>新規インスタンスはデフォルト有効 (既定 7 日間)</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>🛠️ 設定方法</h2>
+
+      <h3>✅ 前提条件</h3>
+      <div class="check-item"><span class="check-icon">✓</span><span>外部 ID プロバイダー (Okta、Microsoft Entra ID、Ping Identity など) と IAM の SAML または OIDC フェデレーションが構成済みであること</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>Subject として選択するフィールド / クレームと、マッピングする属性をすべてのフェデレーションリクエストで送信すること (必須の値が欠落すると AWS STS は <code>InvalidIdentityToken</code> で拒否)</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>グループベースのアクセス許可を使用する場合は、IAM Identity Center インスタンスと SCIM によるグループプロビジョニングが必要</span></div>
+
+      <h3>📝 手順</h3>
+      <div class="step-list">
+        <div class="step-item">
+          <div class="step-number">1</div>
+          <div class="step-body">
+            <div class="step-title">IAM ID プロバイダーで TIP を設定する</div>
+            <div class="step-desc">IAM コンソールで SAML / OIDC の ID プロバイダーを新規作成するか、既存のプロバイダーに TIP を追加。Subject のソース、オプションの Subject タイプ、最大 10 個のランタイムクレームを選択。有効化前に必須の値がすべて送信されていることを必ず確認。</div>
+          </div>
+        </div>
+        <div class="step-item">
+          <div class="step-number">2</div>
+          <div class="step-body">
+            <div class="step-title">グループベースのアクセス許可を設定する (オプション)</div>
+            <div class="step-desc">TIP 設定で [Allow granting permissions to groups] を選択し、IAM Identity Center インスタンスを関連付け。外部 ID プロバイダーが認証ソースのまま、IAM Identity Center がディレクトリとして Subject とグループを解決。</div>
+          </div>
+        </div>
+        <div class="step-item">
+          <div class="step-number">3</div>
+          <div class="step-body">
+            <div class="step-title">各サービスで個人単位のアクセス許可を設定する</div>
+            <div class="step-desc">Lake Formation、S3 Access Grants、Redshift などで、伝搬されたユーザー ID・グループ・属性に対するアクセス許可 (Redshift ではマスキングや行フィルタリングを含む) を設定。</div>
+          </div>
+        </div>
+        <div class="step-item">
+          <div class="step-number">4</div>
+          <div class="step-body">
+            <div class="step-title">CloudTrail で個人単位の監査を確認する</div>
+            <div class="step-desc"><code>userIdentity.onBehalfOf</code> に Origin Identity が、<code>userIdentity.transactionContext.IdentityProvider</code> にランタイムクレームが記録されることを確認。条件キー (<code>aws:OriginIdentity/Subject</code> など) を使用した追加のアクセス制御も検証。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>💪 メリット</h2>
+      <div class="benefit-grid">
+        <div>
+          <h3>💼 ビジネス面</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">コンプライアンスと監査の強化</strong>: すべてのデータアクセスを実際の人物に紐付けて記録でき、規制対応や内部監査が容易に</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">移行コストの削減</strong>: 認証経路を変更せずに個人単位のデータガバナンスを導入でき、IAM Identity Center への移行プロジェクトが不要</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">運用負荷の軽減</strong>: 属性やグループ単位の許可により、人員の入れ替わり時の権限変更作業が不要</span></div>
+        </div>
+        <div>
+          <h3>⚙️ 技術面</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">最小権限の実現</strong>: 共有ロール配下でもユーザー単位の許可を適用でき、ロールの乱立を防ぎながら最小権限を実現</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">改ざん不可能な ID コンテキスト</strong>: セッション中に変更できず、ロールチェーンやサービスホップを通じて一貫して伝搬</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">セットアップの簡素化</strong>: <code>sts:SetContext</code> や OAuth スコープの構成が不要になり、構成ミスのリスクが減少</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+
+      <h3>🚧 制限事項</h3>
+      <div class="warn-item"><span class="cross-icon">✗</span><span>ID コンテキストの伝搬は同一アカウントまたは同一 AWS Organizations 組織内に限定。境界外のロール引き受けは成功するが、ID コンテキストは伝搬されない</span></div>
+      <div class="warn-item"><span class="cross-icon">✗</span><span>許可の単位 (ユーザー / グループ / 属性) とリージョンごとの利用可否はサービスによって異なる</span></div>
+      <div class="warn-item"><span class="cross-icon">✗</span><span>OAuth ベアラートークンフロー (Redshift の <code>ACCESS_TOKEN</code> を使う JDBC / ODBC 接続、OpenSearch の JWT など) では引き続き OAuth スコープが適用される</span></div>
+
+      <h3>💡 考慮すべき点</h3>
+      <div class="warn-item"><span class="warn-icon">⚠️</span><span>Subject やランタイムクレームには個人を特定できる情報や機密情報を含めない。不透明で不変な識別子を Subject に選択すること</span></div>
+      <div class="warn-item"><span class="warn-icon">⚠️</span><span>使用中の ID プロバイダーで TIP を有効化する際、必須の値が欠落すると <code>InvalidIdentityToken</code> でフェデレーションが失敗するため、事前確認が必要</span></div>
+      <div class="warn-item"><span class="warn-icon">⚠️</span><span>既存の IAM Identity Center インスタンスで簡素化された方式へ移行する場合は、前提条件と移行手順の確認が必要</span></div>
+      <div class="warn-item"><span class="warn-icon">⚠️</span><span>SigV4 リクエストの OAuth スコープ検証が無効になるため、アクセス制御を IAM ポリシーとサービスネイティブの制御 (Lake Formation グラント、S3 Access Grants、Redshift RBAC) で設計し直す必要がある</span></div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>🎯 ユースケース</h2>
+
+      <div class="usecase">
+        <div class="usecase-title">🏞️ ユースケース 1: Okta フェデレーション環境でのデータレイクの個人単位アクセス制御</div>
+        <p><strong>シナリオ</strong>: Okta から IAM フェデレーションでサインインするデータ分析チームが、共有の分析用 IAM ロールで Glue / EMR から Lake Formation 管理下のデータレイクにアクセス。テーブルや列単位のアクセスを個人ごとに制御したい。</p>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">手順</span><span class="code-title">実装例</span></div>
+          <pre><code class="language-plaintext">1. IAM の SAML ID プロバイダーで TIP を有効化し、Okta の不変な
+   ユーザー識別子を Subject に設定
+2. Lake Formation で個々のユーザーまたはグループにテーブル / 列単位の
+   アクセス許可を付与
+3. Glue ジョブや EMR クラスターが Subject を下流に伝搬し、
+   Lake Formation が個人の許可で各クエリを認可</code></pre>
+        </div>
+        <div class="usecase-effect">✨ <strong>効果</strong>: 共有ロールのまま個人単位の列レベルアクセス制御が実現し、CloudTrail で「誰がどのデータにアクセスしたか」を直接追跡できる。</div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-title">📊 ユースケース 2: Redshift での部署単位のマスキングと行フィルタリング</div>
+        <p><strong>シナリオ</strong>: 複数部署のアナリストが同じ Redshift データウェアハウスを利用。部署に応じて参照できる行や、マスキングすべき機密列を分けたい。</p>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">手順</span><span class="code-title">実装例</span></div>
+          <pre><code class="language-plaintext">1. IAM ID プロバイダーの TIP 設定で、部署属性をランタイムクレームに
+   マッピング
+2. アナリストは企業 ID でサインインし、管理者は個人またはチーム単位で
+   アクセス許可、動的データマスキング、行レベルフィルタリングを設定
+3. 設定はアカウント内のウェアハウス全体に適用される</code></pre>
+        </div>
+        <div class="usecase-effect">✨ <strong>効果</strong>: データベースユーザーの個別管理なしに、企業 ID に基づく部署単位のきめ細かなデータ保護をウェアハウス横断で適用できる。</div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-title">🚀 ユースケース 3: 属性ベースの許可によるオンボーディングの自動化</div>
+        <p><strong>シナリオ</strong>: データサイエンスチームに新メンバーが頻繁に参加し、S3 Access Grants で管理する S3 データへのアクセス権付与がオンボーディングのボトルネックになっている。</p>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">手順</span><span class="code-title">実装例</span></div>
+          <pre><code class="language-plaintext">1. ID プロバイダーで部署やプロジェクトを示す属性を管理し、
+   TIP のランタイムクレームとしてマッピング
+2. S3 Access Grants や各サービスで、ユーザー個人ではなく属性 / グループ
+   単位の許可を設定
+3. 新メンバーは ID プロバイダー側で属性が付与された時点で、
+   AWS 側の権限変更なしにデータへアクセス可能</code></pre>
+        </div>
+        <div class="usecase-effect">✨ <strong>効果</strong>: AWS 側の権限変更作業なしで新メンバーがデータにアクセスでき、オンボーディングの時間と運用ミスを削減できる。</div>
+      </div>
+    </div>
+
+    <!-- 料金・リージョン -->
+    <div class="section">
+      <h2>💰 料金・利用可能リージョン</h2>
+      <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">料金</strong>: 信頼される ID の伝播は<span class="highlight">追加料金なし</span>。利用する各サービス (Glue、EMR、Redshift、S3 など) の通常料金のみが発生</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">リージョン</strong>: TIP for IAM federation 自体は、サポート対象の商用 AWS リージョン、AWS 中国リージョン、AWS GovCloud (US) リージョン、AWS European Sovereign Cloud (ドイツ) リージョンで利用可能</span></div>
+      <div class="warn-item"><span class="warn-icon">⚠️</span><span>リージョンごとの利用可否はサービスによって異なるため、各サービスのドキュメントで対応状況を確認すること</span></div>
+    </div>
+
+    <!-- 関連サービス -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="card">
+        <div class="card-title">🏢 AWS IAM Identity Center</div>
+        <p style="margin: 0; font-size: 14px;">従来から TIP をサポート。今回のアップデートでセットアップが簡素化され、グループベースのアクセス許可のディレクトリとしても利用可能。</p>
+      </div>
+      <div class="card">
+        <div class="card-title">🏞️ AWS Lake Formation / Amazon S3 Access Grants</div>
+        <p style="margin: 0; font-size: 14px;">伝搬されたユーザー ID に基づいて各リクエストを認可するデータアクセス制御レイヤー。</p>
+      </div>
+      <div class="card">
+        <div class="card-title">📝 AWS CloudTrail</div>
+        <p style="margin: 0; font-size: 14px;">ロールではなく個々のユーザーを記録し、個人単位の監査証跡を提供。</p>
+      </div>
+      <div class="card">
+        <div class="card-title">🛡️ AWS STS</div>
+        <p style="margin: 0; font-size: 14px;">フェデレーション時の ID コンテキストの検証・付与と、伝搬境界の適用を担当。</p>
+      </div>
+    </div>
+
+    <!-- まとめ -->
+    <div class="section">
+      <h2>📝 まとめ</h2>
+      <div class="summary-box">
+        <p style="margin: 0 0 10px 0;">
+          IAM フェデレーションを利用する組織でも<strong style="color: var(--aws-white);">認証経路を変えることなく</strong>、分析・ストレージサービス全体で
+          <span class="highlight">個人単位のデータアクセス制御と監査</span>が可能になりました。
+        </p>
+        <p style="margin: 0;">
+          Okta や Microsoft Entra ID などの外部 ID プロバイダーと共有 IAM ロールを使用している環境では、まず検証環境で IAM ID プロバイダーでの TIP 設定を試し、
+          Lake Formation や S3 Access Grants の個人単位許可と CloudTrail の監査証跡を確認することを推奨します。
+          IAM Identity Center を利用中の組織も、簡素化されたセットアップへの移行により構成を大幅に削減できます。
+        </p>
+      </div>
+    </div>
+
+    <!-- 参考リンク -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/aws-simplifies-tip-iam-analytics-and-storage/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+        <li><a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_tip_federation.html" target="_blank" rel="noopener noreferrer" class="aws-link">TIP for IAM federation (IAM ユーザーガイド)</a></li>
+        <li><a href="https://docs.aws.amazon.com/singlesignon/latest/userguide/simplified-tip-overview.html" target="_blank" rel="noopener noreferrer" class="aws-link">簡素化された TIP の概要 (IAM Identity Center ユーザーガイド)</a></li>
+        <li><a href="https://docs.aws.amazon.com/sagemaker-unified-studio/latest/adminguide/trusted-identity-propagation.html" target="_blank" rel="noopener noreferrer" class="aws-link">SageMaker Unified Studio での TIP</a></li>
+        <li><a href="https://docs.aws.amazon.com/lake-formation/latest/dg/identity-center-integration.html" target="_blank" rel="noopener noreferrer" class="aws-link">Lake Formation での Identity Center 統合</a></li>
+        <li><a href="https://docs.aws.amazon.com/glue/latest/dg/security-trusted-identity-propagation.html" target="_blank" rel="noopener noreferrer" class="aws-link">Glue での TIP</a></li>
+        <li><a href="https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-tip-simplified.html" target="_blank" rel="noopener noreferrer" class="aws-link">EMR on EC2 での TIP</a></li>
+        <li><a href="https://docs.aws.amazon.com/emr/latest/EMR-on-EKS-DevelopmentGuide/emr-eks-tip-simplified.html" target="_blank" rel="noopener noreferrer" class="aws-link">EMR on EKS での TIP</a></li>
+        <li><a href="https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/emr-serverless-tip-simplified.html" target="_blank" rel="noopener noreferrer" class="aws-link">EMR Serverless での TIP</a></li>
+        <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/redshift-iam-identity-management.html" target="_blank" rel="noopener noreferrer" class="aws-link">Redshift の IAM ID 管理</a></li>
+        <li><a href="https://docs.aws.amazon.com/mwaa/latest/mwaa-serverless-userguide/security-iam-trusted-identity-propagation.html" target="_blank" rel="noopener noreferrer" class="aws-link">MWAA Serverless での TIP</a></li>
+        <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-grants-directory-ids.html#access-grants-directory-ids-iam-federation" target="_blank" rel="noopener noreferrer" class="aws-link">S3 Access Grants と IAM フェデレーション</a></li>
+      </ul>
+    </div>
+
+    <!-- フッター -->
+    <footer>
+      <p>📎 出典: <a href="https://aws.amazon.com/about-aws/whats-new/2026/11/aws-simplifies-tip-iam-analytics-and-storage/" target="_blank" rel="noopener noreferrer" class="aws-link">https://aws.amazon.com/about-aws/whats-new/2026/11/aws-simplifies-tip-iam-analytics-and-storage/</a></p>
+      <p>📄 ベースレポート: reports/2026/2026-11-29-aws-simplifies-tip-iam-analytics-and-storage.md | 生成日: 2026-11-30</p>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#FF9900',
+        primaryTextColor: '#232F3E',
+        primaryBorderColor: '#FF9900',
+        lineColor: '#FF9900',
+        secondaryColor: '#F5F5F5',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#FFF3E0',
+        nodeBorder: '#FF9900',
+        clusterBkg: '#FFF8E1',
+        clusterBorder: '#FF9900',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#232F3E'
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>

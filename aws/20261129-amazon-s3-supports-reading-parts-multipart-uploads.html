@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon S3 - マルチパートアップロード進行中のパート読み取りサポート</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header {
+  margin-bottom: 32px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+  margin-bottom: 12px;
+}
+
+h1, .title {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+.subtitle {
+  font-size: 15px;
+  color: var(--aws-light-gray);
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 20px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card-title {
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-bottom: 8px;
+  font-size: 16px;
+}
+
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.check-icon { color: #4CAF50; font-size: 18px; flex-shrink: 0; }
+.cross-icon { color: #FF6B6B; font-size: 18px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-smile-orange); font-size: 18px; flex-shrink: 0; }
+
+/* Before / After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.5);
+}
+
+.before-box .ba-title { color: #FF8A73; }
+.after-box .ba-title { color: #7FD95F; }
+
+.ba-title {
+  font-weight: 700;
+  font-size: 16px;
+  margin-bottom: 10px;
+}
+
+@media (max-width: 700px) {
+  .before-after { grid-template-columns: 1fr; }
+  h1 { font-size: 26px; }
+}
+
+/* テーブル */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+th, td {
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+td { color: var(--aws-light-gray); }
+
+code.inline {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  color: var(--aws-smile-orange);
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+.diagram-note {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  margin-top: 8px;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 16px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* ステップ */
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 18px 0;
+  align-items: flex-start;
+}
+
+.step-number {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+
+.step-title {
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-bottom: 4px;
+}
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 18px;
+  margin: 14px 0;
+}
+
+.usecase-title {
+  font-weight: 700;
+  color: var(--aws-smile-orange);
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+
+.usecase-effect {
+  margin-top: 10px;
+  padding: 8px 12px;
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.flow-list {
+  margin: 10px 0;
+  padding-left: 0;
+  list-style: none;
+  counter-reset: flow;
+}
+
+.flow-list li {
+  counter-increment: flow;
+  margin: 6px 0;
+  padding-left: 34px;
+  position: relative;
+  font-size: 14px;
+}
+
+.flow-list li::before {
+  content: counter(flow);
+  position: absolute;
+  left: 0;
+  top: 2px;
+  width: 22px;
+  height: 22px;
+  background: rgba(255, 153, 0, 0.25);
+  color: var(--aws-orange);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.aws-link {
+  color: var(--aws-teal);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+ul.plain {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+ul.plain li { margin: 6px 0; }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer ul { margin: 8px 0; padding-left: 20px; }
+footer li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="header">
+    <span class="service-badge">🪣 Amazon S3</span>
+    <h1>マルチパートアップロード進行中の<br>パート読み取りをサポート</h1>
+    <div class="subtitle">📅 リリース日: 2026 年 11 月 29 日 | 新機能: GetPart API + s3:MultipartUpload:PartUploaded イベント通知</div>
+  </div>
+
+  <div class="section">
+    <h2>📝 概要</h2>
+    <p>Amazon S3 は、マルチパートアップロードの各パートを、<span class="highlight">オブジェクト全体のアップロード完了を待たずに</span>、パートが到着した時点で読み取り可能にする新機能を発表しました。新しい <span class="highlight">GetPart API</span> を使用すると、アップロード進行中でも完了後でも、パート全体またはパート内のバイト範囲を読み取ることができます。</p>
+    <p>あわせて、新しいイベント通知タイプ <code class="inline">s3:MultipartUpload:PartUploaded</code> が追加され、各パートが読み取り可能になったタイミングをアプリケーションに通知できます。これにより、<span class="highlight">アップロードと後続処理の並列実行</span>が可能になり、メディアインジェスト、トランスコード、分析、AI 文字起こしなどの処理パイプラインを高速化できます。既存のマルチパートアップロードワークフローとそのまま連携するため、アップロード方法の変更は不要です。</p>
+
+    <div class="before-after">
+      <div class="before-box">
+        <div class="ba-title">❌ Before: アップデート前の課題</div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>アップロード完了まで、データの読み取りや後続処理を開始できなかった</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">GetObject</code> の <code class="inline">partNumber</code> によるパート読み取りは完了済みオブジェクトのみが対象だった</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>大容量ファイルでは「アップロード完了待ち」がボトルネックとなり、エンドツーエンドの処理時間が長かった</span></div>
+      </div>
+      <div class="after-box">
+        <div class="ba-title">✅ After: アップデート後の改善</div>
+        <div class="check-item"><span class="check-icon">✓</span><span>GetPart API で、アップロード進行中のパートを到着直後から読み取り可能に</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><code class="inline">s3:MultipartUpload:PartUploaded</code> イベントでパート到着をイベント駆動で検知</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>アップロードと後続処理を並列実行し、パイプラインを高速化</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>既存のマルチパートアップロードワークフローを変更せずに利用可能</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant U as 📤 アップローダー
+    participant S3 as 🪣 Amazon S3
+    participant EV as 📣 イベント通知
+    participant P as ⚙️ 処理アプリケーション
+
+    U->>S3: CreateMultipartUpload
+    U->>S3: UploadPart パート 1
+    S3->>EV: s3:MultipartUpload:PartUploaded
+    EV->>P: パート 1 読み取り可能を通知
+    P->>S3: GetPart パート 1
+    S3-->>P: パート 1 のデータ
+    Note over P: パート 1 の処理を開始
+    U->>S3: UploadPart パート 2
+    S3->>EV: s3:MultipartUpload:PartUploaded
+    EV->>P: パート 2 読み取り可能を通知
+    P->>S3: GetPart パート 2
+    S3-->>P: パート 2 のデータ
+    Note over U,P: アップロードと処理が並列で進行
+    U->>S3: CompleteMultipartUpload
+      </pre>
+    </div>
+    <p class="diagram-note">マルチパートアップロードの各パートが S3 に到着するたびにイベント通知が発行され、処理アプリケーションが GetPart API でパートを読み取り、アップロード完了を待たずに処理を進める流れを示しています。</p>
+  </div>
+
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="card">
+      <div class="card-title">🔌 GetPart API</div>
+      <div class="check-item"><span class="check-icon">✓</span><span>アップロード ID とパート番号で識別されるパートを読み取る新しい API</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>アップロード進行中と完了後の両方でパートを読み取り可能</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span><code class="inline">Range</code> パラメータでパート内のバイト範囲のみを読み取ることも可能</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>パート全体は <code class="inline">200 OK</code>、バイト範囲は <code class="inline">Content-Range</code> ヘッダー付きの <code class="inline">206 Partial Content</code> を返す</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span><code class="inline">x-amz-multipart-upload-status</code> ヘッダーでアップロードが進行中か完了済みかを確認可能</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>REST API では <code class="inline">part</code> クエリパラメータで GetPart と GetObject を区別</span></div>
+    </div>
+    <div class="card">
+      <div class="card-title">📣 s3:MultipartUpload:PartUploaded イベント通知</div>
+      <div class="check-item"><span class="check-icon">✓</span><span>各パートがアップロードされ読み取り可能になったタイミングで発行される新しいイベントタイプ</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>Amazon S3 Event Notifications または Amazon EventBridge で受信可能</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>アップロード継続中にパート単位の処理をイベント駆動で開始できる</span></div>
+    </div>
+    <div class="card">
+      <div class="card-title">🔄 既存ワークフローとの互換性</div>
+      <div class="check-item"><span class="check-icon">✓</span><span>既存の S3 マルチパートアップロードワークフローとそのまま連携</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>最新の AWS CLI と AWS SDK にアップグレードするだけで利用開始できる</span></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>🔬 技術仕様</h2>
+    <h3>GetPart API の仕様</h3>
+    <table>
+      <tr><th>項目</th><th>詳細</th></tr>
+      <tr><td>対象バケット</td><td>汎用バケットのみ</td></tr>
+      <tr><td>読み取り単位</td><td>パート全体、またはパート内のバイト範囲</td></tr>
+      <tr><td>パートの指定</td><td>アップロード ID とパート番号で識別</td></tr>
+      <tr><td>レスポンスコード</td><td>パート全体: <code class="inline">200 OK</code>、バイト範囲: <code class="inline">206 Partial Content</code></td></tr>
+      <tr><td>ステータス確認</td><td><code class="inline">x-amz-multipart-upload-status</code> ヘッダーで進行中/完了を判別</td></tr>
+      <tr><td>イベント通知</td><td><code class="inline">s3:MultipartUpload:PartUploaded</code> (S3 Event Notifications / EventBridge)</td></tr>
+      <tr><td>利用開始方法</td><td>最新の AWS CLI および AWS SDK へのアップグレード</td></tr>
+    </table>
+
+    <h3>GetObject との使い分け</h3>
+    <table>
+      <tr><th>操作</th><th>読み取り対象</th><th>アップロード進行中の読み取り</th></tr>
+      <tr><td>GetObject + <code class="inline">partNumber</code></td><td>完了済みオブジェクトのパート</td><td>❌ 不可</td></tr>
+      <tr><td>GetObject + <code class="inline">Range</code></td><td>完了済みオブジェクトのバイト範囲</td><td>❌ 不可</td></tr>
+      <tr><td><strong>GetPart</strong></td><td>マルチパートアップロードのパート</td><td>✅ 可能 (完了後も可能)</td></tr>
+    </table>
+  </div>
+
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+    <h3>前提条件</h3>
+    <ul class="plain">
+      <li>最新バージョンの AWS CLI または AWS SDK にアップグレードしていること</li>
+      <li>対象が S3 汎用バケットであること</li>
+      <li>パート到着を検知する場合は、S3 Event Notifications または EventBridge の設定を行うこと</li>
+    </ul>
+
+    <div class="step">
+      <div class="step-number">1</div>
+      <div class="step-body">
+        <div class="step-title">マルチパートアップロードを開始する</div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">マルチパートアップロードの開始</span></div>
+          <pre><code class="language-bash">aws s3api create-multipart-upload \
+  --bucket amzn-s3-demo-bucket1 \
+  --key folder/my_data</code></pre>
+        </div>
+        <p>レスポンスに含まれる <code class="inline">UploadId</code> を取得します。以降のパートアップロードと GetPart で使用します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-number">2</div>
+      <div class="step-body">
+        <div class="step-title">パートをアップロードする</div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">パート 1 のアップロード</span></div>
+          <pre><code class="language-bash">aws s3api upload-part \
+  --bucket amzn-s3-demo-bucket1 \
+  --key folder/my_data \
+  --upload-id &lt;UploadId&gt; \
+  --part-number 1 \
+  --body part1.bin</code></pre>
+        </div>
+        <p>このパートは、オブジェクト全体のアップロード完了を待たずに読み取り可能になります。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-number">3</div>
+      <div class="step-body">
+        <div class="step-title">GetPart でパートを読み取る</div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">アップロード進行中のパート読み取り</span></div>
+          <pre><code class="language-bash">aws s3api get-part \
+  --bucket amzn-s3-demo-bucket1 \
+  --key folder/my_data \
+  --upload-id &lt;UploadId&gt; \
+  --part-number 1 \
+  my_downloaded_part</code></pre>
+        </div>
+        <p>アップロード ID とパート番号を指定してパートを読み取り、<code class="inline">my_downloaded_part</code> に保存します。特定のバイト範囲のみが必要な場合は <code class="inline">Range</code> パラメータを追加します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-number">4</div>
+      <div class="step-body">
+        <div class="step-title">イベント通知を設定する (オプション)</div>
+        <p>S3 Event Notifications または EventBridge で <code class="inline">s3:MultipartUpload:PartUploaded</code> イベントを購読し、パートが読み取り可能になったタイミングで Lambda 関数などの処理を起動するように構成します。これにより、ポーリング不要のイベント駆動型パイプラインを構築できます。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <h3>💼 ビジネス面</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong>処理パイプラインの高速化</strong>: アップロード完了を待たずに処理を開始でき、メディアインジェストや AI 文字起こしなどのエンドツーエンドの所要時間を短縮できる</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong>移行コストの低さ</strong>: 既存のマルチパートアップロードワークフローを変更せずに利用でき、導入の負担が小さい</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong>ユーザー体験の向上</strong>: 大容量コンテンツのアップロードから利用開始までのリードタイムを短縮できる</span></div>
+    <h3>🔧 技術面</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong>アップロードと処理の並列実行</strong>: パート単位でデータが利用可能になり、ストリーミングに近いパイプライン設計が可能になる</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong>イベント駆動アーキテクチャとの統合</strong>: <code class="inline">s3:MultipartUpload:PartUploaded</code> イベントにより、ポーリング不要でパート到着を検知できる</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong>柔軟な読み取り</strong>: パート全体だけでなくバイト範囲の読み取りにも対応し、必要なデータのみを効率的に取得できる</span></div>
+  </div>
+
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+    <h3>制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>GetPart は S3 汎用バケットのみをサポートし、Amazon S3 on Outposts、ディレクトリバケット、アクセスポイントでは利用できない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>2026 年 11 月 29 日 00:00 UTC 以降に開始されたマルチパートアップロードのみをサポートする</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>連続しないパート番号で完了したマルチパートアップロードでは GetPart を利用できない (この場合は GetObject を使用)</span></div>
+    <h3>考慮すべき点</h3>
+    <div class="check-item"><span class="warn-icon">⚠</span><span>アップロードが中断・中止された場合のハンドリングをアプリケーション側で考慮する必要がある</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><code class="inline">x-amz-multipart-upload-status</code> ヘッダーで進行状態を確認し、処理の整合性を担保する設計が推奨される</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span>利用には最新の AWS CLI / AWS SDK へのアップグレードが必要となる</span></div>
+  </div>
+
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <div class="usecase-title">🎬 ユースケース 1: メディアインジェストとトランスコードの並列化</div>
+      <p><strong>シナリオ</strong>: 放送・配信事業者が数十 GB の映像ファイルを S3 にアップロードし、トランスコード処理を行う。従来はアップロード完了後にしか処理を開始できなかった。</p>
+      <ol class="flow-list">
+        <li>映像ファイルをマルチパートアップロードで S3 に送信</li>
+        <li>s3:MultipartUpload:PartUploaded イベントを EventBridge で受信</li>
+        <li>Lambda や ECS タスクが GetPart で到着済みパートを取得</li>
+        <li>パート単位でトランスコード処理を開始し、アップロードと並列実行</li>
+      </ol>
+      <div class="usecase-effect">✨ <strong>効果</strong>: アップロード完了待ちのボトルネックが解消され、コンテンツ公開までのリードタイムを大幅に短縮できる。</div>
+    </div>
+
+    <div class="usecase">
+      <div class="usecase-title">🎙️ ユースケース 2: AI 文字起こしパイプラインの高速化</div>
+      <p><strong>シナリオ</strong>: 会議録画や通話録音を S3 にアップロードし、AI による文字起こしを行う。長時間の録音データはアップロードにも処理にも時間がかかる。</p>
+      <ol class="flow-list">
+        <li>録音データをマルチパートアップロードで S3 に送信</li>
+        <li>パート到着ごとにイベント通知で文字起こしワーカーを起動</li>
+        <li>GetPart でパートを取得し、音声セグメントごとに文字起こしを実行</li>
+        <li>アップロード完了時には大部分の文字起こしが完了済み</li>
+      </ol>
+      <div class="usecase-effect">✨ <strong>効果</strong>: アップロードと文字起こしが並列で進むため、ユーザーへの結果提供までの時間を短縮できる。</div>
+    </div>
+
+    <div class="usecase">
+      <div class="usecase-title">📊 ユースケース 3: 大容量ログ・データファイルの先行分析</div>
+      <p><strong>シナリオ</strong>: 分析基盤に大容量のデータファイルを取り込む際、ファイル全体の到着を待たずにバリデーションや前処理を開始したい。</p>
+      <ol class="flow-list">
+        <li>データファイルをマルチパートアップロードで S3 に送信</li>
+        <li>GetPart の Range パラメータでパート先頭のヘッダー部分のみを読み取り、スキーマ検証を実施</li>
+        <li>検証済みパートから順次 ETL 処理を開始</li>
+      </ol>
+      <div class="usecase-effect">✨ <strong>効果</strong>: 不正データの早期検出とパイプライン全体のスループット向上を実現できる。</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>公式発表には、この機能に関する追加料金の記載はありません。S3 のリクエスト料金およびデータ転送料金の詳細は、<a class="aws-link" href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer">Amazon S3 料金ページ</a>を確認してください。</p>
+  </div>
+
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <p>GetPart API は、<span class="highlight">すべての AWS リージョン</span>の汎用バケットで利用可能です。</p>
+  </div>
+
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="card">
+      <div class="card-title">📣 Amazon S3 Event Notifications</div>
+      <p><code class="inline">s3:MultipartUpload:PartUploaded</code> イベントを受信し、パート到着を契機とした処理を起動できる</p>
+    </div>
+    <div class="card">
+      <div class="card-title">🔀 Amazon EventBridge</div>
+      <p>S3 のイベントをルーティングし、Lambda や Step Functions などのイベント駆動型パイプラインと統合できる</p>
+    </div>
+    <div class="card">
+      <div class="card-title">⚡ AWS Lambda</div>
+      <p>パート到着イベントをトリガーとして、パート単位の処理をサーバーレスで実行できる</p>
+    </div>
+    <div class="card">
+      <div class="card-title">🪣 S3 マルチパートアップロード</div>
+      <p>大容量オブジェクトを複数パートに分割してアップロードする既存機能で、GetPart はこのワークフローとそのまま連携する</p>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>📌 まとめ</h2>
+    <p>GetPart API と <code class="inline">s3:MultipartUpload:PartUploaded</code> イベント通知により、マルチパートアップロードの進行中からパート単位でデータを読み取れるようになり、<span class="highlight">アップロードと後続処理の並列化</span>が可能になりました。メディア処理、分析、AI 文字起こしなどの大容量データパイプラインを運用している場合は、最新の AWS CLI / SDK にアップグレードし、イベント駆動型のパート処理への移行を検討することを推奨します。</p>
+  </div>
+
+  <footer>
+    <p>📎 出典:</p>
+    <ul>
+      <li><a class="aws-link" href="https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-s3-supports-reading-parts-multipart-uploads/" target="_blank" rel="noopener noreferrer">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-s3-supports-reading-parts-multipart-uploads/</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/download-objects.html#download-object-and-mpu-parts" target="_blank" rel="noopener noreferrer">ドキュメント: Amazon S3 User Guide - Downloading a part of an object</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetPart.html" target="_blank" rel="noopener noreferrer">API リファレンス: GetPart</a></li>
+      <li><a class="aws-link" href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer">料金ページ: https://aws.amazon.com/s3/pricing/</a></li>
+    </ul>
+    <p>本インフォグラフィックは AWS News レポート (2026-11-29) をもとに生成されました。</p>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

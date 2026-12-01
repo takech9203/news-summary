@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon S3 Tables - PutRows API による直接ストリーミング取り込み</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header {
+  margin-bottom: 24px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+  margin-bottom: 12px;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 15px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 20px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+/* 統計カード */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.25), rgba(255, 153, 0, 0.08));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 20px 16px;
+  text-align: center;
+}
+
+.stat-value {
+  font-size: 34px;
+  font-weight: 700;
+  color: var(--aws-orange);
+  line-height: 1.2;
+}
+
+.stat-label {
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  margin-top: 6px;
+}
+
+/* Before/After 比較 */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 20px 0;
+}
+
+@media (max-width: 760px) {
+  .before-after { grid-template-columns: 1fr; }
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 18px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin-top: 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF8A73; }
+.after-box h3 { color: #6FCB52; }
+
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 14px;
+}
+
+.check-icon { color: #6FCB52; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF8A73; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-smile-orange); font-size: 16px; flex-shrink: 0; }
+
+/* 機能カード */
+.feature-card {
+  background: var(--aws-squid-ink);
+  border-left: 4px solid var(--aws-orange);
+  border-radius: 0 8px 8px 0;
+  padding: 14px 18px;
+  margin: 14px 0;
+}
+
+.feature-card .feature-title {
+  font-weight: 600;
+  color: var(--aws-white);
+  margin-bottom: 4px;
+}
+
+.feature-card p {
+  margin: 0;
+  font-size: 14px;
+}
+
+/* テーブル */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  vertical-align: top;
+}
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 14px 0;
+}
+
+.usecase .usecase-title {
+  font-weight: 600;
+  color: var(--aws-smile-orange);
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+
+.usecase p { margin: 8px 0; font-size: 14px; }
+
+.effect-label {
+  display: inline-block;
+  background: rgba(29, 129, 2, 0.25);
+  color: #6FCB52;
+  font-weight: 600;
+  font-size: 12px;
+  padding: 2px 10px;
+  border-radius: 12px;
+  margin-right: 6px;
+}
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 24px 0;
+}
+
+.flow-step {
+  background: var(--aws-squid-ink);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 12px 18px;
+  text-align: center;
+  min-width: 100px;
+  font-size: 14px;
+}
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 24px;
+  font-weight: bold;
+}
+
+/* Mermaid コンテナ */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 16px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* ステップ番号 */
+.step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  border-radius: 50%;
+  font-weight: 700;
+  font-size: 14px;
+  margin-right: 8px;
+  flex-shrink: 0;
+}
+
+.step-heading {
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 20px 0 8px 0;
+  font-size: 16px;
+}
+
+/* リージョン */
+.region-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.region-item {
+  background: var(--aws-squid-ink);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 6px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+
+.region-item .region-area {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  display: block;
+  margin-bottom: 2px;
+}
+
+.jp-badge {
+  display: inline-block;
+  background: rgba(29, 129, 2, 0.3);
+  color: #6FCB52;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 10px;
+  margin-left: 6px;
+}
+
+/* 関連サービス */
+.related-card {
+  background: var(--aws-squid-ink);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 10px 0;
+  font-size: 14px;
+}
+
+.related-card .related-name {
+  color: var(--aws-teal);
+  font-weight: 600;
+}
+
+/* まとめ */
+.summary-box {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.18), rgba(140, 79, 255, 0.1));
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 20px;
+  margin-top: 8px;
+}
+
+.aws-link {
+  color: var(--aws-teal);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+ul { padding-left: 22px; margin: 10px 0; }
+li { margin: 6px 0; font-size: 14px; }
+
+.note-text {
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  opacity: 0.85;
+  margin-top: 8px;
+}
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer ul { list-style: none; padding-left: 0; }
+footer li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <span class="service-badge">🪣 Amazon S3 Tables</span>
+    <h1>PutRows API による直接ストリーミング取り込み</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 11 月 29 日</span> ｜ 単一の API 呼び出しで Apache Iceberg テーブルへ行を直接書き込み
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📝 概要</h2>
+    <p>
+      Amazon S3 Tables が<span class="highlight">直接ストリーミング取り込み</span>をサポートし、新しい <span class="highlight">PutRows API</span> を使って単一の API 呼び出しで Apache Iceberg テーブルに行を直接書き込めるようになりました。アプリケーション、デバイス、サービスは、取り込み用のインフラストラクチャを運用することなく、Iceberg テーブルへ行をストリーミングできます。
+    </p>
+    <p>
+      受け付けた行は<span class="highlight">約 1 分でクエリ可能</span>になり、クリックストリームデータ、アプリケーションログ、IoT イベントなどをニアリアルタイムで分析できます。書き込まれたデータは Amazon Athena、Amazon Redshift、Apache Spark、DuckDB など、あらゆる Iceberg 互換エンジンからクエリできます。
+    </p>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-value">最大 80%</div>
+        <div class="stat-label">独自ストリーミング基盤と比較したコスト削減</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">約 1 分</div>
+        <div class="stat-label">書き込みからクエリ可能までの時間<br>(高スループット時は最短 10 秒)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">20 リージョン</div>
+        <div class="stat-label">利用可能リージョン (東京・大阪を含む)</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ Before: アップデート前の課題</h3>
+        <div class="check-item"><span class="cross-icon">✗</span><span>マイクロバッチ処理のためのストリーミングコンピュート (Spark Structured Streaming や Amazon Data Firehose など) のプロビジョニングと運用が必要</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>小さなファイルを書き換えるコンパクションシステムの運用が必要</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>JSON などのソース形式から Parquet へのフォーマット変換ロジックの構築が必要</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>複数プロデューサーが同一テーブルへ書き込む際のコミット競合の調整が必要</span></div>
+      </div>
+      <div class="after-box">
+        <h3>✅ After: アップデート後の改善</h3>
+        <div class="check-item"><span class="check-icon">✓</span><span>単一の PutRows API 呼び出しで Iceberg テーブルへ直接書き込み、取り込みインフラの構築・運用が不要に</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>任意の数のプロデューサーが同時に PutRows を呼び出し可能で、プロデューサー間の調整が不要に</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>S3 Tables が全行をスキーマ検証し、Parquet 形式で書き込み、ファイルを自動コンパクション</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>独自のストリーミング取り込み基盤と比較してコストを最大 80% 削減</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Producers["📤 プロデューサー"]
+        direction LR
+        App["🖥️ アプリケーション"]
+        IoT["📡 IoT デバイス"]
+        Log["📝 ログ出力サービス"]
+        App ~~~ IoT ~~~ Log
+    end
+
+    subgraph S3T["🪣 Amazon S3 Tables"]
+        API["🔌 PutRows API<br/>JSON / Avro OCF"]
+        Validate["✅ スキーマ検証"]
+        Buffer["⚙️ バッファリングと結合<br/>Parquet 書き込み"]
+        Compact["🔄 自動コンパクション"]
+        Table[("🧊 Apache Iceberg<br/>テーブル")]
+    end
+
+    subgraph Engines["🔍 クエリエンジン"]
+        direction LR
+        Athena["Amazon Athena"]
+        Redshift["Amazon Redshift"]
+        Spark["Apache Spark"]
+        Duck["DuckDB"]
+        Athena ~~~ Redshift ~~~ Spark ~~~ Duck
+    end
+
+    App --> API
+    IoT --> API
+    Log --> API
+    API --> Validate --> Buffer --> Table
+    Compact -.-> Table
+    Table --> Athena
+    Table --> Redshift
+    Table --> Spark
+    Table --> Duck
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+
+    class Producers,S3T,Engines container
+    class App,IoT,Log input
+    class API,Validate process
+    class Buffer,Compact internal
+    class Table database
+    class Athena,Redshift,Spark,Duck process
+      </pre>
+    </div>
+    <p class="note-text">
+      複数のプロデューサーが PutRows API に行を送信すると、S3 Tables がスキーマ検証、Parquet への書き込み、自動コンパクションを行い、約 1 分以内に Iceberg 互換エンジンからクエリ可能になります。
+    </p>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+    <div class="feature-card">
+      <div class="feature-title">1️⃣ 単一 API 呼び出しによる直接取り込み</div>
+      <p>PutRows API に行を送信するだけで Iceberg テーブルへ書き込み可能。ストリーミングコンピュートのプロビジョニング、コンパクションシステムの運用、フォーマット変換ロジックの構築が不要。AWS CLI、AWS SDK、S3 Tables API から利用できます。</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-title">2️⃣ マネージドなファイルレイアウト</div>
+      <p>同時に実行される複数の PutRows 呼び出しの行を S3 Tables が結合し、ターゲットファイルサイズ (デフォルト 512 MB) に近づくか、通常 1 分以内のいずれか早い条件でコミット。書き込み量が少ないテーブルでは、バックグラウンドのメンテナンスが小さなファイルをコンパクションします。</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-title">3️⃣ ニアリアルタイムのデータ鮮度</div>
+      <p>書き込んだ行は通常 1 分以内にクエリ可能。高スループットのワークロードでは最短 10 秒でクエリできます。</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-title">4️⃣ 書き込み時の検証</div>
+      <p>リクエストを受け付ける前に、全行をテーブルの Iceberg スキーマに対して検証。無効な行が 1 つでもあればリクエスト全体を拒否し、成功レスポンスは全行のコミットを保証します。</p>
+    </div>
+    <div class="feature-card">
+      <div class="feature-title">5️⃣ 複数プロデューサーの調整不要な同時書き込み</div>
+      <p>任意の数のプロデューサーが同じテーブルに同時に PutRows を呼び出し可能。S3 Tables が受け付けた行をリクエスト間で結合してコミットするため、プロデューサー間の調整やコミット競合の処理が不要です。</p>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+    <h3>PutRows の仕様</h3>
+    <table>
+      <tr><th>項目</th><th>詳細</th></tr>
+      <tr><td>入力フォーマット</td><td>改行区切り JSON (NDJSON)、Avro オブジェクトコンテナファイル (OCF)</td></tr>
+      <tr><td>保存フォーマット</td><td>Apache Parquet (自動変換)</td></tr>
+      <tr><td>データ鮮度</td><td>通常 1 分以内、高スループット時は最短 10 秒</td></tr>
+      <tr><td>書き込みセマンティクス</td><td>追記のみ (append)、at-least-once 配信 (リトライ時の重複排除なし)</td></tr>
+      <tr><td>対応 Iceberg フォーマット</td><td>v2、v3 (v1 は非対応)</td></tr>
+      <tr><td>チャネル</td><td>テーブルあたり 1 チャネル</td></tr>
+      <tr><td>クエリエンジン</td><td>Amazon Athena、Amazon Redshift、Apache Spark、DuckDB など Iceberg 互換エンジン</td></tr>
+      <tr><td>暗号化</td><td>テーブルバケットの SSE-S3 / SSE-KMS に対応 (Iceberg テーブル暗号化を使用するテーブルは非対応)</td></tr>
+    </table>
+
+    <h3>必要な IAM 権限</h3>
+    <p style="font-size: 14px;">PutRows を呼び出す IAM アイデンティティには、対象テーブルに対して以下の権限が必要です。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">IAM ポリシー例</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowPutRows",
+      "Effect": "Allow",
+      "Action": [
+        "s3tables:PutTableData",
+        "s3tables:GetTableData",
+        "s3tables:GetTableMetadataLocation",
+        "s3tables:UpdateTableMetadataLocation",
+        "s3tables:GetChannel"
+      ],
+      "Resource": "arn:aws:s3tables:us-east-1:111122223333:bucket/amzn-s3-demo-table-bucket/table/*"
+    }
+  ]
+}</code></pre>
+    </div>
+    <p class="note-text">
+      💡 SSE-KMS で暗号化されたテーブルの場合は、PutRows サービスプリンシパル (putrows.s3tables.amazonaws.com) に対して、テーブルの KMS キーでの kms:GenerateDataKey と kms:Decrypt の権限をキーポリシーで許可する必要があります。
+    </p>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+    <h3>前提条件</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span>テーブルバケットが作成済みであること (SSE-S3 または SSE-KMS)</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>スキーマが定義された Apache Iceberg テーブル (フォーマット v2 または v3) が存在すること。スキーマのないテーブルへのリクエストは失敗します</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>呼び出し元の IAM アイデンティティに上記の s3tables 権限が付与されていること</span></div>
+
+    <div class="flow-diagram">
+      <div class="flow-step">📄 NDJSON<br>を用意</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔌 PutRows<br>で書き込み</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">📊 チャネル<br>状態を確認</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔍 クエリで<br>結果を確認</div>
+    </div>
+
+    <div class="step-heading"><span class="step-number">1</span>書き込む行を NDJSON で用意する</div>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">Bash</span>
+        <span class="code-title">NDJSON ファイルの作成</span>
+      </div>
+      <pre><code class="language-bash">cat &lt;&lt; 'EOF' &gt; rows.ndjson
+{"event_id": "e-001", "event_type": "page_view", "user_id": "u-123", "event_time": "2026-11-02T10:00:00Z", "amount": 0.0}
+{"event_id": "e-002", "event_type": "purchase", "user_id": "u-456", "event_time": "2026-11-02T10:00:01Z", "amount": 42.5}
+EOF</code></pre>
+    </div>
+    <p class="note-text">1 行につき 1 つの JSON オブジェクトを改行区切りで記述します。行を JSON 配列で囲まない点に注意してください。</p>
+
+    <div class="step-heading"><span class="step-number">2</span>PutRows で行を書き込む</div>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">Bash</span>
+        <span class="code-title">AWS CLI での書き込み</span>
+      </div>
+      <pre><code class="language-bash">aws s3tables put-rows \
+  --region us-east-1 \
+  --table-arn $TABLE_ARN \
+  --payload-format JSON \
+  --payload fileb://rows.ndjson</code></pre>
+    </div>
+    <p class="note-text">成功すると受け付けられた行数 (acceptedRows) が返ります。</p>
+
+    <div class="step-heading"><span class="step-number">3</span>チャネルの状態を確認する</div>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">Bash</span>
+        <span class="code-title">チャネル状態の確認</span>
+      </div>
+      <pre><code class="language-bash">aws s3tables get-channel \
+  --region us-east-1 \
+  --table-arn $TABLE_ARN</code></pre>
+    </div>
+    <p class="note-text">チャネルの状態 (state) とバッファ中のおおよその行数を確認します。デフォルトチャネルは最初の PutRows リクエストで自動的に作成されます。</p>
+
+    <div class="step-heading"><span class="step-number">4</span>クエリエンジンで結果を確認する</div>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">SQL</span>
+        <span class="code-title">Amazon Athena でのクエリ</span>
+      </div>
+      <pre><code class="language-sql">SELECT * FROM "s3tablescatalog/amzn-s3-demo-table-bucket"."example_namespace"."example_events";</code></pre>
+    </div>
+    <p class="note-text">Amazon Athena の S3 Tables カタログ統合などを使用してテーブルをクエリし、書き込んだ行がコミットされたことを確認します。</p>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <h3>💼 ビジネス面</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">コスト削減</strong>: 独自のストリーミング取り込み基盤の構築・運用と比較して、コストを最大 80% 削減可能</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">運用負荷の削減</strong>: ストリーミングコンピュート、コンパクションシステム、フォーマット変換ロジックの運用が不要になり、チームは分析やアプリケーション開発に集中できる</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">分析までの時間短縮</strong>: 行が約 1 分でクエリ可能になるため、クリックストリームやログ、IoT イベントに基づく意思決定を迅速化できる</span></div>
+
+    <h3>⚙️ 技術面</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">スキーマ検証による品質担保</strong>: 書き込み時に全行をスキーマ検証し、無効な行を含むリクエストを拒否するため、テーブルのデータ品質を維持できる</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">コミット競合からの解放</strong>: 複数プロデューサーの同時書き込みを S3 Tables 側で結合するため、Iceberg の楽観的同時実行制御に起因するコミット競合の処理が不要</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">エコシステムとの互換性</strong>: データは標準の Iceberg テーブルとしてコミットされるため、Athena、Redshift、Spark、DuckDB など既存の Iceberg 互換エンジンからそのままクエリ可能</span></div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+    <h3>制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>PutRows は行の追記のみをサポートし、更新や削除は Amazon Athena や Apache Spark などの Iceberg エンジンで実行する必要がある</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>at-least-once 配信であり、リトライされたリクエストの重複排除は行われない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>Avro はライタースキーマを含む OCF のみ対応で、スキーマレジストリに依存するスキーマレス Avro、Confluent ワイヤーフォーマット、単一オブジェクトエンコーディングは非対応</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>Iceberg フォーマットバージョン 1 のテーブル、および Iceberg テーブル暗号化を使用するテーブルは非対応</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>float / double 列の identity パーティションや unknown 型の列のパーティションは非対応で、パーティション値は最大 1,024 文字</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>テーブルメタデータファイル (metadata.json) は最大 45 MB、フィールドのネストは最大 32 階層まで</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>チャネルはテーブルあたり 1 つのみ</span></div>
+
+    <h3>考慮すべき点</h3>
+    <div class="check-item"><span class="warn-icon">⚠️</span><span>受け付け済みで未コミットの行が存在する間は、スキーマ変更、UpdateTableMetadataLocation による他のライターのコミット、テーブルフォーマットのアップグレードなどがブロックされる</span></div>
+    <div class="check-item"><span class="warn-icon">⚠️</span><span>メタデータファイルを 45 MB 未満に保つため、スナップショット管理を有効にし、Apache Spark の rewrite_manifests などで定期的にマニフェストを書き換える必要がある (S3 Tables のメンテナンスはマニフェストを書き換えない)</span></div>
+    <div class="check-item"><span class="warn-icon">⚠️</span><span>重複が許容できないワークロードでは、クエリ側での重複排除やイベント ID の設計を検討する必要がある</span></div>
+    <div class="check-item"><span class="warn-icon">⚠️</span><span>リクエストサイズ、リクエストレート、スループットなどのクォータは S3 Tables PutRows のクォータドキュメントで確認が必要</span></div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <div class="usecase-title">🛒 ユースケース 1: クリックストリーム分析</div>
+      <p><strong>シナリオ</strong>: EC サイトのページビューや購入イベントをニアリアルタイムで分析し、キャンペーンの効果測定やレコメンデーションに活用したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Python</span>
+          <span class="code-title">boto3 での PutRows 実装例</span>
+        </div>
+        <pre><code class="language-python">import json
+import boto3
+
+client = boto3.client("s3tables", region_name="ap-northeast-1")
+
+rows = [
+    {"event_id": "e-001", "event_type": "page_view", "user_id": "u-123", "event_time": "2026-11-29T10:00:00Z", "amount": 0.0},
+    {"event_id": "e-002", "event_type": "purchase", "user_id": "u-456", "event_time": "2026-11-29T10:00:01Z", "amount": 42.5},
+]
+payload = "\n".join(json.dumps(r, separators=(",", ":")) for r in rows).encode("utf-8")
+
+response = client.put_rows(tableARN=TABLE_ARN, payloadFormat="JSON", payload=payload)
+print(response["acceptedRows"])</code></pre>
+      </div>
+      <p><span class="effect-label">効果</span>Kafka や Spark Streaming などの中間基盤なしで、アプリケーションから直接 Iceberg テーブルへイベントを書き込み、約 1 分後には Athena で分析できる。</p>
+    </div>
+
+    <div class="usecase">
+      <div class="usecase-title">📡 ユースケース 2: IoT イベントの収集と分析</div>
+      <p><strong>シナリオ</strong>: 多数の IoT デバイスやエッジアプリケーションから送信されるセンサーデータを、調整なしで単一の Iceberg テーブルに集約したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">各デバイス側のエージェントが同じテーブルに対して同時に実行</span>
+        </div>
+        <pre><code class="language-bash">aws s3tables put-rows \
+  --table-arn $TABLE_ARN \
+  --payload-format JSON \
+  --payload fileb://sensor_batch.ndjson</code></pre>
+      </div>
+      <p><span class="effect-label">効果</span>任意の数のプロデューサーが同時に書き込んでも S3 Tables が行を結合してコミットするため、コミット競合の処理やプロデューサー間の調整が不要になる。</p>
+    </div>
+
+    <div class="usecase">
+      <div class="usecase-title">📝 ユースケース 3: アプリケーションログのニアリアルタイム分析</div>
+      <p><strong>シナリオ</strong>: マイクロサービス群のアプリケーションログを Iceberg テーブルに集約し、障害調査やモニタリングにニアリアルタイムで活用したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">Athena から直近のエラーログを分析</span>
+        </div>
+        <pre><code class="language-sql">SELECT service_name, count(*) AS error_count
+FROM "s3tablescatalog/log-table-bucket"."logs"."app_events"
+WHERE event_time &gt; current_timestamp - interval '5' minute
+  AND level = 'ERROR'
+GROUP BY service_name
+ORDER BY error_count DESC;</code></pre>
+      </div>
+      <p><span class="effect-label">効果</span>ログがクエリ可能になるまでの時間が約 1 分に短縮され、Firehose + 変換 Lambda のような取り込みパイプラインの運用が不要になる。</p>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>
+      PutRows の利用には S3 Tables の料金体系に基づく課金が発生します。公式発表では、ニアリアルタイムのデータ鮮度を必要とするワークロードにおいて、独自のストリーミング取り込み基盤を構築・運用する場合と比較して<span class="highlight">最大 80% のコスト削減</span>が可能とされています。
+    </p>
+    <p class="note-text">
+      最新の料金詳細は <a href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon S3 の料金ページ</a> を参照してください。
+    </p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p>PutRows は以下の 20 リージョンで利用可能です<span class="jp-badge">東京・大阪リージョンを含む 🇯🇵</span></p>
+    <div class="region-grid">
+      <div class="region-item"><span class="region-area">🇺🇸 米国東部</span>バージニア北部、オハイオ</div>
+      <div class="region-item"><span class="region-area">🇺🇸 米国西部</span>北カリフォルニア、オレゴン</div>
+      <div class="region-item"><span class="region-area">🌏 アジアパシフィック</span>ハイデラバード、マレーシア、ムンバイ、大阪、ソウル、シンガポール、シドニー、東京</div>
+      <div class="region-item"><span class="region-area">🇨🇦 カナダ</span>中部</div>
+      <div class="region-item"><span class="region-area">🇪🇺 欧州</span>フランクフルト、アイルランド、ロンドン、パリ、スペイン、ストックホルム</div>
+      <div class="region-item"><span class="region-area">🇧🇷 南米</span>サンパウロ</div>
+    </div>
+    <p class="note-text">
+      最新の提供状況は <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-putrows-setting-up.html#s3-tables-putrows-considerations" target="_blank" rel="noopener noreferrer" class="aws-link">PutRows のドキュメント</a> を参照してください。
+    </p>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-card"><span class="related-name">Amazon Athena</span>: S3 Tables カタログ統合により、PutRows で書き込んだデータをサーバーレスで SQL クエリ可能</div>
+    <div class="related-card"><span class="related-name">Amazon Redshift</span>: Iceberg 互換エンジンとして S3 Tables のデータを分析可能</div>
+    <div class="related-card"><span class="related-name">Amazon Data Firehose</span>: 従来からの S3 Tables へのストリーミング配信手段。PutRows はアプリケーションから直接書き込むシンプルな代替手段を提供</div>
+    <div class="related-card"><span class="related-name">AWS Lake Formation</span>: S3 Tables のアクセス制御や AWS 分析サービスとの統合に利用</div>
+    <div class="related-card"><span class="related-name">Apache Spark / DuckDB</span>: Iceberg 互換エンジンとして、PutRows で取り込んだデータの分析や、行の更新・削除、マニフェストの書き換えに利用</div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>✨ まとめ</h2>
+    <div class="summary-box">
+      <p style="margin-top: 0;">
+        Amazon S3 Tables の <span class="highlight">PutRows API</span> により、ストリーミングコンピュートやコンパクションシステムを運用することなく、<span class="highlight">単一の API 呼び出し</span>で Apache Iceberg テーブルへ行を直接書き込めるようになりました。
+      </p>
+      <p style="margin-bottom: 0;">
+        クリックストリーム、ログ、IoT イベントなどをニアリアルタイムで分析するワークロードでは、取り込みパイプラインの大幅な簡素化と<span class="highlight">最大 80% のコスト削減</span>が期待できます。まずは東京リージョンなどの対応リージョンで、既存の取り込みパイプラインを PutRows に置き換えられるか検証することをお勧めします。
+      </p>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典</p>
+    <ul>
+      <li>・<a href="https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-s3-tables-direct-streaming-ingestion/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): Amazon S3 Tables - Direct Streaming Ingestion</a></li>
+      <li>・<a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-putrows.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Directly ingest data into S3 Tables using PutRows</a></li>
+      <li>・<a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-putrows-setting-up.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Setting up PutRows</a></li>
+      <li>・<a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-putrows-writing.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Writing rows with PutRows</a></li>
+      <li>・<a href="https://aws.amazon.com/s3/features/tables/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon S3 Tables 概要ページ</a></li>
+      <li>・<a href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+    </ul>
+    <p>本インフォグラフィックは AWS News レポート (2026-11-29) を基に作成されました。</p>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
