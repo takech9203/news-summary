@@ -1,0 +1,1818 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agent Studio App Builder: /api-proxy の SSRF / confused deputy 脆弱性に関するセキュリティアップデート</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      /* Google Brand Colors */
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+
+      /* Google Cloud UI Blue Scale */
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+
+      /* Text Colors */
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+
+      /* Surface Colors */
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+
+      /* Semantic Tints */
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+
+      /* Extended Colors */
+      --gc-purple: #A142F4;
+      --gc-teal: #00BCD4;
+      --gc-orange: #FF6D00;
+      --gc-red-dark: #C5221F;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ヘッダー */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 3px solid var(--gc-red);
+    }
+
+    .header-main {
+      flex: 1 1 640px;
+    }
+
+    .header-meta {
+      text-align: right;
+      flex: 0 0 auto;
+    }
+
+    h1, .title {
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 8px 0 0 0;
+      line-height: 1.45;
+    }
+
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 16px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 20px 0 8px 0;
+    }
+
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 8px 0;
+    }
+
+    p {
+      margin: 8px 0;
+    }
+
+    .subtitle {
+      font-size: 15px;
+      color: var(--gc-outline);
+    }
+
+    .release-date {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+    }
+
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    .highlight-red {
+      background-color: var(--gc-red-tint);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-red-dark);
+      border-bottom: 2px solid var(--gc-red);
+    }
+
+    .card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 12px 0;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+
+    .card h3 {
+      margin-top: 0;
+    }
+
+    .card.security { border-left-color: var(--gc-red); }
+    .card.action { border-left-color: var(--gc-orange); }
+    .card.compare { border-left-color: var(--gc-purple); }
+
+    .card ul {
+      margin: 8px 0 0 0;
+      padding-left: 20px;
+    }
+
+    .card li {
+      margin: 4px 0;
+    }
+
+    .gc-link {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .gc-link:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    /* バッジ */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated,
+    .badge-security {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+
+    .badge { background: var(--gc-blue-600); }
+    .badge-ga { background: var(--gc-green); }
+    .badge-preview { background: var(--gc-orange); }
+    .badge-deprecated { background: var(--gc-red); }
+    .badge-security { background: var(--gc-red-dark); }
+
+    /* 注意・警告ボックス */
+    .note-box {
+      background: var(--gc-blue-tint);
+      border-left: 4px solid var(--gc-blue-600);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .warning-box {
+      background: var(--gc-yellow-tint);
+      border-left: 4px solid var(--gc-yellow);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .error-box {
+      background: var(--gc-red-tint);
+      border-left: 4px solid var(--gc-red);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .success-box {
+      background: var(--gc-green-tint);
+      border-left: 4px solid var(--gc-green);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    /* 要対応アラート */
+    .action-alert {
+      background: linear-gradient(135deg, #FCE8E6 0%, #FEF7E0 100%);
+      border: 2px solid var(--gc-red);
+      border-radius: 12px;
+      padding: 20px 24px;
+      margin-bottom: 24px;
+      position: relative;
+    }
+
+    .action-alert .alert-title {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--gc-red-dark);
+      margin: 0 0 8px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .action-alert p {
+      color: var(--gc-on-surface);
+    }
+
+    .action-alert .alert-sub {
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+      border-top: 1px dashed rgba(234, 67, 53, 0.5);
+      padding-top: 10px;
+      margin-top: 12px;
+    }
+
+    .ui-btn {
+      display: inline-block;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 600;
+      font-size: 14px;
+      padding: 2px 10px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    .ui-btn.ghost {
+      background: var(--gc-surface);
+      color: var(--gc-blue-700);
+      border: 1px solid var(--gc-blue-600);
+    }
+
+    /* 統計カード */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px 16px;
+      text-align: center;
+    }
+
+    .stat-card.red {
+      background: linear-gradient(135deg, #EA4335, #C5221F);
+    }
+
+    .stat-card.orange {
+      background: linear-gradient(135deg, #FF8A3D, #E65100);
+    }
+
+    .stat-card.green {
+      background: linear-gradient(135deg, #34A853, #188038);
+    }
+
+    .stat-icon {
+      font-size: 24px;
+    }
+
+    .stat-value {
+      font-size: 28px;
+      font-weight: 700;
+      margin: 4px 0;
+      line-height: 1.3;
+    }
+
+    .stat-label {
+      font-size: 13px;
+      opacity: 0.95;
+    }
+
+    /* Before / After */
+    .before-after {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 16px;
+      align-items: stretch;
+      margin-top: 16px;
+    }
+
+    .ba-box {
+      border-radius: 12px;
+      padding: 20px;
+      background: var(--gc-surface);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .ba-box.before {
+      border-top: 5px solid var(--gc-red);
+    }
+
+    .ba-box.after {
+      border-top: 5px solid var(--gc-green);
+    }
+
+    .ba-label {
+      display: inline-block;
+      font-weight: 700;
+      font-size: 14px;
+      padding: 2px 12px;
+      border-radius: 12px;
+      margin-bottom: 8px;
+      color: #FFFFFF;
+    }
+
+    .before .ba-label { background: var(--gc-red); }
+    .after .ba-label { background: var(--gc-green); }
+
+    .ba-box ul {
+      margin: 0;
+      padding-left: 0;
+      list-style: none;
+    }
+
+    .ba-box li {
+      display: flex;
+      gap: 8px;
+      margin: 10px 0;
+      font-size: 15px;
+    }
+
+    .ba-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+    }
+
+    /* タイムライン */
+    .timeline {
+      position: relative;
+      margin: 24px 0 8px 0;
+      padding: 0 8px;
+    }
+
+    .timeline-track {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      position: relative;
+    }
+
+    .timeline-track::before {
+      content: "";
+      position: absolute;
+      top: 22px;
+      left: 6%;
+      right: 6%;
+      height: 4px;
+      background: linear-gradient(90deg, var(--gc-blue-300), var(--gc-purple), var(--gc-orange), var(--gc-red));
+      border-radius: 2px;
+      z-index: 0;
+    }
+
+    .tl-item {
+      text-align: center;
+      position: relative;
+      z-index: 1;
+    }
+
+    .tl-dot {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      margin: 0 auto 8px auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      background: var(--gc-surface);
+      border: 3px solid var(--gc-blue-600);
+    }
+
+    .tl-item.boundary .tl-dot { border-color: var(--gc-orange); border-style: dashed; }
+    .tl-item.release .tl-dot { border-color: var(--gc-purple); }
+    .tl-item.current .tl-dot { border-color: var(--gc-red); background: var(--gc-red-tint); }
+
+    .tl-date {
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      font-size: 16px;
+    }
+
+    .tl-desc {
+      font-size: 13px;
+      color: var(--gc-on-surface-variant);
+      line-height: 1.5;
+      margin-top: 4px;
+    }
+
+    .range-bars {
+      margin-top: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .range-row {
+      display: grid;
+      grid-template-columns: 180px 1fr;
+      align-items: center;
+      gap: 12px;
+      font-size: 14px;
+    }
+
+    .range-name {
+      font-weight: 600;
+      color: var(--gc-on-surface);
+    }
+
+    .range-bar-bg {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 8px;
+      height: 32px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .range-bar {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .range-bar.july {
+      width: 30%;
+      background: linear-gradient(90deg, rgba(161, 66, 244, 0.55), var(--gc-purple));
+    }
+
+    .range-bar.nov {
+      width: 62%;
+      background: linear-gradient(90deg, rgba(234, 67, 53, 0.55), var(--gc-red));
+    }
+
+    .range-caption {
+      font-size: 12px;
+      color: var(--gc-outline);
+      margin-top: 6px;
+    }
+
+    /* Mermaid */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 16px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      background: #FFFFFF;
+      margin: 0;
+    }
+
+    .diagram-caption {
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+      background: var(--gc-surface);
+      border-radius: 8px;
+      padding: 12px 16px;
+      border: 1px dashed var(--gc-outline-variant);
+    }
+
+    /* 概念カード (SSRF / confused deputy) */
+    .concept-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .concept-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 20px;
+      border: 2px solid var(--gc-red-tint);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .concept-card .concept-name {
+      font-weight: 700;
+      color: var(--gc-red-dark);
+      font-size: 17px;
+    }
+
+    .concept-card p {
+      font-size: 14px;
+      margin: 6px 0 0 0;
+    }
+
+    /* 機能カードグリッド */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    .feature-grid .card {
+      margin: 0;
+    }
+
+    .feature-icon {
+      font-size: 28px;
+      line-height: 1;
+      margin-bottom: 8px;
+    }
+
+    .feature-grid .card ul {
+      font-size: 14px;
+    }
+
+    /* コードブロック */
+    .code-block,
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      border-radius: 8px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      overflow-x: auto;
+      color: #E8E8E8;
+      margin: 16px 0;
+    }
+
+    .code-block {
+      overflow: hidden;
+      padding: 0;
+    }
+
+    .code-header {
+      background: #2D2D2D;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .code-lang {
+      color: #9CDCFE;
+      font-weight: bold;
+    }
+
+    .code-title {
+      color: #AAAAAA;
+    }
+
+    .code-block pre:not(.mermaid) {
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+      overflow-x: auto;
+    }
+
+    .code-block code {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 16px !important;
+      display: block;
+    }
+
+    pre code {
+      background: none;
+      border: none;
+      font-size: inherit;
+    }
+
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 0.88em;
+      color: var(--gc-blue-900);
+      word-break: break-all;
+    }
+
+    /* テーブル */
+    .table-wrapper {
+      overflow-x: auto;
+      margin: 12px 0 20px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+      min-width: 640px;
+    }
+
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 12px 16px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+    }
+
+    th.col-current {
+      background: var(--gc-red-tint);
+      color: var(--gc-red-dark);
+      border-bottom-color: var(--gc-red);
+    }
+
+    th.col-past {
+      background: var(--gc-purple-tint);
+      color: #681DA8;
+      border-bottom-color: var(--gc-purple);
+    }
+
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      vertical-align: top;
+    }
+
+    td.item {
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      white-space: nowrap;
+    }
+
+    tr:nth-child(even) td {
+      background: var(--gc-surface-container-lowest);
+    }
+
+    tr:hover td {
+      background: var(--gc-blue-50);
+    }
+
+    /* ステップ */
+    .prereq-list {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin: 12px 0 20px 0;
+    }
+
+    .prereq-item {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 12px 16px;
+      display: flex;
+      gap: 10px;
+      font-size: 14px;
+      align-items: flex-start;
+    }
+
+    .prereq-num {
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      border-radius: 50%;
+      width: 26px;
+      height: 26px;
+      flex: 0 0 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+    }
+
+    .steps {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+
+    .step {
+      display: grid;
+      grid-template-columns: 56px 1fr;
+      gap: 16px;
+      position: relative;
+      padding-bottom: 20px;
+    }
+
+    .step:not(:last-child)::before {
+      content: "";
+      position: absolute;
+      left: 27px;
+      top: 52px;
+      bottom: 0;
+      width: 2px;
+      background: var(--gc-blue-200);
+    }
+
+    .step-num {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      line-height: 1.1;
+      box-shadow: 0 2px 4px rgba(26, 115, 232, 0.35);
+    }
+
+    .step-num strong {
+      font-size: 20px;
+    }
+
+    .step.optional .step-num {
+      background: var(--gc-orange);
+      box-shadow: 0 2px 4px rgba(255, 109, 0, 0.35);
+    }
+
+    .step.recommended .step-num {
+      background: var(--gc-green);
+      box-shadow: 0 2px 4px rgba(52, 168, 83, 0.35);
+    }
+
+    .step-body {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 20px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .step-body h4 {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .step-tag {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 1px 8px;
+      border-radius: 10px;
+      color: #FFFFFF;
+    }
+
+    .step-tag.optional { background: var(--gc-orange); }
+    .step-tag.recommended { background: var(--gc-green); }
+
+    .step-body p, .step-body li {
+      font-size: 15px;
+    }
+
+    .step-body ol {
+      margin: 8px 0 0 0;
+      padding-left: 22px;
+    }
+
+    .ui-flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin: 12px 0 4px 0;
+    }
+
+    .ui-flow .arrow-sm {
+      color: var(--gc-blue-600);
+      font-weight: 700;
+    }
+
+    /* メリット / デメリット */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .pros-card, .cons-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .pros-card { border-top: 4px solid var(--gc-green); }
+    .cons-card { border-top: 4px solid var(--gc-red); }
+    .cons-card.consider { border-top-color: var(--gc-yellow); }
+
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin: 10px 0;
+      font-size: 15px;
+    }
+
+    .check-icon {
+      color: var(--gc-green);
+      font-size: 18px;
+      font-weight: 700;
+      flex: 0 0 auto;
+      line-height: 1.5;
+    }
+
+    .cross-icon {
+      color: var(--gc-red);
+      font-size: 18px;
+      font-weight: 700;
+      flex: 0 0 auto;
+      line-height: 1.5;
+    }
+
+    .warn-icon {
+      flex: 0 0 auto;
+      line-height: 1.6;
+    }
+
+    /* ユースケース */
+    .usecase {
+      background: var(--gc-blue-tint);
+      border-radius: 12px;
+      padding: 20px 24px;
+      margin: 16px 0;
+      border: 1px solid var(--gc-blue-100);
+    }
+
+    .usecase-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--gc-blue-900);
+      margin: 0 0 12px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .uc-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.4fr 1fr;
+      gap: 12px;
+    }
+
+    .uc-cell {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 14px;
+    }
+
+    .uc-cell .uc-label {
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--gc-blue-700);
+      margin-bottom: 4px;
+      display: block;
+    }
+
+    .uc-cell.effect .uc-label {
+      color: #188038;
+    }
+
+    .uc-cell ol {
+      margin: 0;
+      padding-left: 20px;
+    }
+
+    .uc-cell li {
+      margin: 4px 0;
+    }
+
+    /* 関連サービス */
+    .service-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .service-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 20px;
+      border: 1px solid var(--gc-outline-variant);
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .service-card .svc-icon {
+      font-size: 28px;
+      line-height: 1;
+    }
+
+    .service-card .svc-name {
+      font-weight: 700;
+      color: var(--gc-on-surface);
+    }
+
+    .service-card p {
+      font-size: 14px;
+      margin: 4px 0 0 0;
+    }
+
+    /* 参考リンク */
+    .link-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .link-list li {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 12px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+
+    .link-list li .link-url {
+      display: block;
+      font-size: 12px;
+      color: var(--gc-outline);
+      word-break: break-all;
+      margin-top: 2px;
+    }
+
+    /* まとめ */
+    .summary-section {
+      background: linear-gradient(135deg, var(--gc-blue-50) 0%, #FFFFFF 100%);
+      border: 2px solid var(--gc-blue-600);
+    }
+
+    .summary-points {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 16px 0;
+    }
+
+    .summary-point {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 14px 16px;
+      text-align: center;
+      font-size: 14px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .summary-point .sp-icon {
+      font-size: 28px;
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .summary-point strong {
+      color: var(--gc-on-surface);
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .tag {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-blue-200);
+      color: var(--gc-blue-800);
+      border-radius: 14px;
+      padding: 2px 12px;
+      font-size: 13px;
+    }
+
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    footer ul {
+      margin: 8px 0;
+      padding-left: 20px;
+    }
+
+    footer li {
+      margin: 4px 0;
+      word-break: break-all;
+    }
+
+    /* レスポンシブ */
+    @media (max-width: 860px) {
+      .stat-grid { grid-template-columns: repeat(2, 1fr); }
+      .feature-grid { grid-template-columns: 1fr; }
+      .uc-grid { grid-template-columns: 1fr; }
+      .summary-points { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 720px) {
+      body { padding: 12px; }
+      h1, .title { font-size: 24px; }
+      .header-meta { text-align: left; }
+      .before-after { grid-template-columns: 1fr; }
+      .ba-arrow { transform: rotate(90deg); }
+      .concept-grid, .two-col, .service-grid, .link-list, .prereq-list { grid-template-columns: 1fr; }
+      .timeline-track { grid-template-columns: repeat(2, 1fr); row-gap: 20px; }
+      .timeline-track::before { display: none; }
+      .range-row { grid-template-columns: 1fr; gap: 4px; }
+      .step { grid-template-columns: 44px 1fr; gap: 12px; }
+      .step-num { width: 44px; height: 44px; }
+      .step:not(:last-child)::before { left: 21px; top: 44px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- タイトルエリア -->
+    <div class="header">
+      <div class="header-main">
+        <div>
+          <span class="badge">Gemini Enterprise Agent Platform</span>
+          <span class="badge">Agent Studio / App Builder</span>
+          <span class="badge-security">🔒 Security</span>
+          <span class="badge-deprecated">要対応: 再生成・再デプロイ</span>
+        </div>
+        <h1>🛡️ Agent Studio App Builder の <code>/api-proxy</code> における SSRF / confused deputy 脆弱性に関するセキュリティアップデート</h1>
+        <div class="subtitle">App Builder で自動生成される Web アプリの <code>/api-proxy</code> エンドポイントの脆弱性への対処</div>
+      </div>
+      <div class="header-meta">
+        <div class="subtitle">📅 リリース日</div>
+        <div class="release-date">2026-11-30</div>
+      </div>
+    </div>
+
+    <!-- 要対応アラート -->
+    <div class="action-alert">
+      <div class="alert-title">⚠️ 対応が必要です</div>
+      <p>
+        <strong>2026 年 9 月 2 日より前</strong>に Agent Studio の App Builder で Web アプリを<strong>生成またはデプロイ</strong>した場合は、Agent Studio からアプリを<span class="highlight-red">再生成して再デプロイ</span>してください。
+      </p>
+      <div class="ui-flow">
+        <span>👉 操作:</span>
+        <span class="ui-btn ghost">プロンプトを開く</span>
+        <span class="arrow-sm">→</span>
+        <span class="ui-btn">Update app</span>
+      </div>
+      <p class="alert-sub">
+        🔁 2026 年 7 月 20 日の SSRF 修正 (対象: 2026 年 7 月 1 日より前に作成したアプリ) に従ってすでに再デプロイしたアプリでも、その再デプロイが <strong>2026 年 9 月 2 日より前</strong>であれば、今回の対象期間に含まれます。
+      </p>
+    </div>
+
+    <!-- 数字で見るアップデート -->
+    <div class="stat-grid">
+      <div class="stat-card red">
+        <div class="stat-icon">🐞</div>
+        <div class="stat-value">2 種類</div>
+        <div class="stat-label">SSRF + confused deputy</div>
+      </div>
+      <div class="stat-card orange">
+        <div class="stat-icon">📅</div>
+        <div class="stat-value">09-02 より前</div>
+        <div class="stat-label">2026 年 9 月 2 日より前に<br>生成・デプロイしたアプリが対象</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🚫</div>
+        <div class="stat-value">自動適用なし</div>
+        <div class="stat-label">デプロイ済みアプリは<br>利用者による再デプロイが必要</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">2-3 分</div>
+        <div class="stat-label">再デプロイの所要時間の目安<br>(Status が Ready で完了)</div>
+      </div>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📌 概要</h2>
+      <p>
+        2026 年 11 月 30 日、Google Cloud は Gemini Enterprise Agent Platform の Agent Studio に関するセキュリティアップデートを公開しました。Agent Studio の App Builder で作成した Web アプリには <code>/api-proxy</code> エンドポイントが自動生成されます。2026 年 9 月 2 日より前に作成されたアプリでは、このエンドポイントに <span class="highlight-red">Server-Side Request Forgery (SSRF)</span> と <span class="highlight-red">confused deputy</span> の脆弱性があり、今回のリリースで対処されました。
+      </p>
+      <div class="error-box">
+        <strong>🚨 修正は自動で適用されません。</strong>
+        リリースノートでは、2026 年 9 月 2 日より前に Web アプリを生成またはデプロイした利用者に対し、Agent Studio からアプリを再生成して再デプロイするよう求めています。具体的には、プロンプトを開いて <span class="ui-btn">Update app</span> をクリックします。
+      </div>
+      <div class="warning-box">
+        <strong>🌐 早めの確認を:</strong>
+        Agent Studio で作成した Web アプリは <strong>Cloud Run</strong> でホストされ、Google Cloud コンソールの外から利用できます。また、既定では<strong>未認証アクセスが許可された状態</strong>でデプロイされます。そのため、プロンプトを Web アプリとして共有しているチームは、早めに対象アプリを確認してください。
+      </div>
+      <div class="note-box">
+        <strong>🔁 7 月 20 日の修正とは別のアップデート:</strong>
+        Agent Studio の <code>/api-proxy</code> エンドポイントについては、2026 年 7 月 20 日にも SSRF 脆弱性の修正が公開されています。今回はそれとは別のアップデートです。対象期間が 2026 年 9 月 2 日より前まで広がり、脆弱性の種類には confused deputy が加わりました。必要な操作も、App Builder での <strong>Update app</strong> による再生成・再デプロイと明記されています。
+      </div>
+
+      <div class="before-after">
+        <div class="ba-box before">
+          <span class="ba-label">❌ アップデート前の課題</span>
+          <ul>
+            <li><span class="cross-icon">✗</span><span>2026 年 9 月 2 日より前に App Builder で生成された Web アプリでは、自動生成された <code>/api-proxy</code> エンドポイントに SSRF と confused deputy の脆弱性があった</span></li>
+            <li><span class="cross-icon">✗</span><span>2026 年 7 月 20 日の修正 (2026 年 7 月 1 日より前のアプリが対象) を適用した後に再生成したアプリや、2026 年 7 月 1 日から 9 月 1 日までに作成したアプリも、今回の脆弱性の対象期間に含まれていた</span></li>
+            <li><span class="cross-icon">✗</span><span>アプリのコードはデプロイ時に Agent Studio が生成するため、すでに Cloud Run で動いているアプリは、利用者が再デプロイしない限り古いコードのままだった</span></li>
+          </ul>
+        </div>
+        <div class="ba-arrow">➜</div>
+        <div class="ba-box after">
+          <span class="ba-label">✅ アップデート後の改善</span>
+          <ul>
+            <li><span class="check-icon">✓</span><span>今回のリリースで、<code>/api-proxy</code> エンドポイントの SSRF と confused deputy の脆弱性に対処された</span></li>
+            <li><span class="check-icon">✓</span><span>Agent Studio でプロンプトを開いて <strong>Update app</strong> を実行すると、修正を含むコードでアプリを再生成し、Cloud Run に再デプロイできる</span></li>
+            <li><span class="check-icon">✓</span><span>再デプロイの手順と進行状況の確認方法は、初回デプロイと同じ (<strong>Manage web app</strong> ダイアログの Status 列で確認)</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- タイムライン -->
+    <div class="section">
+      <h2>🗓️ タイムラインと対象範囲</h2>
+      <p>2 回のセキュリティアップデートの関係を時系列で整理しました。今回の対象範囲は、7 月 20 日の修正の対象範囲を<span class="highlight">包含して広がっています</span>。</p>
+      <div class="timeline">
+        <div class="timeline-track">
+          <div class="tl-item boundary">
+            <div class="tl-dot">📍</div>
+            <div class="tl-date">2026-07-01</div>
+            <div class="tl-desc">7 月 20 日の修正の対象境界<br>(これより前に作成したアプリ)</div>
+          </div>
+          <div class="tl-item release">
+            <div class="tl-dot">🩹</div>
+            <div class="tl-date">2026-07-20</div>
+            <div class="tl-desc">1 回目の修正を公開<br>(SSRF のみ)</div>
+          </div>
+          <div class="tl-item boundary">
+            <div class="tl-dot">📍</div>
+            <div class="tl-date">2026-09-02</div>
+            <div class="tl-desc">今回の対象境界<br>(これより前に生成・デプロイしたアプリ)</div>
+          </div>
+          <div class="tl-item current">
+            <div class="tl-dot">🛡️</div>
+            <div class="tl-date">2026-11-30</div>
+            <div class="tl-desc"><strong>今回のアップデート</strong><br>(SSRF + confused deputy)</div>
+          </div>
+        </div>
+      </div>
+      <div class="range-bars">
+        <div class="range-row">
+          <span class="range-name">🟣 7 月 20 日の対象</span>
+          <div class="range-bar-bg"><div class="range-bar july">〜 2026-07-01 より前</div></div>
+        </div>
+        <div class="range-row">
+          <span class="range-name">🔴 11 月 30 日 (今回) の対象</span>
+          <div class="range-bar-bg"><div class="range-bar nov">〜 2026-09-02 より前 (7 月修正後の再デプロイ分も含む)</div></div>
+        </div>
+      </div>
+      <p class="range-caption">※ バーは対象期間の範囲関係を示す概念図です (縮尺は正確ではありません)。</p>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+
+      <h3>🕵️ 脆弱性の概念 (SSRF / confused deputy)</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart LR
+    ATK(["🕵️ 悪意のあるリクエスト送信者"])
+    subgraph CR["☁️ Cloud Run (2026-09-02 より前に生成された Web アプリ)"]
+        PX["🔀 自動生成された<br>/api-proxy エンドポイント"]
+    end
+    AUTH["🔑 アプリ (サーバー側) が持つ<br>権限・認証情報"]
+    TGT[("🎯 本来アクセスさせるべきでない<br>宛先・リソース")]
+
+    ATK -->|"① 細工したリクエスト"| PX
+    PX -->|"② サーバー側から代理リクエスト<br>(SSRF)"| TGT
+    AUTH -.->|"③ 呼び出し元ではなく<br>アプリの権限が使われる<br>(confused deputy)"| PX
+        </pre>
+      </div>
+      <p class="diagram-caption">
+        💡 SSRF と confused deputy の一般的な概念を示した図です。外部から細工したリクエストを受け取ったサーバー側コンポーネントが、自身の権限で意図しない宛先にリクエストを送ってしまう、というのが基本的な構図です。具体的な攻撃手法や修正の実装内容は、リリースノートでは公開されていません。
+      </p>
+
+      <div class="concept-grid">
+        <div class="concept-card">
+          <div class="concept-name">🔀 SSRF (Server-Side Request Forgery)</div>
+          <p>外部から細工したリクエストによって、サーバー側コンポーネント (ここでは <code>/api-proxy</code>) が、本来アクセスさせるべきでない宛先・リソースへ代理でリクエストを送ってしまう脆弱性。</p>
+        </div>
+        <div class="concept-card">
+          <div class="concept-name">🎭 confused deputy</div>
+          <p>呼び出し元の権限ではなく、アプリ (サーバー側) が持つ権限・認証情報が使われてしまう脆弱性。権限を持つ「代理人 (deputy)」が、意図しない依頼を自身の権限で実行してしまう構図。</p>
+        </div>
+      </div>
+
+      <h3>👩‍💻 利用者の対応フロー</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    S(["👩‍💻 App Builder で作成した Web アプリ"])
+    Q1{"📅 2026-09-02 より前に<br>生成 or デプロイした?"}
+    N["ℹ️ 今回のリリースノートの<br>対象期間外"]
+    Q2{"✏️ Cloud Run ソースエディタ等で<br>Agent Studio 外の変更を加えた?"}
+    BK["💾 Cloud Run のソースコード画面で<br>Download ZIP してバックアップ"]
+    UP["🔄 Agent Studio でプロンプトを開き<br>Build with code → Manage app<br>→ Update app → Confirm"]
+    MON["⏱️ Manage web app ダイアログで<br>Status が Ready になるまで確認<br>(目安 2-3 分)"]
+    OK(["✅ 修正済みコードで再デプロイ完了"])
+
+    S --> Q1
+    Q1 -->|いいえ| N
+    Q1 -->|はい| Q2
+    Q2 -->|はい| BK --> UP
+    Q2 -->|いいえ| UP
+    UP --> MON --> OK
+        </pre>
+      </div>
+      <p class="diagram-caption">
+        💡 対象アプリかどうかの判断から再デプロイ完了までの流れです。Agent Studio から再デプロイすると、Agent Studio の外で加えた変更は上書きされます。必要に応じて、事前にソースコードをバックアップしてください。
+      </p>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>🔧 サービスアップデートの詳細 (主要機能)</h2>
+      <div class="feature-grid">
+        <div class="card security">
+          <div class="feature-icon">🛡️</div>
+          <h3>1. <code>/api-proxy</code> の SSRF / confused deputy 脆弱性への対処</h3>
+          <ul>
+            <li>対象は、App Builder (Agent Studio) で作成した Web アプリに自動生成される <code>/api-proxy</code> エンドポイント</li>
+            <li>対象となるのは、2026 年 9 月 2 日より前に作成された Web アプリ</li>
+            <li>修正の技術的な詳細 (検証ロジックなど) は、リリースノートには記載されていない</li>
+          </ul>
+        </div>
+        <div class="card action">
+          <div class="feature-icon">🔄</div>
+          <h3>2. 利用者に必要な対応: 再生成と再デプロイ</h3>
+          <ul>
+            <li>2026 年 9 月 2 日より前に Web アプリを生成またはデプロイした場合は、Agent Studio からアプリを再生成して再デプロイする</li>
+            <li>操作: プロンプトを開き、<strong>Update app</strong> をクリックする</li>
+            <li>詳細は「Quickstart: Deploy your Agent Studio prompt as a web application」を参照</li>
+          </ul>
+        </div>
+        <div class="card compare">
+          <div class="feature-icon">🔁</div>
+          <h3>3. 2026 年 7 月 20 日の SSRF 修正との違い</h3>
+          <ul>
+            <li>7 月 20 日の修正は SSRF のみが対象で、2026 年 7 月 1 日より前に作成したアプリが対象だった。更新後のバックエンドコードには、<code>/api-proxy</code> の宛先ホスト名を許可された Google Cloud ドメイン (例: <code>*-aiplatform.clients6.google.com</code>) に限定する厳格なドメイン許可リスト検証が含まれていた</li>
+            <li>今回 (11 月 30 日) は SSRF に加えて confused deputy も対象になり、対象期間も 2026 年 9 月 2 日より前まで広がった</li>
+            <li>7 月の修正後に再生成・再デプロイしたアプリでも、その時期が 2026 年 9 月 2 日より前であれば今回の対象期間に含まれる</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>📋 技術仕様</h2>
+
+      <h3>⚖️ 2026 年 7 月 20 日のアップデートとの比較</h3>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>項目</th>
+              <th class="col-past">🟣 2026-07-20 のアップデート</th>
+              <th class="col-current">🔴 2026-11-30 のアップデート (今回)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="item">脆弱性の種類</td>
+              <td>Server-Side Request Forgery (SSRF)</td>
+              <td><strong>SSRF および confused deputy</strong></td>
+            </tr>
+            <tr>
+              <td class="item">対象コンポーネント</td>
+              <td>自動生成される <code>/api-proxy</code> バックエンドエンドポイント</td>
+              <td>自動生成される <code>/api-proxy</code> エンドポイント</td>
+            </tr>
+            <tr>
+              <td class="item">対象アプリ</td>
+              <td>Agent Studio で 2026 年 7 月 1 日より前に作成した Web アプリ</td>
+              <td>App Builder (Agent Studio) で <strong>2026 年 9 月 2 日より前</strong>に作成した Web アプリ</td>
+            </tr>
+            <tr>
+              <td class="item">対象となる操作</td>
+              <td>2026 年 7 月 1 日より前に Web アプリのコードを<strong>ダウンロード・生成・デプロイ</strong>した場合</td>
+              <td>2026 年 9 月 2 日より前に Web アプリを<strong>生成・デプロイ</strong>した場合</td>
+            </tr>
+            <tr>
+              <td class="item">必要な対応</td>
+              <td>Agent Studio からアプリを再生成し、新しいバージョンをデプロイ</td>
+              <td>Agent Studio からアプリを再生成して再デプロイ (プロンプトを開き <strong>Update app</strong>)</td>
+            </tr>
+            <tr>
+              <td class="item">公開された修正内容</td>
+              <td>宛先ホスト名を許可された Google Cloud ドメイン (例: <code>*-aiplatform.clients6.google.com</code>) に限定するドメイン許可リスト検証</td>
+              <td>リリースノートに記載なし</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>☁️ Agent Studio Web アプリの構成 (対応時に把握しておく要素)</h3>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>項目</th>
+              <th>詳細</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="item">提供ステータス</td>
+              <td><span class="badge-preview">Preview</span> プロンプトの Web アプリとしてのデプロイは Preview (Pre-GA Offerings Terms の対象)</td>
+            </tr>
+            <tr>
+              <td class="item">ホスティング</td>
+              <td>Cloud Run (Google Cloud コンソールの外から利用可能)</td>
+            </tr>
+            <tr>
+              <td class="item">デプロイの仕組み</td>
+              <td>Agent Studio が Web アプリのソースコードを含む zip ファイルを作成し、Cloud Storage バケットにアップロードしてデプロイ</td>
+            </tr>
+            <tr>
+              <td class="item">既定のアクセス制御</td>
+              <td>未認証アクセスを許可 (Allow unauthenticated) する状態でデプロイされる。プロンプト送信時には URL に <code>?key=SECRET_KEY</code> 形式のシークレットキーが必要</td>
+            </tr>
+            <tr>
+              <td class="item">アクセス制御の選択肢</td>
+              <td>デプロイ時に <strong>Require authentication</strong> (Identity-Aware Proxy) または <strong>Allow public access</strong> を選択</td>
+            </tr>
+            <tr>
+              <td class="item">デプロイ所要時間</td>
+              <td>2-3 分程度 (<strong>Manage web app</strong> ダイアログの Status 列が Ready になれば完了)</td>
+            </tr>
+            <tr>
+              <td class="item">再デプロイ時の注意</td>
+              <td>⚠️ Agent Studio の外 (Cloud Run のソースコードエディタなど) で加えた変更は上書きされる</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🔑 必要な IAM ロール</h3>
+      <p>再デプロイを実行するユーザーには、初回デプロイと同様に以下のロールが必要です (公式クイックスタートより)。</p>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>対象</th>
+              <th>ロール</th>
+              <th>用途</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="item">👤 デプロイを行うユーザー</td>
+              <td>Agent Platform User (<code>roles/aiplatform.user</code>)</td>
+              <td>Agent Studio プロンプトのデプロイ</td>
+            </tr>
+            <tr>
+              <td class="item">👤 デプロイを行うユーザー</td>
+              <td>Service Usage Admin (<code>roles/serviceusage.serviceUsageAdmin</code>)</td>
+              <td>必要な API の有効化</td>
+            </tr>
+            <tr>
+              <td class="item">👤 デプロイを行うユーザー</td>
+              <td>Project IAM Admin (<code>roles/resourcemanager.projectIamAdmin</code>)</td>
+              <td>Compute Engine のデフォルト サービス アカウントへのロール付与</td>
+            </tr>
+            <tr>
+              <td class="item">👤 デプロイを行うユーザー</td>
+              <td>Cloud Run Admin (<code>roles/run.admin</code>)、Cloud Run Source Developer (<code>roles/run.sourceDeveloper</code>)</td>
+              <td>Cloud Run アプリケーションのデプロイ</td>
+            </tr>
+            <tr>
+              <td class="item">🤖 Compute Engine のデフォルト サービス アカウント</td>
+              <td>Vertex AI Service Agent (<code>roles/aiplatform.serviceAgent</code>)、Cloud Build Service Account (<code>roles/cloudbuild.builds.builder</code>)</td>
+              <td>ユーザーに代わってビルドを実行</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 対応手順 -->
+    <div class="section">
+      <h2>🛠️ 対応手順</h2>
+
+      <h3>✅ 前提条件</h3>
+      <div class="prereq-list">
+        <div class="prereq-item">
+          <span class="prereq-num">1</span>
+          <span>2026 年 9 月 2 日より前に App Builder (Agent Studio) で Web アプリを生成またはデプロイしていること</span>
+        </div>
+        <div class="prereq-item">
+          <span class="prereq-num">2</span>
+          <span>対象プロジェクトで、上記「必要な IAM ロール」を持っていること</span>
+        </div>
+      </div>
+
+      <h3>🪜 手順</h3>
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">STEP<strong>1</strong></div>
+          <div class="step-body">
+            <h4>🔍 対象アプリを特定する</h4>
+            <p>Agent Studio で Web アプリとしてデプロイしたプロンプトを開き、<strong>Build with code</strong> ボタンのメニューから <strong>Manage app</strong> を選択して <strong>Manage web app</strong> ダイアログを開きます。このダイアログでは、アプリ名や最終デプロイ日時、デプロイステータスを確認できます。<span class="highlight-red">最終デプロイ日時が 2026 年 9 月 2 日より前のアプリは対応が必要</span>です。</p>
+          </div>
+        </div>
+        <div class="step optional">
+          <div class="step-num">STEP<strong>2</strong></div>
+          <div class="step-body">
+            <h4>💾 Agent Studio の外で加えた変更をバックアップする <span class="step-tag optional">該当する場合</span></h4>
+            <p>Cloud Run のソースコードエディタでアプリをカスタマイズしている場合は、Agent Studio からの再デプロイで変更が上書きされます。<strong>Manage web app</strong> ダイアログの行末にあるメニューから Cloud Run のソースコード画面を開き、左下の <strong>Download ZIP</strong> で現在のバージョンを保存してください。Cloud Run は直接のバージョン管理をサポートしていません。</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">STEP<strong>3</strong></div>
+          <div class="step-body">
+            <h4>🔄 Update app で再生成・再デプロイする</h4>
+            <ol>
+              <li>Agent Studio で対象のプロンプトを開く</li>
+              <li><strong>Build with code</strong> ボタンをクリックし、<strong>Manage app</strong> をクリックして <strong>Manage web app</strong> ダイアログを開く</li>
+              <li><strong>Update app</strong> をクリックする</li>
+              <li>Agent Studio の外で加えた変更が失われることを示す確認ダイアログが表示されるので、<strong>Confirm</strong> をクリックする</li>
+            </ol>
+            <div class="ui-flow">
+              <span class="ui-btn ghost">Build with code</span>
+              <span class="arrow-sm">→</span>
+              <span class="ui-btn ghost">Manage app</span>
+              <span class="arrow-sm">→</span>
+              <span class="ui-btn">Update app</span>
+              <span class="arrow-sm">→</span>
+              <span class="ui-btn">Confirm</span>
+            </div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">STEP<strong>4</strong></div>
+          <div class="step-body">
+            <h4>⏱️ デプロイ完了を確認する</h4>
+            <p><strong>Manage web app</strong> ダイアログが再表示され、初回デプロイと同じ流れで進行状況を確認できます。Status 列が <strong>Ready</strong> になり、アプリ名の横に <strong>Open</strong> ボタンが表示されれば完了です。通知メニュー (ベルアイコン 🔔) からも状態を確認できます。</p>
+          </div>
+        </div>
+        <div class="step recommended">
+          <div class="step-num">STEP<strong>5</strong></div>
+          <div class="step-body">
+            <h4>🔐 アクセス制御を見直す <span class="step-tag recommended">推奨</span></h4>
+            <p>再デプロイに合わせて、アプリのアクセス制御も確認します。公開する必要がないアプリは、<strong>Manage web app</strong> ダイアログの Access Control 列にある鉛筆アイコン ✏️ から Cloud Run のセキュリティページを開き、<strong>Require authentication</strong> に変更して公開アクセスを無効にします。特定のユーザーやグループだけに公開したい場合は、Identity-Aware Proxy (IAP) のポリシーでアクセス権を付与します。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="note-box">
+        <strong>💡 補足: 複数アプリをまとめて棚卸しする場合</strong>
+        <p>公式の確認手順は上記の <strong>Manage web app</strong> ダイアログです。Agent Studio の Web アプリは Cloud Run サービスとして動作するため、プロジェクト内の Cloud Run サービスの一覧と最終デプロイ日時を gcloud CLI で確認し、棚卸しの参考にすることもできます。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">Cloud Run サービスの最終デプロイ日時を一覧表示</span>
+          </div>
+          <pre><code class="language-bash"># プロジェクト内の Cloud Run サービスを一覧表示
+# (LAST DEPLOYED AT 列が 2026-09-02 より前のサービスが確認対象の候補)
+gcloud run services list --project=PROJECT_ID</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>👍 メリット</h2>
+      <div class="two-col">
+        <div class="pros-card">
+          <h3 style="margin-top:0;">💼 ビジネス面</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>共有中のアプリのリスクを減らせる</strong>: 共同作業者や想定ユーザーとのテスト用に共有している Web アプリについて、既知の脆弱性に対処できる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>少ない手順で対応できる</strong>: Agent Studio の <strong>Update app</strong> だけで修正版のコードに置き換えられ、アプリのコードを手作業で直す必要がない</span></div>
+        </div>
+        <div class="pros-card">
+          <h3 style="margin-top:0;">⚙️ 技術面</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>脆弱性の解消</strong>: <code>/api-proxy</code> エンドポイントの SSRF と confused deputy の脆弱性に対処したコードに置き換わる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>初回デプロイと同じ運用フロー</strong>: 再デプロイの進行状況は、初回デプロイと同じ <strong>Manage web app</strong> ダイアログや通知で確認できる</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+      <div class="two-col">
+        <div class="cons-card">
+          <h3 style="margin-top:0;">🚧 制限事項</h3>
+          <div class="check-item"><span class="cross-icon">✗</span><span>修正はデプロイ済みのアプリには自動で適用されないため、対象アプリごとに再生成・再デプロイが必要</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>Agent Studio から再デプロイすると、Cloud Run のソースコードエディタなど Agent Studio の外で加えた変更は上書きされる</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>修正の技術的な詳細はリリースノートで公開されていないため、カスタマイズしたコードに修正内容を手作業で取り込むための情報はない</span></div>
+        </div>
+        <div class="cons-card consider">
+          <h3 style="margin-top:0;">🤔 考慮すべき点</h3>
+          <div class="check-item"><span class="warn-icon">⚠️</span><span>2026 年 7 月 20 日の SSRF 修正のために再デプロイ済みでも、その時期が 2026 年 9 月 2 日より前であれば再度の対応が必要</span></div>
+          <div class="check-item"><span class="warn-icon">⚠️</span><span>複数のプロンプトから Web アプリを作成している場合は、アプリごとに対応状況を確認する</span></div>
+          <div class="check-item"><span class="warn-icon">⚠️</span><span>既定では未認証アクセスを許可した状態でデプロイされるため、公開の必要がないアプリは IAP による認証必須設定や公開アクセスの無効化をあわせて検討する</span></div>
+          <div class="check-item"><span class="warn-icon">⚠️</span><span>ソースコードを Agent Studio の外に持ち出して独自にデプロイしている場合の手順は、今回のリリースノートには記載がない。2026 年 7 月 20 日のリリースノートでは「ダウンロード」したコードも対象として明記されていたため、同様の運用をしている場合は Agent Studio で再生成したコードに置き換える方法を検討する</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>💡 ユースケース</h2>
+
+      <div class="usecase">
+        <div class="usecase-title">🌍 ユースケース 1: 公開アクセスで共有しているプロンプトアプリの対応</div>
+        <div class="uc-grid">
+          <div class="uc-cell">
+            <span class="uc-label">📖 シナリオ</span>
+            2026 年 8 月に Agent Studio でプロンプトを Web アプリとしてデプロイし、<strong>Allow public access</strong> を選択して社内外の評価者と共有している。
+          </div>
+          <div class="uc-cell">
+            <span class="uc-label">🛠️ 対応</span>
+            <ol>
+              <li>Agent Studio でプロンプトを開き、<strong>Build with code</strong> → <strong>Manage app</strong> → <strong>Update app</strong> → <strong>Confirm</strong> の順に操作する</li>
+              <li><strong>Manage web app</strong> ダイアログで Status が <strong>Ready</strong> になるのを確認する</li>
+              <li>公開の必要がなくなった場合は、Cloud Run のセキュリティページで <strong>Require authentication</strong> に切り替える</li>
+            </ol>
+          </div>
+          <div class="uc-cell effect">
+            <span class="uc-label">🎯 効果</span>
+            修正済みのコードで再デプロイされ、あわせて公開範囲も必要最小限に絞り込める。
+          </div>
+        </div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-title">✏️ ユースケース 2: Cloud Run のソースエディタでカスタマイズしたアプリの対応</div>
+        <div class="uc-grid">
+          <div class="uc-cell">
+            <span class="uc-label">📖 シナリオ</span>
+            2026 年 7 月 20 日の修正を受けて再デプロイした後、Cloud Run のソースコードエディタで UI を独自に調整して運用している (再デプロイとカスタマイズはいずれも 2026 年 9 月 2 日より前)。
+          </div>
+          <div class="uc-cell">
+            <span class="uc-label">🛠️ 対応</span>
+            <ol>
+              <li>Cloud Run のソースコード画面で <strong>Download ZIP</strong> を実行し、現在のコードを保存する</li>
+              <li>Agent Studio から <strong>Update app</strong> で再生成・再デプロイする (カスタマイズは上書きされる)</li>
+              <li>必要に応じて、保存したコードを参考に Cloud Run のソースコードエディタでカスタマイズを再適用し、<strong>Save and redeploy</strong> を実行する</li>
+            </ol>
+          </div>
+          <div class="uc-cell effect">
+            <span class="uc-label">🎯 効果</span>
+            7 月の修正済みアプリも今回の対象期間に含まれることを踏まえ、最新の修正を取り込める。
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 料金 -->
+    <div class="section">
+      <h2>💰 料金</h2>
+      <p>今回のセキュリティアップデートに伴う<strong>料金体系の変更は、リリースノートでは案内されていません</strong>。Agent Studio の Web アプリは Cloud Run でホストされ、ビルドとデプロイには Cloud Build と Cloud Storage が使われます。料金の詳細は各サービスの料金ページを参照してください。</p>
+      <div class="flow-row" style="display:flex; flex-wrap:wrap; gap:12px; margin-top:12px;">
+        <span class="badge">☁️ Cloud Run (ホスティング)</span>
+        <span class="badge">🏗️ Cloud Build (ビルド)</span>
+        <span class="badge">🪣 Cloud Storage (ソース zip)</span>
+      </div>
+      <p>🔗 <a href="https://cloud.google.com/run/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">Cloud Run の料金</a></p>
+    </div>
+
+    <!-- 関連サービス -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="service-grid">
+        <div class="service-card">
+          <span class="svc-icon">☁️</span>
+          <div>
+            <div class="svc-name">Cloud Run</div>
+            <p>Agent Studio で作成した Web アプリのホスティング先。ソースコードエディタでのカスタマイズや、セキュリティページでの認証設定もここで行う</p>
+          </div>
+        </div>
+        <div class="service-card">
+          <span class="svc-icon">🔐</span>
+          <div>
+            <div class="svc-name">Identity-Aware Proxy (IAP)</div>
+            <p>デプロイ時に <strong>Require authentication</strong> を選ぶと、IAP でアプリへのアクセスを制御できる。ユーザーやグループ単位でアクセス権を付与できる</p>
+          </div>
+        </div>
+        <div class="service-card">
+          <span class="svc-icon">🏗️</span>
+          <div>
+            <div class="svc-name">Cloud Build / Cloud Storage</div>
+            <p>Agent Studio が生成したソースコードの zip を Cloud Storage バケットにアップロードし、Compute Engine のデフォルト サービス アカウントでビルドを実行する</p>
+          </div>
+        </div>
+        <div class="service-card">
+          <span class="svc-icon">🤖</span>
+          <div>
+            <div class="svc-name">Agent Studio (Gemini Enterprise Agent Platform)</div>
+            <p>プロンプトの設計・比較を行い、Web アプリとしてデプロイする起点。チャットでアプリ作成の意図が検出されると、App Builder ワークスペースに誘導される</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 参考リンク -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li>
+          <a href="https://docs.cloud.google.com/release-notes#November_30_2026" target="_blank" rel="noopener noreferrer" class="gc-link">📰 公式リリースノート (Google Cloud, November 30, 2026)</a>
+          <span class="link-url">https://docs.cloud.google.com/release-notes#November_30_2026</span>
+        </li>
+        <li>
+          <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">📰 Gemini Enterprise Agent Platform リリースノート (2026 年 7 月 20 日の SSRF 修正を含む)</a>
+          <span class="link-url">https://docs.cloud.google.com/gemini-enterprise-agent-platform/release-notes</span>
+        </li>
+        <li>
+          <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/agent-studio/deploy-vais-prompt" target="_blank" rel="noopener noreferrer" class="gc-link">🚀 Quickstart: Deploy your Agent Studio prompt as a web application</a>
+          <span class="link-url">https://docs.cloud.google.com/gemini-enterprise-agent-platform/agent-studio/deploy-vais-prompt</span>
+        </li>
+        <li>
+          <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/agent-studio/quickstart" target="_blank" rel="noopener noreferrer" class="gc-link">📘 Agent Studio クイックスタート (App Builder への誘導を含む)</a>
+          <span class="link-url">https://docs.cloud.google.com/gemini-enterprise-agent-platform/agent-studio/quickstart</span>
+        </li>
+        <li>
+          <a href="https://docs.cloud.google.com/iap/docs/enabling-cloud-run" target="_blank" rel="noopener noreferrer" class="gc-link">🔐 Identity-Aware Proxy を Cloud Run で有効にする</a>
+          <span class="link-url">https://docs.cloud.google.com/iap/docs/enabling-cloud-run</span>
+        </li>
+        <li>
+          <a href="https://cloud.google.com/run/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">💰 Cloud Run の料金</a>
+          <span class="link-url">https://cloud.google.com/run/pricing</span>
+        </li>
+      </ul>
+    </div>
+
+    <!-- まとめ -->
+    <div class="section summary-section">
+      <h2>📝 まとめ</h2>
+      <div class="summary-points">
+        <div class="summary-point">
+          <span class="sp-icon">🛡️</span>
+          <strong>何が修正された?</strong>
+          <code>/api-proxy</code> の SSRF と confused deputy の脆弱性
+        </div>
+        <div class="summary-point">
+          <span class="sp-icon">📅</span>
+          <strong>誰が対象?</strong>
+          2026-09-02 より前に生成・デプロイした Web アプリ (7 月修正後の再デプロイ分も含む)
+        </div>
+        <div class="summary-point">
+          <span class="sp-icon">🔄</span>
+          <strong>何をすべき?</strong>
+          プロンプトを開いて <strong style="display:inline;">Update app</strong> で再生成・再デプロイし、アクセス制御も見直す
+        </div>
+      </div>
+      <p>
+        今回のアップデートは、Agent Studio の App Builder で自動生成される <code>/api-proxy</code> エンドポイントの SSRF と confused deputy の脆弱性に対処するものです。2026 年 7 月 20 日の SSRF 修正より対象期間が広く、<span class="highlight-red">2026 年 9 月 2 日より前に生成・デプロイしたすべての Web アプリ</span>が対象になります。7 月の修正を受けて再デプロイしたアプリも、その時期によっては含まれます。該当するアプリは、Agent Studio でプロンプトを開いて <strong>Update app</strong> から再生成・再デプロイしてください。あわせて、公開アクセスの要否を見直し、<span class="highlight">IAP による認証必須設定</span>も検討することを推奨します。
+      </p>
+      <div class="tags">
+        <span class="tag">#Gemini Enterprise Agent Platform</span>
+        <span class="tag">#Agent Studio</span>
+        <span class="tag">#App Builder</span>
+        <span class="tag">#Security</span>
+        <span class="tag">#SSRF</span>
+        <span class="tag">#Confused Deputy</span>
+        <span class="tag">#api-proxy</span>
+        <span class="tag">#Cloud Run</span>
+        <span class="tag">#Identity-Aware Proxy</span>
+        <span class="tag">#Web Application</span>
+      </div>
+    </div>
+
+    <!-- フッター -->
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://docs.cloud.google.com/release-notes#November_30_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#November_30_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/gemini-enterprise-agent-platform/release-notes</a></li>
+        <li><a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/agent-studio/deploy-vais-prompt" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/gemini-enterprise-agent-platform/agent-studio/deploy-vais-prompt</a></li>
+        <li><a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/agent-studio/quickstart" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/gemini-enterprise-agent-platform/agent-studio/quickstart</a></li>
+        <li><a href="https://docs.cloud.google.com/iap/docs/enabling-cloud-run" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/iap/docs/enabling-cloud-run</a></li>
+        <li><a href="https://cloud.google.com/run/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/run/pricing</a></li>
+      </ul>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124'
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>
