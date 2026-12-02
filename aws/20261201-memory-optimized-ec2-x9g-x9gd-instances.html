@@ -1,0 +1,1375 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon EC2 X9g / X9gd - AWS Graviton5 ベースのメモリ最適化インスタンス</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --muted: #AEB8B8;
+  /* チャート用: 強調 (X9g / X9gd) と文脈 (X8g) */
+  --chart-accent: #D98200;
+  --chart-context: #7D8B99;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* ヘッダー */
+.header { margin-bottom: 28px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ga {
+  background: rgba(29, 129, 2, 0.25);
+  color: #9BE38A;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 34px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 6px 0;
+  line-height: 1.3;
+}
+
+.tagline {
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin: 0 0 10px 0;
+}
+
+.subtitle {
+  font-size: 15px;
+  color: var(--aws-light-gray);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+
+.subtitle strong { color: var(--aws-white); }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 24px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+.note {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 8px 0 0 0;
+}
+
+.callout {
+  background: rgba(0, 161, 201, 0.1);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 16px 0 0 0;
+  font-size: 14px;
+}
+
+.callout strong { color: var(--aws-white); }
+
+.callout.warn {
+  background: rgba(255, 153, 0, 0.08);
+  border-color: rgba(255, 153, 0, 0.5);
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 0 0 24px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.22), rgba(0, 161, 201, 0.14));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+
+.stat-card .stat-value {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--aws-white);
+  line-height: 1.25;
+  margin-top: 4px;
+}
+
+.stat-card .stat-value small {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.stat-card .stat-label {
+  font-size: 13px;
+  margin-top: 6px;
+}
+
+.stat-card .stat-label strong { color: var(--aws-smile-orange); }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin: 18px 0 0 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 30px;
+  font-weight: 700;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+}
+
+/* 機能カード */
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card p { margin: 4px 0; font-size: 14px; }
+.card strong { color: var(--aws-white); }
+
+.card.teal { border-color: rgba(0, 161, 201, 0.35); border-left: 4px solid var(--aws-teal); }
+.card.purple { border-color: rgba(140, 79, 255, 0.35); border-left: 4px solid var(--aws-purple); }
+.card.green { border-color: rgba(76, 175, 80, 0.35); border-left: 4px solid #4CAF50; }
+.card.red { border-color: rgba(255, 107, 74, 0.35); border-left: 4px solid #FF6B4A; }
+.card.wide { grid-column: 1 / -1; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+/* テーブル */
+.table-wrap {
+  overflow-x: auto;
+  margin: 10px 0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  min-width: 640px;
+}
+
+th, td {
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-white);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+td.key { color: var(--aws-white); font-weight: 600; min-width: 150px; }
+td.mono { font-family: 'Courier New', monospace; color: var(--aws-white); font-weight: 700; white-space: nowrap; }
+td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+th.num { text-align: right; }
+
+tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
+tr.top-size td { background: rgba(255, 153, 0, 0.06); }
+
+table.compare th.new { background: rgba(255, 153, 0, 0.32); }
+table.compare td.new { color: var(--aws-white); font-weight: 600; background: rgba(255, 153, 0, 0.06); }
+
+.table-caption {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 4px 0 0 0;
+}
+
+.na { color: var(--muted); font-style: italic; }
+
+/* 小さな複数グラフ (X8g と X9g / X9gd の比較) */
+.sm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  margin: 14px 0 6px 0;
+}
+
+.sm-chart {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 14px 14px 10px 14px;
+}
+
+.sm-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 2px 0;
+}
+
+.sm-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 0 0 10px 0;
+}
+
+.sm-row {
+  display: grid;
+  grid-template-columns: 54px 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.sm-label {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--aws-light-gray);
+  text-align: right;
+}
+
+.sm-row.focus .sm-label { color: var(--aws-white); }
+
+.sm-track {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  border-left: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.sm-bar {
+  position: relative;
+  flex-shrink: 0;
+  height: 20px;
+  border-radius: 0 4px 4px 0;
+  outline: none;
+  cursor: default;
+}
+
+.sm-bar.context { background: var(--chart-context); }
+.sm-bar.accent { background: var(--chart-accent); }
+
+.sm-bar:hover, .sm-bar:focus { filter: brightness(1.15); }
+.sm-bar:focus-visible { box-shadow: 0 0 0 2px var(--aws-white); }
+
+.sm-val {
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--aws-white);
+  white-space: nowrap;
+}
+
+.sm-val small { font-size: 11px; font-weight: 500; color: var(--aws-light-gray); }
+
+.sm-bar .tip {
+  display: none;
+  position: absolute;
+  bottom: 26px;
+  left: 0;
+  background: #0F1720;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+  z-index: 5;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.sm-bar:hover .tip, .sm-bar:focus .tip { display: block; }
+
+.sm-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  font-size: 13px;
+  margin: 4px 0 0 0;
+}
+
+.sm-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sm-legend i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; }
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 12px;
+  text-align: center;
+  min-width: 130px;
+  flex: 1 1 130px;
+  max-width: 170px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.flow-step .fs-num {
+  display: block;
+  font-size: 11px;
+  color: var(--aws-smile-orange);
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 11px; margin-top: 4px; }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+}
+
+/* チェックリスト */
+.check-list { list-style: none; padding: 0; margin: 0; }
+.check-list li { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; font-size: 14px; }
+.check-list .ic { flex: 0 0 auto; }
+.check-list strong { color: var(--aws-white); }
+
+/* ステップ */
+.step-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 22px 0 6px 0;
+  color: var(--aws-white);
+  font-weight: 600;
+  font-size: 17px;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 14px;
+  padding: 1px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.section p.desc { font-size: 14px; margin: 6px 0; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre {
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+}
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+}
+
+/* メリット / デメリット */
+.pc-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 8px 0;
+}
+
+.pc-box {
+  border-radius: 8px;
+  padding: 16px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.pc-box h3 { margin: 0 0 8px 0; font-size: 16px; }
+.pc-box.biz h3 { color: var(--aws-smile-orange); }
+.pc-box.tech h3 { color: #5FD0EE; }
+.pc-box.limit h3 { color: #FF6B4A; }
+.pc-box.consider h3 { color: var(--aws-smile-orange); }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h3 { margin: 0 0 8px 0; color: var(--aws-smile-orange); }
+.usecase p { margin: 8px 0; font-size: 14px; }
+.usecase strong { color: var(--aws-white); }
+
+/* リージョン */
+.region-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.region-card {
+  background: rgba(140, 79, 255, 0.12);
+  border: 1px solid rgba(140, 79, 255, 0.6);
+  border-radius: 8px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0 0 0;
+  flex: 1 1 280px;
+}
+
+.region-card .rg-icon { font-size: 28px; }
+.region-card .rg-name { color: var(--aws-white); font-weight: 700; }
+.region-card code { color: #C9B3FF; font-family: 'Courier New', monospace; font-size: 14px; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.16), rgba(140, 79, 255, 0.12));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(26, 36, 47, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク・フッター */
+.aws-link {
+  color: var(--aws-teal);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 13px;
+  color: var(--aws-light-gray);
+}
+
+footer ul { padding-left: 20px; margin: 6px 0; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  body { padding: 12px; }
+  h1 { font-size: 26px; }
+  .section { padding: 18px; }
+  .stat-row { grid-template-columns: repeat(2, 1fr); }
+  .before-after { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .grid-2, .sm-grid, .pc-grid, .summary-actions { grid-template-columns: 1fr; }
+  .flow-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+  .flow-step { max-width: none; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">☁️ Amazon EC2</span>
+      <span class="service-badge ga">✅ 一般提供</span>
+      <span class="service-badge outline">🧠 AWS Graviton5</span>
+      <span class="service-badge outline">🗃️ メモリ最適化</span>
+    </div>
+    <h1>🧠 Amazon EC2 X9g / X9gd インスタンス</h1>
+    <p class="tagline">AWS Graviton5 搭載のメモリ最適化インスタンス。X8g と比較して最大 25% 高いコンピューティング性能と最大 3 TiB のメモリ</p>
+    <div class="subtitle">
+      <span>📅 リリース日: <strong>2026 年 12 月 1 日</strong></span>
+      <span>🛠️ サービス: <strong>Amazon Elastic Compute Cloud (Amazon EC2)</strong></span>
+      <span>🌎 リージョン: <strong>米国東部 (バージニア北部)、米国西部 (オレゴン)</strong></span>
+    </div>
+  </div>
+
+  <!-- 数字で見るアップデート -->
+  <div class="stat-row">
+    <div class="stat-card">
+      <div class="stat-icon">🚀</div>
+      <div class="stat-value">最大 25<small>%</small></div>
+      <div class="stat-label">高いコンピューティング性能<br>(<strong>X8g</strong> 比)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🧩</div>
+      <div class="stat-value">5<small> 倍</small></div>
+      <div class="stat-label">L3 キャッシュ<br>(<strong>X8g</strong> 比)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">⚡</div>
+      <div class="stat-value">8800<small> MT/s</small></div>
+      <div class="stat-label">DDR5 メモリ<br><strong>クラウドで最も高速なメモリ</strong></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🗃️</div>
+      <div class="stat-value">3<small> TiB</small></div>
+      <div class="stat-label">最大メモリ<br>vCPU 対メモリ比率 <strong>1:16</strong></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🌐</div>
+      <div class="stat-value">100<small> Gbps</small></div>
+      <div class="stat-label">ネットワーク帯域幅<br>(X8g の <strong>2 倍</strong>)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">💾</div>
+      <div class="stat-value">72<small> Gbps</small></div>
+      <div class="stat-label">Amazon EBS 帯域幅<br>(X8g の <strong>1.8 倍</strong>)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">💽</div>
+      <div class="stat-value">11.4<small> TB</small></div>
+      <div class="stat-label">ローカル NVMe SSD<br>(<strong>X9gd</strong>、3 x 3,800 GB)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🔐</div>
+      <div class="stat-value">形式検証</div>
+      <div class="stat-label">Nitro Isolation Engine による<br>分離の<strong>数学的保証</strong></div>
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>AWS は 2026 年 12 月 1 日、AWS Graviton5 プロセッサを搭載したメモリ最適化インスタンス <span class="highlight">Amazon EC2 X9g および X9gd の一般提供</span>を発表しました。公式発表によると、前世代の Graviton4 ベースの X8g インスタンスと比較して<span class="highlight">最大 25% 高いコンピューティング性能</span>を提供します。リアルタイムデータ分析、インメモリデータベース、ベクトルデータベース、高性能リレーショナルデータベース、電子設計自動化 (EDA) などのメモリ集約型ワークロードに適したインスタンスです。</p>
+    <p>両インスタンスは 1:16 の vCPU 対メモリ比率で最大 3 TiB のメモリを備え、X8g と比較して 5 倍の L3 キャッシュと、公式発表で「クラウドで最も高速なメモリ」とされる DDR5 8800 MT/s のメモリを搭載しています。ネットワーク帯域幅は X8g の最大 2 倍、Amazon Elastic Block Store (Amazon EBS) 帯域幅は最大 1.8 倍に拡大しました。X9gd はさらに最大 11.4 TB のローカル NVMe SSD ストレージを備え、低レイテンシーのストレージアクセスが必要なワークロードに対応します。</p>
+    <p>基盤には第 6 世代 AWS Nitro System が採用され、Nitro Isolation Engine を備えています。Nitro Isolation Engine は形式検証 (formal verification) を用いて、お客様のワークロードが相互に、また AWS のオペレーターからも分離されていることを数学的に保証する仕組みです。1 vCPU から 192 vCPU までの 8 つの仮想サイズと 1 つのベアメタルサイズ (metal-48xl) が用意され、Savings Plans、オンデマンド、スポットにより購入できます。なお、同日には高周波数版 Graviton5 を搭載した X9gdz インスタンスのプレビューも発表されています。</p>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>Graviton4 ベースの X8g は、最大サイズの x8g.48xlarge でもネットワーク帯域幅が 50 Gbps、Amazon EBS 帯域幅が 40 Gbps にとどまっていた</li>
+          <li>X8g の製品ページに記載されているサイズはすべて EBS のみで、メモリ集約型ワークロードの一時データやスクラッチ領域にローカル NVMe SSD を使いたい場合は、別のインスタンスファミリーを検討する必要があった</li>
+          <li>製品ページによると、Nitro Isolation Engine は AWS Graviton5 とともに導入された Nitro System の機能強化であり、Graviton4 ベースの X8g では、形式検証によるワークロード分離の数学的保証は提供されていなかった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">→</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>X8g と比較して最大 25% 高いコンピューティング性能、5 倍の L3 キャッシュ、DDR5 8800 MT/s のメモリを利用できるようになった</li>
+          <li>最大サイズでネットワーク帯域幅 100 Gbps、Amazon EBS 帯域幅 72 Gbps となり、X8g の最大サイズと比較してそれぞれ 2 倍、1.8 倍に拡大した</li>
+          <li>X9gd により、Graviton5 ベースのメモリ最適化インスタンスで最大 11.4 TB (3 x 3,800 GB) のローカル NVMe SSD を利用できるようになった</li>
+          <li>第 6 世代 AWS Nitro System と Nitro Isolation Engine により、ワークロードの分離が形式検証によって数学的に保証されるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    User(["👤 メモリ集約型ワークロード<br/>分析 / インメモリ DB / ベクトル DB<br/>リレーショナル DB / EDA"])
+    Q1{"シングルスレッド性能を<br/>最優先するか"}
+    Q2{"低レイテンシーの<br/>ローカルストレージが必要か"}
+
+    subgraph Family["☁️ Graviton5 ベースの X9g ファミリー"]
+        direction LR
+        X9g["💻 X9g 一般提供<br/>最大 192 vCPU / 3 TiB<br/>EBS のみ"]
+        X9gd["💽 X9gd 一般提供<br/>最大 192 vCPU / 3 TiB<br/>ローカル NVMe SSD 最大 11.4 TB"]
+        X9gdz["⚡ X9gdz プレビュー<br/>高周波数版 Graviton5<br/>最大 96 vCPU / 1.5 TiB"]
+        X9g ~~~ X9gd ~~~ X9gdz
+    end
+
+    subgraph Nitro["🛡️ 第 6 世代 AWS Nitro System"]
+        NIE["🔐 Nitro Isolation Engine<br/>形式検証による分離の数学的保証"]
+    end
+
+    User --> Q1
+    Q1 -->|はい| X9gdz
+    Q1 -->|いいえ| Q2
+    Q2 -->|はい| X9gd
+    Q2 -->|いいえ| X9g
+    Nitro -.->|基盤| Family
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class Family cloud
+    class Nitro layer
+    class X9g,X9gd compute
+    class X9gdz process
+    class NIE internal
+    class Q1,Q2 decision
+    class User user
+      </pre>
+    </div>
+    <p>X9g ファミリーのインスタンス選択の目安を示した図です。一般提供の X9g と X9gd はローカル NVMe SSD の有無で使い分け、シングルスレッド性能を最優先するワークロードにはプレビュー中の X9gdz が用意されています。いずれも第 6 世代 AWS Nitro System と Nitro Isolation Engine を基盤としています。</p>
+  </div>
+
+  <!-- 数字で比較 -->
+  <div class="section">
+    <h2>📊 X8g と X9g / X9gd の比較 (最大サイズ 48xlarge)</h2>
+    <p class="desc">最大サイズ同士で、帯域幅、Amazon EBS の最大 IOPS、オンデマンド時間単価を比較します。各グラフは独立した軸で、バーの長さはそのグラフ内の最大値を基準にしています。バーにカーソルを合わせると詳細を表示します。</p>
+    <div class="sm-legend" aria-hidden="true">
+      <span><i style="background: var(--chart-context);"></i>前世代 X8g (Graviton4)</span>
+      <span><i style="background: var(--chart-accent);"></i>新世代 X9g / X9gd (Graviton5)</span>
+    </div>
+    <div class="sm-grid">
+      <div class="sm-chart">
+        <p class="sm-title">🌐 ネットワーク帯域幅</p>
+        <p class="sm-sub">Gbps / 多いほど良い / X8g の 2 倍</p>
+        <div class="sm-row"><span class="sm-label">X8g</span><div class="sm-track"><div class="sm-bar context" style="width: 39%;" tabindex="0" aria-label="x8g.48xlarge ネットワーク帯域幅 50 Gbps"><span class="tip">x8g.48xlarge: 50 Gbps</span></div><span class="sm-val">50 <small>Gbps</small></span></div></div>
+        <div class="sm-row focus"><span class="sm-label">X9g</span><div class="sm-track"><div class="sm-bar accent" style="width: 78%;" tabindex="0" aria-label="x9g.48xlarge ネットワーク帯域幅 100 Gbps"><span class="tip">x9g.48xlarge: 100 Gbps (X8g の 2 倍)</span></div><span class="sm-val">100 <small>Gbps</small></span></div></div>
+        <div class="sm-row focus"><span class="sm-label">X9gd</span><div class="sm-track"><div class="sm-bar accent" style="width: 78%;" tabindex="0" aria-label="x9gd.48xlarge ネットワーク帯域幅 100 Gbps"><span class="tip">x9gd.48xlarge: 100 Gbps (X8g の 2 倍)</span></div><span class="sm-val">100 <small>Gbps</small></span></div></div>
+      </div>
+      <div class="sm-chart">
+        <p class="sm-title">💾 Amazon EBS 帯域幅</p>
+        <p class="sm-sub">Gbps / 多いほど良い / X8g の 1.8 倍</p>
+        <div class="sm-row"><span class="sm-label">X8g</span><div class="sm-track"><div class="sm-bar context" style="width: 43%;" tabindex="0" aria-label="x8g.48xlarge EBS 帯域幅 40 Gbps"><span class="tip">x8g.48xlarge: 40 Gbps</span></div><span class="sm-val">40 <small>Gbps</small></span></div></div>
+        <div class="sm-row focus"><span class="sm-label">X9g</span><div class="sm-track"><div class="sm-bar accent" style="width: 78%;" tabindex="0" aria-label="x9g.48xlarge EBS 帯域幅 72 Gbps"><span class="tip">x9g.48xlarge: 72 Gbps (X8g の 1.8 倍)</span></div><span class="sm-val">72 <small>Gbps</small></span></div></div>
+        <div class="sm-row focus"><span class="sm-label">X9gd</span><div class="sm-track"><div class="sm-bar accent" style="width: 78%;" tabindex="0" aria-label="x9gd.48xlarge EBS 帯域幅 72 Gbps"><span class="tip">x9gd.48xlarge: 72 Gbps (X8g の 1.8 倍)</span></div><span class="sm-val">72 <small>Gbps</small></span></div></div>
+      </div>
+      <div class="sm-chart">
+        <p class="sm-title">📈 Amazon EBS 最大 IOPS</p>
+        <p class="sm-sub">16 KiB I/O / 多いほど良い</p>
+        <div class="sm-row"><span class="sm-label">X8g</span><div class="sm-track"><div class="sm-bar context" style="width: 65%;" tabindex="0" aria-label="x8g.48xlarge EBS 最大 IOPS 240,000"><span class="tip">x8g.48xlarge: 240,000 IOPS</span></div><span class="sm-val">240,000</span></div></div>
+        <div class="sm-row focus"><span class="sm-label">X9g</span><div class="sm-track"><div class="sm-bar accent" style="width: 78%;" tabindex="0" aria-label="x9g.48xlarge EBS 最大 IOPS 288,000"><span class="tip">x9g.48xlarge: 288,000 IOPS</span></div><span class="sm-val">288,000</span></div></div>
+        <div class="sm-row focus"><span class="sm-label">X9gd</span><div class="sm-track"><div class="sm-bar accent" style="width: 78%;" tabindex="0" aria-label="x9gd.48xlarge EBS 最大 IOPS 288,000"><span class="tip">x9gd.48xlarge: 288,000 IOPS</span></div><span class="sm-val">288,000</span></div></div>
+      </div>
+      <div class="sm-chart">
+        <p class="sm-title">💰 オンデマンド時間単価 (Linux)</p>
+        <p class="sm-sub">USD / 時間 / 米国東部 (バージニア北部) / 2026 年 12 月 2 日時点</p>
+        <div class="sm-row"><span class="sm-label">X8g</span><div class="sm-track"><div class="sm-bar context" style="width: 54%;" tabindex="0" aria-label="x8g.48xlarge 時間単価 18.7584 USD"><span class="tip">x8g.48xlarge: 18.7584 USD / 時間 (月額約 13,693.63 USD)</span></div><span class="sm-val">18.76 <small>USD</small></span></div></div>
+        <div class="sm-row focus"><span class="sm-label">X9g</span><div class="sm-track"><div class="sm-bar accent" style="width: 68%;" tabindex="0" aria-label="x9g.48xlarge 時間単価 23.44704 USD"><span class="tip">x9g.48xlarge: 23.44704 USD / 時間 (X8g の約 1.25 倍)</span></div><span class="sm-val">23.45 <small>USD</small></span></div></div>
+        <div class="sm-row focus"><span class="sm-label">X9gd</span><div class="sm-track"><div class="sm-bar accent" style="width: 78%;" tabindex="0" aria-label="x9gd.48xlarge 時間単価 26.96448 USD"><span class="tip">x9gd.48xlarge: 26.96448 USD / 時間 (X9g の約 1.15 倍)</span></div><span class="sm-val">26.96 <small>USD</small></span></div></div>
+      </div>
+    </div>
+    <p class="note">数値は「技術仕様」の「X8g との比較」表と「料金」の表でも確認できます。時間単価はコンピューティング性能の向上率 (最大 25%) と同程度に上がっているため、ベンチマークによる価格性能の評価を推奨します。</p>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>🚀 AWS Graviton5 プロセッサによる性能向上</h4>
+        <ul>
+          <li>前世代の Graviton4 ベースの X8g インスタンスと比較して<strong>最大 25% 高いコンピューティング性能</strong></li>
+          <li>X8g と比較して <strong>5 倍の L3 キャッシュ</strong></li>
+          <li>製品ページに掲載された Arm 社のコメントでは、Graviton5 は Arm Neoverse V3 をコアに採用していると説明されています</li>
+          <li>すべてのサイズで 1 vCPU が 1 物理コアに対応 (スレッド数 / コア = 1)</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">2</span>🗃️ 大容量かつ高速なメモリ</h4>
+        <ul>
+          <li>1:16 の vCPU 対メモリ比率で、<strong>最大 3 TiB (3,072 GiB)</strong> のメモリを提供</li>
+          <li><strong>DDR5 8800 MT/s</strong> のメモリを搭載し、公式発表では「クラウドで最も高速なメモリ」と説明されています</li>
+          <li>大規模なデータセットやインデックスをメモリ上に保持するインメモリデータベースやベクトルデータベースに適しています</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">3</span>🌐 ネットワークと Amazon EBS の帯域幅拡大</h4>
+        <ul>
+          <li>X8g と比較して<strong>最大 2 倍のネットワーク帯域幅</strong> (最大サイズで 100 Gbps)</li>
+          <li>X8g と比較して<strong>最大 1.8 倍の Amazon EBS 帯域幅</strong> (最大サイズで 72 Gbps)</li>
+          <li>x9g.48xlarge および x9g.metal-48xl (X9gd も同様) は Elastic Fabric Adapter (EFA) に対応</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">4</span>💽 X9gd のローカル NVMe SSD</h4>
+        <ul>
+          <li>X9gd は<strong>最大 11.4 TB</strong> (x9gd.48xlarge で 3 x 3,800 GB) のローカル NVMe SSD を搭載</li>
+          <li>ドキュメントによると、x9gd.48xlarge のインスタンスストアは 100% ランダム読み取りで <strong>4,185,993 IOPS</strong>、書き込みで <strong>2,093,004 IOPS</strong></li>
+          <li>インスタンスストアの暗号化と TRIM に対応</li>
+        </ul>
+      </div>
+      <div class="card red wide">
+        <h4><span class="card-num">5</span>🛡️ 第 6 世代 AWS Nitro System と Nitro Isolation Engine</h4>
+        <ul>
+          <li>第 6 世代 AWS Nitro System 上に構築</li>
+          <li>Nitro Isolation Engine は Nitro System 内の専用コンポーネントで、インスタンス間および AWS オペレーターからの分離を強制し、それを<strong>数学的に証明</strong>する</li>
+          <li>公式発表では「数学的に証明されたクラウドセキュリティの新しい標準」と位置付けられています</li>
+          <li>Graviton5 プロセッサは、常時有効なメモリ暗号化、vCPU ごとの専用キャッシュ、ポインター認証のサポートを備えています</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3>💻 X9g インスタンスのサイズ別仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>インスタンスサイズ</th><th class="num">vCPU</th><th class="num">メモリ (GiB)</th><th>インスタンスストレージ</th><th class="num">ネットワーク帯域幅 (Gbps)</th><th class="num">EBS 帯域幅 (Gbps)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="mono">x9g.medium</td><td class="num">1</td><td class="num">16</td><td>EBS のみ</td><td class="num">最大 15</td><td class="num">最大 12</td></tr>
+          <tr><td class="mono">x9g.large</td><td class="num">2</td><td class="num">32</td><td>EBS のみ</td><td class="num">最大 15</td><td class="num">最大 12</td></tr>
+          <tr><td class="mono">x9g.xlarge</td><td class="num">4</td><td class="num">64</td><td>EBS のみ</td><td class="num">最大 15</td><td class="num">最大 12</td></tr>
+          <tr><td class="mono">x9g.2xlarge</td><td class="num">8</td><td class="num">128</td><td>EBS のみ</td><td class="num">最大 17</td><td class="num">最大 12</td></tr>
+          <tr><td class="mono">x9g.4xlarge</td><td class="num">16</td><td class="num">256</td><td>EBS のみ</td><td class="num">最大 17</td><td class="num">最大 12</td></tr>
+          <tr><td class="mono">x9g.12xlarge</td><td class="num">48</td><td class="num">768</td><td>EBS のみ</td><td class="num">25</td><td class="num">18</td></tr>
+          <tr><td class="mono">x9g.24xlarge</td><td class="num">96</td><td class="num">1,536</td><td>EBS のみ</td><td class="num">50</td><td class="num">36</td></tr>
+          <tr class="top-size"><td class="mono">x9g.48xlarge</td><td class="num">192</td><td class="num">3,072</td><td>EBS のみ</td><td class="num">100</td><td class="num">72</td></tr>
+          <tr class="top-size"><td class="mono">x9g.metal-48xl</td><td class="num">192</td><td class="num">3,072</td><td>EBS のみ</td><td class="num">100</td><td class="num">72</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>💽 X9gd インスタンスのサイズ別仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>インスタンスサイズ</th><th class="num">vCPU</th><th class="num">メモリ (GiB)</th><th>ローカル NVMe SSD</th><th class="num">ランダム読み取り / 書き込み IOPS</th><th class="num">ネットワーク帯域幅 (Gbps)</th><th class="num">EBS 帯域幅 (Gbps)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="mono">x9gd.medium</td><td class="num">1</td><td class="num">16</td><td>1 x 59 GB</td><td class="num">21,802 / 10,901</td><td class="num">最大 15</td><td class="num">最大 12</td></tr>
+          <tr><td class="mono">x9gd.large</td><td class="num">2</td><td class="num">32</td><td>1 x 118 GB</td><td class="num">43,604 / 21,802</td><td class="num">最大 15</td><td class="num">最大 12</td></tr>
+          <tr><td class="mono">x9gd.xlarge</td><td class="num">4</td><td class="num">64</td><td>1 x 237 GB</td><td class="num">87,207 / 43,604</td><td class="num">最大 15</td><td class="num">最大 12</td></tr>
+          <tr><td class="mono">x9gd.2xlarge</td><td class="num">8</td><td class="num">128</td><td>1 x 474 GB</td><td class="num">174,417 / 87,209</td><td class="num">最大 17</td><td class="num">最大 12</td></tr>
+          <tr><td class="mono">x9gd.4xlarge</td><td class="num">16</td><td class="num">256</td><td>1 x 950 GB</td><td class="num">348,832 / 174,417</td><td class="num">最大 17</td><td class="num">最大 12</td></tr>
+          <tr><td class="mono">x9gd.12xlarge</td><td class="num">48</td><td class="num">768</td><td>3 x 950 GB</td><td class="num">1,046,496 / 523,251</td><td class="num">25</td><td class="num">18</td></tr>
+          <tr><td class="mono">x9gd.24xlarge</td><td class="num">96</td><td class="num">1,536</td><td>3 x 1,900 GB</td><td class="num">2,092,995 / 1,046,502</td><td class="num">50</td><td class="num">36</td></tr>
+          <tr class="top-size"><td class="mono">x9gd.48xlarge</td><td class="num">192</td><td class="num">3,072</td><td>3 x 3,800 GB</td><td class="num">4,185,993 / 2,093,004</td><td class="num">100</td><td class="num">72</td></tr>
+          <tr class="top-size"><td class="mono">x9gd.metal-48xl</td><td class="num">192</td><td class="num">3,072</td><td>3 x 3,800 GB</td><td class="num">4,185,993 / 2,093,004</td><td class="num">100</td><td class="num">72</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-caption">サイズ、メモリ、帯域幅は X9g 製品ページ、IOPS は Amazon EC2 インスタンスタイプのドキュメント (メモリ最適化インスタンスの仕様) に記載された値です。</p>
+
+    <h3>🔄 X8g との比較 (最大サイズ)</h3>
+    <div class="table-wrap">
+      <table class="compare">
+        <thead>
+          <tr><th>項目</th><th>X8g (x8g.48xlarge)</th><th class="new">X9g (x9g.48xlarge)</th><th class="new">X9gd (x9gd.48xlarge)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="key">プロセッサ</td><td>AWS Graviton4</td><td class="new">AWS Graviton5</td><td class="new">AWS Graviton5</td></tr>
+          <tr><td class="key">vCPU</td><td>192</td><td class="new">192</td><td class="new">192</td></tr>
+          <tr><td class="key">メモリ</td><td>3,072 GiB</td><td class="new">3,072 GiB</td><td class="new">3,072 GiB</td></tr>
+          <tr><td class="key">ローカル NVMe SSD</td><td><span class="na">なし (EBS のみ)</span></td><td class="new"><span class="na">なし (EBS のみ)</span></td><td class="new">3 x 3,800 GB</td></tr>
+          <tr><td class="key">ネットワーク帯域幅</td><td>50 Gbps</td><td class="new">100 Gbps</td><td class="new">100 Gbps</td></tr>
+          <tr><td class="key">EBS 帯域幅</td><td>40 Gbps</td><td class="new">72 Gbps</td><td class="new">72 Gbps</td></tr>
+          <tr><td class="key">EBS 最大 IOPS (16 KiB I/O)</td><td>240,000</td><td class="new">288,000</td><td class="new">288,000</td></tr>
+          <tr><td class="key">仮想サイズ</td><td>10 種類 (medium から 48xlarge)</td><td class="new">8 種類 (medium から 48xlarge)</td><td class="new">8 種類 (medium から 48xlarge)</td></tr>
+          <tr><td class="key">ベアメタル</td><td>metal-24xl、metal-48xl</td><td class="new">metal-48xl</td><td class="new">metal-48xl</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-caption">X8g の値は X8g 製品ページと Amazon EC2 インスタンスタイプのドキュメントに基づきます。X9g および X9gd には、X8g にある 8xlarge、16xlarge、metal-24xl のサイズがありません。</p>
+
+    <h3>🔒 ネットワークとセキュリティの対応状況</h3>
+    <p class="desc">Amazon EC2 インスタンスタイプのドキュメントによると、X9g と X9gd の対応状況は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>対応状況</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="key">Elastic Network Adapter (ENA)</td><td>✓ 全サイズ</td></tr>
+          <tr><td class="key">ENA Express</td><td>✓ 12xlarge 以上 (12xlarge、24xlarge、48xlarge、metal-48xl)</td></tr>
+          <tr><td class="key">Elastic Fabric Adapter (EFA)</td><td>✓ 48xlarge、metal-48xl</td></tr>
+          <tr><td class="key">最大ネットワークインターフェイス数</td><td>2 (medium) から 24 (24xlarge 以上)</td></tr>
+          <tr><td class="key">Amazon EBS 暗号化</td><td>✓ 全サイズ</td></tr>
+          <tr><td class="key">インスタンスストアの暗号化</td><td>✓ X9gd の全サイズ</td></tr>
+          <tr><td class="key">NitroTPM</td><td>✓ 全サイズ</td></tr>
+          <tr><td class="key">AWS Nitro Enclaves</td><td>✓ medium と metal-48xl を除く全サイズ</td></tr>
+          <tr><td class="key">アーキテクチャ</td><td>Arm (arm64)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🏆 公表されている性能値と顧客事例</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>出典</th><th>内容</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="key">公式発表</td><td>X8g と比較して最大 25% 高いコンピューティング性能</td></tr>
+          <tr><td class="key">Arm 社 (製品ページ)</td><td>複数のシミュレーションツールで計算時間を最大 33% 短縮し、物理実装ワークロードの経過時間を X8g と比較して 25% 短縮</td></tr>
+          <tr><td class="key">Siemens 社 (製品ページ)</td><td>Graviton4 と比較して、Questa One Simulation のビルド性能が平均 34%、シミュレーション実行時間が平均 28% 高速化。Solido Simulation Suite ではカスタム IC 検証が最大 30% 高速化</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 API 変更履歴</h3>
+    <div class="callout">
+      2026 年 12 月 2 日時点の AWS API Changes フィードでは、<strong>X9g および X9gd インスタンスに関連する API 変更は確認できませんでした</strong>。2026 年 12 月 1 日付の <a href="https://awsapichanges.com/archive/changes/3f9c5d-ec2.html" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Elastic Compute Cloud</a> の API 変更 (1 new 27 updated api methods) は Amazon EBS のマルチ AZ ボリュームと Adaptive Volumes に関するもので、X9g および X9gd に関する記述は含まれていません。新しいインスタンスタイプは、既存の <code class="inline">RunInstances</code> や <code class="inline">DescribeInstanceTypes</code> などの API でそのまま利用できます。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>📋 前提条件</h3>
+    <ul class="check-list">
+      <li><span class="ic">✅</span><span>米国東部 (バージニア北部) または米国西部 (オレゴン) リージョンで Amazon EC2 を利用できる AWS アカウントを保有していること</span></li>
+      <li><span class="ic">✅</span><span>実行するアプリケーションやミドルウェアが <strong>Arm (arm64) 環境</strong>に対応していること</span></li>
+      <li><span class="ic">✅</span><span>AWS CLI がインストールされ、適切な IAM 権限 (<code class="inline">ec2:DescribeInstanceTypeOfferings</code>、<code class="inline">ec2:DescribeInstanceTypes</code>、<code class="inline">ec2:RunInstances</code> など) が設定されていること</span></li>
+    </ul>
+
+    <div class="flow-diagram">
+      <div class="flow-step"><span class="fs-num">STEP 1</span>🔍 AZ を確認<small>describe-instance-type-offerings</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="fs-num">STEP 2</span>📐 仕様を確認<small>describe-instance-types</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="fs-num">STEP 3</span>🚀 arm64 AMI で起動<small>run-instances</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="fs-num">STEP 4</span>💽 NVMe SSD をマウント<small>X9gd のみ / RAID 0</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="fs-num">STEP 5</span>🔄 X8g から移行<small>modify-instance-attribute</small></div>
+    </div>
+
+    <div class="step-title"><span class="step-num">ステップ 1</span>利用可能なアベイラビリティーゾーンを確認</div>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+      <pre><code class="language-bash"># 米国東部 (バージニア北部) で X9g / X9gd を提供しているアベイラビリティーゾーンを確認
+aws ec2 describe-instance-type-offerings \
+  --location-type availability-zone \
+  --filters "Name=instance-type,Values=x9g*" \
+  --query "InstanceTypeOfferings[].[InstanceType,Location]" \
+  --output table \
+  --region us-east-1</code></pre>
+    </div>
+    <p class="desc">指定したリージョンで提供されているインスタンスタイプのうち、名前が <code class="inline">x9g</code> で始まるもの (X9g と X9gd の両方) と、提供されているアベイラビリティーゾーンの組み合わせを一覧表示します。米国西部 (オレゴン) を確認する場合は <code class="inline">--region us-west-2</code> を指定します。</p>
+
+    <div class="step-title"><span class="step-num">ステップ 2</span>インスタンスの仕様を確認</div>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+      <pre><code class="language-bash"># X9g / X9gd の vCPU 数、メモリ、ネットワーク性能、ローカルストレージ容量を表形式で表示
+aws ec2 describe-instance-types \
+  --filters "Name=instance-type,Values=x9g*" \
+  --query "sort_by(InstanceTypes,&amp;VCpuInfo.DefaultVCpus)[].{Type:InstanceType,vCPU:VCpuInfo.DefaultVCpus,MemoryMiB:MemoryInfo.SizeInMiB,Network:NetworkInfo.NetworkPerformance,LocalStorageGB:InstanceStorageInfo.TotalSizeInGB}" \
+  --output table \
+  --region us-east-1</code></pre>
+    </div>
+    <p class="desc"><code class="inline">DescribeInstanceTypes</code> API を使用して、X9g と X9gd の各サイズの vCPU 数、メモリ容量、ネットワーク性能、ローカルストレージの合計容量を vCPU 数の昇順で取得します。X9g は EBS のみのため、<code class="inline">LocalStorageGB</code> は空欄になります。</p>
+
+    <div class="step-title"><span class="step-num">ステップ 3</span>arm64 の AMI でインスタンスを起動</div>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+      <pre><code class="language-bash"># Amazon Linux 2023 (arm64) の最新 AMI ID を取得
+AMI_ID=$(aws ssm get-parameter \
+  --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64 \
+  --query "Parameter.Value" \
+  --output text \
+  --region us-east-1)
+
+# X9gd インスタンスを起動
+aws ec2 run-instances \
+  --image-id "$AMI_ID" \
+  --instance-type x9gd.12xlarge \
+  --key-name &lt;キーペア名&gt; \
+  --subnet-id &lt;サブネット ID&gt; \
+  --region us-east-1</code></pre>
+    </div>
+    <p class="desc">1 つ目のコマンドは、AWS Systems Manager Parameter Store の公開パラメータから Amazon Linux 2023 の arm64 向け最新 AMI ID を取得します。2 つ目のコマンドは、取得した AMI を使用して x9gd.12xlarge インスタンスを起動します。Graviton は Arm ベースのプロセッサであるため、<strong>x86_64 向けの AMI は使用できません</strong>。</p>
+
+    <div class="step-title"><span class="step-num">ステップ 4</span>X9gd のローカル NVMe SSD をまとめてマウント</div>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">インスタンス内で実行</span></div>
+      <pre><code class="language-bash"># インスタンスストアのデバイスを確認 (MODEL が "Amazon EC2 NVMe Instance Storage" のデバイス)
+lsblk -o NAME,SIZE,MODEL
+
+# 3 台のインスタンスストアを RAID 0 で束ねてマウント (デバイス名は lsblk の結果に合わせて変更)
+sudo dnf install -y mdadm
+sudo mdadm --create /dev/md0 --level=0 --raid-devices=3 /dev/nvme1n1 /dev/nvme2n1 /dev/nvme3n1
+sudo mkfs.xfs /dev/md0
+sudo mkdir -p /mnt/scratch
+sudo mount /dev/md0 /mnt/scratch</code></pre>
+    </div>
+    <p class="desc">x9gd.12xlarge 以上のサイズでは、インスタンスストアが 3 台の NVMe SSD として提供されます。<code class="inline">lsblk</code> でデバイスを確認したうえで、3 台を RAID 0 で 1 つのボリュームにまとめ、XFS でフォーマットして <code class="inline">/mnt/scratch</code> にマウントします。</p>
+    <div class="callout warn">⚠️ <strong>インスタンスストアのデータはインスタンスの停止や終了で失われます。</strong>一時データやキャッシュの配置に使用し、永続化が必要なデータは Amazon EBS や Amazon S3 に保存してください。</div>
+
+    <div class="step-title"><span class="step-num">ステップ 5</span>既存の X8g インスタンスから移行</div>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+      <pre><code class="language-bash"># インスタンスを停止
+aws ec2 stop-instances --instance-ids &lt;インスタンス ID&gt; --region us-east-1
+aws ec2 wait instance-stopped --instance-ids &lt;インスタンス ID&gt; --region us-east-1
+
+# インスタンスタイプを X9g に変更して起動
+aws ec2 modify-instance-attribute \
+  --instance-id &lt;インスタンス ID&gt; \
+  --instance-type "{\"Value\": \"x9g.4xlarge\"}" \
+  --region us-east-1
+aws ec2 start-instances --instance-ids &lt;インスタンス ID&gt; --region us-east-1</code></pre>
+    </div>
+    <p class="desc">EBS ベースの X8g インスタンスを停止し、インスタンスタイプを X9g に変更してから再起動します。X8g と X9g はいずれも Graviton (arm64) ベースのため、同じ AMI とルートボリュームをそのまま利用できます。ただし、x8g.8xlarge、x8g.16xlarge、x8g.metal-24xl に対応する同じサイズは X9g にないため、移行時には前後のサイズを選択する必要があります。</p>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <div class="pc-grid">
+      <div class="pc-box biz">
+        <h3>💼 ビジネス面</h3>
+        <ul class="check-list">
+          <li><span class="ic">✓</span><span><strong>大規模なメモリ集約型ワークロードの処理時間短縮</strong>: X8g と比較して最大 25% 高いコンピューティング性能により、分析ジョブや EDA ジョブの実行時間を短縮できる。製品ページでは、Arm 社が複数のシミュレーションツールで計算時間を最大 33% 短縮したと紹介されています</span></li>
+          <li><span class="ic">✓</span><span><strong>柔軟な購入オプション</strong>: Savings Plans、オンデマンド、スポットで購入でき、常時稼働のデータベースから、中断を許容できるバッチ処理まで、ワークロードの特性に合わせてコストを最適化できる</span></li>
+          <li><span class="ic">✓</span><span><strong>半導体設計のリードタイム短縮</strong>: Siemens 社の評価では、Questa One Simulation のシミュレーション実行時間が Graviton4 と比較して平均 28% 高速化しており、検証からサインオフまでの期間短縮が期待できる</span></li>
+        </ul>
+      </div>
+      <div class="pc-box tech">
+        <h3>🔧 技術面</h3>
+        <ul class="check-list">
+          <li><span class="ic">✓</span><span><strong>メモリ帯域幅とキャッシュの強化</strong>: DDR5 8800 MT/s のメモリと 5 倍の L3 キャッシュにより、メモリアクセスが多いワークロードの性能向上が期待できる</span></li>
+          <li><span class="ic">✓</span><span><strong>データ転送のボトルネック緩和</strong>: 最大 100 Gbps のネットワーク帯域幅と最大 72 Gbps の Amazon EBS 帯域幅により、大規模データのロード、レプリケーション、スナップショットの処理を高速化できる</span></li>
+          <li><span class="ic">✓</span><span><strong>大容量メモリと低レイテンシーストレージの両立</strong>: X9gd では最大 3 TiB のメモリに加え、最大 11.4 TB のローカル NVMe SSD を一時データやスピル領域に利用できる</span></li>
+          <li><span class="ic">✓</span><span><strong>数学的に保証された分離</strong>: Nitro Isolation Engine により、ワークロード間および AWS オペレーターからの分離が形式検証によって数学的に保証される。機密性の高いデータを扱うワークロードに有用</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+    <div class="pc-grid">
+      <div class="pc-box limit">
+        <h3>🚫 制限事項</h3>
+        <ul class="check-list">
+          <li><span class="ic">•</span><span>提供リージョンは米国東部 (バージニア北部) と米国西部 (オレゴン) の 2 つのみで、アジアパシフィック (東京) リージョンなどでは利用できない</span></li>
+          <li><span class="ic">•</span><span>X8g にある 8xlarge、16xlarge、metal-24xl のサイズは提供されていない</span></li>
+          <li><span class="ic">•</span><span>EFA は 48xlarge と metal-48xl のみ、ENA Express は 12xlarge 以上のみで利用できる</span></li>
+          <li><span class="ic">•</span><span>AWS Nitro Enclaves は medium と metal-48xl では利用できない</span></li>
+          <li><span class="ic">•</span><span>「最大 25%」などの性能値は最大値であり、実際の改善幅はワークロードによって異なる</span></li>
+        </ul>
+      </div>
+      <div class="pc-box consider">
+        <h3>🤔 考慮すべき点</h3>
+        <ul class="check-list">
+          <li><span class="ic">→</span><span><strong>arm64 対応の確認</strong>: Graviton は Arm ベースのプロセッサであるため、x86 向けにのみ提供されているソフトウェアは利用できません。アプリケーションやミドルウェアが arm64 に対応しているかを確認してください。AWS Graviton の <a href="https://github.com/aws/aws-graviton-getting-started/blob/main/isv.md" target="_blank" rel="noopener noreferrer" class="aws-link">ISV サポート一覧</a> も参考になります</span></li>
+          <li><span class="ic">→</span><span><strong>価格性能の評価</strong>: 2026 年 12 月 2 日時点のオンデマンド料金 (Linux、米国東部 (バージニア北部)) では、X9g の時間単価は同じサイズの X8g の約 1.25 倍です。コンピューティング性能の向上率 (最大 25%) と同程度であるため、メモリ速度、キャッシュ、帯域幅の向上がワークロードにどの程度寄与するかをベンチマークで確認したうえで、価格性能を評価することを推奨します</span></li>
+          <li><span class="ic">→</span><span><strong>インスタンスストアの揮発性</strong>: X9gd のインスタンスストアは、インスタンスの停止や終了でデータが失われます。永続化が必要なデータの保存先には使用しないでください</span></li>
+          <li><span class="ic">→</span><span><strong>X9gdz との比較</strong>: 高いシングルスレッド性能を重視する EDA ワークロードなどでは、同日にプレビューが発表された X9gdz (高周波数版 Graviton5) も比較対象として検討できます</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h3>🗄️ ユースケース 1: インメモリデータベースとベクトルデータベース</h3>
+      <p><strong>シナリオ</strong>: 数 TB 規模のデータセットやベクトルインデックスをメモリ上に保持し、低レイテンシーでクエリに応答する必要がある。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">実装例</span><span class="code-title">x9g.48xlarge</span></div>
+        <pre><code class="language-plaintext">1. arm64 対応のデータベースエンジンを x9g.48xlarge (192 vCPU / 3,072 GiB) にインストール
+2. 最大 3 TiB のメモリにデータセットやインデックスを配置
+3. 最大 100 Gbps のネットワーク帯域幅を活用して、レプリカ間の同期やクライアントからのリクエストを処理
+4. 本番相当の負荷でクエリのレイテンシーとスループットを X8g と比較</code></pre>
+      </div>
+      <p><strong>効果</strong>: 大容量メモリと高速な DDR5 8800 MT/s メモリにより、データをメモリ上に保持したまま高いスループットで処理できます。ネットワーク帯域幅の拡大により、レプリケーションやデータロードの時間短縮も期待できます。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>🔬 ユースケース 2: 電子設計自動化 (EDA) のシミュレーションと物理実装</h3>
+      <p><strong>シナリオ</strong>: 半導体設計チームが、大規模な設計データを扱うシミュレーションや物理実装ジョブを Graviton ベースのインスタンスで実行しており、ジョブの実行時間を短縮したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">実装例</span><span class="code-title">x9gd + ローカル NVMe SSD</span></div>
+        <pre><code class="language-plaintext">1. EDA ベンダーから Graviton 対応の最新ツールリリースを入手
+2. x9gd インスタンスを起動し、ローカル NVMe SSD を RAID 0 でまとめて作業用スクラッチ領域としてマウント
+3. 既存の X8g 環境と同じ設計データとテストベンチでジョブを実行
+4. ジョブあたりの実行時間とコストを比較し、ジョブスケジューラーの割り当て先を見直す</code></pre>
+      </div>
+      <p><strong>効果</strong>: 製品ページによると、Arm 社は X8g と比較して物理実装ワークロードの経過時間を 25% 短縮し、Siemens 社は Questa One Simulation でシミュレーション実行時間が平均 28% 高速化したと報告しています。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>📈 ユースケース 3: リアルタイムデータ分析</h3>
+      <p><strong>シナリオ</strong>: ストリーミングデータやログを大容量メモリ上で集計し、ダッシュボードやアラートにリアルタイムで反映したい。中間データのスピル先として低レイテンシーのストレージも必要。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">実装例</span><span class="code-title">x9gd</span></div>
+        <pre><code class="language-plaintext">1. arm64 向けにビルドした分析エンジンを x9gd インスタンスにデプロイ
+2. ホットデータをメモリ上に保持し、メモリに収まらない中間データをローカル NVMe SSD にスピル
+3. 永続化が必要な集計結果は Amazon EBS または Amazon S3 に書き出し</code></pre>
+      </div>
+      <p><strong>効果</strong>: 最大 3 TiB のメモリと、x9gd.48xlarge で 400 万 IOPS を超えるランダム読み取り性能を持つローカル NVMe SSD を組み合わせることで、分析処理のレイテンシー短縮が期待できます。実際の効果は、自社のワークロードでベンチマークを実施して確認することを推奨します。</p>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>X9g および X9gd インスタンスは、<span class="highlight">Savings Plans、オンデマンド、スポット</span>で購入できます。以下は、2026 年 12 月 2 日時点で AWS の料金データから取得したオンデマンド料金 (Linux) です。米国東部 (バージニア北部) と米国西部 (オレゴン) で同じ料金であることを確認しています。最新の料金は <a href="https://aws.amazon.com/ec2/pricing/on-demand/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon EC2 の料金ページ</a> で確認してください。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>インスタンスサイズ</th><th class="num">時間単価 (USD)</th><th class="num">月額料金 (概算、730 時間)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="mono">x9g.medium</td><td class="num">0.12212</td><td class="num">約 89.15 USD</td></tr>
+          <tr><td class="mono">x9g.large</td><td class="num">0.24424</td><td class="num">約 178.30 USD</td></tr>
+          <tr><td class="mono">x9g.4xlarge</td><td class="num">1.95392</td><td class="num">約 1,426.36 USD</td></tr>
+          <tr><td class="mono">x9g.12xlarge</td><td class="num">5.86176</td><td class="num">約 4,279.08 USD</td></tr>
+          <tr class="top-size"><td class="mono">x9g.48xlarge / x9g.metal-48xl</td><td class="num">23.44704</td><td class="num">約 17,116.34 USD</td></tr>
+          <tr><td class="mono">x9gd.medium</td><td class="num">0.14044</td><td class="num">約 102.52 USD</td></tr>
+          <tr><td class="mono">x9gd.large</td><td class="num">0.28088</td><td class="num">約 205.04 USD</td></tr>
+          <tr><td class="mono">x9gd.4xlarge</td><td class="num">2.24704</td><td class="num">約 1,640.34 USD</td></tr>
+          <tr><td class="mono">x9gd.12xlarge</td><td class="num">6.74112</td><td class="num">約 4,921.02 USD</td></tr>
+          <tr class="top-size"><td class="mono">x9gd.48xlarge / x9gd.metal-48xl</td><td class="num">26.96448</td><td class="num">約 19,684.07 USD</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout">💡 参考として、同じ時点の <strong>x8g.48xlarge</strong> のオンデマンド料金は 1 時間あたり <strong>18.7584 USD</strong> (月額約 13,693.63 USD) です。<strong>X9gd の時間単価は、同じサイズの X9g の約 1.15 倍</strong>です。</div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌎 利用可能リージョン</h2>
+    <p>X9g および X9gd インスタンスは、以下のリージョンで利用できます。</p>
+    <div class="region-row">
+      <div class="region-card">
+        <span class="rg-icon">🇺🇸</span>
+        <div><div class="rg-name">米国東部 (バージニア北部)</div><code>us-east-1</code></div>
+      </div>
+      <div class="region-card">
+        <span class="rg-icon">🇺🇸</span>
+        <div><div class="rg-name">米国西部 (オレゴン)</div><code>us-west-2</code></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4>⚡ Amazon EC2 X9gdz インスタンス</h4>
+        <p>同日にプレビューが発表された、高周波数版 Graviton5 を搭載する X9g ファミリーのインスタンスです。最大 96 vCPU、1.5 TiB のメモリ、11.4 TB のローカル NVMe SSD を備え、EDA などシングルスレッド性能が求められるワークロード向けです。</p>
+        <p>📊 <a href="https://takech9203.github.io/news-summary/aws/20261201-high-frequency-graviton5-ec2-x9gdz.html" target="_blank" rel="noopener noreferrer" class="aws-link">X9gdz のインフォグラフィックを見る</a></p>
+      </div>
+      <div class="card teal">
+        <h4>🧩 Amazon EC2 X8g インスタンス</h4>
+        <p>Graviton4 ベースの前世代メモリ最適化インスタンスです。最大 192 vCPU、3 TiB のメモリを提供し、X9g および X9gd の性能比較の基準となっています。</p>
+      </div>
+      <div class="card purple">
+        <h4>🛡️ AWS Nitro System</h4>
+        <p>X9g と X9gd の基盤となる、専用ハードウェアと軽量ハイパーバイザーの組み合わせです。Nitro Isolation Engine はその構成要素の 1 つです。</p>
+      </div>
+      <div class="card green">
+        <h4>🧠 AWS Graviton</h4>
+        <p>AWS が設計した Arm ベースのプロセッサです。Graviton5 は Graviton4 と比較して最大 25% 高いコンピューティング性能を提供します。</p>
+      </div>
+      <div class="card red wide">
+        <h4>💾 Amazon EBS</h4>
+        <p>X9g と X9gd のルートボリュームおよび永続ストレージです。最大 72 Gbps の帯域幅と最大 288,000 IOPS (16 KiB I/O) で利用できます。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>Amazon EC2 X9g および X9gd インスタンスは、AWS Graviton5 プロセッサにより <span class="highlight">X8g と比較して最大 25% 高いコンピューティング性能</span>を提供し、最大 3 TiB の DDR5 8800 MT/s メモリ、5 倍の L3 キャッシュ、2 倍のネットワーク帯域幅、1.8 倍の Amazon EBS 帯域幅を備えたメモリ最適化インスタンスです。X9gd では最大 11.4 TB のローカル NVMe SSD も利用でき、Nitro Isolation Engine による数学的に保証された分離も提供されます。</p>
+    <p>X8g でインメモリデータベース、分析、EDA などを運用しているお客様は、時間単価が約 1.25 倍になる点を踏まえ、米国東部 (バージニア北部) または米国西部 (オレゴン) で自社のワークロードをベンチマークして価格性能を評価することを推奨します。</p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🔍 arm64 対応状況を確認</strong>
+        アプリケーションやミドルウェアの arm64 サポート状況を ISV サポート一覧などで確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🧭 X9g か X9gd かを選択</strong>
+        ローカル NVMe SSD の要否で選び、シングルスレッド性能重視なら X9gdz も比較する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>📊 ベンチマークで価格性能を評価</strong>
+        X8g と同じワークロードで実行時間とコストを比較し、移行先のサイズを決める
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/memory-optimized-ec2-x9g-x9gd-instances/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): Amazon EC2 X9g および X9gd インスタンス</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/high-frequency-graviton5-ec2-x9gdz/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): Amazon EC2 X9gdz インスタンスのプレビュー</a></li>
+      <li><a href="https://aws.amazon.com/blogs/aws/aws-builds-for-more-ambitious-agents/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: AWS builds for more ambitious agents</a> (re:Invent での Graviton5 ベースの新インスタンスに言及)</li>
+      <li><a href="https://aws.amazon.com/ec2/instance-types/x9g/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon EC2 X9g インスタンス製品ページ</a></li>
+      <li><a href="https://docs.aws.amazon.com/ec2/latest/instancetypes/mo.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: メモリ最適化インスタンスの仕様</a></li>
+      <li><a href="https://aws.amazon.com/ec2/instance-types/x8g/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon EC2 X8g インスタンス製品ページ</a></li>
+      <li><a href="https://aws.amazon.com/ec2/nitro/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Nitro System</a></li>
+      <li><a href="https://github.com/aws/aws-graviton-getting-started" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Graviton Getting Started (GitHub)</a></li>
+      <li><a href="https://github.com/aws/aws-graviton-getting-started/blob/main/isv.md" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Graviton ISV サポート一覧 (GitHub)</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/3f9c5d-ec2.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: Amazon Elastic Compute Cloud (2026 年 12 月 1 日)</a></li>
+      <li><a href="https://aws.amazon.com/ec2/pricing/on-demand/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ (Amazon EC2 オンデマンド料金)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
