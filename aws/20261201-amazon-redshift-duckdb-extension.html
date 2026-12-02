@@ -1,0 +1,1652 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Redshift - Redshift extension for DuckDB によるローカル SQL からのウェアハウス規模のクエリ実行</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* ヘッダー */
+.header { margin-bottom: 28px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.oss {
+  background: rgba(29, 129, 2, 0.18);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+.service-badge.region {
+  background: rgba(0, 161, 201, 0.18);
+  color: #8FDDF2;
+  border: 1px solid var(--aws-teal);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 26px 0 10px 0;
+}
+
+h3:first-of-type { margin-top: 8px; }
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+/* リード */
+.lead-box {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 18px 20px;
+  margin-bottom: 24px;
+  font-size: 15px;
+}
+
+.lead-box strong { color: var(--aws-white); }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 0 0 24px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 10px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 24px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 2px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 14px; font-weight: 600; }
+.stat-card .stat-label { font-size: 12.5px; margin-top: 6px; line-height: 1.45; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* データ取得フローの比較 */
+.pipeline-compare {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin: 18px 0 6px 0;
+}
+
+.pipeline {
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.pipeline.old { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 107, 74, 0.6); }
+.pipeline.new { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.6); }
+
+.pipeline .pl-label {
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.pipeline.old .pl-label { color: #FF6B4A; }
+.pipeline.new .pl-label { color: #8FDDF2; }
+
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 16px;
+  text-align: center;
+  min-width: 110px;
+  font-size: 14px;
+  color: var(--aws-white);
+  line-height: 1.45;
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; }
+.pipeline.old .flow-step { border-color: rgba(255, 107, 74, 0.7); }
+.pipeline.new .flow-step { border-color: var(--aws-teal); }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+  background: #FFFFFF;
+}
+
+.diagram-caption {
+  font-size: 14px;
+  margin: 6px 0 14px 0;
+}
+
+/* 注意・ヒント */
+.tip-box, .warn-box, .info-box {
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 14px 0;
+  font-size: 14px;
+}
+
+.tip-box { background: rgba(0, 161, 201, 0.1); border-left: 4px solid var(--aws-teal); }
+.warn-box { background: rgba(255, 153, 0, 0.1); border-left: 4px solid var(--aws-orange); }
+.info-box { background: rgba(140, 79, 255, 0.1); border-left: 4px solid var(--aws-purple); }
+
+.tip-box strong, .warn-box strong, .info-box strong { color: var(--aws-white); }
+
+/* カード */
+.card-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+/* ターゲット */
+.target-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.target-tile {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13.5px;
+}
+
+.target-tile .tt-icon { font-size: 26px; }
+.target-tile .tt-name { color: var(--aws-white); font-weight: 700; font-size: 15px; margin: 2px 0 6px 0; line-height: 1.4; }
+.target-tile ul { margin: 0; padding-left: 18px; }
+.target-tile li { margin: 4px 0; }
+
+/* テーブル */
+.table-wrap {
+  overflow-x: auto;
+  margin: 12px 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th, td {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.16);
+  color: var(--aws-white);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+td:first-child { color: var(--aws-white); }
+
+tr:nth-child(even) td { background: rgba(255, 255, 255, 0.025); }
+
+td.ng { color: #FFB3A3; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.ng { border-color: rgba(255, 107, 74, 0.6); color: #FFB3A3; background: rgba(209, 50, 18, 0.1); }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0 16px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+
+.code-lang {
+  color: var(--aws-orange);
+  font-weight: bold;
+}
+
+.code-title {
+  color: var(--aws-light-gray);
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+}
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+}
+
+/* 手順 */
+.step-flow {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 16px 0 8px 0;
+}
+
+.step-chip {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1.5px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 112px;
+  line-height: 1.4;
+}
+
+.step-chip .sc-num { display: block; color: var(--aws-smile-orange); font-weight: 700; font-size: 12px; }
+.step-chip.optional { border-style: dashed; background: rgba(255, 255, 255, 0.03); }
+
+.step-arrow {
+  color: var(--aws-orange);
+  font-size: 20px;
+  font-weight: bold;
+  align-self: center;
+}
+
+.step {
+  border-left: 3px solid rgba(255, 153, 0, 0.6);
+  padding: 2px 0 2px 16px;
+  margin: 22px 0;
+}
+
+.step h4 {
+  margin: 0 0 6px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.step .step-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  padding: 1px 10px;
+  border-radius: 10px;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+.step p { margin: 6px 0; font-size: 14px; }
+
+.prereq-list {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0;
+  font-size: 14px;
+}
+
+.prereq-list li {
+  padding: 6px 0 6px 28px;
+  position: relative;
+}
+
+.prereq-list li::before {
+  content: "✓";
+  position: absolute;
+  left: 6px;
+  color: #4CAF50;
+  font-weight: 700;
+}
+
+/* メリット・制約 */
+.check-list, .cross-list, .caution-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  font-size: 14px;
+}
+
+.check-list li, .cross-list li, .caution-list li {
+  position: relative;
+  padding: 6px 0 6px 28px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.check-list li:last-child, .cross-list li:last-child, .caution-list li:last-child { border-bottom: none; }
+
+.check-list li::before, .cross-list li::before, .caution-list li::before {
+  position: absolute;
+  left: 4px;
+  font-weight: 700;
+}
+
+.check-list li::before { content: "✓"; color: #4CAF50; }
+.cross-list li::before { content: "✗"; color: #FF6B4A; }
+.caution-list li::before { content: "!"; color: var(--aws-orange); left: 9px; }
+
+.check-list strong, .cross-list strong, .caution-list strong { color: var(--aws-white); }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h3 {
+  margin: 0 0 10px 0;
+  font-size: 17px;
+  color: var(--aws-smile-orange);
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-white); font-weight: 700; }
+
+.effect-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 6px;
+  padding: 10px 14px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.effect-box strong { color: #A5E3A7; }
+
+/* 料金 */
+.price-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.price-tile {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.price-tile .pt-value { color: var(--aws-white); font-weight: 700; font-size: 20px; line-height: 1.35; }
+
+.rpu-bar {
+  margin: 16px 0 6px 0;
+  font-size: 13px;
+}
+
+.rpu-track {
+  position: relative;
+  height: 30px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.rpu-base {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6.25%;
+  background: var(--aws-orange);
+}
+
+.rpu-default {
+  position: absolute;
+  left: 6.25%;
+  top: 0;
+  bottom: 0;
+  width: 43.75%;
+  background: rgba(255, 153, 0, 0.35);
+}
+
+.rpu-max {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  background: repeating-linear-gradient(45deg, rgba(0, 161, 201, 0.25), rgba(0, 161, 201, 0.25) 6px, rgba(0, 161, 201, 0.1) 6px, rgba(0, 161, 201, 0.1) 12px);
+}
+
+.rpu-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+
+.rpu-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+
+.rpu-legend .lg-base::before { background: var(--aws-orange); }
+.rpu-legend .lg-default::before { background: rgba(255, 153, 0, 0.35); }
+.rpu-legend .lg-max::before { background: rgba(0, 161, 201, 0.4); }
+
+.rpu-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  margin-top: 4px;
+  color: var(--aws-light-gray);
+}
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(0, 161, 201, 0.35);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  padding: 1px 10px;
+  border-radius: 10px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+.aws-link {
+  color: var(--aws-teal);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.aws-link:hover {
+  color: var(--aws-smile-orange);
+  text-decoration: underline;
+}
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer ul { padding-left: 20px; margin: 6px 0; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  body { padding: 12px; }
+  h1 { font-size: 24px; }
+  h2, .section-title { font-size: 20px; }
+  .section { padding: 16px; }
+  .before-after, .card-grid, .target-grid, .summary-actions { grid-template-columns: 1fr; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); }
+  .flow-diagram, .step-flow { flex-direction: column; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- タイトルエリア -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon Redshift</span>
+      <span class="service-badge outline">🦆 Redshift extension for DuckDB</span>
+      <span class="service-badge oss">📖 オープンソース (Apache License 2.0)</span>
+      <span class="service-badge region">🌏 すべての AWS 商用リージョン</span>
+    </div>
+    <h1>🦆 ローカルの DuckDB から Redshift にクエリを任せる<br>Redshift extension for DuckDB</h1>
+    <div class="subtitle">リリース日: <span class="date">2026 年 12 月 1 日</span> ・ サービス: Amazon Redshift ・ 機能: Redshift extension for DuckDB</div>
+  </div>
+
+  <div class="lead-box">
+    📌 <strong>ひとことで言うと</strong>: ローカルの DuckDB セッションから <code class="inline">redshift_query</code> で Redshift の SQL を実行し、結果を DuckDB のテーブルとして受け取れるオープンソースの拡張機能です。Redshift の結果とローカルの Parquet ファイルや CSV ファイルを<span class="highlight">同じステートメントで結合</span>したり、ローカルのテーブルとして保存したり、ファイルに書き出したりできます。
+  </div>
+
+  <!-- 統計情報 -->
+  <div class="stat-row">
+    <div class="stat-card">
+      <div class="stat-icon">⚡</div>
+      <div class="stat-value">約 2 <small>秒</small></div>
+      <div class="stat-label">express configuration で SQL を実行できる状態になるまで (中央値)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🔧</div>
+      <div class="stat-value">1 <small>関数</small></div>
+      <div class="stat-label">追加されるテーブル関数は <code class="inline">redshift_query</code> のみ</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🎯</div>
+      <div class="stat-value">3 <small>種類</small></div>
+      <div class="stat-label">接続できる Redshift ターゲット</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">💻</div>
+      <div class="stat-value">5 <small>種類</small></div>
+      <div class="stat-label">ビルドが提供されるプラットフォーム (DuckDB v2.0.1)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">📦</div>
+      <div class="stat-value">16 <small>MiB × 4</small></div>
+      <div class="stat-label">フェッチバッファと最大先読みバッチ数</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🔒</div>
+      <div class="stat-value">IAM <small>のみ</small></div>
+      <div class="stat-label">データベースのパスワード管理が不要</div>
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📝 概要</h2>
+    <p>
+      Amazon Redshift は、ローカルの DuckDB セッションから Amazon Redshift の SQL を実行できるオープンソースの拡張機能「Redshift extension for DuckDB」の提供を開始しました。クエリは <span class="highlight">Redshift の SQL 構文とセマンティクスで Redshift 上で実行</span>され、結果は DuckDB のテーブル (リレーション) としてセッションに返されます。対象は Amazon Redshift のプロビジョニングされたクラスター、Redshift Serverless ワークグループ、Amazon Redshift Serverless with express configuration です。
+    </p>
+    <p>
+      DuckDB を利用する AI エージェント、アプリケーション、アナリストは、処理が 1 台のマシンの能力を超えた時点で、データを移動したり DuckDB セッションを離れたりせずに、そのクエリを Redshift の分散コンピューティングに任せられます。Redshift は Redshift Managed Storage (RMS)、Amazon S3 Tables、Apache Iceberg などのオープンフォーマットで Amazon S3 に保存されたデータを、そのままの場所でクエリします。あわせて発表された Redshift Serverless の express configuration を使用すると、コンピューティングやネットワークの設定なしで、データウェアハウスを事前に作成せずに数秒で SQL を実行できます。
+    </p>
+    <p>
+      拡張機能は Apache License 2.0 のもとで GitHub の <a href="https://github.com/aws/duckdb-redshift" target="_blank" rel="noopener noreferrer" class="aws-link">aws/duckdb-redshift</a> リポジトリで公開されており、DuckDB v2.0.1 向けに macOS (Apple silicon と Intel)、Linux (x86_64 と ARM)、Windows (x86_64) のビルドが提供されます。
+    </p>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>単一の DuckDB セッションは実行するマシンのメモリとコンピューティングに制約され、収まらないスキャンや結合は失敗するか、実行に時間がかかっていた</li>
+          <li>処理が 1 台のマシンの能力を超えた場合は、DuckDB から別のエンジンに移る必要があり、インフラストラクチャのセットアップ、データの移動、処理の書き直しが発生していた</li>
+          <li>Redshift のデータを DuckDB で扱うには、Amazon S3 へエクスポートしてからローカルに再ロードする必要があり、常に最新のデータを参照することが難しかった</li>
+          <li>Redshift Serverless で最初のクエリを実行する前に、コンピューティング容量とネットワークを含むワークグループと名前空間を作成する必要があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>DuckDB セッションから <code class="inline">redshift_query</code> テーブル関数で Redshift の SQL を実行し、結果をローカルのファイルやテーブルと 1 つのステートメントで結合できるようになった</li>
+          <li>RMS、Amazon S3 Tables、Amazon S3 上の Apache Iceberg データを、エクスポートやコピーなしで DuckDB セッションから直接クエリできるようになった</li>
+          <li>Redshift Serverless の express configuration を使用すると、事前のプロビジョニングなしで、約 2 秒 (中央値) で SQL を実行できる状態になった</li>
+          <li>IAM 認証のみを使用するため、データベースのパスワードを管理する必要がなくなった</li>
+          <li>Amazon Redshift ODBC ドライバーが拡張機能に同梱されているため、ドライバー、ドライバーマネージャー、データソース名 (DSN) のインストールや設定が不要になった</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="pipeline-compare">
+      <div class="pipeline old">
+        <div class="pl-label">📤 これまで: エクスポート、ダウンロード、再ロードの 3 段階</div>
+        <div class="flow-diagram">
+          <div class="flow-step">🏢 Redshift<small>ウェアハウス</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🪣 Amazon S3<small>へエクスポート</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">⬇️ ローカルへ<small>ダウンロード</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🦆 DuckDB<small>に再ロード</small></div>
+        </div>
+      </div>
+      <div class="pipeline new">
+        <div class="pl-label">🚀 これから: 1 つのステートメントで最新のデータを直接クエリ</div>
+        <div class="flow-diagram">
+          <div class="flow-step">🦆 DuckDB<small>セッション</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🔌 redshift_query<small>Redshift SQL をそのまま送信</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">⚙️ Redshift<small>データがある場所で実行</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🔗 ローカルデータ<small>と結合、保存、書き出し</small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Local["💻 ローカル環境"]
+        Client(["👤 AI エージェント / アプリ / アナリスト"])
+        subgraph Duck["🦆 DuckDB v2.0.1 セッション"]
+            direction LR
+            Ext["🔌 redshift 拡張機能<br/>ODBC ドライバー同梱"]
+            Cred["🔑 認証情報<br/>シークレット / 認証情報チェーン / プロファイル"]
+            Files[("📁 ローカルファイル<br/>Parquet / CSV")]
+            Join["🔗 DuckDB での結合<br/>CREATE TABLE / COPY TO"]
+            Cred ~~~ Ext ~~~ Files ~~~ Join
+        end
+    end
+
+    subgraph AWS["☁️ AWS クラウド"]
+        subgraph Targets["⚙️ Amazon Redshift ターゲット"]
+            direction LR
+            Express["⚡ Redshift Serverless<br/>express configuration"]
+            WG["🖥️ Redshift Serverless<br/>ワークグループ"]
+            Cluster["🏢 プロビジョニングされた<br/>クラスター"]
+            Express ~~~ WG ~~~ Cluster
+        end
+        subgraph Data["🗄️ データレイヤー"]
+            direction LR
+            RMS[("📦 Redshift<br/>Managed Storage")]
+            S3T[("🧊 Amazon S3 Tables")]
+            S3[("🪣 Amazon S3<br/>Apache Iceberg など")]
+            Glue[("📚 AWS Glue<br/>Data Catalog")]
+            RMS ~~~ S3T ~~~ S3 ~~~ Glue
+        end
+    end
+
+    Client -->|redshift_query を含む SQL| Ext
+    Cred -.->|IAM 認証情報| Ext
+    Ext -->|Redshift SQL<br/>IAM 認証と TLS| Targets
+    Targets --> Data
+    Targets -.->|結果をストリーミング| Ext
+    Ext --> Join
+    Files --> Join
+    Join -->|結合結果| Client
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+
+    class Local,AWS container
+    class Duck,Targets,Data layer
+    class Client user
+    class Ext process
+    class Cred,Join internal
+    class Files input
+    class Express,WG,Cluster compute
+    class RMS,S3T,S3 storage
+    class Glue database
+      </pre>
+    </div>
+    <p class="diagram-caption">
+      DuckDB セッションから <code class="inline">redshift_query</code> で渡した SQL は、拡張機能に同梱された ODBC ドライバーを通じて IAM 認証と TLS で Redshift に送信され、Redshift 上でそのまま実行されます。Redshift はデータをその場でクエリし、結果は DuckDB のテーブルとしてストリーミングで返されるため、ローカルファイルとの結合や保存を DuckDB 側で行えます。
+    </p>
+
+    <h3>🔄 拡張機能のロードからクエリ結果の受け取りまで</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 ユーザー
+    participant D as 🦆 DuckDB セッション
+    participant E as 🔌 redshift 拡張機能
+    participant R as ⚙️ Amazon Redshift
+
+    U->>D: LOAD redshift FROM aws.amazon.com
+    U->>D: ATTACH でハンドル rs を登録
+    D->>E: 接続を開始
+    E->>R: IAM で一時的なデータベース認証情報を取得
+    E->>R: TLS で Redshift セッションを開始
+    U->>D: redshift_query を含む SQL を実行
+    D->>E: Redshift SQL を引き渡し
+    E->>R: SQL を変換せずに実行
+    R-->>E: 結果をバッチ単位でストリーミング
+    E-->>D: DuckDB のテーブルとして返却
+    D-->>U: ローカルデータと結合した結果
+      </pre>
+    </div>
+    <div class="tip-box">
+      💡 <strong>ATTACH の時点でエラーを検出</strong>: <code class="inline">ATTACH</code> の時点で Redshift セッションが開かれるため、接続先、データベース、認証情報、ネットワーク、権限の誤りは <code class="inline">ATTACH</code> の段階でエラーになります。以降の <code class="inline">redshift_query</code> の呼び出しでは同じセッションが再利用されます。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⭐ 主要機能</h2>
+    <div class="card-grid">
+      <div class="card">
+        <h4><span class="card-num">1</span>🔧 redshift_query テーブル関数</h4>
+        <ul>
+          <li>追加されるテーブル関数は <code class="inline">redshift_query</code> の 1 つのみで、ハンドル経由で Redshift の SQL を実行し、結果を DuckDB のテーブルとして返します</li>
+          <li>SQL は DuckDB によって変換されず、Redshift の SQL として記述どおりに実行されます</li>
+          <li><code class="inline">params</code> 引数で <code class="inline">$1</code>、<code class="inline">$2</code> などのプレースホルダーに値をバインドできます。値が SQL の文字列に埋め込まれることはありません</li>
+          <li>DML、DDL、<code class="inline">SET</code> など結果セットを返さないステートメントは、影響を受けた行数を示す <code class="inline">rowcount BIGINT</code> 列を 1 つ返します</li>
+          <li>結果は約 16 MiB のフェッチバッファで最大 4 バッチ先読みしながらストリーミングされるため、DuckDB はクエリが保持する分のデータのみをメモリに保持します</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">2</span>🔁 CONNECT / DISCONNECT によるパススルーモード</h4>
+        <ul>
+          <li><code class="inline">CONNECT &lt;ハンドル&gt;</code> を実行すると、以降のステートメントを Redshift の SQL として直接入力できます。<code class="inline">DISCONNECT</code> で DuckDB に戻ります</li>
+          <li>接続中に入力した各ステートメントは、そのハンドルに対する 1 回の <code class="inline">redshift_query</code> 呼び出しとして実行されます</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">3</span>🎯 3 種類の Redshift ターゲット</h4>
+        <ul>
+          <li>Redshift Serverless ワークグループ、プロビジョニングされたクラスター、Redshift Serverless の express configuration に接続できます</li>
+          <li>ターゲットは <code class="inline">redshift://</code> 形式のエンドポイント URI、または空のパスと <code class="inline">WORKGROUP</code>、<code class="inline">CLUSTER</code>、<code class="inline">ACCOUNT_ID</code>、<code class="inline">REGION</code>、<code class="inline">DATABASE</code> などのオプションで指定します</li>
+          <li>express configuration には、空のパスにワークグループやクラスターを指定せずに接続します</li>
+          <li>異なるハンドルを使用すれば、複数の Redshift ターゲットの結果を 1 つの DuckDB ステートメントで結合できます</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">4</span>🔑 IAM のみによる認証</h4>
+        <ul>
+          <li>各接続は一時的なデータベース認証情報を使用するため、データベースのパスワードやユーザー名を管理する必要はありません</li>
+          <li>認証情報ソースとして、DuckDB の <code class="inline">aws</code> シークレット、デフォルトの認証情報チェーン (<code class="inline">aws_default_chain</code>)、名前付きプロファイルのいずれか 1 つを <code class="inline">ATTACH</code> ごとに指定します</li>
+          <li>IAM Identity Center (SSO) は、<code class="inline">aws sso login</code> の後に <code class="inline">CHAIN 'sso'</code> で作成したシークレットを通じて利用できます</li>
+          <li>Redshift は IAM ID をデータベースユーザーにマッピングします (例: ロールの場合は <code class="inline">IAMR:&lt;ロール名&gt;</code>)</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">5</span>📍 データがある場所でのクエリ</h4>
+        <ul>
+          <li>Redshift の 3 部構成の名前を使用して、以下を参照できます
+            <ul>
+              <li>AWS Glue Data Catalog: <code class="inline">awsdatacatalog."&lt;Glue データベース&gt;"."&lt;テーブル&gt;"</code></li>
+              <li>Amazon S3 テーブルバケット: <code class="inline">"&lt;テーブルバケット&gt;@s3tablescatalog"."&lt;名前空間&gt;"."&lt;テーブル&gt;"</code></li>
+              <li>Data Catalog に登録された他の Redshift ウェアハウスのデータベース</li>
+            </ul>
+          </li>
+          <li>Redshift が必要な行のみを返すため、エクスポート、ダウンロード、再ロードが不要になります</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4><span class="card-num">6</span>🛡️ 署名付きの配布とドライバーの同梱</h4>
+        <ul>
+          <li>拡張機能は AWS DuckDB 拡張機能リポジトリ (<code class="inline">aws.amazon.com</code>) から配布され、DuckDB はリポジトリが HTTPS で公開する署名鍵ですべての拡張機能を検証します</li>
+          <li>Amazon Redshift ODBC ドライバーが同梱されているため、ドライバーのインストールや DSN の設定は不要です</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>🎯 接続できる 3 種類のターゲット</h3>
+    <div class="target-grid">
+      <div class="target-tile">
+        <div class="tt-icon">⚡</div>
+        <div class="tt-name">Redshift Serverless<br>express configuration</div>
+        <ul>
+          <li>空のパスで接続 (ワークグループやクラスターを指定しない)</li>
+          <li>アカウントとリージョンごとに 1 回のアクティベーションが必要</li>
+          <li>永続的なストレージなし</li>
+        </ul>
+      </div>
+      <div class="target-tile">
+        <div class="tt-icon">🖥️</div>
+        <div class="tt-name">Redshift Serverless<br>ワークグループ</div>
+        <ul>
+          <li>エンドポイント URI、または <code class="inline">WORKGROUP</code> と <code class="inline">ACCOUNT_ID</code> で指定</li>
+          <li>URI でポートを省略した場合は 5439 を使用</li>
+        </ul>
+      </div>
+      <div class="target-tile">
+        <div class="tt-icon">🏢</div>
+        <div class="tt-name">プロビジョニングされた<br>クラスター</div>
+        <ul>
+          <li>エンドポイント URI、または <code class="inline">CLUSTER</code> で指定</li>
+          <li>一時停止中のクラスターは接続時に自動で再開されない</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>⚙️ 技術仕様</h2>
+
+    <h3>📋 主要な仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>拡張機能名</td><td><code class="inline">redshift</code></td></tr>
+          <tr><td>対応 DuckDB バージョン</td><td>v2.0.1 (各バイナリは 1 つの DuckDB バージョン向けにビルド)</td></tr>
+          <tr><td>ライセンス</td><td>Apache License 2.0</td></tr>
+          <tr><td>配布元</td><td>AWS DuckDB 拡張機能リポジトリ <code class="inline">aws.amazon.com</code> (署名付きビルド)</td></tr>
+          <tr><td>関数</td><td><code class="inline">redshift_query(handle VARCHAR, sql VARCHAR [, params := LIST(VARCHAR)])</code></td></tr>
+          <tr><td>対応ターゲット</td><td>プロビジョニングされたクラスター、Redshift Serverless ワークグループ、Redshift Serverless の express configuration</td></tr>
+          <tr><td>認証</td><td>IAM のみ (シークレット、デフォルトの認証情報チェーン、名前付きプロファイル)</td></tr>
+          <tr><td>通信</td><td>すべての接続で TLS を使用し、サーバー証明書を常に検証 (無効化するオプションなし)</td></tr>
+          <tr><td>デフォルトポート</td><td>5439 (ワークグループ URI でポートを省略した場合)</td></tr>
+          <tr><td>セッション設定</td><td>UTC、日付スタイル <code class="inline">ISO, MDY</code>、インターバルスタイル <code class="inline">postgres</code>、浮動小数点の完全出力</td></tr>
+          <tr><td>トランザクション</td><td>自動コミット。Redshift の <code class="inline">BEGIN</code> / <code class="inline">COMMIT</code> を <code class="inline">redshift_query</code> 経由で実行可能</td></tr>
+          <tr><td>追加設定</td><td><code class="inline">redshift_allow_query_in_duckdb_transaction</code> (デフォルト <code class="inline">false</code>、デバッグ用)</td></tr>
+          <tr><td>バージョニング</td><td>セマンティックバージョニング (<code class="inline">vX.Y.Z</code>)。変更内容は <code class="inline">CHANGELOG.md</code> に記載</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>💻 プラットフォーム要件</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>プラットフォーム</th><th>ホスト</th><th>前提条件</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">linux_amd64</code></td><td>x86-64 の Linux</td><td>glibc 2.34 以降、<code class="inline">GLIBCXX_3.4.30</code> を提供する <code class="inline">libstdc++</code> (GCC 12 以降)、<code class="inline">libkeyutils.so.1</code></td></tr>
+          <tr><td><code class="inline">linux_arm64</code></td><td>Arm64 の Linux</td><td><code class="inline">linux_amd64</code> と同じ</td></tr>
+          <tr><td><code class="inline">osx_arm64</code></td><td>Apple silicon の macOS</td><td>macOS 11.7 以降</td></tr>
+          <tr><td><code class="inline">osx_amd64</code></td><td>Intel の macOS</td><td>macOS 11.7 以降</td></tr>
+          <tr><td><code class="inline">windows_amd64</code></td><td>x64 の Windows Server 2022</td><td>Microsoft Visual C++ v14 x64 再頒布可能パッケージ 14.44 以降</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="chip-row">
+      <span class="chip ok">✓ Ubuntu 22.04 以降</span>
+      <span class="chip ok">✓ Amazon Linux 2023 (2023.7.20250331 以降)</span>
+      <span class="chip ng">✗ RHEL 8 / 9</span>
+      <span class="chip ng">✗ musl ベースの Linux (Alpine など)</span>
+      <span class="chip ng">✗ windows_amd64_mingw</span>
+      <span class="chip ng">✗ windows_arm64</span>
+      <span class="chip ng">✗ DuckDB-WASM</span>
+      <span class="chip ng">✗ Windows 10 / 11 (現時点)</span>
+    </div>
+
+    <h3>🔀 データ型のマッピング (主なもの)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Redshift の型</th><th>DuckDB の型</th><th>備考</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">BOOLEAN</code> / <code class="inline">SMALLINT</code> / <code class="inline">INTEGER</code> / <code class="inline">BIGINT</code></td><td>同名の型</td><td><code class="inline">oid</code> は <code class="inline">INTEGER</code> で返され、2147483647 を超える値は失敗するため <code class="inline">::bigint</code> でキャスト</td></tr>
+          <tr><td><code class="inline">REAL</code></td><td><code class="inline">FLOAT</code></td><td>有効桁数 8 桁で送信されるため、正確に読み取るには <code class="inline">DOUBLE PRECISION</code> にキャスト</td></tr>
+          <tr><td><code class="inline">DOUBLE PRECISION</code></td><td><code class="inline">DOUBLE</code></td><td>正確</td></tr>
+          <tr><td><code class="inline">NUMERIC(p,s)</code></td><td><code class="inline">DECIMAL(p,s)</code></td><td>精度 1 から 38</td></tr>
+          <tr><td><code class="inline">CHAR(n)</code></td><td><code class="inline">VARCHAR</code></td><td>末尾の空白を削除</td></tr>
+          <tr><td><code class="inline">VARCHAR(n)</code></td><td><code class="inline">VARCHAR</code></td><td>末尾の空白を保持</td></tr>
+          <tr><td><code class="inline">SUPER</code></td><td><code class="inline">VARCHAR</code></td><td>JSON テキスト</td></tr>
+          <tr><td><code class="inline">DATE</code> / <code class="inline">TIME</code> / <code class="inline">TIMESTAMP</code></td><td>同名の型</td><td><code class="inline">TIMESTAMP</code> は DuckDB の範囲内</td></tr>
+          <tr><td><code class="inline">TIMETZ</code> / <code class="inline">TIMESTAMPTZ</code></td><td><code class="inline">TIME WITH TIME ZONE</code> / <code class="inline">TIMESTAMP WITH TIME ZONE</code></td><td>表示と計算は DuckDB の <code class="inline">TimeZone</code> 設定に従う</td></tr>
+          <tr><td><code class="inline">VARBYTE</code></td><td><code class="inline">BLOB</code></td><td>なし</td></tr>
+          <tr><td>修飾なしの <code class="inline">INTERVAL</code></td><td><code class="inline">VARCHAR</code></td><td>Redshift のインターバル文字列</td></tr>
+          <tr><td>修飾付きの <code class="inline">INTERVAL</code>、<code class="inline">GEOMETRY</code>、<code class="inline">GEOGRAPHY</code>、<code class="inline">HLLSKETCH</code></td><td class="ng">拒否</td><td>Redshift の SQL 内で変換 (例: <code class="inline">ST_AsText(geom)</code>)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🆕 API 変更履歴</h3>
+    <p style="font-size: 14px;">拡張機能自体はクライアント側のソフトウェアですが、同時に発表された Redshift Serverless の express configuration に関する API が追加されています。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>2026/12/01</td>
+            <td><a href="https://awsapichanges.com/archive/changes/b32698-redshift-serverless.html" target="_blank" rel="noopener noreferrer" class="aws-link">redshift-serverless</a></td>
+            <td>5 new api methods - Amazon Redshift Serverless with express configuration のサポートを追加。設定を管理する <code class="inline">GetExpressConfiguration</code> と <code class="inline">UpdateExpressConfiguration</code>、システム定義ロールを付与する <code class="inline">CreateRoleAssociation</code>、<code class="inline">DeleteRoleAssociation</code>、<code class="inline">ListRoleAssociations</code> を追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔐 ターゲットごとに必要な IAM 権限</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ターゲットと指定方法</th><th>IAM アクション</th><th>リソース</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Redshift Serverless ワークグループ (エンドポイント、または <code class="inline">WORKGROUP</code> と <code class="inline">ACCOUNT_ID</code>)</td>
+            <td><code class="inline">redshift-serverless:GetCredentials</code></td>
+            <td><code class="inline">arn:aws:redshift-serverless:&lt;region&gt;:&lt;account-id&gt;:workgroup/&lt;workgroup-id&gt;</code></td>
+          </tr>
+          <tr>
+            <td>プロビジョニングされたクラスター (<code class="inline">CLUSTER</code>)</td>
+            <td><code class="inline">redshift:DescribeClusters</code>、<code class="inline">redshift:GetClusterCredentialsWithIAM</code></td>
+            <td>クラスターの ARN と <code class="inline">dbname</code> の ARN</td>
+          </tr>
+          <tr>
+            <td>プロビジョニングされたクラスター (エンドポイント URI)</td>
+            <td><code class="inline">redshift:GetClusterCredentialsWithIAM</code></td>
+            <td><code class="inline">dbname</code> の ARN</td>
+          </tr>
+          <tr>
+            <td>Redshift Serverless の express configuration</td>
+            <td><code class="inline">redshift-serverless:GetCredentials</code>、<code class="inline">redshift-serverless:DbConnect</code></td>
+            <td><code class="inline">arn:aws:redshift-serverless:&lt;region&gt;:&lt;account-id&gt;:workgroup/express/express-default</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">express configuration に接続する場合の IAM ポリシーの例</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "redshift-serverless:GetCredentials",
+        "redshift-serverless:DbConnect"
+      ],
+      "Resource": "arn:aws:redshift-serverless:us-east-1:111122223333:workgroup/express/express-default"
+    }
+  ]
+}</code></pre>
+    </div>
+    <div class="info-box">
+      🗝️ <strong>データベース側の権限も必要</strong>: IAM の権限に加えて、Redshift 内でマッピングされたデータベースユーザーに必要な権限を付与します。たとえば、プロビジョニングされたクラスターで自動マウントされた AWS Glue Data Catalog を読み取るには <code class="inline">awsdatacatalog</code> データベースに対する <code class="inline">USAGE</code> が必要です。読み取り専用のアクセスには、<code class="inline">SELECT</code> 権限のみを持つデータベースユーザーにマッピングされる ID を使用します。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>✅ 前提条件</h3>
+    <ul class="prereq-list">
+      <li>DuckDB v2.0.1 がインストールされていること (CLI、Python パッケージなど)</li>
+      <li>使用するプラットフォームが「プラットフォーム要件」を満たしていること</li>
+      <li>AWS の認証情報 (認証情報チェーン、名前付きプロファイル、または IAM Identity Center のサインイン) が設定されており、接続先に応じた IAM 権限が付与されていること</li>
+      <li>接続先の Redshift ワークグループまたはクラスターがあること。express configuration を使用する場合は、アカウントとリージョンごとに 1 回のアクティベーションが完了していること</li>
+      <li>Redshift のエンドポイントにクライアントのネットワークから到達できること</li>
+    </ul>
+
+    <h3>🚶 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip optional"><span class="sc-num">STEP 1</span>📦 依存パッケージ<br>(Linux)</div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip"><span class="sc-num">STEP 2</span>🗂️ リポジトリ登録<br>とインストール</div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip optional"><span class="sc-num">STEP 3</span>⚡ express の<br>アクティベーション</div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip"><span class="sc-num">STEP 4</span>🔌 ロードと<br>ATTACH</div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip"><span class="sc-num">STEP 5</span>🔍 クエリと<br>結合</div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip"><span class="sc-num">STEP 6</span>🔚 DETACH</div>
+    </div>
+    <p style="font-size: 12.5px; text-align: center; margin-top: 4px;">点線の枠は、環境や接続先によって必要な手順です</p>
+
+    <div class="step">
+      <h4><span class="step-badge">STEP 1</span>依存パッケージのインストール (Linux の場合)</h4>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">libkeyutils のインストール</span></div>
+        <pre><code class="language-bash"># Debian、Ubuntu
+sudo apt-get install -y libkeyutils1
+# Amazon Linux、RHEL、Fedora
+sudo dnf install -y keyutils-libs</code></pre>
+      </div>
+      <p>拡張機能に同梱されたドライバーが必要とする <code class="inline">libkeyutils.so.1</code> をインストールします。最小構成の Ubuntu や Debian のイメージには含まれていないため、インストールしない場合は最初の接続が失敗します。インストール後は DuckDB を再起動します。</p>
+    </div>
+
+    <div class="step">
+      <h4><span class="step-badge">STEP 2</span>拡張機能リポジトリの登録とインストール</h4>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">DuckDB で実行</span></div>
+        <pre><code class="language-sql">CREATE EXTENSION REPOSITORY aws.amazon.com;
+INSTALL redshift FROM aws.amazon.com;</code></pre>
+      </div>
+      <p>AWS DuckDB 拡張機能リポジトリをホスト名で登録し、<code class="inline">redshift</code> 拡張機能をインストールします。リポジトリの登録時に、DuckDB はリポジトリが公開する署名鍵を HTTPS で取得し、インストールする拡張機能を検証します。リポジトリの登録はマシン上のユーザーごとに 1 回、インストールは DuckDB のバージョンごとに 1 回必要です。</p>
+    </div>
+
+    <div class="step">
+      <h4><span class="step-badge">STEP 3</span>express configuration のアクティベーション (express configuration を使用する場合)</h4>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI (管理者が実行)</span></div>
+        <pre><code class="language-bash">aws redshift-serverless get-express-configuration --region us-east-1</code></pre>
+      </div>
+      <p>管理者が <code class="inline">GetExpressConfiguration</code> API を呼び出し、指定したリージョンで express configuration をアクティベートします。DuckDB 拡張機能などのクライアントからのクエリではアクティベートされないため、最初に実行しておく必要があります。実行には <code class="inline">redshift-serverless:GetExpressConfiguration</code> 権限 (Amazon Redshift のサービスリンクロールがない場合は <code class="inline">iam:CreateServiceLinkedRole</code> も) が必要です。アクティベーション自体には料金はかかりません。</p>
+    </div>
+
+    <div class="step">
+      <h4><span class="step-badge">STEP 4</span>拡張機能のロード、シークレットの作成、ターゲットのアタッチ</h4>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">DuckDB で実行</span></div>
+        <pre><code class="language-sql">-- セッションごとに拡張機能をロード
+LOAD redshift FROM aws.amazon.com;
+
+-- AWS SDK の認証情報チェーンから認証情報を取得するシークレットを作成
+CREATE SECRET aws_main (TYPE aws, PROVIDER credential_chain, REGION 'us-east-1');
+
+-- Redshift Serverless ワークグループをエンドポイントでアタッチ
+ATTACH 'redshift://my-workgroup.111122223333.us-east-1.redshift-serverless.amazonaws.com/dev'
+  AS rs (TYPE redshift, SECRET aws_main);
+
+-- express configuration をデフォルトの認証情報チェーンでアタッチ
+ATTACH '' AS rs_express (TYPE redshift, CREDENTIAL_PROVIDER aws_default_chain, REGION 'us-east-1');</code></pre>
+      </div>
+      <p>拡張機能をロードし、AWS の認証情報を保持するシークレットを作成したうえで、Redshift のターゲットにハンドル名 (<code class="inline">rs</code>、<code class="inline">rs_express</code>) を付けてアタッチします。<code class="inline">ATTACH</code> ごとに認証情報ソースを 1 つだけ指定する必要があり、空のパスを使用する場合は <code class="inline">AS</code> でハンドル名を指定する必要があります。オプションの値はすべて文字列として引用符で囲みます。</p>
+    </div>
+
+    <div class="step">
+      <h4><span class="step-badge">STEP 5</span>クエリの実行とローカルデータとの結合</h4>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">DuckDB で実行</span></div>
+        <pre><code class="language-sql">-- 接続ユーザーを確認
+SELECT * FROM redshift_query('rs', 'SELECT current_user');
+
+-- Redshift 側で集計し、結果をローカルの CSV と結合
+SELECT r.region, r.revenue, t.target
+FROM redshift_query('rs', 'SELECT region, sum(amount) AS revenue FROM sales.orders GROUP BY 1') r
+JOIN read_csv('targets.csv') t USING (region)
+ORDER BY r.region;</code></pre>
+      </div>
+      <p><code class="inline">redshift_query</code> に渡した SQL は Redshift で実行され、結果は DuckDB のテーブルとして返されます。テーブル名や列名は例です。</p>
+      <div class="warn-box">
+        ⚠️ <strong>絞り込みは Redshift の SQL 内に記述</strong>: DuckDB 側で記述した <code class="inline">LIMIT</code>、フィルター、集計は Redshift からデータが転送された後に適用されます。データ量を減らす処理は <code class="inline">redshift_query</code> に渡す Redshift の SQL 内に記述します。
+      </div>
+    </div>
+
+    <div class="step">
+      <h4><span class="step-badge">STEP 6</span>ハンドルのデタッチ</h4>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">DuckDB で実行</span></div>
+        <pre><code class="language-sql">DETACH rs;</code></pre>
+      </div>
+      <p>ハンドルをデタッチし、その Redshift セッションの一時テーブルと未完了のトランザクションを破棄します。</p>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>👍 メリット</h2>
+    <div class="card-grid">
+      <div class="card">
+        <h4>💼 ビジネス面</h4>
+        <ul class="check-list">
+          <li><strong>データ移動の削減</strong>: Redshift から Amazon S3 へのエクスポートとローカルへの再ロードが不要になり、パイプラインの管理工数を削減しながら最新のデータで分析できます</li>
+          <li><strong>スケールの壁による移行が不要</strong>: ローカルの処理が 1 台のマシンの能力を超えても、別のエンジンの構築や処理の書き直しをせずに Redshift のコンピューティングで実行できます</li>
+          <li><strong>AI エージェントの活用の拡大</strong>: DuckDB を利用する AI エージェントが、同じセッションのまま大規模なウェアハウスデータやデータレイクのデータにアクセスできます</li>
+          <li><strong>導入までの時間の短縮</strong>: express configuration を組み合わせると、データウェアハウスを事前に作成せずに約 2 秒 (中央値) で SQL を実行できる状態になります</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <ul class="check-list">
+          <li><strong>単一のワークフロー</strong>: ウェアハウスのテーブル (RMS を含む) とローカルファイルを 1 つのステートメントで結合できます</li>
+          <li><strong>セキュアな認証</strong>: IAM の一時的な認証情報と Redshift の権限でクエリが実行され、データベースのパスワードを管理する必要がありません。TLS とサーバー証明書の検証は常に有効です</li>
+          <li><strong>簡単なセットアップ</strong>: ODBC ドライバーが同梱されており、ドライバーマネージャーや DSN の設定が不要です</li>
+          <li><strong>安全なパラメーターバインド</strong>: <code class="inline">params</code> で値をバインドでき、SQL インジェクションのリスクを抑えられます</li>
+          <li><strong>オープンソース</strong>: Apache License 2.0 で公開されており、ソースコードの確認、Issue の報告、機能リクエストが可能です</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚫 制限事項</h3>
+    <ul class="cross-list">
+      <li>ハンドルはブラウズ可能なカタログではないため、<code class="inline">SELECT ... FROM handle.schema.table</code> のような参照やカタログ経由の書き込みは拒否されます。<code class="inline">redshift_query</code> を使用する必要があります</li>
+      <li>1 回の呼び出しで実行できる Redshift のステートメントは 1 つで、結果セットも 1 つに限られます</li>
+      <li>1 つの DuckDB ステートメント内で同じハンドルを使用できるのは 1 回のみです。同じターゲットを 2 回使用する場合は、別のハンドルでアタッチするか、一時テーブルに結果を保存します</li>
+      <li>明示的な DuckDB トランザクション内では <code class="inline">redshift_query</code> を実行できません</li>
+      <li><code class="inline">NULL</code> のパラメーターと、SQL テキスト内の <code class="inline">?</code> は使用できません (リテラルの疑問符は <code class="inline">chr(63)</code> を使用)</li>
+      <li>DuckDB からのステートメントのキャンセルとステートメントタイムアウトはサポートされていません</li>
+      <li>読み取り専用のハンドルは作成できません</li>
+      <li>認証は IAM のみです。データベースのパスワード、ドライバー独自の SSO サインインプラグイン (Okta、AD FS、Azure AD など)、Kerberos / GSS 認証はサポートされていません</li>
+      <li><code class="inline">HOST</code> / <code class="inline">PORT</code> オプション、カスタムドメイン名、VPC エンドポイントの DNS 名、IP アドレス、プロキシ、トンネルはサポートされていません</li>
+      <li><code class="inline">aws</code> パーティションのみがサポートされ、中国、AWS GovCloud (US)、分離リージョン、European Sovereign Cloud のパーティションはサポートされていません</li>
+      <li>一時停止中のクラスターは接続時に自動で再開されません</li>
+      <li>修飾付きの <code class="inline">INTERVAL</code>、<code class="inline">GEOMETRY</code>、<code class="inline">GEOGRAPHY</code>、<code class="inline">HLLSKETCH</code> 型は拒否され、<code class="inline">SUPER</code> は <code class="inline">VARCHAR</code> として返されます</li>
+      <li><code class="inline">LD_PRELOAD</code> で jemalloc や tcmalloc などのアロケーターに置き換えたプロセスからは接続できません</li>
+    </ul>
+
+    <h3>🤔 考慮すべき点</h3>
+    <ul class="caution-list">
+      <li><strong>キャンセルの方法</strong>: Ctrl-C を押しても Redshift 上のステートメントは完了するまで実行され続けます。停止するには <code class="inline">pg_backend_pid()</code> でプロセス ID を取得し、別のセッションから <code class="inline">pg_cancel_backend</code> を実行します</li>
+      <li><strong>失敗した書き込みの再実行</strong>: ステートメントの実行が開始された後に接続が失われた場合などは、呼び出しが失敗しても書き込みが反映されている場合があります。失敗した書き込みを再実行する前に、ターゲットの状態を確認する必要があります</li>
+      <li><strong>SQL の実行権限</strong>: <code class="inline">sql</code> 引数はハンドルのデータベースユーザーのすべての権限で実行されます。ユーザー入力を文字列連結で SQL に組み込まず、<code class="inline">params</code> を使用する必要があります。また、専用の最小権限の IAM ID を使用し、信頼できない SQL は別の DuckDB プロセスで分離することが推奨されています</li>
+      <li><strong>認証情報の更新</strong>: 拡張機能は認証情報を更新しません (<code class="inline">REFRESH auto</code> で作成したシークレットも同様)。一時的な認証情報の有効期限が切れた場合は、<code class="inline">CREATE OR REPLACE SECRET</code> でシークレットを再作成します</li>
+      <li><strong>アクセスキーの露出</strong>: <code class="inline">config</code> プロバイダーのシークレットはアクセスキーを SQL テキストに含むため、クライアントの履歴やログに残る可能性があります。認証情報チェーンの使用が推奨されています</li>
+      <li><strong>式の結果の違い</strong>: DuckDB の式と Redshift の式で結果が異なる場合があります (例: <code class="inline">CHAR</code> の末尾空白の扱い、<code class="inline">avg</code> の結果の型)。必要に応じて Redshift の SQL 内でキャストや計算を行います</li>
+      <li><strong>express configuration の制約</strong>: 永続的なストレージを持たないため、永続的なテーブルの作成、永続テーブルへの COPY、ストリーミング取り込み、運用データベースへのフェデレーテッドクエリ、Enhanced VPC Routing、お客様管理のキーによる暗号化は利用できません。これらが必要な場合は Redshift Serverless ワークグループまたはプロビジョニングされたクラスターを使用します</li>
+      <li><strong>ネットワークの到達性</strong>: エンドポイントにはクライアントのネットワークから到達できる必要があります。プライベートなワークグループなど、ネットワークでトラフィックが破棄される構成では、再開の待機時間の後に接続が失敗します</li>
+      <li><strong>DuckDB のアップグレード</strong>: DuckDB をアップグレードした後は、拡張機能を再インストールする必要があります。また、以前のリリースに戻す方法はサポートされていません</li>
+      <li><strong>保守の主体</strong>: GitHub の README によると、この拡張機能は DuckDB Foundation と DuckDB Labs によって保守されているものではありません</li>
+    </ul>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h3>🤖 ユースケース 1: AI エージェントによる大規模データへのクエリ</h3>
+      <p><span class="uc-label">シナリオ</span>: Python で実装した AI エージェントが DuckDB でローカルのデータを分析しており、ウェアハウス全体の集計が必要になった時点で Redshift にクエリを任せます。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Python</span><span class="code-title">params で値をバインドする実装例</span></div>
+        <pre><code class="language-python">import duckdb
+
+con = duckdb.connect()
+con.execute("LOAD redshift FROM aws.amazon.com")
+con.execute("CREATE SECRET aws_main (TYPE aws, PROVIDER credential_chain, REGION 'us-east-1')")
+con.execute("""
+    ATTACH 'redshift://my-workgroup.111122223333.us-east-1.redshift-serverless.amazonaws.com/dev'
+    AS rs (TYPE redshift, SECRET 'aws_main')
+""")
+
+# エージェントが決定した値は params でバインドし、SQL に文字列連結しない
+rows = con.execute("""
+    SELECT * FROM redshift_query('rs',
+      'SELECT o_orderkey, o_totalprice FROM tpch.orders WHERE o_orderstatus = $1 LIMIT 10',
+      params := ['F'])
+""").fetchall()</code></pre>
+      </div>
+      <div class="effect-box">
+        <strong>✨ 効果</strong>: エージェントは DuckDB セッションを離れずに Redshift の分散コンピューティングを利用できます。<code class="inline">params</code> を使用することで、エージェントが生成した値による SQL インジェクションのリスクを抑えられます。また、エージェントが使用する IAM ID のデータベースユーザーに <code class="inline">SELECT</code> 権限のみを付与すれば、読み取り専用の運用にできます。
+      </div>
+    </div>
+
+    <div class="usecase">
+      <h3>🧊 ユースケース 2: Amazon S3 Tables とウェアハウスのデータをローカルファイルと組み合わせる</h3>
+      <p><span class="uc-label">シナリオ</span>: データエンジニアが、Amazon S3 Tables の Iceberg テーブルと Redshift のウェアハウステーブルを Redshift 側で結合、集計し、ローカルの CSV にある目標値と比較した結果を Parquet ファイルとして保存します。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">S3 Tables とウェアハウスを結合して Parquet に書き出し</span></div>
+        <pre><code class="language-sql">LOAD redshift FROM aws.amazon.com;
+CREATE SECRET aws_main (TYPE aws, PROVIDER credential_chain, REGION 'us-east-1');
+ATTACH 'redshift://my-workgroup.111122223333.us-east-1.redshift-serverless.amazonaws.com/dev'
+  AS rs (TYPE redshift, SECRET aws_main);
+
+-- Redshift 側で S3 Tables とウェアハウスのテーブルを結合して集計し、
+-- 小さくなった結果をローカルの CSV と結合して Parquet に書き出す
+COPY (
+  SELECT r.region, r.revenue, t.target
+  FROM redshift_query('rs', $$
+    SELECT c.region, sum(o.amount) AS revenue
+    FROM "my-table-bucket@s3tablescatalog".sales_ns.orders o
+    JOIN dev.public.customers c ON o.customer_id = c.customer_id
+    GROUP BY 1
+  $$) r
+  JOIN read_csv('targets.csv') t USING (region)
+) TO 'revenue_vs_target.parquet' (FORMAT parquet);</code></pre>
+      </div>
+      <div class="effect-box">
+        <strong>✨ 効果</strong>: S3 Tables やウェアハウスのデータを S3 にエクスポートしてダウンロードする手順が不要になり、最新のデータで分析結果を作成できます。Redshift の SQL 内の単一引用符を二重にする代わりに、ドル引用符 (<code class="inline">$$</code>) を使用できます。テーブル名や列名は例です。
+      </div>
+    </div>
+
+    <div class="usecase">
+      <h3>🔄 ユースケース 3: 既存のエクスポート処理の置き換え</h3>
+      <p><span class="uc-label">シナリオ</span>: これまで Redshift から Amazon S3 にデータをエクスポートし、ローカルにダウンロードして DuckDB で読み込んでいたチームが、直接ローカルの DuckDB テーブルや Parquet ファイルとして保存する方法に切り替えます。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">ローカルのテーブルと Parquet に保存</span></div>
+        <pre><code class="language-sql">-- Redshift で絞り込んだ結果をローカルの DuckDB テーブルとして保存
+CREATE TABLE recent_orders AS
+  SELECT * FROM redshift_query('rs', 'SELECT * FROM tpch.orders WHERE o_orderdate &gt;= DATE ''1998-07-01''');
+
+-- 結果を直接ローカルの Parquet ファイルにストリーミングで書き出し
+COPY (SELECT * FROM redshift_query('rs', 'SELECT * FROM tpch.nation')) TO 'nation.parquet' (FORMAT parquet);</code></pre>
+      </div>
+      <div class="effect-box">
+        <strong>✨ 効果</strong>: エクスポート、ダウンロード、再ロードの 3 段階の処理が 1 つのステートメントになります。大きなテーブルを高速に読み込む場合は、キーの範囲を分割して複数の DuckDB 接続から並列に読み取る方法もドキュメントで紹介されています (<code class="inline">ORDER BY</code> や <code class="inline">LIMIT</code> を含むクエリには適用できません)。
+      </div>
+    </div>
+
+    <div class="usecase">
+      <h3>🏢 ユースケース 4: 複数の Redshift ターゲットのデータの結合</h3>
+      <p><span class="uc-label">シナリオ</span>: 営業部門の Redshift Serverless ワークグループと財務部門のプロビジョニングされたクラスターのデータを、DuckDB 上で結合して分析します。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">2 つのハンドルの結果を結合</span></div>
+        <pre><code class="language-sql">ATTACH IF NOT EXISTS 'redshift://my-workgroup.111122223333.us-east-1.redshift-serverless.amazonaws.com/dev'
+  AS sales_rs (TYPE redshift, SECRET aws_main);
+ATTACH IF NOT EXISTS 'redshift://my-cluster.abc123def456.us-east-1.redshift.amazonaws.com:5439/dev'
+  AS fin (TYPE redshift, SECRET aws_main);
+
+SELECT o.o_orderpriority, count(DISTINCT o.o_orderkey) AS orders, sum(l.qty) AS quantity
+FROM redshift_query('sales_rs', 'SELECT o_orderkey, o_orderpriority FROM tpch.orders WHERE o_orderdate = DATE ''1998-06-01''') o
+JOIN redshift_query('fin', 'SELECT l_orderkey, sum(l_quantity) AS qty FROM tpch.lineitem WHERE l_shipdate = DATE ''1998-06-01'' GROUP BY 1') l
+  ON o.o_orderkey = l.l_orderkey
+GROUP BY 1 ORDER BY 1;</code></pre>
+      </div>
+      <div class="effect-box">
+        <strong>✨ 効果</strong>: 異なるウェアハウスの結果を、各ウェアハウスで集計したうえで DuckDB 上で結合できます。各ハンドルは 1 つのステートメント内で 1 回ずつ使用します。
+      </div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>
+      What's New とドキュメントには、拡張機能自体の料金に関する記載はありません。拡張機能は Apache License 2.0 のオープンソースとして提供されています。クエリは Redshift 上で実行されるため、<span class="highlight">接続先の Redshift の通常の料金</span>が発生します (プロビジョニングされたクラスター、Redshift Serverless ワークグループ、express configuration)。
+    </p>
+
+    <h3>⚡ express configuration の料金体系</h3>
+    <div class="price-grid">
+      <div class="price-tile"><div class="pt-value">RPU 時間</div>Redshift Serverless と同じ単位で 1 秒ごとに課金</div>
+      <div class="price-tile"><div class="pt-value">60 秒</div>最小課金</div>
+      <div class="price-tile"><div class="pt-value">実行中のみ</div>エンドポイントのアイドル中は課金なし</div>
+      <div class="price-tile"><div class="pt-value">予約も適用</div>既存の Redshift Serverless の予約</div>
+      <div class="price-tile"><div class="pt-value">0 USD</div>アクティベーション自体の料金</div>
+    </div>
+
+    <div class="rpu-bar">
+      <strong style="color: var(--aws-white);">📊 express configuration の容量 (RPU)</strong>
+      <div class="rpu-track" style="margin-top: 8px;">
+        <div class="rpu-base"></div>
+        <div class="rpu-default"></div>
+        <div class="rpu-max"></div>
+      </div>
+      <div class="rpu-scale"><span>0</span><span>64</span><span>512</span><span>1,024 RPU</span></div>
+      <div class="rpu-legend">
+        <span class="lg-base">ベース容量 64 RPU (固定)</span>
+        <span class="lg-default">最大容量を設定しない場合は 512 RPU までスケール</span>
+        <span class="lg-max"><code class="inline">UpdateExpressConfiguration</code> で最大 1,024 RPU まで設定可能 (64 から 1,024 RPU、8 の倍数)</span>
+      </div>
+    </div>
+    <p style="font-size: 14px;">最大容量を大きくすると料金が増える可能性があります。また、クエリ結果をインターネット経由でローカル環境に転送する場合のデータ転送料金の扱いについては、料金ページで確認が必要です。</p>
+
+    <h3>🧮 料金例</h3>
+    <p style="font-size: 14px;">料金ページの計算例では、米国東部 (バージニア北部) の Redshift Serverless の単価として 1 RPU 時間あたり 0.375 USD が使用されています。以下は express configuration がベース容量 64 RPU のまま稼働した場合の概算です。実際の RPU 使用量はワークロードによってスケールするため、リージョンごとの単価とあわせて料金ページで確認してください。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th>月額料金 (概算)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>64 RPU で 60 秒 (最小課金) の稼働を月 100 回</td><td><strong style="color: var(--aws-smile-orange);">約 40 USD</strong> (64 × 60 / 3,600 × 0.375 × 100)</td></tr>
+          <tr><td>64 RPU で合計 20 時間の稼働</td><td><strong style="color: var(--aws-smile-orange);">約 480 USD</strong> (64 × 20 × 0.375)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p>
+      拡張機能は、<span class="highlight">Amazon Redshift が利用可能なすべての AWS 商用リージョン</span> (東京リージョンを含む) の Redshift で動作します。ドキュメントによると、サポートされるのは <code class="inline">aws</code> パーティションのリージョンのみです。また、新しく開始されたリージョンを利用するには、拡張機能の新しいリリースが必要です。
+    </p>
+    <div class="chip-row">
+      <span class="chip ok">✓ AWS 商用リージョン (aws パーティション)</span>
+      <span class="chip ok">✓ 東京リージョン</span>
+      <span class="chip ng">✗ 中国</span>
+      <span class="chip ng">✗ AWS GovCloud (US)</span>
+      <span class="chip ng">✗ 分離リージョン</span>
+      <span class="chip ng">✗ European Sovereign Cloud</span>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>⚡ Amazon Redshift Serverless with express configuration</strong>同時に発表された、サービスマネージドなリージョンエンドポイントです。コンピューティングやネットワークの設定なしで約 2 秒 (中央値) で SQL を実行でき、本拡張機能のデフォルトの接続先として利用できます</div>
+      <div class="related-card"><strong>🧊 Amazon S3 Tables</strong>テーブルバケットの Iceberg テーブルを、Redshift の 3 部構成の名前で拡張機能から直接クエリできます</div>
+      <div class="related-card"><strong>📚 AWS Glue Data Catalog</strong>Amazon S3 上のオープンフォーマットのデータを登録し、Redshift から自動マウントされたカタログとして参照できます</div>
+      <div class="related-card"><strong>🛡️ Amazon Redshift federated permissions</strong>express configuration から RMS のデータをクエリする際のアクセス制御に使用します</div>
+      <div class="related-card"><strong>🔌 Amazon Redshift ODBC ドライバー</strong>拡張機能に同梱され、IAM 認証で Redshift に接続するために使用されます</div>
+      <div class="related-card"><strong>🦆 Amazon Athena powered by DuckDB</strong>同日に発表されたプレビュー機能です。Athena extension for DuckDB を使用すると、同様にローカルの DuckDB から Athena にクエリをオフロードできます。<a href="https://takech9203.github.io/news-summary/aws/20261201-amazon-athena-now-powered-by-duckdb.html" target="_blank" rel="noopener noreferrer" class="aws-link">関連インフォグラフィック</a></div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>🎯 まとめ</h2>
+    <p>
+      Redshift extension for DuckDB は、ローカルの DuckDB セッションから Redshift の分散コンピューティングを直接利用できるようにし、<span class="highlight">データのエクスポートや別エンジンへの移行なし</span>に、ウェアハウスやデータレイクのデータとローカルファイルを 1 つのワークフローで扱えるようにするアップデートです。特に DuckDB を利用する AI エージェントやアナリスト、Redshift のデータを S3 経由で DuckDB に取り込んでいるチームにとって効果が大きいと考えられます。
+    </p>
+    <p>以下の順序で検証を進めることを推奨します。</p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🔐 最小権限の ID を用意</strong>
+        最小権限の IAM ID と、必要な権限のみを持つデータベースユーザーを用意する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🔌 接続先にアタッチ</strong>
+        既存の Redshift Serverless ワークグループ、またはアクティベートした express configuration に接続する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🔄 エクスポート処理の置き換えを検証</strong>
+        現在のエクスポート処理を <code class="inline">redshift_query</code> に置き換えられるかを検証する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-redshift-duckdb-extension/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/duckdb-redshift-extension.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Redshift extension for DuckDB</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/duckdb-redshift-install.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Installing the extension</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/duckdb-redshift-authentication.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Authentication and IAM permissions</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/duckdb-redshift-attaching.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Attaching to Amazon Redshift</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/duckdb-redshift-querying.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Running queries with redshift_query</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/duckdb-redshift-data-types.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Data type mapping</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/duckdb-redshift-examples.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Examples</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/duckdb-redshift-security.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Security considerations and limitations</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/serverless-express-configuration.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon Redshift Serverless with express configuration</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/serverless-express-differences.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: How the express configuration differs</a></li>
+      <li><a href="https://github.com/aws/duckdb-redshift" target="_blank" rel="noopener noreferrer" class="aws-link">GitHub: aws/duckdb-redshift</a></li>
+      <li><a href="https://aws.amazon.com/redshift/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Redshift 製品ページ</a></li>
+      <li><a href="https://aws.amazon.com/redshift/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon Redshift</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b32698-redshift-serverless.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: redshift-serverless</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

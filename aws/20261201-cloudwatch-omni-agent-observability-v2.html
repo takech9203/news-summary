@@ -1,0 +1,1635 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon CloudWatch Omni - エージェント実験、エージェントコスト、SLO</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  /* グラフ用: ダーク面 #1A242F に対して validate_palette.js で検証済み (単一系列) */
+  --series-1: #338ced;
+  --chart-grid: rgba(255, 255, 255, 0.10);
+  --chart-axis: rgba(255, 255, 255, 0.35);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container { max-width: 1000px; margin: 0 auto; width: 100%; }
+
+/* ヘッダー */
+.header { margin-bottom: 28px; }
+.badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+.service-badge.outline { background: transparent; color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.service-badge.preview { background: rgba(140, 79, 255, 0.2); color: #C9B3FF; border: 1px solid var(--aws-purple); }
+
+h1 { font-size: 32px; font-weight: 700; color: var(--aws-white); margin: 0 0 8px 0; line-height: 1.35; }
+.subtitle { font-size: 15px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+.subtitle .sep { margin: 0 8px; opacity: 0.5; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 { font-size: 18px; font-weight: 600; color: var(--aws-white); margin: 26px 0 10px 0; }
+.section > h3:first-of-type { margin-top: 8px; }
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.section > p { margin: 10px 0; }
+.note { font-size: 14px; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.ui {
+  display: inline-block;
+  font-size: 0.9em;
+  background: rgba(0, 161, 201, 0.16);
+  color: #8FDDF2;
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 4px;
+  padding: 0 6px;
+  line-height: 1.5;
+}
+
+strong { color: var(--aws-white); }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 0 0 24px 0;
+}
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.22), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+.stat-card .stat-icon { font-size: 24px; }
+.stat-card .stat-value { font-size: 30px; font-weight: 600; color: var(--aws-white); margin-top: 2px; line-height: 1.25; }
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; line-height: 1.5; }
+
+/* 3 つの機能 */
+.pillar-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 18px 0; }
+.pillar {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: 4px solid var(--aws-orange);
+}
+.pillar .p-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 9px;
+}
+.pillar .p-icon { font-size: 30px; margin: 6px 0 2px 0; }
+.pillar .p-title { color: var(--aws-white); font-weight: 700; font-size: 16px; line-height: 1.4; margin-bottom: 6px; }
+.pillar .p-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 9px;
+  margin-bottom: 8px;
+}
+.pillar .p-tag.pre { background: rgba(255, 153, 0, 0.2); color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.pillar .p-tag.preview { background: rgba(140, 79, 255, 0.25); color: #C9B3FF; border: 1px solid var(--aws-purple); }
+.pillar .p-tag.ops { background: rgba(0, 161, 201, 0.2); color: #8FDDF2; border: 1px solid var(--aws-teal); }
+.pillar.purple { border-top-color: var(--aws-purple); }
+.pillar.teal { border-top-color: var(--aws-teal); }
+
+.audience { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; font-size: 14px; }
+.audience .aud-label { color: var(--aws-white); font-weight: 600; }
+.chip {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--aws-white);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 14px;
+  padding: 2px 12px;
+  font-size: 13px;
+}
+.chip.ok { background: rgba(29, 129, 2, 0.25); border-color: #4CAF50; }
+.chip.ng { background: rgba(209, 50, 18, 0.16); border-color: #FF6B4A; }
+.chip.warn { background: rgba(255, 153, 0, 0.16); border-color: var(--aws-orange); }
+.chip.muted { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.35); color: var(--aws-light-gray); }
+
+/* Before/After */
+.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 機能カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card h5 { margin: 14px 0 6px 0; color: var(--aws-smile-orange); font-size: 14px; }
+.card h5:first-child { margin-top: 0; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card p { margin: 6px 0; font-size: 14px; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); }
+
+.feature-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 9px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.two-col .card { margin: 0; }
+.three-col { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 10px 0; }
+
+.mini {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+.mini .m-icon { font-size: 22px; }
+.mini .m-title { color: var(--aws-white); font-weight: 600; font-size: 14px; margin: 2px 0 4px 0; line-height: 1.4; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px 0; align-items: center; }
+.chips .chip { font-size: 12px; }
+.chips .chip-label { font-size: 13px; color: var(--aws-white); font-weight: 600; margin-right: 4px; }
+
+/* 補足ボックス */
+.example-box {
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+.warn-box strong { color: var(--aws-smile-orange); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  white-space: nowrap;
+}
+td {
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+td:first-child { color: var(--aws-white); font-weight: 500; }
+table.spec-table td:first-child { white-space: nowrap; }
+table.spec-table td:first-child code.inline { overflow-wrap: normal; }
+td.num { white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
+tr.hl-row td { background: rgba(255, 153, 0, 0.06); }
+
+/* 終了コード */
+.exit-code {
+  display: inline-block;
+  min-width: 48px;
+  text-align: center;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 15px;
+  border-radius: 6px;
+  padding: 2px 8px;
+  color: var(--aws-white);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.06);
+}
+.exit-code.pass { background: rgba(29, 129, 2, 0.35); border-color: #4CAF50; }
+.exit-code.fail { background: rgba(209, 50, 18, 0.3); border-color: #FF6B4A; }
+.exit-code.dnf { background: rgba(255, 153, 0, 0.2); border-color: var(--aws-orange); }
+.exit-code.err { background: rgba(140, 79, 255, 0.25); border-color: var(--aws-purple); }
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+.flow-step {
+  background: var(--aws-squid-ink);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 120px;
+  font-size: 14px;
+  color: var(--aws-white);
+  line-height: 1.45;
+}
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.purple { border-color: var(--aws-purple); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-arrow { color: var(--aws-orange); font-size: 22px; font-weight: bold; display: flex; align-items: center; }
+.flow-diagram.compact { flex-wrap: nowrap; gap: 6px; }
+.flow-diagram.compact .flow-step { flex: 1 1 0; min-width: 0; padding: 8px 6px; font-size: 13px; }
+.flow-diagram.compact .flow-arrow { font-size: 18px; }
+
+/* ステップ */
+.step {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 16px 0;
+  background: rgba(255, 255, 255, 0.02);
+}
+.step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 13px;
+  border-radius: 12px;
+  padding: 2px 12px;
+  white-space: nowrap;
+}
+.step-title { color: var(--aws-white); font-weight: 600; font-size: 16px; }
+.step p { font-size: 14px; margin: 8px 0 0 0; }
+
+.console-path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; font-size: 14px; }
+.console-path .cp-arrow { color: var(--aws-orange); font-weight: 700; }
+
+.prereq-list { list-style: none; padding: 0; margin: 10px 0; }
+.prereq-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; margin: 8px 0; }
+.prereq-list .pnum {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--aws-orange);
+  color: var(--aws-orange);
+  font-weight: 700;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+.code-block code, .code-block code * {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, monospace;
+}
+.code-block code { font-size: 13px; line-height: 1.5; padding: 16px !important; display: block; }
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 16px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+.mermaid { display: flex; justify-content: center; margin: 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+.usecase h3 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase .uc-label {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-smile-orange);
+  border-radius: 10px;
+  padding: 0 10px;
+  margin-right: 6px;
+}
+.usecase p { font-size: 14px; margin: 8px 0; }
+.usecase .uc-effect { background: rgba(29, 129, 2, 0.14); border-left: 3px solid #4CAF50; padding: 10px 14px; border-radius: 4px; }
+.usecase .uc-effect .uc-label { background: #4CAF50; }
+
+/* グラフ: バーンレートとエラーバジェットの枯渇日数 */
+.chart-card {
+  background: var(--aws-dark-squid);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 18px 20px;
+  margin: 16px 0;
+}
+.chart-title { color: var(--aws-white); font-weight: 600; font-size: 15px; margin-bottom: 12px; }
+.chart-title small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; }
+.bc-row {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 4px;
+  border-radius: 4px;
+  outline: none;
+  cursor: default;
+}
+.bc-row:hover, .bc-row:focus-visible { background: rgba(255, 255, 255, 0.05); }
+.bc-row:focus-visible { box-shadow: 0 0 0 2px var(--aws-teal); }
+.bc-label { font-size: 14px; color: var(--aws-white); font-weight: 600; line-height: 1.4; }
+.bc-label small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; }
+.bc-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  border-left: 1px solid var(--chart-axis);
+}
+.bc-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--chart-grid); pointer-events: none; }
+.bc-bar {
+  position: relative;
+  height: 20px;
+  width: calc(var(--v) / 28 * 85%);
+  background: var(--series-1);
+  border-radius: 0 4px 4px 0;
+  flex-shrink: 0;
+}
+.bc-row:hover .bc-bar, .bc-row:focus-visible .bc-bar { filter: brightness(1.15); }
+.bc-val { position: relative; font-size: 13px; color: var(--aws-white); white-space: nowrap; }
+.bc-axis {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 12px;
+  padding: 0 4px;
+  margin-top: 2px;
+}
+.bc-ticks { position: relative; height: 18px; font-size: 11px; color: var(--aws-light-gray); font-variant-numeric: tabular-nums; }
+.bc-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.bc-ticks span:first-child { transform: none; }
+
+.chart-tip {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  background: #0F161E;
+  color: var(--aws-white);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-line;
+  max-width: 300px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+details.table-view { margin-top: 10px; font-size: 13px; }
+details.table-view summary { cursor: pointer; color: var(--aws-teal); }
+details.table-view table { margin-top: 8px; font-size: 13px; }
+
+/* 料金タイル */
+.price-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 14px 0; }
+.price-tile {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 14px;
+  text-align: center;
+  font-size: 13px;
+}
+.price-tile .pt-val { font-size: 24px; font-weight: 600; color: var(--aws-white); line-height: 1.3; margin: 4px 0; }
+.price-tile .pt-label { color: var(--aws-white); font-weight: 600; font-size: 14px; }
+
+/* リージョン */
+.region-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 14px 0; }
+.region-box {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+.region-box h4 { margin: 0 0 10px 0; font-size: 15px; color: #4CAF50; }
+.region-chip {
+  display: block;
+  background: rgba(29, 129, 2, 0.25);
+  color: var(--aws-white);
+  border: 1px solid #4CAF50;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 13px;
+  margin: 6px 0;
+}
+.region-chip code { display: block; font-family: 'Courier New', monospace; color: var(--aws-light-gray); font-size: 12px; }
+.region-chip.tokyo { background: rgba(255, 153, 0, 0.2); border-color: var(--aws-orange); font-weight: 600; }
+
+/* 関連サービス */
+.related-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.related-item {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+.related-item .ri-name { color: var(--aws-white); font-weight: 600; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 14px; }
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+.summary-action strong { display: block; color: var(--aws-white); margin: 6px 0 4px 0; }
+.sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 11px;
+  border-radius: 10px;
+  padding: 0 9px;
+}
+
+/* リンク・フッター */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); text-decoration: underline; }
+.aws-link.nobreak { word-break: normal; white-space: nowrap; }
+.nowrap { white-space: nowrap; overflow-wrap: normal; }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+footer ul { padding-left: 20px; margin: 8px 0 12px 0; }
+footer li { margin: 4px 0; }
+
+@media (max-width: 760px) {
+  body { padding: 12px; }
+  h1 { font-size: 24px; }
+  h2, .section-title { font-size: 20px; }
+  .section { padding: 16px; }
+  .pillar-grid, .before-after, .two-col, .three-col, .region-grid { grid-template-columns: 1fr; }
+  .stat-row, .price-grid { grid-template-columns: repeat(2, 1fr); }
+  .bc-row, .bc-axis { grid-template-columns: 1fr; gap: 4px; }
+  .bc-axis > div:first-child { display: none; }
+  .flow-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+  .flow-diagram { flex-direction: column; align-items: stretch; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- タイトルエリア -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">☁️ Amazon CloudWatch Omni</span>
+      <span class="service-badge outline">🧪 エージェント実験</span>
+      <span class="service-badge outline">💰 エージェントコスト</span>
+      <span class="service-badge outline">🎯 SLO</span>
+      <span class="service-badge preview">🔬 エージェントコストはプレビュー</span>
+    </div>
+    <h1>Amazon CloudWatch Omni - エージェント実験、エージェントコスト、SLO</h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 1 日</span>
+      <span class="sep">|</span>
+      サービス: Amazon CloudWatch Omni
+      <span class="sep">|</span>
+      機能: エージェント実験 (Agent experiments)、エージェントコスト (Agent cost、プレビュー)、サービスレベル目標 (Service Level Objectives、SLO)
+    </div>
+  </div>
+
+  <!-- 統計 -->
+  <div class="stat-row">
+    <div class="stat-card">
+      <div class="stat-icon">🧩</div>
+      <div class="stat-value">3<small> つ</small></div>
+      <div class="stat-label">追加された機能<br>(実験、コスト、SLO)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">⚙️</div>
+      <div class="stat-value">1<small> コマンド</small></div>
+      <div class="stat-label">CI パイプラインに追加して<br>リリースゲートを構成</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🧪</div>
+      <div class="stat-value">8<small> 種類</small></div>
+      <div class="stat-label">ルールで利用できる<br>ランチェック</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🔌</div>
+      <div class="stat-value">28<small> 新規</small> / 24<small> 更新</small></div>
+      <div class="stat-label">API メソッド<br>(cloudwatch-omni、2026/11/29)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🌏</div>
+      <div class="stat-value">12<small> リージョン</small></div>
+      <div class="stat-label">CloudWatch Omni の<br>提供リージョンで利用可能</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🎁</div>
+      <div class="stat-value">$1,000</div>
+      <div class="stat-label">30 日間有効な無料クレジット<br>(OpenTelemetry テレメトリの取り込みのみ)</div>
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>Amazon CloudWatch Omni に、<span class="highlight">エージェント実験、エージェントコストの可視化 (プレビュー)、サービスレベル目標 (SLO)</span> の 3 つの機能が追加されました。これらの機能により、チームはリリース前にエージェントの品質低下 (リグレッション) を検出し、エージェントのコストを把握し、アプリケーションの信頼性目標の達成状況を継続的に測定し、さらに調査を自動的に開始できるようになります。</p>
+
+    <h3>🧭 3 つの新機能</h3>
+    <div class="pillar-grid">
+      <div class="pillar">
+        <span class="p-num">1</span>
+        <div class="p-icon">🧪</div>
+        <div class="p-title">エージェント実験 (Agent experiments)</div>
+        <span class="p-tag pre">リリース前の品質ゲート</span>
+        <div>新しいバージョンのエージェントをデータセットに対してテストし、各テストケースを評価器 (Evaluator) でスコアリングして、リリース前に合格 (Passed) または不合格 (Failed) の判定を得られます。CI パイプラインに 1 つのコマンドを追加するだけで、Amazon Bedrock AgentCore Runtime 上のエージェントや任意の HTTPS エンドポイントのエージェントに対してリリースゲートを設定できます。</div>
+      </div>
+      <div class="pillar purple">
+        <span class="p-num">2</span>
+        <div class="p-icon">💰</div>
+        <div class="p-title">エージェントコスト (Agent cost)</div>
+        <span class="p-tag preview">プレビュー</span>
+        <div>エージェントのモデル呼び出しと評価の推定コストを、エージェント、モデル、セッション、またはモデル呼び出しに記録した属性 (リリースバージョンなど) ごとに表示し、しきい値に達した際にアラートを発行できます。</div>
+      </div>
+      <div class="pillar teal">
+        <span class="p-num">3</span>
+        <div class="p-icon">🎯</div>
+        <div class="p-title">サービスレベル目標 (SLO)</div>
+        <span class="p-tag ops">運用中の信頼性管理</span>
+        <div>サービスやオペレーションの可用性とレイテンシーの目標を定義し、達成率、エラーバジェット、バーンレートを追跡できます。SLO のアラートから調査エージェントによる調査を自動的に開始することもできます。</div>
+      </div>
+    </div>
+
+    <div class="flow-diagram" aria-label="エージェントのライフサイクルと 3 つの機能の対応">
+      <div class="flow-step">🧪 リリース前<small>エージェント実験で<br>品質をゲート</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">💰 運用中のコスト<small>エージェントコストで<br>推定コストを把握</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step teal">🎯 運用中の信頼性<small>SLO で達成率と<br>エラーバジェットを追跡</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">🔍 異常時の初動<small>アラートから<br>調査を自動開始</small></div>
+    </div>
+
+    <div class="audience">
+      <span class="aud-label">🎯 対象ユーザー:</span>
+      <span class="chip">🛠️ 生成 AI エージェントを開発・運用するアプリケーション開発者</span>
+      <span class="chip">💼 エージェントのコストを管理するプラットフォームチーム</span>
+      <span class="chip">🧯 サービスの信頼性を担う SRE や運用チーム</span>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>エージェントのプロンプトやモデルを変更した際に、品質が低下していないかをリリース前に再現可能な形で比較し、自動的にリリースをブロックする標準的な仕組みが CloudWatch Omni 上になかった</li>
+          <li>エージェントごと、モデルごと、セッションごとのコストを把握するために、トークン使用量から独自にコストを計算・集計する必要があった</li>
+          <li>CloudWatch Omni 上でサービスの信頼性目標 (可用性やレイテンシー) を定義し、エラーバジェットの消費状況やバーンレートを追跡する機能がなかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>データセットと評価器を使ったエージェント実験で合否判定を得られるようになり、前回合格したランで合格していたケースが不合格になった場合にランを失敗させるルールも設定できるようになった</li>
+          <li>Amazon Bedrock のモデル呼び出しと評価の推定コストを、エージェントの実行場所を問わずエージェント、モデル、セッション、属性ごとに確認し、コストアラートを設定できるようになった</li>
+          <li>SLO の達成率、エラーバジェット、バーンレートを追跡し、SLO のバーンレートアラートやエラーバジェットアラートから AWS DevOps Agent や ResolveAI などの AWS パートナーエージェントによる調査を自動的に開始できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <h3>🗺️ 3 つの機能の全体像</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Dev["🛠️ リリース前の品質ゲート"]
+        direction LR
+        CI["⚙️ CI パイプライン<br/>GitHub Actions / GitLab CI / CodeBuild"]
+        SDK["📦 Experiments SDK<br/>experiments run"]
+        DS[("📋 データセット<br/>AgentCore dataset")]
+        CI ~~~ SDK ~~~ DS
+    end
+
+    subgraph Agents["🤖 AI エージェント"]
+        direction LR
+        ACR["⚡ AgentCore Runtime"]
+        HTTPS["🌐 HTTPS エンドポイント<br/>任意のコンピューティング"]
+        ACR ~~~ HTTPS
+    end
+
+    subgraph Omni["☁️ Amazon CloudWatch Omni"]
+        direction LR
+        EXP["🧪 エージェント実験<br/>評価とルール判定"]
+        COST["💰 エージェントコスト<br/>プレビュー"]
+        SLO["🎯 SLO<br/>達成率 / エラーバジェット / バーンレート"]
+        EXP ~~~ COST ~~~ SLO
+    end
+
+    TEL[("🗄️ テレメトリ<br/>スパン / メトリクス")]
+    Verdict{"✅ 判定"}
+    Release(["🚀 リリース"])
+    Block["⛔ リリースを停止"]
+    Alert["🚨 Omni アラート"]
+    Inv{{"🔍 AWS DevOps Agent<br/>ResolveAI などのパートナーエージェント"}}
+    Notify{{"📣 Slack / PagerDuty / Amazon SNS"}}
+
+    CI --> SDK
+    DS --> SDK
+    SDK --> ACR
+    SDK --> HTTPS
+    ACR --> TEL
+    HTTPS --> TEL
+    TEL --> EXP
+    TEL --> COST
+    TEL --> SLO
+    EXP --> Verdict
+    Verdict -->|Passed| Release
+    Verdict -->|Failed| Block
+    COST -->|コストしきい値| Alert
+    SLO -->|バーンレート / エラーバジェット| Alert
+    Alert -->|自動調査| Inv
+    Alert -->|通知| Notify
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+
+    class Dev,Agents,Omni container
+    class CI,SDK process
+    class ACR,HTTPS input
+    class EXP,COST,SLO internal
+    class DS,TEL storage
+    class Verdict decision
+    class Alert warning
+    class Block error
+    class Release,Inv,Notify process
+      </pre>
+    </div>
+    <p class="note">エージェント実験は CI パイプラインからエージェントを呼び出し、テレメトリに基づいて評価・判定を行います。エージェントコストと SLO は同じテレメトリを利用し、Omni アラートを通じて通知や自動調査につなげます。</p>
+
+    <h3>🔁 CI パイプラインでのリリースゲートの流れ</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant CI as ⚙️ CI パイプライン
+    participant SDK as 📦 Experiments SDK
+    participant Agent as 🤖 AI エージェント
+    participant CW as ☁️ CloudWatch Omni
+    participant Eval as ⚖️ 評価器
+
+    CI->>Agent: 変更をデプロイ
+    CI->>SDK: experiments run を実行
+    loop テストケースごと
+        SDK->>Agent: 入力とセッション ID を送信
+        Agent-->>CW: session.id 付きのスパンを送信
+        SDK->>CW: スパンの到着を待機
+        SDK->>Eval: 応答をスコアリング
+    end
+    SDK->>CW: スコア付きケースを報告
+    SDK->>CW: ランを完了
+    CW-->>SDK: ルールに基づく判定
+    alt Passed
+        SDK-->>CI: 終了コード 0
+        CI->>CI: リリースを実行
+    else Failed
+        SDK-->>CI: 終了コード 1
+        CI->>CI: パイプラインを失敗させる
+    end
+      </pre>
+    </div>
+    <p class="note">SDK はケースごとに独立したセッションでエージェントを呼び出し、送信したセッション ID でスパンを特定してスコアリングします。判定は終了コードとして返されるため、パイプラインのステップをそのままゲートとして利用できます。</p>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+
+    <div class="card">
+      <h4><span class="feature-num">1</span>🧪 エージェント実験 (Agent experiments)</h4>
+      <ul>
+        <li>1 つの実験は 1 つのエージェント (トレースの <code class="inline">service.name</code> と環境) に紐付き、各ラン (Run) は 1 つのエージェントバージョンを 1 つのデータセットバージョンでテストし、宣言した評価器ですべてのテストケースをスコアリングする</li>
+        <li>コントロールラン (通常は同じデータセットバージョンでの過去のラン) と比較すると、Omni が 2 つのランをケース単位でペアリングし、リグレッションしたケースと修正されたケースを特定する</li>
+        <li>AWS の任意のコンピューティングや他のクラウドで動作するエージェントもテスト対象にできる</li>
+        <li>ベースラインラン、メタデータ (コミット、プロンプトバージョン、モデル ID など) を設定して、ランの比較や識別に利用できる</li>
+        <li>トレース統計を有効にすると、各ランのモデル、ツール、呼び出し数、トークン、レイテンシー、失敗が付与される。システムインストラクションはテキストではなくハッシュのみが記録される</li>
+      </ul>
+      <h5>✅ ルールを設定したランの判定</h5>
+      <div class="chips">
+        <span class="chip ok">✓ Passed</span>
+        <span class="chip ng">✗ Failed</span>
+        <span class="chip warn">⏸ Did not finish</span>
+      </div>
+      <h5>🏃 3 種類のラン方法</h5>
+      <div class="three-col">
+        <div class="mini">
+          <div class="m-icon">📦</div>
+          <div class="m-title">SDK による実行</div>
+          <code class="inline">experiments run</code> でデータセットの各ケースを実行してスコアリングする
+        </div>
+        <div class="mini">
+          <div class="m-icon">🐍</div>
+          <div class="m-title">独自の評価コードからの結果報告</div>
+          Python スクリプトから評価結果を報告する
+        </div>
+        <div class="mini">
+          <div class="m-icon">☁️</div>
+          <div class="m-title">Omni 上でのホスト型実行</div>
+          AgentCore Runtime 上のエージェントを対象に、AgentCore のバッチ評価として実行する
+        </div>
+      </div>
+    </div>
+
+    <div class="card purple">
+      <h4><span class="feature-num">2</span>💰 エージェントコスト (Agent cost、プレビュー)</h4>
+      <ul>
+        <li>モデル呼び出し、評価、Amazon Bedrock AgentCore リソースの推定コストを、指定した期間についてエージェント、モデル、セッション、または任意のスパン属性ごとに分割して表示する</li>
+        <li>スパンが CloudWatch に届くエージェントであれば、実行場所を問わず利用できる</li>
+        <li>コストは入力トークン、出力トークン、キャッシュ読み取り、キャッシュ書き込みをモデルの定価 (リスト価格) で計算した推定値であり、AWS の請求額ではない</li>
+        <li>AgentCore のリソースのうち、Gateway、Memory、Browser、Code Interpreter、Runtime は自らのスパンにコストを記録するため、追加の計装なしで集計対象になる</li>
+        <li><span class="ui">[Create alert]</span> から、エージェントの推定コストが評価間隔内で US ドル建てのしきい値に達したときに発報するアラートを作成できる</li>
+      </ul>
+      <div class="chips">
+        <span class="chip-label">📊 分割の単位:</span>
+        <span class="chip">🤖 エージェント</span>
+        <span class="chip">🧠 モデル</span>
+        <span class="chip">💬 セッション</span>
+        <span class="chip">🏷️ スパン属性</span>
+      </div>
+      <div class="chips">
+        <span class="chip-label">🖥️ 実行場所:</span>
+        <span class="chip">Amazon EKS</span>
+        <span class="chip">Amazon ECS</span>
+        <span class="chip">Amazon EC2</span>
+        <span class="chip">AWS Lambda</span>
+        <span class="chip">AgentCore Runtime</span>
+        <span class="chip">他のクラウド</span>
+      </div>
+      <div class="chips">
+        <span class="chip-label">🧱 自動で集計される AgentCore リソース:</span>
+        <span class="chip">Gateway</span>
+        <span class="chip">Memory</span>
+        <span class="chip">Browser</span>
+        <span class="chip">Code Interpreter</span>
+        <span class="chip">Runtime</span>
+      </div>
+    </div>
+
+    <div class="card teal">
+      <h4><span class="feature-num">3</span>🎯 サービスレベル目標 (SLO)</h4>
+      <ul>
+        <li>SLI (Service Level Indicator) として Latency、Availability、Custom query (PromQL) を選択し、信頼性目標 (例: 99.9%) と測定ウィンドウ (例: ローリング 28 日間) を設定する</li>
+        <li>SLO アラートとして、エラーバジェット消費量 (Error budget consumed) とバーンレート (Burn rate) の 2 種類の条件を設定でき、通知先として Slack、PagerDuty、Amazon SNS をサポートする</li>
+        <li>Omni AI の <code class="inline">/slo list</code>、<code class="inline">/slo new</code>、<code class="inline">/slo open</code>、<code class="inline">/slo edit</code> コマンドでも SLO を操作できる</li>
+      </ul>
+      <h5>📐 2 種類の SLO</h5>
+      <div class="two-col">
+        <div class="mini">
+          <div class="m-icon">📨</div>
+          <div class="m-title">リクエストベースの SLO</div>
+          適格なリクエストのうち、条件を満たした割合で測定する
+        </div>
+        <div class="mini">
+          <div class="m-icon">⏱️</div>
+          <div class="m-title">期間ベースの SLO</div>
+          測定ウィンドウを短い期間に分割し、条件を満たした期間の割合で測定する
+        </div>
+      </div>
+      <h5>📋 SLO 一覧で確認できる状態</h5>
+      <div class="chips">
+        <span class="chip ng">🔴 Breaching: エラーバジェットを使い切った SLO</span>
+        <span class="chip warn">🟠 At risk: 警告しきい値に達した SLO (デフォルトはエラーバジェットの 50% 消費)</span>
+        <span class="chip muted">⚪ No data</span>
+        <span class="chip muted">➖ Services without SLOs</span>
+      </div>
+    </div>
+
+    <div class="card green">
+      <h4><span class="feature-num">4</span>🔍 アラートからの調査の自動開始</h4>
+      <ul>
+        <li>スペースが調査エージェント (AWS DevOps Agent や AWS パートナーエージェント) に接続されている場合、アラートの作成・編集画面で <span class="ui">[Auto-trigger an investigation with your agent]</span> を有効にできる</li>
+        <li>エージェントと、調査を開始する重要度 (Warning、Critical、またはその両方) を選択すると、アラートがその重要度で発報した際に Omni が自動的に調査を開始する</li>
+        <li>アラートの <span class="ui">[Investigate]</span> アクションから手動で調査を開始することもできる</li>
+      </ul>
+      <div class="flow-diagram">
+        <div class="flow-step">🚨 アラート発報<small>Warning / Critical</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step teal">⚙️ 重要度を判定<small>設定した重要度と一致</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">🔍 調査を自動開始<small>AWS DevOps Agent<br>ResolveAI など</small></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3>🧪 エージェント実験の構成要素</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>項目</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr><td>実験の紐付け対象</td><td>1 つのエージェント (<code class="inline">service.name</code> と環境) と実行場所 (AgentCore Runtime、HTTPS エンドポイントなど)</td></tr>
+          <tr><td>結果ロググループ</td><td><code class="inline">/aws/cloudwatch/experiments/</code> で始まり、Standard ログクラスを使用する必要がある。ログストリーム名は実験 ID とラン ID に基づく</td></tr>
+          <tr><td>実行ロール</td><td>CloudWatch が引き受ける IAM ロール。ラン記録の書き込み、トレース統計用のスパン読み取り、Omni 上でのラン開始に使用</td></tr>
+          <tr><td>データセット</td><td>Omni で作成したデータセット (AgentCore dataset として保存)、または SDK 実行時はローカルの <code class="inline">.jsonl</code> / <code class="inline">.csv</code> ファイル</td></tr>
+          <tr><td>SDK</td><td>Experiments SDK for Amazon CloudWatch Omni (Python 3.10 以降が必要)</td></tr>
+          <tr><td>CI システム</td><td>Omni の UI で GitHub Actions、GitLab CI、AWS CodeBuild、その他向けのコマンドを取得可能</td></tr>
+          <tr><td>HTTPS エンドポイントの認証</td><td>環境変数から読み込むベアラートークンまたは API キー、もしくは Lambda 関数 URL や Amazon API Gateway 向けの AWS 署名バージョン 4 (SigV4)</td></tr>
+          <tr class="hl-row"><td>SDK のリージョン</td><td><code class="inline">--region</code> のデフォルトは <code class="inline">us-east-1</code> で、<code class="inline">AWS_REGION</code> は参照しない。変更する場合は <code class="inline">--region</code> または <code class="inline">OMNI_EXPERIMENTS_REGION</code> を指定</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔢 <code class="inline">experiments</code> コマンドの終了コード</h3>
+    <p class="note"><code class="inline">run</code>、<code class="inline">start --wait</code>、<code class="inline">wait</code> の終了コードは共通です。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>終了コード</th><th>意味</th></tr></thead>
+        <tbody>
+          <tr><td><span class="exit-code pass">0</span></td><td>✓ ランが合格した、またはルールが設定されていない</td></tr>
+          <tr><td><span class="exit-code fail">1</span></td><td>✗ ランがいずれかのチェックで不合格になった</td></tr>
+          <tr><td><span class="exit-code dnf">2</span></td><td>⏸ ランが完了しなかった (停止、ランナーの失敗、待機のタイムアウト、ライブコントロールランの未完了)</td></tr>
+          <tr><td><span class="exit-code err">3</span></td><td>⚠ 使用方法、セットアップ、または API のエラー (<code class="inline">--control latest-passed</code> に該当する合格ランがない場合を含む)</td></tr>
+          <tr><td><span class="exit-code">130</span></td><td>⏹ コマンドが中断された</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧱 ルールの 2 層構造</h3>
+    <p class="note">ルールは、各テストケースの合否を決める「ケースチェック」と、ラン全体の合否を決める「ランチェック」の 2 層で構成されます。</p>
+    <div class="flow-diagram">
+      <div class="flow-step">📋 テストケース<small>データセットの各ケース</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step teal">✅ ケースチェック<small>評価器のスコアで<br>各ケースの合否を判定</small><small><code class="inline">caseCriteria</code></small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">📊 ランチェック<small>合格率やリグレッション数で<br>ラン全体の合否を判定</small><small><code class="inline">gates</code></small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">⚖️ 判定<small>Passed / Failed</small></div>
+    </div>
+
+    <h3>📊 ルールで利用できるランチェック</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>ランチェック</th><th>内容</th><th>ルールファイルのメトリクス</th></tr></thead>
+        <tbody>
+          <tr><td>Pass rate ≥ n%</td><td>合格したケースの割合</td><td><code class="inline">passRate</code></td></tr>
+          <tr><td>Not scored ≤ n%</td><td>スコアが付かなかったケースの割合</td><td><code class="inline">notScoredRate</code></td></tr>
+          <tr><td>Average evaluator ≥ n</td><td>評価器の平均スコア</td><td><code class="inline">evaluatorAverage</code></td></tr>
+          <tr><td>vs control</td><td>コントロールランとの差分 (許容する低下幅または必要な改善幅)</td><td><code class="inline">vsControl</code> 境界付きの <code class="inline">passRate</code>、<code class="inline">notScoredRate</code>、<code class="inline">evaluatorAverage</code></td></tr>
+          <tr class="hl-row"><td>Regressed cases ≤ n</td><td>コントロールランで合格し、今回不合格になったケース数</td><td><code class="inline">regressedCases</code></td></tr>
+          <tr><td>Fixed cases ≥ n</td><td>コントロールランで不合格、今回合格したケース数</td><td><code class="inline">fixedCases</code></td></tr>
+          <tr><td>Not in both runs ≤ n%</td><td>両方のランで判定されなかったケースの割合</td><td><code class="inline">unpairedCaseRate</code></td></tr>
+          <tr><td>No score regressions</td><td>両ランでスコアされたすべてのケースで、どの評価器もコントロールランより低いスコアを付けていない</td><td><code class="inline">regressedScores</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">ドキュメントに記載されているルールファイルの例は以下のとおりです。<code class="inline">regressedCases</code> を使用するため、コントロールランが必要です。</p>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">rule.json: リリースゲートのルール</span></div>
+      <pre><code class="language-json">{
+  "name": "release-gates",
+  "caseCriteria": [
+    { "evaluator": { "evaluatorId": "Builtin.Correctness", "threshold": { "minScore": 0.8 } } },
+    { "evaluator": { "evaluatorId": "Builtin.GoalSuccessRate", "threshold": { "passLabels": ["Yes"] } } }
+  ],
+  "gates": [
+    { "metric": { "passRate": {} }, "bound": { "min": 0.95 } },
+    { "metric": { "notScoredRate": {} }, "bound": { "max": 0.02 } },
+    { "metric": { "evaluatorAverage": { "evaluatorId": "Builtin.Helpfulness" } }, "bound": { "min": 0.7 } },
+    { "metric": { "regressedCases": {} }, "bound": { "max": 0 } }
+  ]
+}</code></pre>
+    </div>
+
+    <h3>💰 エージェントコストの集計条件</h3>
+    <p class="note">モデル呼び出しにコストが付与されるのは、スパンが以下のすべての条件を満たす場合です。</p>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>フィールド</th><th>必要な値</th></tr></thead>
+        <tbody>
+          <tr><td>スパンの種類 (Span kind)</td><td><code class="inline">CLIENT</code></td></tr>
+          <tr><td><code class="inline">gen_ai.operation.name</code></td><td><code class="inline">chat</code>、<code class="inline">text_completion</code>、<code class="inline">generate_content</code>、<code class="inline">embeddings</code> のいずれか</td></tr>
+          <tr><td><code class="inline">gen_ai.request.model</code> または<br><code class="inline">gen_ai.response.model</code></td><td>Amazon Bedrock でホストされているモデルのモデル ID</td></tr>
+          <tr><td><code class="inline">gen_ai.usage.input_tokens</code> または<br><code class="inline">gen_ai.usage.output_tokens</code></td><td>呼び出しのトークン数</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="example-box">🔭 AWS Distro for OpenTelemetry (ADOT) は Amazon Bedrock の呼び出しごとに上記フィールドを持つモデル呼び出しスパンを記録します。他の OpenTelemetry 計装でも、同じフィールドを持つ <code class="inline">CLIENT</code> スパンであれば同様にコストが計算されます。</div>
+
+    <h3>🎯 SLO の API 定義</h3>
+    <p class="note">API (<code class="inline">CreateOmniSlo</code>) では、SLI をリクエストベース (<code class="inline">events</code>) または期間ベース (<code class="inline">periods</code>) のいずれかで定義します。以下は API のリクエスト構文に基づく期間ベースの SLO の例です。クエリ式としきい値は例示であり、要件に合わせて置き換えてください。</p>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">CreateOmniSlo: 期間ベースのレイテンシー SLO</span></div>
+      <pre><code class="language-json">{
+  "spaceId": "&lt;スペース ID&gt;",
+  "name": "checkout-latency",
+  "serviceAttributes": {
+    "serviceName": "checkout",
+    "deploymentEnvironmentName": "prod"
+  },
+  "sli": {
+    "periods": {
+      "periodMinutes": 1,
+      "query": { "language": "PROMQL", "expression": "&lt;期間ごとの p99 レイテンシーを返す PromQL 式&gt;" },
+      "good": { "comparator": "LTE", "threshold": 500.0 }
+    }
+  },
+  "objective": {
+    "target": 0.99,
+    "warningBudgetConsumedRatio": 0.5,
+    "timeWindow": { "rolling": { "days": 28 } }
+  }
+}</code></pre>
+    </div>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>項目</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">sli.events</code></td><td>good / bad / total のイベント数を SQL または PromQL のクエリで定義 (リクエストベース)</td></tr>
+          <tr><td><code class="inline">sli.periods.periodMinutes</code></td><td>各期間の長さ。1 または 5 分 (デフォルトは 1 分)</td></tr>
+          <tr><td><code class="inline">objective.timeWindow</code></td><td>ローリング (<code class="inline">rolling.days</code>) またはカレンダー (<code class="inline">calendar.unit</code> に <code class="inline">WEEK</code> / <code class="inline">MONTH</code>、開始曜日、タイムゾーン)</td></tr>
+          <tr><td><code class="inline">objective.warningBudgetConsumedRatio</code></td><td>At risk と判定するエラーバジェット消費率</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚨 SLO アラートの条件</h3>
+    <p class="note">アラート (<code class="inline">CreateAlert</code>) には新たに <code class="inline">sloRule</code> が追加され、通知先の種類に <code class="inline">investigation</code> が追加されました。以下は API のリクエスト構文に基づくバーンレートアラートの例です。しきい値は例示です。</p>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">CreateAlert: SLO のバーンレートアラート</span></div>
+      <pre><code class="language-json">{
+  "rule": {
+    "sloRule": {
+      "sloId": "&lt;SLO ID&gt;",
+      "condition": {
+        "burnRate": {
+          "windowMinutes": 60,
+          "shortWindowMinutes": 5,
+          "warningThreshold": 2.0,
+          "criticalThreshold": 10.0
+        }
+      },
+      "evaluation": { "intervalSeconds": 300 }
+    }
+  },
+  "notificationRules": [
+    {
+      "trigger": { "stateValues": ["CRITICAL"] },
+      "target": { "type": "pagerduty", "arn": "&lt;ListIntegrations で取得したインテグレーション ARN&gt;" }
+    }
+  ]
+}</code></pre>
+    </div>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>条件</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">burnRate.windowMinutes</code></td><td>バーンレートのウィンドウ。5 分単位で 5 から 10,080 (7 日) まで</td></tr>
+          <tr><td><code class="inline">burnRate.shortWindowMinutes</code></td><td>ウィンドウペアの短い側。省略すると単一ウィンドウ。推奨ペアは 60/5、360/30、1440/60、4320/360</td></tr>
+          <tr><td><code class="inline">burnRate.warningThreshold</code> /<br><code class="inline">criticalThreshold</code></td><td>持続可能な消費ペースに対する倍率 (1× が目標どおりのペース)</td></tr>
+          <tr><td><code class="inline">errorBudget.warningThreshold</code> /<br><code class="inline">criticalThreshold</code></td><td>エラーバジェットの消費率 (0 より大きく 1 以下)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="chart-card" aria-label="バーンレートごとのエラーバジェットを使い切るまでの日数の計算例">
+      <div class="chart-title">🔥 バーンレートとエラーバジェットを使い切るまでの日数 (計算例)<small>ローリング 28 日間の測定ウィンドウで、エラーバジェットが残っている状態から一定のバーンレートで消費した場合。日数 = 28 日 ÷ バーンレート</small></div>
+
+      <div class="bc-row" tabindex="0" data-tip="28 日で使い切る&#10;バーンレート 1× (目標どおりのペース)&#10;28 日 ÷ 1 = 28 日">
+        <div class="bc-label">1×<small>目標どおりのペース</small></div>
+        <div class="bc-track">
+          <span class="bc-grid" style="left: 21.25%;"></span><span class="bc-grid" style="left: 42.5%;"></span><span class="bc-grid" style="left: 63.75%;"></span><span class="bc-grid" style="left: 85%;"></span>
+          <div class="bc-bar" style="--v: 28;"></div><span class="bc-val">28 日</span>
+        </div>
+      </div>
+      <div class="bc-row" tabindex="0" data-tip="14 日で使い切る&#10;バーンレート 2× (上記例の warningThreshold)&#10;28 日 ÷ 2 = 14 日">
+        <div class="bc-label">2×<small>上記例の warningThreshold</small></div>
+        <div class="bc-track">
+          <span class="bc-grid" style="left: 21.25%;"></span><span class="bc-grid" style="left: 42.5%;"></span><span class="bc-grid" style="left: 63.75%;"></span><span class="bc-grid" style="left: 85%;"></span>
+          <div class="bc-bar" style="--v: 14;"></div><span class="bc-val">14 日</span>
+        </div>
+      </div>
+      <div class="bc-row" tabindex="0" data-tip="2.8 日で使い切る&#10;バーンレート 10× (上記例の criticalThreshold)&#10;28 日 ÷ 10 = 2.8 日 (約 67 時間)">
+        <div class="bc-label">10×<small>上記例の criticalThreshold</small></div>
+        <div class="bc-track">
+          <span class="bc-grid" style="left: 21.25%;"></span><span class="bc-grid" style="left: 42.5%;"></span><span class="bc-grid" style="left: 63.75%;"></span><span class="bc-grid" style="left: 85%;"></span>
+          <div class="bc-bar" style="--v: 2.8;"></div><span class="bc-val">2.8 日 (約 67 時間)</span>
+        </div>
+      </div>
+      <div class="bc-axis" aria-hidden="true">
+        <div></div>
+        <div class="bc-ticks">
+          <span style="left: 0;">0</span>
+          <span style="left: 21.25%;">7</span>
+          <span style="left: 42.5%;">14</span>
+          <span style="left: 63.75%;">21</span>
+          <span style="left: 85%;">28 日</span>
+        </div>
+      </div>
+      <details class="table-view">
+        <summary>表で見る</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>バーンレート</th><th>位置付け</th><th>使い切るまでの日数</th></tr></thead>
+            <tbody>
+              <tr><td>1×</td><td>目標どおりのペース</td><td class="num">28 日</td></tr>
+              <tr><td>2×</td><td>上記例の <code class="inline">warningThreshold</code></td><td class="num">14 日</td></tr>
+              <tr><td>10×</td><td>上記例の <code class="inline">criticalThreshold</code></td><td class="num">2.8 日</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <p class="note" style="margin: 8px 0 0 0;">バーンレートの定義 (1× が目標どおりのペース) に基づく単純な計算です。各行にカーソルを合わせるか、フォーカスすると計算式を表示します。</p>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>日付</th><th>サービス</th><th>変更内容</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>2026/11/29</td>
+            <td><a href="https://awsapichanges.com/archive/changes/00b199-cloudwatch-omni.html" target="_blank" rel="noopener noreferrer" class="aws-link nobreak">cloudwatch-omni</a></td>
+            <td>28 new 24 updated api methods - SLO (<code class="inline">CreateOmniSlo</code>、<code class="inline">BatchGetOmniSloReport</code> など)、エージェント / アプリケーション評価実験 (<code class="inline">CreateExperiment</code>、<code class="inline">StartExperimentRun</code>、<code class="inline">PutExperimentRunResults</code>、<code class="inline">CompleteExperimentRun</code> など)、ルックアップテーブル、Observations (プレビュー) を追加。<code class="inline">CreateAlert</code> などに SLO ルールと <code class="inline">investigation</code> 通知先を追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>📝 前提条件</h3>
+    <ul class="prereq-list">
+      <li><span class="pnum">1</span><span>CloudWatch Omni のスペースが作成済みであること</span></li>
+      <li><span class="pnum">2</span><span>エージェントのトレースが CloudWatch に届いており、各スパンに <code class="inline">service.name</code> と <code class="inline">session.id</code> が設定されていること</span></li>
+      <li><span class="pnum">3</span><span>エージェント実験を行う場合は、データセット、評価器、CloudWatch が引き受けられる実行ロールが用意されていること</span></li>
+      <li><span class="pnum">4</span><span>SDK を利用する場合は Python 3.10 以降の環境と、対象アカウントの AWS 認証情報があること</span></li>
+    </ul>
+
+    <div class="flow-diagram compact">
+      <div class="flow-step">📦 STEP 1<small>Experiments SDK<br>をインストール</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🧪 STEP 2<small>実験と<br>エージェント仕様を用意</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔎 STEP 3<small>事前チェック<br>を実行</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🚦 STEP 4<small>CI に<br>ゲートを追加</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">💰 STEP 5<small>コストを確認し<br>アラートを作成</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step teal">🎯 STEP 6<small>SLO と<br>アラートを作成</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 1</span><span class="step-title">Experiments SDK をインストールする</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">Experiments SDK と experiments コマンドのインストール</span></div>
+        <pre><code class="language-bash">pip install "omni-experiments[agentcore] @ git+https://github.com/aws-observability/cloudwatch-omni-experiments-sdk-python"</code></pre>
+      </div>
+      <p>GitHub で公開されている Experiments SDK と <code class="inline">experiments</code> コマンドをインストールします。<code class="inline">[agentcore]</code> オプションは、データセットのケースを実行し評価器でスコアリングするためのライブラリを追加します。エージェント自体が Amazon Bedrock AgentCore 上で動作している必要はありません。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 2</span><span class="step-title">実験を作成し、HTTPS エンドポイント用のエージェント仕様ファイルを用意する</span></div>
+      <div class="console-path">
+        <span class="ui">[Experiments]</span><span class="cp-arrow">→</span>
+        <span class="ui">[Create experiment]</span><span class="cp-arrow">→</span>
+        実験名、実行場所、結果ロググループ、トレースロググループ、実行ロールを指定
+      </div>
+      <p>Omni の Web UI のランチャーで <span class="ui">[Experiments]</span> を選択し、<span class="ui">[Create experiment]</span> から実験名、エージェントの実行場所 (AgentCore Runtime または HTTPS エンドポイントなど)、結果ロググループ、トレースロググループ (<code class="inline">aws/spans</code> を含む)、実行ロールを指定します。パイプラインから初めて <code class="inline">experiments run</code> を実行した際に実験を作成することもできます。</p>
+      <p>HTTPS エンドポイントのエージェントをテストする場合は、ケースごとのセッション ID がエージェントに渡るよう、以下のようなエージェント仕様ファイルを用意します。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">エージェント仕様ファイル (HTTPS エンドポイント)</span></div>
+        <pre><code class="language-json">{
+  "url": "https://agent.example.com/invoke",
+  "request": { "template": { "prompt": "{{input}}", "sessionId": "{{sessionId}}" } },
+  "response": { "outputPath": "result" },
+  "auth": "ENV:AGENT_TOKEN"
+}</code></pre>
+      </div>
+      <p>このファイルは、リクエスト本文でセッション ID を渡し、エージェントの回答を <code class="inline">result</code> から読み取り、環境変数 <code class="inline">AGENT_TOKEN</code> の値をベアラートークンとして送信します。ファイル自体に認証情報は含まれません。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 3</span><span class="step-title">事前チェックを実行する</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">読み取り専用の事前チェック</span></div>
+        <pre><code class="language-bash">experiments check \
+  --agent-endpoint &lt;エージェント仕様ファイルまたは AgentCore Runtime の ARN&gt; \
+  --dataset agentcore:&lt;datasetId&gt;@&lt;version&gt; \
+  --service-name &lt;service.name&gt;</code></pre>
+      </div>
+      <p>認証情報、実験の一覧取得権限、データセット、スコアリング権限、エージェントのスパンを読み取り専用で確認します。エージェントのトレースが使用している <code class="inline">service.name</code> も確認できます。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 4</span><span class="step-title">CI パイプラインにゲートステップを追加する</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">CI パイプラインのゲートステップ</span></div>
+        <pre><code class="language-bash">experiments run \
+  --experiment shopping-assistant-release-gate \
+  --agent-endpoint &lt;エージェント仕様ファイルまたは AgentCore Runtime の ARN&gt; \
+  --service-name &lt;service.name&gt; \
+  --environment &lt;environment&gt; \
+  --dataset agentcore:&lt;datasetId&gt;@&lt;version&gt; \
+  --rule rule.json \
+  --control latest-passed \
+  --metadata gitCommit="$GIT_SHA"</code></pre>
+      </div>
+      <p>データセットの各ケースを実行してスコアリングし、<code class="inline">rule.json</code> のルールと直近の合格ラン (<code class="inline">--control latest-passed</code>) との比較に基づいて判定を終了コードで返します。不合格の場合は終了コードが 0 以外となり、パイプラインのステップが失敗します。</p>
+      <div class="warn-box">💡 <strong>初回の注意点</strong>: 初回は合格ランが存在しないため、まず <code class="inline">No comparison</code> (固定しきい値のみ) のルールで合格ランを 1 回作成してから、<code class="inline">--control latest-passed</code> を使用します。</div>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 5</span><span class="step-title">エージェントコストを確認し、コストアラートを作成する</span></div>
+      <div class="console-path">
+        <span class="ui">[Agent observability]</span><span class="cp-arrow">→</span>
+        <span class="ui">[Agent cost]</span><span class="cp-arrow">→</span>
+        期間を指定<span class="cp-arrow">→</span>
+        <span class="ui">[Cost breakdown]</span> の <span class="ui">[Group by]</span><span class="cp-arrow">→</span>
+        <span class="ui">[Create alert]</span>
+      </div>
+      <p>Omni の Web UI のランチャーで <span class="ui">[Agent observability]</span> の <span class="ui">[Agent cost]</span> を選択し、期間を指定します。<span class="ui">[Cost breakdown]</span> チャートの <span class="ui">[Group by]</span> でエージェント、モデル、セッション、属性ごとにコストを分割し、<span class="ui">[Create alert]</span> からエージェントごとのコストアラートを作成します。リリースバージョンなどの属性でグループ化する場合は、ルートスパンではなく各モデル呼び出しのスパンに属性を記録する必要があります。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 6</span><span class="step-title">SLO とアラートを作成する</span></div>
+      <div class="console-path">
+        <span class="ui">[Create SLO]</span><span class="cp-arrow">→</span>
+        サービス、オペレーション、SLI を選択<span class="cp-arrow">→</span>
+        プレビューで達成状況を確認<span class="cp-arrow">→</span>
+        <span class="ui">[Add alert]</span><span class="cp-arrow">→</span>
+        <span class="ui">[Add notifications]</span>
+      </div>
+      <p><span class="ui">[Create SLO]</span> でサービス、オペレーション、SLI (Latency、Availability、Custom query) を選択し、SLO 名と目標を設定します。プレビューで過去のメトリクスに基づく達成状況を確認した後、<span class="ui">[Add alert]</span> でエラーバジェット消費またはバーンレートの条件を追加し、<span class="ui">[Add notifications]</span> で Slack、PagerDuty、Amazon SNS の通知先を指定します。調査エージェントに接続されたスペースでは、<span class="ui">[Auto-trigger an investigation with your agent]</span> を有効にすると、アラート発報時に調査が自動的に開始されます。</p>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>✅ メリット</h2>
+    <div class="two-col">
+      <div class="card">
+        <h4>💼 ビジネス面</h4>
+        <ul>
+          <li><strong>品質問題の本番流出を防止</strong>: リリース前にエージェントの品質低下を検出し、リリースを自動的に停止できるため、顧客体験への影響を未然に防げる</li>
+          <li><strong>エージェントのコスト透明性の向上</strong>: エージェント、モデル、セッション、リリースバージョンごとの推定コストを把握でき、コスト最適化やテナントへの配賦の検討材料になる</li>
+          <li><strong>信頼性目標の可視化</strong>: SLO の達成率とエラーバジェットにより、サービスが顧客体験の期待をどの程度一貫して満たしているかを関係者間で共有できる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <ul>
+          <li><strong>既存 CI への容易な組み込み</strong>: 判定が終了コードとして返されるため、GitHub Actions、GitLab CI、AWS CodeBuild などのパイプラインに 1 つのステップを追加するだけでゲートを構成できる</li>
+          <li><strong>実行環境に依存しない計測</strong>: エージェント実験とエージェントコストは、AgentCore Runtime に限らず、AWS の各種コンピューティングや他のクラウドで動作するエージェントにも対応する</li>
+          <li><strong>アラートから調査までの自動化</strong>: SLO のバーンレートアラートやエラーバジェットアラートから AWS DevOps Agent などによる調査を自動開始でき、初動対応の時間を短縮できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚫 制限事項</h3>
+    <div class="card red">
+      <h5>💰 エージェントコスト</h5>
+      <ul>
+        <li>エージェントコストはプレビュー機能であり、表示される金額は定価ベースの推定値で AWS の請求額とは異なる</li>
+        <li>エージェントコストの推定対象は Amazon Bedrock でホストされているモデルに限られる。定価のないモデルは「No estimate」と表示される</li>
+        <li>コストはスパンが CloudWatch に到着した時点で記録されるため、コスト記録の開始前の使用量には推定値が付かない。サンプリングなどで破棄されたスパンもコストに含まれない</li>
+        <li>オンデマンド評価にはコスト推定がなく、集計対象外となる</li>
+      </ul>
+      <h5>🧪 エージェント実験</h5>
+      <ul>
+        <li>実験の作成後にエージェントは変更できず、終了したランも変更できない (修正する場合は新しいランを開始する)</li>
+        <li>Omni 上でのホスト型ランは AgentCore Runtime 上のエージェントのみが対象で、公開済みのデータセットバージョンが必要となる</li>
+        <li>エージェントが SDK から送信されたセッション ID を <code class="inline">session.id</code> としてスパンに設定していない場合、すべてのケースが <code class="inline">Not scored</code> となる</li>
+      </ul>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="two-col">
+      <div class="card">
+        <h4>⚖️ 評価器のスコアのばらつき</h4>
+        <p>評価器 (ジャッジモデル) は同じ回答でもランごとに異なるスコアを付ける場合があるため、ドキュメントでは <code class="inline">No score regressions</code> のように低下を一切許容しないルールだけでなく、負の <code class="inline">minDelta</code> による小さな低下の許容と <code class="inline">passRate</code> の下限を組み合わせることが推奨されている</p>
+      </div>
+      <div class="card">
+        <h4>🚦 ゲートとして使えないケース</h4>
+        <p>ルールのないランは判定を持たず終了コード 0 で終了し、<code class="inline">experiments get</code> は常に終了コード 0 を返すため、これらをゲートとして使用しないよう注意が必要</p>
+      </div>
+      <div class="card">
+        <h4>🔁 コストの二重計上</h4>
+        <p>ADOT と別の計装ライブラリを併用して同じ Amazon Bedrock 呼び出しを <code class="inline">CLIENT</code> スパンとして二重に記録すると、コストが二重に計上される。Python の場合は <code class="inline">OTEL_PYTHON_DISABLED_INSTRUMENTATIONS</code> で ADOT の Bedrock 計装を無効化する</p>
+      </div>
+      <div class="card">
+        <h4>🌏 SDK のリージョン指定</h4>
+        <p>Experiments SDK の <code class="inline">--region</code> はデフォルトで <code class="inline">us-east-1</code> を使用し <code class="inline">AWS_REGION</code> を参照しないため、東京リージョンなど他のリージョンで利用する場合は明示的な指定が必要</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h3>🚦 ユースケース 1: プロンプト変更時のリリースゲート</h3>
+      <p><span class="uc-label">シナリオ</span>カスタマーサポートエージェントのシステムプロンプトを改善したが、既存の問い合わせパターンで回答品質が低下していないことを確認してからリリースしたい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例: サポートエージェントのリリースゲート</span></div>
+        <pre><code class="language-bash">experiments run \
+  --experiment support-agent-release-gate \
+  --agent-endpoint &lt;AgentCore Runtime の ARN&gt; \
+  --service-name support-agent \
+  --environment staging \
+  --dataset agentcore:&lt;datasetId&gt;@&lt;version&gt; \
+  --rule rule.json \
+  --control latest-passed \
+  --metadata gitCommit="$GIT_SHA"</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span>直近の合格ランで合格していたケースが不合格になった場合にパイプラインが停止するため、リグレッションを本番に持ち込まずに済みます。不合格のケースはトレースを開いて原因を確認でき、修正後もそのケースをデータセットに残すことで、以降のバージョンも同じ基準で検証できます。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>💰 ユースケース 2: リリースバージョン別のエージェントコスト比較</h3>
+      <p><span class="uc-label">シナリオ</span>新しいモデルに切り替えたエージェントのバージョンが、旧バージョンと比べてどの程度コストが変化したかを把握し、想定外のコスト増加を検知したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-plaintext">1. 各モデル呼び出しのスパンにリリースバージョンを示す属性 (例: release.version) を記録
+2. [Agent cost] の [Cost breakdown] で [Group by] に Attribute を選択し、attributes.release.version でグループ化
+3. [Top 10 models by cost] と [Per session] カードでモデル別、セッション平均のコストを確認
+4. [Create alert] でエージェントごとの推定コストのしきい値 (US ドル) を設定</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span>バージョンごとのコスト差を定量的に比較でき、しきい値を超えた時点でアラートを受け取れます。エージェント実験のラン一覧にも推定コストが表示されるため、リリース前の段階でもコストの変化を確認できます。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>🎯 ユースケース 3: 決済 API の可用性 SLO と自動調査</h3>
+      <p><span class="uc-label">シナリオ</span>決済サービスの <code class="inline">POST /checkout</code> について「ローリング 28 日間でリクエストの 99.9% が成功する」という目標を設定し、エラーバジェットが急速に消費された際に自動的に原因調査を開始したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-plaintext">1. [Create SLO] で Service に checkout、Operation に POST /checkout、SLI に Availability を選択
+2. 目標を 99.9%、測定ウィンドウをローリング 28 日間に設定
+3. [Add alert] で Burn rate を選択し、1 時間と 5 分のウィンドウペアを設定
+4. [Add notifications] で PagerDuty を指定し、[Auto-trigger an investigation with your agent] で AWS DevOps Agent と Critical を選択</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span>長いウィンドウと短いウィンドウの両方でバーンレートがしきい値を超えた場合のみアラートが発報するため、継続中の問題に絞って検知できます。発報と同時に調査が開始されるため、オンコール担当者は調査結果を踏まえて対応を開始できます。</p>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💲 料金</h2>
+    <p>料金ページの FAQ によると、エージェント実験で実行される評価 (CI パイプラインでの評価ゲート付きリリースなど) を含むエージェント評価は、<span class="highlight">Amazon Bedrock AgentCore の料金</span>で課金されます。ダッシュボード、Omni アラート、エージェントコストダッシュボードは、サービスクォータの範囲内で追加料金なしで利用できます。</p>
+
+    <div class="price-grid">
+      <div class="price-tile">
+        <div class="pt-label">📥 スパンの取り込み</div>
+        <div class="pt-val">$0.35/GB</div>
+        最初の 10 TB の階層<br>米国東部 (バージニア北部) の料金
+      </div>
+      <div class="price-tile">
+        <div class="pt-label">🔎 ログとトレースのクエリ</div>
+        <div class="pt-val">5 倍まで無料</div>
+        月間のログとスパンの取り込み量の 5 倍まで。超過分は $0.005/GB (スキャン量)
+      </div>
+      <div class="price-tile">
+        <div class="pt-label">📊 ダッシュボードとアラート</div>
+        <div class="pt-val">追加料金なし</div>
+        エージェントコストダッシュボード、Omni アラートを含む (サービスクォータの範囲内)
+      </div>
+      <div class="price-tile">
+        <div class="pt-label">🧪 エージェント実験での評価</div>
+        <div class="pt-val">AgentCore 料金</div>
+        Amazon Bedrock AgentCore の料金に準拠
+      </div>
+    </div>
+
+    <p class="note">テレメトリの取り込みと保存には標準の CloudWatch 料金が適用されます。</p>
+
+    <h3>📋 料金例</h3>
+    <p class="note">以下は米国東部 (バージニア北部) の料金に基づく例です。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>使用量</th><th>月額料金 (概算)</th></tr></thead>
+        <tbody>
+          <tr class="hl-row"><td>スパンの取り込み 100 GB (最初の 10 TB の階層: $0.35/GB)</td><td>$35</td></tr>
+          <tr><td>エージェントコストダッシュボードの利用</td><td>追加料金なし (サービスクォータの範囲内)</td></tr>
+          <tr><td>コストアラート、SLO アラートなどの Omni アラート</td><td>追加料金なし (サービスクォータの範囲内)</td></tr>
+          <tr><td>エージェント実験での評価</td><td>Amazon Bedrock AgentCore の料金に準拠</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="example-box">🎁 CloudWatch Omni では、<strong>30 日間有効な $1,000 分の無料クレジット</strong>が提供されています (OpenTelemetry テレメトリの取り込みのみが対象)。</div>
+    <div class="warn-box">⚠️ <strong>SLO の料金</strong>: SLO 固有の料金については、料金ページで明示的な記載を確認できませんでした。最新の情報は料金ページで確認してください。</div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p>これらの機能は、CloudWatch Omni が利用可能なすべての AWS リージョンで利用できます。ドキュメントによると、CloudWatch Omni は以下の <span class="highlight">12 リージョン</span>で利用可能です。</p>
+    <div class="region-grid">
+      <div class="region-box">
+        <h4>🌎 米州 (5 リージョン)</h4>
+        <span class="region-chip">米国東部 (バージニア北部)<code>us-east-1</code></span>
+        <span class="region-chip">米国東部 (オハイオ)<code>us-east-2</code></span>
+        <span class="region-chip">米国西部 (オレゴン)<code>us-west-2</code></span>
+        <span class="region-chip">カナダ (中部)<code>ca-central-1</code></span>
+        <span class="region-chip">南米 (サンパウロ)<code>sa-east-1</code></span>
+      </div>
+      <div class="region-box">
+        <h4>🌏 アジアパシフィック (4 リージョン)</h4>
+        <span class="region-chip">アジアパシフィック (ムンバイ)<code>ap-south-1</code></span>
+        <span class="region-chip">アジアパシフィック (シンガポール)<code>ap-southeast-1</code></span>
+        <span class="region-chip">アジアパシフィック (シドニー)<code>ap-southeast-2</code></span>
+        <span class="region-chip tokyo">🗼 アジアパシフィック (東京)<code>ap-northeast-1</code></span>
+      </div>
+      <div class="region-box">
+        <h4>🌍 欧州 (3 リージョン)</h4>
+        <span class="region-chip">欧州 (フランクフルト)<code>eu-central-1</code></span>
+        <span class="region-chip">欧州 (アイルランド)<code>eu-west-1</code></span>
+        <span class="region-chip">欧州 (ロンドン)<code>eu-west-2</code></span>
+      </div>
+    </div>
+    <div class="warn-box">🗼 <strong>東京リージョンで SDK を使う場合</strong>: Experiments SDK の <code class="inline">--region</code> はデフォルトで <code class="inline">us-east-1</code> を使用します。<code class="inline nowrap">--region ap-northeast-1</code> または <code class="inline">OMNI_EXPERIMENTS_REGION</code> を明示的に指定してください。</div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-item">
+        <div class="ri-name">🤖 Amazon Bedrock AgentCore</div>
+        AgentCore Runtime 上のエージェントは実験の対象にでき、データセットは AgentCore dataset として保存され、ホスト型ランは AgentCore のバッチ評価として実行される。Gateway、Memory、Browser、Code Interpreter、Runtime のコストもエージェントコストに含まれる
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🔍 AWS DevOps Agent</div>
+        Omni アラート (SLO のバーンレートアラートやエラーバジェットアラートを含む) から調査を自動的に開始できる調査エージェント
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🤝 ResolveAI</div>
+        Omni アラートからの調査に利用できる AWS パートナーエージェント
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🔭 AWS Distro for OpenTelemetry (ADOT)</div>
+        Amazon Bedrock の呼び出しごとにモデル呼び出しスパンを記録し、エージェントコストの算出元となる
+      </div>
+      <div class="related-item">
+        <div class="ri-name">📣 Slack、PagerDuty、Amazon SNS</div>
+        SLO アラートの通知先として利用できる
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>🎯 まとめ</h2>
+    <p>今回のアップデートにより、CloudWatch Omni は<span class="highlight">エージェントのリリース前の品質検証、運用中のコスト把握、サービスの信頼性目標の管理を 1 つの体験で提供</span>するようになりました。生成 AI エージェントを運用しているチームは、まず既存の CI パイプラインに <code class="inline">experiments run</code> によるゲートステップを追加し、あわせて主要サービスに SLO とバーンレートアラートを設定することを推奨します。エージェントコストはプレビューのため、推定値の前提条件 (Amazon Bedrock モデルのみ、定価ベース) を理解したうえで、コスト傾向の把握とアラートに活用してください。</p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>🚦 CI にゲートを追加する</strong>
+        既存の CI パイプラインに <code class="inline">experiments run</code> によるゲートステップを追加する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>🎯 SLO を設定する</strong>
+        主要サービスに SLO とバーンレートアラートを設定し、必要に応じて調査の自動開始を有効にする
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>💰 コスト傾向を把握する</strong>
+        推定値の前提条件 (Amazon Bedrock モデルのみ、定価ベース) を理解したうえで、コスト傾向の把握とアラートに活用する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/cloudwatch-omni-agent-observability-v2/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/aws/aws-builds-for-more-ambitious-agents/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: AWS builds for more ambitious agents</a></li>
+      <li><a href="https://aws.amazon.com/blogs/mt/introducing-amazon-cloudwatch-omni-observability-for-the-ai-era/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Introducing Amazon CloudWatch Omni: Observability for the AI era</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-agents-experiments.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Experiments</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-agent-cost.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Agent cost</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-monitor-service-reliability-with-slos.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Service Level Objectives (SLOs)</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-alerts.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Alerts</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-supported-regions.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Supported Regions for CloudWatch Omni</a></li>
+      <li><a href="https://github.com/aws-observability/cloudwatch-omni-experiments-sdk-python" target="_blank" rel="noopener noreferrer" class="aws-link">Experiments SDK for Amazon CloudWatch Omni (GitHub)</a></li>
+      <li><a href="https://aws.amazon.com/cloudwatch/omni/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon CloudWatch Omni 製品ページ</a></li>
+      <li><a href="https://aws.amazon.com/cloudwatch/omni/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/00b199-cloudwatch-omni.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: cloudwatch-omni (2026/11/29)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<div class="chart-tip" id="chart-tip" role="tooltip" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: false,
+        theme: 'base',
+        fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+        themeVariables: {
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+    // Web フォントの読み込み完了後に描画し、ノード内の日本語テキストの幅を正しく計測する
+    const renderMermaid = () => mermaid.run({ querySelector: '.mermaid' });
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(renderMermaid, renderMermaid);
+    } else {
+        window.addEventListener('load', renderMermaid);
+    }
+</script>
+<script>
+    // グラフのツールチップ (ホバーとキーボードフォーカスの両方に対応)
+    (function () {
+        const tip = document.getElementById('chart-tip');
+        const place = (x, y) => {
+            const pad = 12;
+            const w = tip.offsetWidth;
+            const h = tip.offsetHeight;
+            const left = Math.min(x + pad, window.innerWidth - w - pad);
+            const top = (y + pad + h > window.innerHeight) ? y - h - pad : y + pad;
+            tip.style.left = Math.max(pad, left) + 'px';
+            tip.style.top = Math.max(pad, top) + 'px';
+        };
+        document.querySelectorAll('[data-tip]').forEach((el) => {
+            el.setAttribute('aria-label', el.dataset.tip.replace(/\n/g, '、'));
+            const show = () => { tip.textContent = el.dataset.tip; tip.hidden = false; };
+            el.addEventListener('mouseenter', (e) => { show(); place(e.clientX, e.clientY); });
+            el.addEventListener('mousemove', (e) => place(e.clientX, e.clientY));
+            el.addEventListener('mouseleave', () => { tip.hidden = true; });
+            el.addEventListener('focus', () => {
+                show();
+                const r = el.getBoundingClientRect();
+                place(r.left + r.width / 2, r.bottom);
+            });
+            el.addEventListener('blur', () => { tip.hidden = true; });
+        });
+    })();
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

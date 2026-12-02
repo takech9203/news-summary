@@ -1,0 +1,1665 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Bedrock AgentCore - エージェントとフリートのコスト可視化、および AgentCore Evaluations の値下げ</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  /* グラフ用: ダーク面 #1A242F に対して validate_palette.js で検証済み */
+  --series-before: #00A1C9;
+  --series-after: #E07B00;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container { max-width: 1000px; margin: 0 auto; width: 100%; }
+
+/* ヘッダー */
+.header { margin-bottom: 28px; }
+.badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+.service-badge.outline { background: transparent; color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.service-badge.preview { background: rgba(140, 79, 255, 0.2); color: #C9B3FF; border: 1px solid var(--aws-purple); }
+
+h1 { font-size: 32px; font-weight: 700; color: var(--aws-white); margin: 0 0 8px 0; line-height: 1.35; }
+.subtitle { font-size: 15px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+.subtitle .sep { margin: 0 8px; opacity: 0.5; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 { font-size: 18px; font-weight: 600; color: var(--aws-white); margin: 26px 0 10px 0; }
+.section > h3:first-of-type { margin-top: 8px; }
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.section > p { margin: 10px 0; }
+.note { font-size: 14px; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.ui {
+  display: inline-block;
+  font-size: 0.9em;
+  background: rgba(0, 161, 201, 0.16);
+  color: #8FDDF2;
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 4px;
+  padding: 0 6px;
+  line-height: 1.5;
+}
+
+strong { color: var(--aws-white); }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 0 0 24px 0;
+}
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.22), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+.stat-card .stat-icon { font-size: 24px; }
+.stat-card .stat-value { font-size: 30px; font-weight: 700; color: var(--aws-white); margin-top: 2px; line-height: 1.25; }
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; line-height: 1.5; }
+
+/* 3 つの要素 */
+.pillar-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 18px 0; }
+.pillar {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: 4px solid var(--aws-orange);
+}
+.pillar .p-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 9px;
+}
+.pillar .p-icon { font-size: 30px; margin: 6px 0 2px 0; }
+.pillar .p-title { color: var(--aws-white); font-weight: 700; font-size: 16px; line-height: 1.4; margin-bottom: 6px; }
+.pillar .p-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 9px;
+  margin-bottom: 8px;
+}
+.pillar .p-tag.preview { background: rgba(140, 79, 255, 0.25); color: #C9B3FF; border: 1px solid var(--aws-purple); }
+.pillar .p-tag.price { background: rgba(76, 175, 80, 0.2); color: #8EDC90; border: 1px solid #4CAF50; }
+.pillar.teal { border-top-color: var(--aws-teal); }
+.pillar.green { border-top-color: #4CAF50; }
+
+.audience { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; font-size: 14px; }
+.audience .aud-label { color: var(--aws-white); font-weight: 600; }
+.chip {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--aws-white);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 14px;
+  padding: 2px 12px;
+  font-size: 13px;
+}
+.chip.ok { background: rgba(29, 129, 2, 0.25); border-color: #4CAF50; }
+.chip.ng { background: rgba(209, 50, 18, 0.16); border-color: #FF6B4A; }
+
+/* Before/After */
+.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 算出式 */
+.formula {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 10px;
+  align-items: center;
+  margin: 14px 0;
+  text-align: center;
+}
+.f-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+.f-box .f-icon { font-size: 24px; }
+.f-box .f-head { font-size: 16px; color: var(--aws-white); font-weight: 700; margin: 2px 0 4px 0; }
+.f-box.result { border: 2px solid var(--aws-orange); background: rgba(255, 153, 0, 0.12); }
+.f-op { color: var(--aws-orange); font-size: 26px; font-weight: 700; }
+
+/* 機能カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card p { margin: 6px 0; font-size: 14px; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); }
+
+.feature-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 9px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.two-col .card { margin: 0; }
+
+.breakdown-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px 0; }
+.breakdown-chips .chip { font-size: 12px; }
+
+/* 補足ボックス */
+.example-box {
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+.warn-box strong { color: var(--aws-smile-orange); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  white-space: nowrap;
+}
+td {
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+td:first-child { color: var(--aws-white); font-weight: 500; }
+table.spec-table td:first-child { white-space: nowrap; }
+table.spec-table td:first-child code.inline { overflow-wrap: normal; }
+td.num { white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
+tr.hl-row td { background: rgba(255, 153, 0, 0.06); }
+.ok { color: #4CAF50; font-weight: 600; }
+.ng { color: #FF6B4A; font-weight: 600; }
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+.flow-step {
+  background: var(--aws-squid-ink);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 120px;
+  font-size: 14px;
+  color: var(--aws-white);
+  line-height: 1.45;
+}
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.flow-arrow { color: var(--aws-orange); font-size: 22px; font-weight: bold; display: flex; align-items: center; }
+
+/* コンソール操作のパンくず */
+.console-path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; font-size: 14px; }
+.console-path .cp-arrow { color: var(--aws-orange); font-weight: 700; }
+
+/* ステップ */
+.step {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 16px 0;
+  background: rgba(255, 255, 255, 0.02);
+}
+.step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 13px;
+  border-radius: 12px;
+  padding: 2px 12px;
+  white-space: nowrap;
+}
+.step-title { color: var(--aws-white); font-weight: 600; font-size: 16px; }
+.step p { font-size: 14px; margin: 8px 0 0 0; }
+
+.prereq-list { list-style: none; padding: 0; margin: 10px 0; }
+.prereq-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; margin: 8px 0; }
+.prereq-list .pnum {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--aws-orange);
+  color: var(--aws-orange);
+  font-weight: 700;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+.code-block code, .code-block code * {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, monospace;
+}
+.code-block code { font-size: 13px; line-height: 1.5; padding: 16px !important; display: block; }
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 16px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+.mermaid { display: flex; justify-content: center; margin: 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+.usecase h3 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase .uc-label {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-smile-orange);
+  border-radius: 10px;
+  padding: 0 10px;
+  margin-right: 6px;
+}
+.usecase p { font-size: 14px; margin: 8px 0; }
+.usecase .uc-effect { background: rgba(29, 129, 2, 0.14); border-left: 3px solid #4CAF50; padding: 10px 14px; border-radius: 4px; }
+.usecase .uc-effect .uc-label { background: #4CAF50; }
+
+/* グラフ */
+.chart-card {
+  background: var(--aws-dark-squid);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 18px 20px;
+  margin: 16px 0;
+}
+.chart-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.chart-title { color: var(--aws-white); font-weight: 600; font-size: 15px; }
+.chart-title small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; }
+.chart-legend { display: flex; gap: 16px; font-size: 13px; flex-wrap: wrap; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+.swatch.before { background: var(--series-before); }
+.swatch.after { background: var(--series-after); }
+.swatch.s1 { background: var(--series-1); }
+.swatch.s2 { background: var(--series-2); }
+.swatch.s3 { background: var(--series-3); }
+
+.pair-group {
+  display: grid;
+  grid-template-columns: 190px 1fr 96px;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.chart-head + .pair-group { border-top: none; }
+.pair-label { font-size: 14px; color: var(--aws-white); font-weight: 600; line-height: 1.4; }
+.pair-label small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; }
+.pair-bars { display: flex; flex-direction: column; gap: 2px; }
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  cursor: default;
+  outline: none;
+}
+.bar-row:hover, .bar-row:focus-visible { background: rgba(255, 255, 255, 0.06); }
+.bar-row:focus-visible { box-shadow: 0 0 0 2px var(--aws-teal); }
+.bar-name { font-size: 12px; color: var(--aws-light-gray); }
+.bar-track { display: flex; align-items: center; gap: 8px; min-height: 22px; border-left: 1px solid rgba(255, 255, 255, 0.35); }
+.bar { height: 16px; width: calc(var(--w) * 0.8%); border-radius: 0 4px 4px 0; flex-shrink: 0; }
+.bar.before { background: var(--series-before); }
+.bar.after { background: var(--series-after); }
+.bar-val { font-size: 13px; color: var(--aws-white); white-space: nowrap; }
+.pair-delta { font-size: 14px; color: var(--aws-white); font-weight: 600; text-align: right; line-height: 1.35; }
+.pair-delta small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; }
+
+/* 積み上げ棒 */
+.stack-row {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.chart-head + .stack-row { border-top: none; }
+.stack-track { display: flex; align-items: center; gap: 8px; min-height: 30px; border-left: 1px solid rgba(255, 255, 255, 0.35); }
+.stack { display: flex; gap: 2px; height: 24px; width: calc(var(--w) * 0.82%); flex-shrink: 0; }
+.seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 0;
+  white-space: nowrap;
+  outline: none;
+  cursor: default;
+}
+.seg:last-child { border-radius: 0 4px 4px 0; }
+.seg:hover { filter: brightness(1.12); }
+.seg:focus-visible { box-shadow: 0 0 0 2px var(--aws-white); }
+.seg.s1 { background: var(--series-1); }
+.seg.s2 { background: var(--series-2); }
+.seg.s3 { background: var(--series-3); }
+.stack-total { font-size: 14px; color: var(--aws-white); font-weight: 600; line-height: 1.35; min-width: 0; }
+.stack-total small { font-weight: 400; font-size: 12px; color: var(--aws-light-gray); }
+
+.chart-tip {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  background: #0F161E;
+  color: var(--aws-white);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-line;
+  max-width: 300px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+details.table-view { margin-top: 10px; font-size: 13px; }
+details.table-view summary { cursor: pointer; color: var(--aws-teal); }
+details.table-view table { margin-top: 8px; font-size: 13px; }
+
+/* 料金の内訳 */
+.price-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 14px 0; }
+.price-tile {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 14px;
+  text-align: center;
+  font-size: 13px;
+}
+.price-tile .pt-val { font-size: 26px; font-weight: 700; color: var(--aws-white); line-height: 1.3; }
+.price-tile .pt-label { color: var(--aws-white); font-weight: 600; font-size: 14px; }
+
+/* リージョン */
+.region-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0; }
+.region-box { border-radius: 8px; padding: 16px; font-size: 14px; }
+.region-box h4 { margin: 0 0 10px 0; font-size: 15px; }
+.region-box ul { margin: 0; padding-left: 20px; }
+.region-box li { margin: 5px 0; }
+.region-ok { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.region-ok h4 { color: #4CAF50; }
+.region-ng { background: rgba(209, 50, 18, 0.1); border: 1px solid rgba(209, 50, 18, 0.5); }
+.region-ng h4 { color: #FF6B4A; }
+.region-info { background: rgba(0, 161, 201, 0.1); border: 1px solid rgba(0, 161, 201, 0.5); grid-column: 1 / -1; }
+.region-info h4 { color: #4FC3E8; }
+.region-chip {
+  display: inline-block;
+  background: rgba(29, 129, 2, 0.3);
+  color: var(--aws-white);
+  border: 1px solid #4CAF50;
+  border-radius: 14px;
+  padding: 2px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 4px 6px 4px 0;
+}
+.region-chip.ng { background: rgba(209, 50, 18, 0.2); border-color: #FF6B4A; }
+
+/* 関連サービス */
+.related-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.related-item {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+.related-item .ri-name { color: var(--aws-white); font-weight: 600; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 14px; }
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+.summary-action strong { display: block; color: var(--aws-white); margin: 6px 0 4px 0; }
+.sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 11px;
+  border-radius: 10px;
+  padding: 0 9px;
+}
+
+/* リンク・フッター */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); text-decoration: underline; }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+footer ul { padding-left: 20px; margin: 8px 0 12px 0; }
+footer li { margin: 4px 0; }
+
+@media (max-width: 760px) {
+  body { padding: 12px; }
+  h1 { font-size: 24px; }
+  h2, .section-title { font-size: 20px; }
+  .section { padding: 16px; }
+  .pillar-grid, .before-after, .two-col, .region-grid, .price-grid { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: repeat(2, 1fr); }
+  .formula { grid-template-columns: 1fr; }
+  .f-op { transform: rotate(90deg); }
+  .pair-group, .stack-row { grid-template-columns: 1fr; gap: 6px; }
+  .pair-delta { text-align: left; }
+  .seg .seg-label.wide-only { display: none; }
+  .flow-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+  .flow-diagram { flex-direction: column; align-items: stretch; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- タイトルエリア -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">🤖 Amazon Bedrock AgentCore</span>
+      <span class="service-badge outline">📊 AgentCore Observability</span>
+      <span class="service-badge outline">🏛️ AWS Agent Registry</span>
+      <span class="service-badge outline">🧪 AgentCore Evaluations</span>
+      <span class="service-badge preview">🔬 プレビュー</span>
+      <span class="service-badge outline">🎪 AWS re:Invent</span>
+    </div>
+    <h1>Amazon Bedrock AgentCore - エージェントとフリートのコスト可視化、および AgentCore Evaluations の値下げ</h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 1 日</span>
+      <span class="sep">|</span>
+      サービス: Amazon Bedrock AgentCore
+      <span class="sep">|</span>
+      機能: AgentCore agent cost visibility (AgentCore Observability)、AWS Agent Registry のフリートコストと使用状況 (Fleet cost and usage)、AgentCore Evaluations の料金改定
+    </div>
+  </div>
+
+  <!-- 統計 -->
+  <div class="stat-row">
+    <div class="stat-card">
+      <div class="stat-icon">💸</div>
+      <div class="stat-value">1/10</div>
+      <div class="stat-label">組み込み評価器の料金<br>(AgentCore Evaluations)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🧩</div>
+      <div class="stat-value">1/3</div>
+      <div class="stat-label">カスタム評価器の料金<br>(LLM ベース / コードベース)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🔍</div>
+      <div class="stat-value">5<small> 階層</small></div>
+      <div class="stat-label">フリートからスパンまで<br>コストをドリルダウン</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🧱</div>
+      <div class="stat-value">7<small> 種類</small></div>
+      <div class="stat-label">リソースタイプ別の<br>コスト内訳</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">📈</div>
+      <div class="stat-value">1<small> 分</small></div>
+      <div class="stat-label">コストメトリクスの粒度<br>(CloudWatch)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🌎</div>
+      <div class="stat-value">3<small> リージョン</small></div>
+      <div class="stat-label">米国のリージョンで<br>プレビュー提供</div>
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>AWS re:Invent で、Amazon Bedrock AgentCore に AI エージェントのコストを監視、配賦、最適化するためのコスト可視化機能が発表されました。AI エージェントは実行時にモデルを選択し、ツールを呼び出し、多段階のワークフローを実行するため、従来のアプリケーションに比べてコストを予測しにくいという特徴があります。今回のアップデートにより、AgentCore は<span class="highlight">エージェント、セッション、AWS アカウントの単位で、ほぼリアルタイムの推定コスト</span>を提供するようになりました。</p>
+
+    <h3>🧭 発表を構成する 3 つの要素</h3>
+    <div class="pillar-grid">
+      <div class="pillar">
+        <span class="p-num">1</span>
+        <div class="p-icon">📊</div>
+        <div class="p-title">AgentCore Observability のコスト可視化</div>
+        <span class="p-tag preview">プレビュー</span>
+        <div>セッション、トレース、スパンの単位で推定コストを表示し、モデル推論、コンピューティング、メモリ、ゲートウェイ、ツールの内訳を確認できます。推定コストを Amazon CloudWatch メトリクスとして発行すれば、しきい値に基づくアラームも設定できます。</div>
+      </div>
+      <div class="pillar teal">
+        <span class="p-num">2</span>
+        <div class="p-icon">🏛️</div>
+        <div class="p-title">AWS Agent Registry のフリートコストと使用状況</div>
+        <span class="p-tag preview">プレビュー</span>
+        <div>AgentCore Runtime 上のエージェントについて、AWS Organizations の全アカウントにまたがるコストと使用状況を 1 つのビューで確認できます。</div>
+      </div>
+      <div class="pillar green">
+        <span class="p-num">3</span>
+        <div class="p-icon">💲</div>
+        <div class="p-title">AgentCore Evaluations の値下げ</div>
+        <span class="p-tag price">料金改定</span>
+        <div>組み込み評価器 (Built-in evaluators) の料金が 10 分の 1、カスタム評価器の料金が 3 分の 1 になり、すべてのセッションを評価しやすくなりました。</div>
+      </div>
+    </div>
+
+    <div class="audience">
+      <span class="aud-label">🎯 対象ユーザー:</span>
+      <span class="chip">🚀 パイロットから本番へエージェントを拡大している開発チーム</span>
+      <span class="chip">💼 複数チームのエージェント費用を配賦する FinOps 担当者</span>
+      <span class="chip">🏗️ 組織全体のエージェント群を統制するプラットフォームチーム</span>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>エージェントはモデル選択、ツール呼び出し、多段階の処理を動的に行うため、1 回のタスクにかかるコストを事前に見積もることが難しかった</li>
+          <li>AgentCore Runtime のコンピューティングはエージェントごとに課金される一方、モデルのトークン料金はアカウント単位で請求されるため、どのエージェントがどれだけ消費したかを把握するには、IAM プリンシパルによる配賦、モデル呼び出しログへの CloudWatch Logs Insights クエリ、OTEL スパンへのメトリクスフィルター設定などを自前で組み合わせる必要があった</li>
+          <li>トークン数は OTEL スパン (ログデータ) にのみ記録され、CloudWatch メトリクスには存在しないため、そのままではコストに対するアラームを設定できなかった</li>
+          <li>複数の AWS アカウントで稼働するエージェント群のコストを、組織全体で横断的に確認するビューがなかった</li>
+          <li>評価の料金が高く、本番のすべてのセッションを評価するにはコスト面のトレードオフがあった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>AgentCore がスパンを記録する際に推定コスト (<code class="inline">aws.cost.total</code>) を付与し、スパン、トレース、セッション、エージェント単位の推定コストをほぼリアルタイムに確認できるようになった</li>
+          <li>推定コストをモデル推論、Runtime コンピューティング、Gateway、Memory、Browser、Code Interpreter、オンライン評価の内訳で確認し、フリートの合計から単一のスパンまでドリルダウンできるようになった</li>
+          <li><code class="inline">AgentCore/CostGovernance</code> 名前空間のメトリクスとして推定コストを発行し、CloudWatch アラームや異常検出でコストの増加を検知できるようになった</li>
+          <li>組織スコープのレジストリの <span class="ui">[Observability]</span> タブで、組織内の全アカウントにまたがるエージェントのコスト、トークン数、セッション数を一元的に確認できるようになった</li>
+          <li>AgentCore Evaluations の組み込み評価器が 10 分の 1、カスタム評価器が 3 分の 1 の料金になり、本番の全セッションを評価する運用を取り入れやすくなった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <h3>🏢 メンバーアカウントとレジストリ所有アカウントの構成</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Member["🏢 メンバーアカウント"]
+        subgraph Agent["🤖 AgentCore Runtime 上のエージェント"]
+            direction LR
+            Model["🧠 モデル推論"]
+            GW["🔌 Gateway"]
+            Mem["💾 Memory"]
+            Tools["🛠️ Browser<br/>Code Interpreter"]
+            Model ~~~ GW ~~~ Mem ~~~ Tools
+        end
+        Stamp["💲 スパンに推定コストを付与<br/>aws.cost.total"]
+        Spans[("📋 CloudWatch Logs<br/>aws/spans など")]
+        Console["📊 AgentCore Observability<br/>コストビュー"]
+        Filter["⚙️ コストメトリクス<br/>エージェント単位で有効化"]
+        Metrics["📈 AgentCore/CostGovernance<br/>EstimatedCostByAgent<br/>EstimatedCostTotal"]
+        Alarm{"🔔 CloudWatch アラーム<br/>異常検出"}
+    end
+
+    subgraph RegAcct["🏛️ レジストリ所有アカウント"]
+        Central[("📋 集約されたスパン")]
+        Tab["🗂️ AWS Agent Registry<br/>Observability タブ"]
+    end
+
+    Agent --> Stamp
+    Stamp --> Spans
+    Spans --> Console
+    Spans --> Filter
+    Filter --> Metrics
+    Metrics --> Alarm
+    Spans -->|集約ルールでコピー| Central
+    Central -->|Logs Insights クエリ| Tab
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class Member,RegAcct cloud
+    class Agent layer
+    class Model,GW,Mem,Tools compute
+    class Spans,Central database
+    class Stamp,Filter internal
+    class Console,Metrics,Tab process
+    class Alarm warning
+      </pre>
+    </div>
+    <p class="note">メンバーアカウントでは、AgentCore が記録するスパンに推定コストが付与され、AgentCore Observability のコストビューやコストメトリクス、CloudWatch アラームで利用されます。組織全体を見る場合は、CloudWatch Logs の集約ルールでスパンをレジストリ所有アカウントにコピーし、AWS Agent Registry の <span class="ui">[Observability]</span> タブが CloudWatch Logs Insights クエリで集計します。</p>
+
+    <h3>🔍 コストのドリルダウン階層</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart LR
+    Fleet["🌐 フリート合計"] --> AgentL["🤖 エージェント"]
+    AgentL --> Session["💬 セッション<br/>1 つの会話やタスク"]
+    Session --> Trace["🔁 トレース<br/>1 ターン"]
+    Trace --> Span["🔍 スパン<br/>1 回のモデル呼び出しや<br/>ツール呼び出し"]
+
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+
+    class Fleet,AgentL,Session,Trace process
+    class Span decision
+      </pre>
+    </div>
+    <p class="note">コストはスパン単位で記録され、セッションの合計はそのスパンの合計です。フリート、エージェント、セッション、トレース、スパンの順に掘り下げることで、コスト増加の原因となった単一のアクションを特定できます。</p>
+
+    <h3>🧮 推定コストの算出イメージ</h3>
+    <div class="formula">
+      <div class="f-box">
+        <div class="f-icon">📋</div>
+        <div class="f-head">使用量</div>
+        各スパンに記録済みの使用量<br>(トークン数、vCPU 時間、GB 時間、API 呼び出しなど)
+      </div>
+      <div class="f-op">×</div>
+      <div class="f-box">
+        <div class="f-icon">🏷️</div>
+        <div class="f-head">単価</div>
+        AWS の公開価格表の単価<br>(または設定した単価)<br>約 1 時間ごとに更新
+      </div>
+      <div class="f-op">=</div>
+      <div class="f-box result">
+        <div class="f-icon">💲</div>
+        <div class="f-head">推定コスト</div>
+        同じスパンに金額として記録<br><code class="inline">aws.cost.total</code><br><code class="inline">aws.cost.currency</code>
+      </div>
+    </div>
+    <div class="warn-box">⚠️ <strong>推定値であることに注意</strong>: プライベート料金、Savings Plans、クレジットは適用されず、請求書とも照合されません。記録済みのコストは固定され、価格改定後も再計算されません。</div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+
+    <div class="card">
+      <h4><span class="feature-num">1</span>📊 AgentCore Observability のコスト可視化 (プレビュー)</h4>
+      <ul>
+        <li>スパン、トレース、セッション、エージェントのそれぞれについて、処理の完了後まもなく推定コストを表示する</li>
+        <li>推定コストは、各スパンに記録済みの使用量に AWS の公開価格表の単価を掛けて算出され、同じスパンに金額として記録される</li>
+        <li>AgentCore コンソールの <span class="ui">[Observability]</span> ページに <span class="ui">[Total token cost]</span>、<span class="ui">[Total cost]</span>、<span class="ui">[Avg cost / session]</span> などの指標が表示され、<span class="ui">[Cost]</span> タブではセッション別またはリソースタイプ別の推定コスト、セッションコストの推移、エージェント別のコスト一覧を確認できる</li>
+        <li>AgentCore managed harness と AgentCore Runtime 上のエージェントは、追加設定なしでコストが表示される (CloudWatch Transaction Search の有効化は必要)</li>
+      </ul>
+    </div>
+
+    <div class="card teal">
+      <h4><span class="feature-num">2</span>🔎 コストの内訳、ドリルダウン、フィルター</h4>
+      <div class="breakdown-chips">
+        <span class="chip">🧠 Inference</span>
+        <span class="chip">💾 Memory</span>
+        <span class="chip">⚙️ Runtime</span>
+        <span class="chip">🔌 Gateway</span>
+        <span class="chip">🌐 Browser tool</span>
+        <span class="chip">💻 Code interpreter tool</span>
+        <span class="chip">🧪 Evaluations</span>
+      </div>
+      <ul>
+        <li><span class="ui">[By resource type]</span> ビューでは、上記 7 種類の内訳を確認でき、各項目は個別のリソースに展開できる</li>
+        <li><span class="ui">[Sessions]</span> ビューを <span class="ui">[Total cost]</span> で並べ替えて高コストなセッションを見つけ、トレース、スパンへと掘り下げられる。スパンの詳細ではモデル、入出力トークン数、レイテンシーを確認できる</li>
+        <li>AgentCore Runtime リソースのタグ、顧客が定義するテナント (<code class="inline">aws.tenant.id</code>)、ユーザーでフィルターでき、これらのフィルターはコスト以外の Observability ビューにも適用される</li>
+        <li>過去のスパンに記録されたコストは固定され、価格改定後も再計算されないため、最適化前後の比較に利用できる</li>
+      </ul>
+    </div>
+
+    <div class="card purple">
+      <h4><span class="feature-num">3</span>📈 CloudWatch メトリクスとアラーム</h4>
+      <ul>
+        <li>コストメトリクスはエージェントごと、リージョンごとに有効化する。有効化すると、スパンのロググループにそのエージェント用のメトリクスフィルターが作成される</li>
+        <li><code class="inline">AgentCore/CostGovernance</code> 名前空間に <code class="inline">EstimatedCostByAgent</code> と <code class="inline">EstimatedCostTotal</code> が 1 分の粒度で発行される</li>
+        <li>CloudWatch コンソールでしきい値アラームを作成したり、異常検出で固定しきい値なしに異常な支出を検知したりできる</li>
+        <li>AgentCore コンソール自体はアラームを作成しないため、アラームは CloudWatch 側で作成する</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h4><span class="feature-num">4</span>🏛️ AWS Agent Registry のフリートコストと使用状況 (プレビュー)</h4>
+      <ul>
+        <li>組織スコープのレジストリの <span class="ui">[Observability]</span> タブで、AWS Organizations の全アカウントにまたがるエージェントのコストと使用状況を確認できる</li>
+        <li>表示内容は、期間中の推定コスト、トークン数、セッション数の合計と前期間比、リソースタイプ別のコスト (モデル推論、Runtime、Memory、Gateway、Browser、Code Interpreter、評価)、エージェント別およびアカウント別のコスト、高コストなセッションとエージェント間の呼び出しツリー</li>
+        <li>自動検出 (auto-detection) で作成されたレジストリレコードとエージェント ARN を照合し、エージェント名を表示する</li>
+        <li>コンソールはスパンデータをコピーや保存せず、クエリ結果はブラウザ内にのみ保持される</li>
+      </ul>
+    </div>
+
+    <div class="card green">
+      <h4><span class="feature-num">5</span>💲 AgentCore Evaluations の値下げ</h4>
+      <ul>
+        <li>What's New によると、組み込み評価器の料金が 10 分の 1、カスタム評価器 (LLM ベースおよびコードベース) の料金が 3 分の 1 に引き下げられた</li>
+        <li>現在の料金は、オーケストレーションタスク 1,000 件あたり $0.50、推論モデルの入力トークン 100 万あたり $0.20、出力トークン 100 万あたり $1.00</li>
+        <li>組み込み評価器はタスク料金とトークン料金、カスタム評価器はタスク料金のみが AgentCore Evaluations の料金となり、カスタム評価器のモデル推論や AWS Lambda の利用料は別途お客様のアカウントで課金される</li>
+        <li>オンライン、オンデマンド、バッチの各評価は同じ料金で、失敗または再試行された評価には課金されない</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3>🧮 推定コストの算出方法</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>項目</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr><td>算出方法</td><td>スパンに記録された使用量 × AWS の公開価格表の単価 (または設定した単価)</td></tr>
+          <tr><td>記録先</td><td>使用量が発生したスパン (<code class="inline">aws.cost.total</code>、<code class="inline">aws.cost.currency</code>)。モデル呼び出しスパンでは入力トークンと出力トークンのコストも個別に記録</td></tr>
+          <tr><td>割引の扱い</td><td>プライベート料金、Savings Plans、クレジットは適用されない</td></tr>
+          <tr><td>請求額との関係</td><td>請求書とは照合されない推定値。請求額は AWS Cost Explorer または AWS Cost and Usage Report で確認する</td></tr>
+          <tr><td>価格の更新</td><td>公開価格表から約 1 時間ごとに更新</td></tr>
+          <tr><td>過去の値</td><td>記録済みのコストは固定され、再計算されない</td></tr>
+          <tr><td>価格が見つからない場合</td><td><code class="inline">$0</code> ではなくダッシュ (-) で表示される</td></tr>
+          <tr><td>計測開始</td><td>設定後に実行された処理のみ。過去分のバックフィルはない</td></tr>
+          <tr><td>エージェントへの影響</td><td>コスト算出はベストエフォートのバックグラウンド処理で、エージェントの処理経路に呼び出しを追加しない</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧱 コンポーネント別の対象範囲</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>コンポーネント</th><th>✓ 対象</th><th>✗ 対象外</th></tr></thead>
+        <tbody>
+          <tr><td>🧠 モデル推論</td><td>入力トークン、出力トークン、キャッシュ読み取りトークン、キャッシュ書き込みトークン (推定)</td><td>Amazon Nova モデル、公開価格のないモデルなど</td></tr>
+          <tr><td>⚙️ Runtime</td><td>CPU 時間 (<code class="inline">aws.agentcore.compute.vcpu_hours</code>)、メモリ時間 (<code class="inline">aws.agentcore.compute.gb_hours</code>)</td><td>インスタンス管理料金、データ転送</td></tr>
+          <tr><td>💾 Memory</td><td>短期メモリの書き込みと読み取り (バイト数)、長期メモリの取得回数</td><td>短期および長期メモリのストレージ</td></tr>
+          <tr><td>🔌 Gateway</td><td>API 呼び出し、ツール検索、Web Search ツール、VPC ターゲットへの処理データ量</td><td>ツールのインデックス作成</td></tr>
+          <tr><td>🛠️ Browser、Code Interpreter</td><td>CPU 時間、メモリ時間</td><td>-</td></tr>
+          <tr><td>🧪 Evaluations</td><td>オンライン評価</td><td>バッチ評価、オンデマンド評価</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="example-box">⏱️ Runtime のコンピューティングはセッション全体で計測され、エージェントのマシン停止後に書き込まれるため、セッション終了から<strong>約 15 から 35 分後</strong>に反映されます。</div>
+
+    <h3>📈 CloudWatch に発行されるコストメトリクス</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>メトリクス</th><th>ディメンション</th><th>内容</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">EstimatedCostByAgent</code></td><td><code class="inline">AgentId</code>、<code class="inline">Currency</code></td><td>エージェント自身のスパン (モデル呼び出しと Runtime コンピューティング)、エージェントが呼び出した Gateway、Memory、ツール、エージェントを対象とした評価のコスト。<code class="inline">AgentId</code> は Runtime エンドポイントの ARN</td></tr>
+          <tr><td><code class="inline">EstimatedCostTotal</code></td><td><code class="inline">Currency</code></td><td>アカウントとリージョン内のすべての価格付きスパンと評価結果のコスト</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">名前空間は <code class="inline">AgentCore/CostGovernance</code> です。モデル呼び出しのコストは、呼び出し元エージェントの <code class="inline">EstimatedCostByAgent</code> と <code class="inline">EstimatedCostTotal</code> の両方に含まれます。セッションは 1 回限りで繰り返されないため、単一セッションのコストに対するアラームは設定できません。</p>
+
+    <h3>🛤️ セットアップパス</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>シナリオ</th><th>実行場所</th><th>必要な作業</th><th>対象となるコスト</th></tr></thead>
+        <tbody>
+          <tr class="hl-row"><td>Managed harness</td><td>AgentCore managed harness</td><td><span class="ok">なし</span></td><td>経路上のすべてのコンポーネント</td></tr>
+          <tr><td>Strands on AgentCore Runtime</td><td>AgentCore Runtime</td><td>ADOT で計装し、Runtime と利用する各 AgentCore リソースのトレースを有効化</td><td>経路上のすべてのコンポーネント</td></tr>
+          <tr><td>サードパーティフレームワーク on AgentCore Runtime</td><td>AgentCore Runtime</td><td>ADOT で計装し、トレースを有効化。場合によりプロバイダーパッケージと設定を追加</td><td>経路上のすべてのコンポーネント</td></tr>
+          <tr><td>セルフホスト</td><td>Amazon EKS、AWS Lambda、Amazon ECS、Amazon EC2、他のクラウド</td><td>各 AgentCore リソースのトレース有効化、AWS X-Ray への署名付きテレメトリ送信、エージェントの識別情報と属性の受け渡し</td><td>モデル推論と呼び出した AgentCore ツール。<span class="ng">Runtime コンピューティングは対象外</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">コストの帰属には AWS Distro for OpenTelemetry (ADOT) によるテレメトリが前提です。AgentCore Runtime 上では、必要なモデル呼び出しスパンを出力し、プロパゲーターに AWS X-Ray 形式を追加すれば、ADOT 以外の OpenTelemetry も利用できます。</p>
+    <div class="two-col">
+      <div class="card green">
+        <h4>✅ サポートされるフレームワーク</h4>
+        <div class="breakdown-chips">
+          <span class="chip ok">Strands Agents</span>
+          <span class="chip ok">LangChain</span>
+          <span class="chip ok">LlamaIndex</span>
+          <span class="chip ok">CrewAI</span>
+          <span class="chip ok">OpenAI Agents SDK</span>
+          <span class="chip ok">フレームワークを使わないカスタムエージェント</span>
+        </div>
+      </div>
+      <div class="card red">
+        <h4>❌ サポートされないフレームワーク</h4>
+        <div class="breakdown-chips">
+          <span class="chip ng">Google ADK</span>
+          <span class="chip ng">AutoGen</span>
+          <span class="chip ng">Pydantic AI</span>
+          <span class="chip ng">ADOT が計装しないフレームワーク</span>
+        </div>
+      </div>
+    </div>
+
+    <h3>🔢 ADOT のバージョン要件</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>ADOT のバージョン</th><th>用途</th></tr></thead>
+        <tbody>
+          <tr><td>0.16.0 以上</td><td><code class="inline">OTEL_BAGGAGE_SPAN_ATTRIBUTE_KEYS</code> によるテナント別コスト</td></tr>
+          <tr><td>0.18.0 以上</td><td>AgentCore Observability の最小要件</td></tr>
+          <tr class="hl-row"><td>0.22.0 以上</td><td>プロンプトキャッシュの読み取り、書き込みトークンの価格付け</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <p class="note">今回の発表に直接対応する API 変更は確認できませんでした。コスト可視化はスパン属性、AgentCore コンソール、CloudWatch メトリクスで提供されます。同日に公開された AWS Agent Registry のコントロールプレーンの更新は、フリートビューが前提とする自動検出に関連するため、参考として記載します。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>日付</th><th>サービス</th><th>変更内容</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>2026/12/01</td>
+            <td><a href="https://awsapichanges.com/archive/changes/b32698-agent-registry-control.html" target="_blank" rel="noopener noreferrer" class="aws-link">agent-registry-control</a></td>
+            <td>2 new 8 updated api methods - <code class="inline">QuarantineRegisteredWorkload</code> と <code class="inline">UnquarantineRegisteredWorkload</code> の追加、アカウントスコープの自動検出、レコードの可視性設定など (コスト可視化との直接の関係は記載なし)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔐 [Observability] タブの閲覧に必要な IAM 権限</h3>
+    <p class="note">AWS Agent Registry の <span class="ui">[Observability]</span> タブは、コンソールセッションの認証情報でブラウザから API を呼び出します。以下は、ドキュメントに記載されている閲覧用のポリシー例です。<code class="inline">111122223333</code> をレジストリ所有アカウントの ID に、<code class="inline">us-west-2</code> をレジストリのリージョンに置き換えます。</p>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">IAM ポリシー: Observability タブの閲覧</span></div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadRegistry",
+      "Effect": "Allow",
+      "Action": [
+        "agent-registry:GetRegistry",
+        "agent-registry:ListRegistryRecords"
+      ],
+      "Resource": "arn:aws:agent-registry:us-west-2:111122223333:registry/*"
+    },
+    {
+      "Sid": "RunCostQueries",
+      "Effect": "Allow",
+      "Action": [
+        "logs:StartQuery",
+        "logs:DescribeFieldIndexes"
+      ],
+      "Resource": "arn:aws:logs:us-west-2:111122223333:log-group:*"
+    },
+    {
+      "Sid": "FindQueryLogGroups",
+      "Effect": "Allow",
+      "Action": "logs:DescribeLogGroups",
+      "Resource": "arn:aws:logs:us-west-2:111122223333:*"
+    },
+    {
+      "Sid": "ReadCostQueryResults",
+      "Effect": "Allow",
+      "Action": [
+        "logs:GetQueryResults",
+        "logs:StopQuery"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "CheckOrganizationSetup",
+      "Effect": "Allow",
+      "Action": [
+        "organizations:DescribeOrganization",
+        "organizations:ListAccounts",
+        "organizations:ListAWSServiceAccessForOrganization",
+        "organizations:ListDelegatedAdministrators",
+        "observabilityadmin:ListCentralizationRulesForOrganization"
+      ],
+      "Resource": "*"
+    }
+  ]
+}</code></pre>
+    </div>
+    <div class="warn-box">🛠️ <strong>セットアップ時に必要な権限</strong>: 管理アカウントで <code class="inline">organizations:EnableAWSServiceAccess</code>、<code class="inline">iam:CreateServiceLinkedRole</code> (<code class="inline">iam:AWSServiceName</code> 条件キーで <code class="inline">observabilityadmin.amazonaws.com</code> に限定)、<code class="inline">iam:GetRole</code>、<code class="inline">observabilityadmin:CreateCentralizationRuleForOrganization</code> の権限が必要です。</div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>📝 前提条件</h3>
+    <ul class="prereq-list">
+      <li><span class="pnum">1</span><span>米国東部 (バージニア北部)、米国東部 (オハイオ)、米国西部 (オレゴン) のいずれかで、AgentCore managed harness または AgentCore Runtime 上でエージェントが稼働していること</span></li>
+      <li><span class="pnum">2</span><span>エージェントのテレメトリが ADOT で生成されていること (managed harness と AgentCore Runtime ではデフォルト)</span></li>
+      <li><span class="pnum">3</span><span>対象アカウントとリージョンで CloudWatch Transaction Search が有効化されていること (デフォルトでは無効)</span></li>
+      <li><span class="pnum">4</span><span>フリートビューを利用する場合は、AWS Organizations の管理アカウントまたは AWS Agent Registry の委任管理者が所有する組織スコープのレジストリがあり、自動検出のステータスが <code class="inline">ACTIVE</code> であること</span></li>
+    </ul>
+
+    <div class="flow-diagram">
+      <div class="flow-step">🔎 STEP 1<small>Transaction Search<br>を有効化</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🧰 STEP 2<small>ADOT で計装し<br>トレースを有効化</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">📊 STEP 3<small>コンソールで<br>推定コストを確認</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔔 STEP 4<small>コストメトリクスと<br>アラームを作成</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🏛️ STEP 5<small>Agent Registry で<br>フリートを確認</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 1</span><span class="step-title">CloudWatch Transaction Search を有効化する</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: トレースセグメントの送信先を設定</span></div>
+        <pre><code class="language-bash"># AWS X-Ray が aws/spans ロググループに書き込めるよう CloudWatch Logs のリソースポリシーを設定したうえで実行
+# トレースセグメントの送信先を CloudWatch Logs に設定
+aws xray update-trace-segment-destination --destination CloudWatchLogs</code></pre>
+      </div>
+      <p>AgentCore がコスト付きのスパンを配信するには、アカウントとリージョンごとに Transaction Search を有効化する必要があります。コンソールの場合は、CloudWatch コンソールの <span class="ui">[Application Signals (APM)]</span> から <span class="ui">[Transaction search]</span> を選択し、<span class="ui">[Enable Transaction Search]</span> でスパンを構造化ログとして取り込む設定を保存します。有効化後、ステータスが <code class="inline">ACTIVE</code> になるまで 5 分以上 <code class="inline">PENDING</code> のままになる場合があります。AgentCore CLI の <code class="inline">agentcore deploy</code> でデプロイする場合は、Transaction Search が自動的に有効化されます。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 2</span><span class="step-title">エージェントを ADOT で計装し、トレースを有効化する</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">requirements.txt</span></div>
+        <pre><code class="language-plaintext"># requirements.txt
+aws-opentelemetry-distro>=0.22.0
+bedrock-agentcore
+strands-agents
+boto3</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Dockerfile</span><span class="code-title">ADOT の自動計装でエージェントを起動</span></div>
+        <pre><code class="language-dockerfile"># Dockerfile: ADOT の自動計装でエージェントを起動
+CMD ["opentelemetry-instrument", "python", "main.py"]</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">テナント別コスト用の環境変数</span></div>
+        <pre><code class="language-bash"># テナント別のコストを集計する場合に、エージェントランタイムに設定する環境変数
+export OTEL_BAGGAGE_SPAN_ATTRIBUTE_KEYS=aws.tenant.id</code></pre>
+      </div>
+      <p>AgentCore Runtime 上の Strands エージェントの例です。ADOT はバンドルされていないため、依存関係に追加し、<code class="inline">opentelemetry-instrument</code> でエージェントを起動します。キャッシュトークンのコストを含めるには ADOT 0.22.0 以上が必要です。あわせて、コンソールの <span class="ui">[Enable tracing]</span> で、エージェントランタイムと利用する各 AgentCore リソース (Gateway、Memory、Code Interpreter、Browser) のトレースを有効化します。トレースを有効化しない場合、モデル呼び出しのスパン以外のコストは表示されません。テナント別に集計する場合は、呼び出し時に <code class="inline">baggage="aws.tenant.id=&lt;テナント&gt;"</code> を渡し、上記の環境変数を設定します。セッション ID には 33 文字以上の <code class="inline">runtimeSessionId</code> を指定し、1 つの会話の中で同じ値を使い続けます。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 3</span><span class="step-title">コンソールで推定コストを確認する</span></div>
+      <div class="console-path">
+        <span class="ui">[Observability]</span><span class="cp-arrow">→</span>
+        <span class="ui">[Agent]</span> / <span class="ui">[Endpoint]</span> と期間を設定<span class="cp-arrow">→</span>
+        <span class="ui">[Cost]</span> タブ<span class="cp-arrow">→</span>
+        <span class="ui">[Estimated cost ($)]</span><span class="cp-arrow">→</span>
+        <span class="ui">[Sessions]</span> を <span class="ui">[Total cost]</span> で並べ替え
+      </div>
+      <p>AgentCore コンソールの左側のナビゲーションで <span class="ui">[Observability]</span> を選択し、<span class="ui">[Agent]</span> と <span class="ui">[Endpoint]</span> のセレクターで対象を絞り込み、期間を設定します。<span class="ui">[Cost]</span> タブで <span class="ui">[Estimated cost ($)]</span> パネルを開くと、合計コストとエージェント別のコストを確認できます。<span class="ui">[Sessions]</span> ビューを <span class="ui">[Total cost]</span> で並べ替え、セッション ID を選択するとトレース、スパンの順にコストを掘り下げられます。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 4</span><span class="step-title">コストメトリクスを有効化してアラームを作成する</span></div>
+      <div class="console-path">
+        <span class="ui">[Observability]</span><span class="cp-arrow">→</span>
+        <span class="ui">[Trends and distribution]</span> の <span class="ui">[Manage]</span><span class="cp-arrow">→</span>
+        <span class="ui">[Manage agents in observability]</span><span class="cp-arrow">→</span>
+        <span class="ui">[Agent metrics]</span> で対象を選択<span class="cp-arrow">→</span>
+        <span class="ui">[Enable]</span>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: 推定コストのアラーム</span></div>
+        <pre><code class="language-bash"># アカウントとリージョン全体の推定コストが 1 時間あたり 50 USD を超えたら SNS に通知
+aws cloudwatch put-metric-alarm \
+  --alarm-name agentcore-estimated-cost-hourly \
+  --namespace AgentCore/CostGovernance \
+  --metric-name EstimatedCostTotal \
+  --dimensions Name=Currency,Value=USD \
+  --statistic Sum \
+  --period 3600 \
+  --evaluation-periods 1 \
+  --threshold 50 \
+  --comparison-operator GreaterThanThreshold \
+  --treat-missing-data notBreaching \
+  --alarm-actions arn:aws:sns:us-west-2:111122223333:agent-cost-alerts \
+  --region us-west-2</code></pre>
+      </div>
+      <p>AgentCore コンソールでコストメトリクスを有効化した後、CloudWatch でアラームを作成します。上記は、<code class="inline">EstimatedCostTotal</code> の 1 時間あたりの合計がしきい値を超えた場合に Amazon SNS トピックへ通知するアラームの例です。特定のエージェントを監視する場合は、<code class="inline">EstimatedCostByAgent</code> と <code class="inline">AgentId</code> ディメンション (Runtime エンドポイントの ARN) を指定します。<code class="inline">Currency</code> ディメンションの実際の値は、CloudWatch コンソールのメトリクス一覧で確認してから指定してください。コストメトリクスは有効化した後に取り込まれたスパンのみが対象です。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 5</span><span class="step-title">AWS Agent Registry でフリートのコストを確認する</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: 管理アカウントでの準備</span></div>
+        <pre><code class="language-bash"># 管理アカウントで CloudWatch の信頼されたアクセスを有効化
+aws organizations enable-aws-service-access \
+  --service-principal observabilityadmin.amazonaws.com
+
+# CloudWatch が定義するサービスリンクロールを作成
+aws iam create-service-linked-role \
+  --aws-service-name observabilityadmin.amazonaws.com</code></pre>
+      </div>
+      <p>管理アカウントで AWS Organizations の CloudWatch の信頼されたアクセスを有効化し、サービスリンクロール <code class="inline">AWSServiceRoleForObservabilityAdmin</code> を作成します。AWS Agent Registry コンソールの <span class="ui">[Settings]</span> にある <span class="ui">[CloudWatch organization integration]</span> からも有効化できます。</p>
+      <p>次に、CloudWatch コンソールで集約ルール (centralization rule) を作成します。送信元は組織全体、送信元リージョンにはレジストリのリージョンを含め、送信先はレジストリ所有アカウントのレジストリと同じリージョンにします。ロググループをフィルターする場合は、以下の選択条件で 3 種類のロググループを対象にします。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">集約ルールのロググループ選択条件</span></div>
+        <pre><code class="language-sql">LogGroupName = 'aws/spans' OR LogGroupName LIKE '/aws/bedrock-agentcore/runtimes/%' OR LogGroupName LIKE '/aws/bedrock-agentcore/evaluations/%'</code></pre>
+      </div>
+      <p>最後に、AWS Agent Registry コンソールで <span class="ui">[Registries]</span> からレジストリを選び、<span class="ui">[Observability]</span> タブを開きます。設定が完了していれば、フリートのコストと使用状況、および過去 24 時間にスパンが届いたアカウント数 (<span class="ui">[Accounts reporting]</span>) が表示されます。集約ルールはルール作成後に届いたスパンのみをコピーします。</p>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>✅ メリット</h2>
+    <div class="two-col">
+      <div class="card">
+        <h4>💼 ビジネス面</h4>
+        <ul>
+          <li><strong>エージェント単位の費用配賦</strong>: エージェント、テナント、タグごとの推定コストを把握でき、チーム間のチャージバックや予算計画の根拠として利用できる</li>
+          <li><strong>パイロットから本番への拡大を管理しやすい</strong>: 組織全体のエージェント群のコストと前期間比を一元的に確認でき、利用拡大に伴う予期しないコスト増加を早期に把握できる</li>
+          <li><strong>品質評価のコスト削減</strong>: 組み込み評価器が 10 分の 1、カスタム評価器が 3 分の 1 の料金になり、サンプリングに頼らず本番の全セッションを評価する運用を検討しやすくなる</li>
+          <li><strong>成果と比較したコスト判断</strong>: コストがレイテンシーや品質、成果のデータと同じスパンに記録されるため、高コストな処理が成功したかどうかをあわせて判断できる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <ul>
+          <li><strong>自前の集計基盤が不要</strong>: これまで IAM プリンシパルによる配賦、呼び出しログのクエリ、メトリクスフィルターを組み合わせて実現していたエージェント単位のコスト把握を、スパンに付与される推定コストで実現できる</li>
+          <li><strong>根本原因の特定</strong>: フリート、エージェント、セッション、トレース、スパンの順に掘り下げ、コスト増加の原因となった単一のモデル呼び出しやツール呼び出しを特定できる</li>
+          <li><strong>再現性のある最適化前後の比較</strong>: 記録済みのコストは価格改定後も固定されるため、プロンプトやモデルの変更前後で同じ条件で比較できる</li>
+          <li><strong>エージェントの動作に影響しない</strong>: コスト算出はバックグラウンドで行われ、価格が見つからない場合もエージェントの処理は継続される</li>
+          <li><strong>アラームと異常検出</strong>: 1 分粒度の CloudWatch メトリクスで、固定しきい値のアラームと異常検出の両方を利用できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚫 制限事項</h3>
+    <div class="card red">
+      <ul>
+        <li>AgentCore Observability のコスト可視化と AWS Agent Registry のフリートビューはプレビューであり、一般提供までに機能や API が変更される可能性がある</li>
+        <li>利用可能なリージョンは米国東部 (バージニア北部)、米国東部 (オハイオ)、米国西部 (オレゴン) の 3 リージョンで、アジアパシフィック (東京) は対象外</li>
+        <li>推定コストは公開価格表に基づく推定値であり、プライベート料金、Savings Plans、クレジットは反映されず、請求書とも照合されない</li>
+        <li>Amazon Nova モデル、公開価格のないモデル、価格表の名称とモデル ID が一致しないモデルは価格付けされない。AWS GovCloud (US)、分離されたパーティション、AWS European Sovereign Cloud も価格付けの対象外で、中国リージョンでは AgentCore の利用分のみが CNY で価格付けされ、モデル呼び出しは価格付けされない</li>
+        <li>Runtime のインスタンス管理料金とデータ転送、Memory のストレージ、Gateway のツールのインデックス作成、バッチ評価とオンデマンド評価は推定コストに含まれない</li>
+        <li>支出の上限設定や予算による制限の機能はなく、コストの表示とアラームのみを提供する</li>
+        <li>単一セッションのコストに対するアラームは設定できない。また、ドキュメントではユーザー単位のコストビューは対象外とされている</li>
+        <li>セルフホストのエージェントでは、Runtime コンピューティングのコストとタグフィルターは利用できない</li>
+        <li>コストは設定後に実行された処理のみが対象で、過去分は表示されない。コストメトリクスと集約ルールもバックフィルされない</li>
+        <li>フリートビューは組織スコープのレジストリでのみ、そのレジストリを所有するアカウントにサインインしている場合に表示される。読み取るのはレジストリのリージョンのスパンのみで、一度に読み取る期間は最大 7 日間 (比較用の前期間を除く)</li>
+      </ul>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="two-col">
+      <div class="card">
+        <h4>☁️ CloudWatch の料金</h4>
+        <p>スパンの取り込み、コストメトリクスの発行、集約ルールによるコピー、コピー先での保存、<span class="ui">[Observability]</span> タブを開くたびに実行される Logs Insights クエリには、それぞれ CloudWatch の標準料金が発生する。コピー先のロググループに保持期間を設定し、必要最小限の期間を指定することが推奨されている。アカウントやエージェントのフィルターではスキャン量は減らず、期間を短くすることでのみ削減できる</p>
+      </div>
+      <div class="card">
+        <h4>🧾 請求額の確認方法</h4>
+        <p>財務上の配賦やチャージバックには、AWS Cost Explorer や AWS Cost and Usage Report、または IAM プリンシパルによるコスト配賦と組み合わせることを検討する</p>
+      </div>
+      <div class="card">
+        <h4>🎯 推定の精度</h4>
+        <p>ロングコンテキストの呼び出し、Priority と Flex の階層は標準料金で計算され、キャッシュ書き込みはモデルが公開する最短の TTL の料金で計算されるため、実際より少なく見積もられる場合がある</p>
+      </div>
+      <div class="card">
+        <h4>🔐 ログの閲覧権限</h4>
+        <p><span class="ui">[Observability]</span> タブのクエリはアカウント内のすべての Standard ロググループを対象とするため、<code class="inline">logs:StartQuery</code> の権限はアカウントのログへのアクセス権と同等に管理する必要がある。また、SCP によって必要なアクションが拒否されていないかも確認が必要</p>
+      </div>
+      <div class="card">
+        <h4>💲 Evaluations の料金確認</h4>
+        <p>料金ページの料金表の単価 (入力トークン 100 万あたり $0.20 など) に対し、同じページの最適化の例では異なるトークン単価 (入力トークン 1,000 あたり $0.0018 など) が使われている。見積もりの際は料金表の単価を基準とし、最新の料金ページを確認する</p>
+      </div>
+      <div class="card">
+        <h4>⏱️ Runtime コストの反映遅延</h4>
+        <p>Runtime、Code Interpreter、Browser の実行時間に基づくコストは、セッション終了から約 15 から 35 分後に反映されるため、短い期間のアラームでは評価のタイミングを考慮する必要がある</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h3>🏷️ ユースケース 1: チームやテナント単位のコスト配賦</h3>
+      <p><span class="uc-label">シナリオ</span>マルチテナントの SaaS で、複数のチームが AgentCore Runtime 上にエージェントを運用しており、テナントごとの原価とチームごとの費用を把握したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-plaintext">1. 各エージェントの AgentCore Runtime リソースに team タグを付与
+2. エージェントランタイムに OTEL_BAGGAGE_SPAN_ATTRIBUTE_KEYS=aws.tenant.id を設定
+3. 呼び出し時に baggage="aws.tenant.id=&lt;テナント ID&gt;" を渡す
+4. Observability コンソールでタグ (Tag = team:&lt;チーム名&gt;) またはテナントでフィルターしてコストを確認</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span>テナントやチームごとの推定コストをほぼリアルタイムに把握でき、料金プランの設計や社内のチャージバックの根拠として利用できます。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>🚨 ユースケース 2: コストの急増を検知して原因を特定する</h3>
+      <p><span class="uc-label">シナリオ</span>プロンプトの変更やモデルの切り替え後に、特定のエージェントのコストが想定以上に増加していないかを継続的に監視したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">特定のエージェントの推定コストに対するアラーム</span></div>
+        <pre><code class="language-bash"># 特定のエージェントの推定コストに対するアラーム
+aws cloudwatch put-metric-alarm \
+  --alarm-name support-agent-cost \
+  --namespace AgentCore/CostGovernance \
+  --metric-name EstimatedCostByAgent \
+  --dimensions Name=AgentId,Value=&lt;Runtime エンドポイントの ARN&gt; Name=Currency,Value=USD \
+  --statistic Sum --period 3600 --evaluation-periods 1 \
+  --threshold 10 --comparison-operator GreaterThanThreshold \
+  --alarm-actions &lt;SNS トピックの ARN&gt;</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span>アラームで増加を検知した後、<span class="ui">[Sessions]</span> ビューでコストの高いセッションを特定し、トレース、スパンへと掘り下げて、大量のコンテキストを取得した検索処理や入力の大きいモデル呼び出しなど、原因となった処理を特定できます。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>🏢 ユースケース 3: 組織全体のエージェントフリートのコスト統制</h3>
+      <p><span class="uc-label">シナリオ</span>複数の事業部門がそれぞれの AWS アカウントでエージェントを開発しており、プラットフォームチームが組織全体のエージェントの数、コスト、利用状況を把握したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-plaintext">1. 管理アカウントで組織スコープのレジストリを作成し、自動検出を有効化
+2. 各メンバーアカウントで Transaction Search とトレースを有効化
+3. CloudWatch の信頼されたアクセスを有効化し、組織全体を送信元とする集約ルールを作成
+4. AWS Agent Registry の Observability タブで、アカウント別、エージェント別のコストを確認</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span>組織内のどのアカウントのどのエージェントがコストを多く消費しているかを 1 つの画面で確認でき、最適化の優先順位を判断しやすくなります。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>🧪 ユースケース 4: 本番の全セッションをオンライン評価する</h3>
+      <p><span class="uc-label">シナリオ</span>これまでコストの制約から本番トラフィックの一部のみを評価していたが、品質の劣化を見逃さないように全セッションを評価したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-plaintext">オンライン評価の構成で、本番エンドポイントの全セッションに組み込み評価器 (例: 正確性、有用性、目標達成率) を適用
+→ 評価結果のコストも AgentCore Observability の Evaluations の内訳として確認</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span>値下げにより全セッション評価のコストを抑えつつ、品質とコストを同じ画面で確認できます。</p>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+
+    <h3>📊 コスト可視化の機能</h3>
+    <div class="two-col">
+      <div class="card teal">
+        <h4>📊 AgentCore Observability</h4>
+        <p>スパン、ログ、メトリクスは Amazon CloudWatch の料金で課金されます。コストメトリクスを有効化すると、メトリクスの発行に CloudWatch の料金が発生します。</p>
+      </div>
+      <div class="card teal">
+        <h4>🏛️ AWS Agent Registry のフリートビュー</h4>
+        <p><span class="ui">[Observability]</span> タブ自体の料金はありません。各メンバーアカウントでのスパンの取り込み、レジストリ所有アカウントへのコピーと保存、Logs Insights クエリに CloudWatch の料金が発生します。</p>
+      </div>
+    </div>
+
+    <h3>🧪 AgentCore Evaluations の現在の料金</h3>
+    <div class="price-grid">
+      <div class="price-tile">
+        <div class="pt-label">⚙️ オーケストレーション</div>
+        <div class="pt-val">$0.50</div>
+        1,000 タスクあたり
+      </div>
+      <div class="price-tile">
+        <div class="pt-label">📥 推論モデルの入力トークン</div>
+        <div class="pt-val">$0.20</div>
+        100 万トークンあたり
+      </div>
+      <div class="price-tile">
+        <div class="pt-label">📤 推論モデルの出力トークン</div>
+        <div class="pt-val">$1.00</div>
+        100 万トークンあたり
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>項目</th><th>料金</th></tr></thead>
+        <tbody>
+          <tr><td>オーケストレーション</td><td>1,000 タスクあたり $0.50</td></tr>
+          <tr><td>推論モデルの入力トークン</td><td>100 万トークンあたり $0.20</td></tr>
+          <tr><td>推論モデルの出力トークン</td><td>100 万トークンあたり $1.00</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">評価ジョブ内の各評価器が 1 つのオーケストレーションタスクとして数えられます。組み込み評価器はタスク料金に加えて入出力トークンの料金がかかり、カスタム評価器はタスク料金のみで、モデル推論または AWS Lambda の利用料が別途お客様のアカウントで課金されます。</p>
+
+    <div class="chart-card" aria-label="AgentCore Evaluations の値下げ前後の料金の相対値">
+      <div class="chart-head">
+        <div class="chart-title">📉 AgentCore Evaluations の値下げ<small>値下げ前の料金を 100 とした相対値 (What's New の「10 分の 1」「3 分の 1」より)</small></div>
+        <div class="chart-legend">
+          <span><i class="swatch before"></i>値下げ前</span>
+          <span><i class="swatch after"></i>値下げ後</span>
+        </div>
+      </div>
+
+      <div class="pair-group">
+        <div class="pair-label">組み込み評価器<small>Built-in evaluators</small></div>
+        <div class="pair-bars">
+          <div class="bar-row" tabindex="0" data-tip="組み込み評価器: 値下げ前&#10;相対値 100">
+            <span class="bar-name">値下げ前</span>
+            <div class="bar-track"><div class="bar before" style="--w: 100;"></div><span class="bar-val">100</span></div>
+          </div>
+          <div class="bar-row" tabindex="0" data-tip="組み込み評価器: 値下げ後&#10;相対値 10 (10 分の 1)">
+            <span class="bar-name">値下げ後</span>
+            <div class="bar-track"><div class="bar after" style="--w: 10;"></div><span class="bar-val">10 (1/10)</span></div>
+          </div>
+        </div>
+        <div class="pair-delta">▼ 90%<small>10 分の 1</small></div>
+      </div>
+
+      <div class="pair-group">
+        <div class="pair-label">カスタム評価器<small>LLM ベース / コードベース</small></div>
+        <div class="pair-bars">
+          <div class="bar-row" tabindex="0" data-tip="カスタム評価器: 値下げ前&#10;相対値 100">
+            <span class="bar-name">値下げ前</span>
+            <div class="bar-track"><div class="bar before" style="--w: 100;"></div><span class="bar-val">100</span></div>
+          </div>
+          <div class="bar-row" tabindex="0" data-tip="カスタム評価器: 値下げ後&#10;相対値 約 33 (3 分の 1)">
+            <span class="bar-name">値下げ後</span>
+            <div class="bar-track"><div class="bar after" style="--w: 33.3;"></div><span class="bar-val">約 33 (1/3)</span></div>
+          </div>
+        </div>
+        <div class="pair-delta">▼ 約 67%<small>3 分の 1</small></div>
+      </div>
+
+      <details class="table-view">
+        <summary>表で見る</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>評価器</th><th>値下げ前</th><th>値下げ後</th><th>削減率</th></tr></thead>
+            <tbody>
+              <tr><td>組み込み評価器</td><td class="num">100</td><td class="num">10</td><td class="num">90%</td></tr>
+              <tr><td>カスタム評価器</td><td class="num">100</td><td class="num">約 33</td><td class="num">約 67%</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+
+    <div class="chart-card" aria-label="100,000 セッションを評価した場合の月額料金の内訳">
+      <div class="chart-head">
+        <div class="chart-title">🧮 100,000 セッションを評価した場合の月額 (概算)<small>1 セッションあたり入力 12,000 トークン、出力 150 トークン。横軸の目盛りは $0 - $305</small></div>
+        <div class="chart-legend">
+          <span><i class="swatch s1"></i>タスク料金</span>
+          <span><i class="swatch s2"></i>入力トークン</span>
+          <span><i class="swatch s3"></i>出力トークン</span>
+        </div>
+      </div>
+
+      <div class="stack-row">
+        <div class="pair-label">組み込み評価器 1 つ<small>タスク料金 + トークン料金</small></div>
+        <div class="stack-track">
+          <div class="stack" style="--w: 100;" role="group" aria-label="組み込み評価器 1 つ: タスク $50、入力トークン $240、出力トークン $15、合計 $305">
+            <div class="seg s1" style="flex: 50 1 0;" tabindex="0" data-tip="タスク料金: $50&#10;100,000 タスク × $0.50 / 1,000 タスク&#10;合計の約 16%"><span class="seg-label wide-only">$50</span></div>
+            <div class="seg s2" style="flex: 240 1 0;" tabindex="0" data-tip="入力トークン: $240&#10;12 億トークン × $0.20 / 100 万トークン&#10;合計の約 79%"><span class="seg-label">$240</span></div>
+            <div class="seg s3" style="flex: 15 1 0;" tabindex="0" data-tip="出力トークン: $15&#10;1,500 万トークン × $1.00 / 100 万トークン&#10;合計の約 5%"></div>
+          </div>
+          <span class="stack-total">$305</span>
+        </div>
+      </div>
+
+      <div class="stack-row">
+        <div class="pair-label">カスタム評価器 1 つ<small>タスク料金のみ</small></div>
+        <div class="stack-track">
+          <div class="stack" style="--w: 16.39;" role="group" aria-label="カスタム評価器 1 つ: タスク $50、合計 $50。モデル推論または Lambda の料金は別途">
+            <div class="seg s1" style="flex: 50 1 0;" tabindex="0" data-tip="タスク料金: $50&#10;100,000 タスク × $0.50 / 1,000 タスク&#10;モデル推論または Lambda の料金は別途"></div>
+          </div>
+          <span class="stack-total">$50 <small>+ モデル推論または Lambda の料金 (別途)</small></span>
+        </div>
+      </div>
+      <p class="note" style="margin: 8px 0 0 0;">組み込み評価器では入力トークンの料金が合計の約 8 割を占めます。各セグメントにカーソルを合わせると計算式を表示します。数値は下の「料金例」の表にも掲載しています。</p>
+    </div>
+
+    <h3>📋 料金例</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>使用量</th><th>月額料金 (概算)</th></tr></thead>
+        <tbody>
+          <tr><td>料金ページの例: 15,000 会話を組み込みのセッションレベル評価器 1 つ (入力 12,000 トークン、出力 150 トークン) とカスタムのトレースレベル評価器 1 つで評価</td><td>$53.25 (組み込み $45.75、カスタム $7.50。カスタム評価器のモデル推論料金は別途)</td></tr>
+          <tr class="hl-row"><td>100,000 セッションを組み込み評価器 1 つで評価 (1 セッションあたり入力 12,000 トークン、出力 150 トークン)</td><td>$305 (タスク $50、入力トークン $240、出力トークン $15)</td></tr>
+          <tr class="hl-row"><td>100,000 セッションをカスタム評価器 1 つで評価</td><td>$50 (タスク料金のみ。モデル推論または Lambda の料金は別途)</td></tr>
+          <tr><td>料金ページの Observability の例: 月 200,000 回の呼び出しでスパン 10 GB、イベントログ 6 GB</td><td>$6.50 (スパン $3.50、イベントログ $3.00)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">上記は料金ページの単価に基づく概算です。CloudWatch のコストメトリクス、集約ルールによるコピー、Logs Insights クエリの料金は含みません。</p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-grid">
+      <div class="region-box region-ok">
+        <h4>✅ コスト可視化とフリートビュー (プレビュー)</h4>
+        <div>
+          <span class="region-chip">🇺🇸 米国西部 (オレゴン)</span>
+          <span class="region-chip">🇺🇸 米国東部 (バージニア北部)</span>
+          <span class="region-chip">🇺🇸 米国東部 (オハイオ)</span>
+        </div>
+        <ul style="margin-top: 10px;">
+          <li><strong>AgentCore Observability のコスト可視化</strong>: 上記 3 リージョン</li>
+          <li><strong>AWS Agent Registry のフリートコストと使用状況</strong>: 上記 3 リージョン。レジストリのリージョンが CloudWatch Logs の集約に対応している必要がある</li>
+        </ul>
+      </div>
+      <div class="region-box region-ng">
+        <h4>❌ 対象外</h4>
+        <div>
+          <span class="region-chip ng">🗼 アジアパシフィック (東京)</span>
+        </div>
+        <p class="note" style="margin: 10px 0 0 0;">プレビューの 2 つの機能は、アジアパシフィック (東京) では利用できません。</p>
+      </div>
+      <div class="region-box region-info">
+        <h4>💲 AgentCore Evaluations の値下げ</h4>
+        <p class="note" style="margin: 0;">What's New ではリージョンの制限は記載されていません。各リージョンの料金は AgentCore の料金ページで確認してください。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-item">
+        <div class="ri-name">📈 Amazon CloudWatch</div>
+        Transaction Search によるスパンの取り込み、コストメトリクスとアラーム、異常検出、Logs Insights クエリ、組織全体のログ集約ルールの基盤となる
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🔭 AWS Distro for OpenTelemetry (ADOT)</div>
+        コストの帰属に必要なモデル呼び出しスパンとトークン数を生成する
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🏢 AWS Organizations</div>
+        フリートビューで組織内の全アカウントを対象とするための信頼されたアクセスと委任管理者を提供する
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🧾 AWS Cost Explorer、AWS Cost and Usage Report</div>
+        推定値ではなく請求額に基づくコスト分析とチャージバックに使用する
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🧪 AgentCore Evaluations</div>
+        オンライン評価のコストがエージェントのコストに含まれ、評価結果も <span class="ui">[Observability]</span> タブで集計される
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🚪 Amazon Bedrock Gateway (限定プレビュー)</div>
+        AWS Blog によると、モデル、プロバイダー、トークンの種類、ID ごとの支出を表示するきめ細かなコスト管理機能を備える
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🔭 Amazon CloudWatch Omni</div>
+        AWS Blog によると、AI エージェント、アプリケーション、インフラストラクチャを 1 つのビューで表示し、各エージェントのコストも確認できる
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>🎯 まとめ</h2>
+    <p>今回のアップデートにより、AgentCore 上のエージェントのコストを、<span class="highlight">スパンから組織全体のフリートまで同じ推定値の体系で把握</span>できるようになり、AgentCore Evaluations の値下げで全セッションの品質評価も現実的になりました。推定値は公開価格に基づき、プレビューかつ米国の 3 リージョンに限定されるため、請求額の確認には Cost Explorer などを併用する必要があります。まずは対象リージョンで Transaction Search と ADOT の計装を確認して主要なエージェントのコストの内訳を把握し、そのうえでコストメトリクスとアラーム、組織全体のフリートビューの導入を段階的に検討することを推奨します。</p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>🔎 前提を確認する</strong>
+        対象リージョンで Transaction Search の有効化と ADOT (0.22.0 以上推奨) の計装を確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>📊 コストの内訳を把握する</strong>
+        主要なエージェントの推定コストを <span class="ui">[Cost]</span> タブで確認し、高コストなセッションを掘り下げる
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>🔔 アラームを導入する</strong>
+        コストメトリクスを有効化し、CloudWatch のしきい値アラームや異常検出を設定する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 4</span>
+        <strong>🏛️ フリートビューを検討する</strong>
+        組織全体の集約ルールとレジストリを段階的に導入し、請求額は Cost Explorer などで確認する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-agent-fleet-cost-visibility/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/aws/aws-builds-for-more-ambitious-agents/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: AWS builds for more ambitious agents</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/acv-agent-cost-visibility.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AgentCore agent cost visibility</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/acv-how-agent-cost-is-calculated.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: How cost estimates are calculated</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/acv-cost-coverage-by-primitive.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Cost estimate coverage and limits</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/acv-choose-your-setup-path.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Choose your setup path</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/acv-turn-on-cost-metrics.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Publish cost as CloudWatch metrics</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/acv-model-pricing-caveats.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Model pricing caveats</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-cost-observability.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Viewing agent fleet cost and usage in AWS Agent Registry</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-cost-observability-setup.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Setting up fleet cost and usage</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability-per-agent-cost.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Monitor per-agent costs with Amazon CloudWatch</a></li>
+      <li><a href="https://docs.aws.amazon.com/agent-registry/" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AWS Agent Registry</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon Bedrock AgentCore</a></li>
+      <li><a href="https://aws.amazon.com/bedrock/agentcore/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon Bedrock AgentCore</a></li>
+      <li><a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon CloudWatch</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b32698-agent-registry-control.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: agent-registry-control (2026/12/01)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<div class="chart-tip" id="chart-tip" role="tooltip" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: false,
+        theme: 'base',
+        fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+        themeVariables: {
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+    // Web フォントの読み込み完了後に描画し、ノード内の日本語テキストの幅を正しく計測する
+    const renderMermaid = () => mermaid.run({ querySelector: '.mermaid' });
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(renderMermaid, renderMermaid);
+    } else {
+        window.addEventListener('load', renderMermaid);
+    }
+</script>
+<script>
+    // グラフのツールチップ (ホバーとキーボードフォーカスの両方に対応)
+    (function () {
+        const tip = document.getElementById('chart-tip');
+        const place = (x, y) => {
+            const pad = 12;
+            const w = tip.offsetWidth;
+            const h = tip.offsetHeight;
+            const left = Math.min(x + pad, window.innerWidth - w - pad);
+            const top = (y + pad + h > window.innerHeight) ? y - h - pad : y + pad;
+            tip.style.left = Math.max(pad, left) + 'px';
+            tip.style.top = Math.max(pad, top) + 'px';
+        };
+        document.querySelectorAll('[data-tip]').forEach((el) => {
+            el.setAttribute('aria-label', el.dataset.tip.replace(/\n/g, '、'));
+            const show = () => { tip.textContent = el.dataset.tip; tip.hidden = false; };
+            el.addEventListener('mouseenter', (e) => { show(); place(e.clientX, e.clientY); });
+            el.addEventListener('mousemove', (e) => place(e.clientX, e.clientY));
+            el.addEventListener('mouseleave', () => { tip.hidden = true; });
+            el.addEventListener('focus', () => {
+                show();
+                const r = el.getBoundingClientRect();
+                place(r.left + r.width / 2, r.bottom);
+            });
+            el.addEventListener('blur', () => { tip.hidden = true; });
+        });
+    })();
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/languages/dockerfile.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

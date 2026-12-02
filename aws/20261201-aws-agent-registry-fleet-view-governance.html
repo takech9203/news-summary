@@ -1,0 +1,1684 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Agent Registry - フリートビューによるエージェントの一元的なガバナンス</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  /* グラフ用: ダーク面 #1A242F に対して validate_palette.js で検証済み */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --seg-ink: #0F161E;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container { max-width: 1000px; margin: 0 auto; width: 100%; }
+
+/* ヘッダー */
+.header { margin-bottom: 28px; }
+.badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+.service-badge.outline { background: transparent; color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.service-badge.ga { background: rgba(29, 129, 2, 0.3); color: #A5E6A7; border: 1px solid #4CAF50; }
+.service-badge.preview { background: rgba(140, 79, 255, 0.2); color: #C9B3FF; border: 1px solid var(--aws-purple); }
+
+h1 { font-size: 32px; font-weight: 700; color: var(--aws-white); margin: 0 0 8px 0; line-height: 1.35; }
+.subtitle { font-size: 15px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+.subtitle .sep { margin: 0 8px; opacity: 0.5; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 { font-size: 18px; font-weight: 600; color: var(--aws-white); margin: 26px 0 10px 0; }
+.section > h3:first-of-type { margin-top: 8px; }
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.section > p { margin: 10px 0; }
+.note { font-size: 14px; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.ui {
+  display: inline-block;
+  font-size: 0.9em;
+  background: rgba(0, 161, 201, 0.16);
+  color: #8FDDF2;
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 4px;
+  padding: 0 6px;
+  line-height: 1.5;
+}
+
+strong { color: var(--aws-white); }
+
+.tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 9px;
+  vertical-align: middle;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+.tag.preview { background: rgba(140, 79, 255, 0.25); color: #C9B3FF; border: 1px solid var(--aws-purple); }
+.tag.new { background: rgba(255, 153, 0, 0.2); color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.tag.existing { background: rgba(255, 255, 255, 0.06); color: var(--aws-light-gray); border: 1px solid rgba(255, 255, 255, 0.3); }
+.tag.ga { background: rgba(29, 129, 2, 0.3); color: #A5E6A7; border: 1px solid #4CAF50; }
+
+/* 統計カード (KPI 行) */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 0 0 24px 0;
+}
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.22), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+.stat-card .stat-icon { font-size: 24px; }
+.stat-card .stat-value { font-size: 30px; font-weight: 600; color: var(--aws-white); margin-top: 2px; line-height: 1.25; }
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; line-height: 1.5; }
+
+/* 4 つの柱 */
+.pillar-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 18px 0; }
+.pillar {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: 4px solid var(--aws-orange);
+}
+.pillar .p-verb {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 10px;
+}
+.pillar .p-icon { font-size: 28px; margin: 6px 0 2px 0; }
+.pillar .p-title { color: var(--aws-white); font-weight: 700; font-size: 15px; line-height: 1.4; margin-bottom: 6px; }
+.pillar.teal { border-top-color: var(--aws-teal); }
+.pillar.teal .p-verb { background: var(--aws-teal); }
+.pillar.red { border-top-color: #FF6B4A; }
+.pillar.red .p-verb { background: #FF6B4A; }
+.pillar.purple { border-top-color: var(--aws-purple); }
+.pillar.purple .p-verb { background: #B08CFF; }
+
+/* 自動検出ソース */
+.source-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 12px 0 6px 0; }
+.source-tile {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 12px 8px;
+  text-align: center;
+  font-size: 13px;
+}
+.source-tile.is-new { border-color: rgba(255, 153, 0, 0.6); background: rgba(255, 153, 0, 0.08); }
+.source-tile .s-icon { font-size: 26px; }
+.source-tile .s-name { color: var(--aws-white); font-weight: 600; font-size: 14px; line-height: 1.35; margin: 4px 0 6px 0; }
+.source-tile .s-sub { font-size: 12px; margin-top: 6px; line-height: 1.4; }
+.funnel-arrow { text-align: center; color: var(--aws-orange); font-size: 22px; font-weight: 700; line-height: 1.2; margin: 6px 0; }
+.funnel-target {
+  border: 2px solid var(--aws-orange);
+  background: rgba(255, 153, 0, 0.12);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  color: var(--aws-white);
+  font-weight: 600;
+  font-size: 15px;
+}
+.funnel-target small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; }
+
+.chip {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--aws-white);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 14px;
+  padding: 2px 12px;
+  font-size: 13px;
+}
+
+/* Before/After */
+.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 機能カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; line-height: 1.5; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card p { margin: 6px 0; font-size: 14px; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); }
+
+.feature-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 9px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.feature-group-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  font-size: 14px;
+  margin: 22px 0 4px 0;
+}
+.feature-group-label::after { content: ""; flex: 1; border-top: 1px dashed rgba(255, 153, 0, 0.4); }
+.feature-group-label:first-of-type { margin-top: 4px; }
+
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.two-col .card { margin: 0; }
+
+/* 補足ボックス */
+.example-box {
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+.warn-box strong { color: var(--aws-smile-orange); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  white-space: nowrap;
+}
+td {
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+td:first-child { color: var(--aws-white); font-weight: 500; }
+table.spec-table td:first-child { white-space: nowrap; }
+table.spec-table td:first-child code.inline { overflow-wrap: normal; }
+td.num { white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
+td.nowrap, td.nowrap code.inline { white-space: nowrap; overflow-wrap: normal; }
+tr.hl-row td { background: rgba(255, 153, 0, 0.06); }
+
+/* ステップ一覧 */
+.step-index { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 18px 0; counter-reset: none; }
+.step-chip {
+  background: var(--aws-squid-ink);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--aws-white);
+  line-height: 1.45;
+}
+.step-chip .sc-num { color: var(--aws-orange); font-weight: 700; font-size: 12px; display: block; }
+.step-chip .sc-acct { display: block; color: var(--aws-light-gray); font-size: 11px; margin-top: 2px; }
+.step-chip.optional { border-style: dashed; border-color: rgba(140, 79, 255, 0.8); }
+.step-chip.optional .sc-num { color: #C9B3FF; }
+
+.step {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 16px 0;
+  background: rgba(255, 255, 255, 0.02);
+}
+.step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 13px;
+  border-radius: 12px;
+  padding: 2px 12px;
+  white-space: nowrap;
+}
+.step-title { color: var(--aws-white); font-weight: 600; font-size: 16px; }
+.step-acct {
+  font-size: 12px;
+  color: #8FDDF2;
+  border: 1px solid rgba(0, 161, 201, 0.5);
+  border-radius: 10px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+.step p { font-size: 14px; margin: 8px 0 0 0; }
+
+.prereq-list { list-style: none; padding: 0; margin: 10px 0; }
+.prereq-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; margin: 8px 0; }
+.prereq-list .pnum {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--aws-orange);
+  color: var(--aws-orange);
+  font-weight: 700;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.console-path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; font-size: 14px; }
+.console-path .cp-arrow { color: var(--aws-orange); font-weight: 700; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+.code-block code, .code-block code * {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, monospace;
+}
+.code-block code { font-size: 13px; line-height: 1.5; padding: 16px !important; display: block; }
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 16px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+.mermaid { display: flex; justify-content: center; margin: 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+.usecase h3 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase .uc-label {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-smile-orange);
+  border-radius: 10px;
+  padding: 0 10px;
+  margin-right: 6px;
+}
+.usecase p { font-size: 14px; margin: 8px 0; }
+.usecase .uc-effect { background: rgba(29, 129, 2, 0.14); border-left: 3px solid #4CAF50; padding: 10px 14px; border-radius: 4px; }
+.usecase .uc-effect .uc-label { background: #4CAF50; }
+
+/* 料金タイル */
+.price-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 14px 0; }
+.price-tile {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 14px;
+  text-align: center;
+  font-size: 13px;
+}
+.price-tile .pt-label { color: var(--aws-white); font-weight: 600; font-size: 14px; }
+.price-tile .pt-free { font-size: 12px; margin-top: 8px; }
+.price-tile .pt-free-val { font-size: 22px; font-weight: 600; color: var(--aws-white); line-height: 1.3; }
+.price-tile .pt-divider { border-top: 1px dashed rgba(255, 255, 255, 0.25); margin: 10px 0 8px 0; }
+.price-tile .pt-val { font-size: 22px; font-weight: 600; color: var(--aws-white); line-height: 1.3; }
+
+/* 分割バー (料金例の内訳) */
+.chart-card {
+  background: var(--aws-dark-squid);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 18px 20px;
+  margin: 16px 0;
+}
+.chart-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.chart-title { color: var(--aws-white); font-weight: 600; font-size: 15px; }
+.chart-title small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; }
+.chart-legend { display: flex; gap: 16px; font-size: 13px; flex-wrap: wrap; color: var(--aws-light-gray); }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+.swatch.s1 { background: var(--series-1); }
+.swatch.s2 { background: var(--series-2); }
+.swatch.s3 { background: var(--series-3); }
+
+.seg-bar { display: flex; gap: 2px; height: 28px; width: 100%; }
+.seg {
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  color: var(--seg-ink);
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 4px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  outline: none;
+  cursor: default;
+}
+.seg:hover { filter: brightness(1.12); }
+.seg:focus-visible { box-shadow: 0 0 0 2px var(--aws-white); }
+.seg.s1 { background: var(--series-1); }
+.seg.s2 { background: var(--series-2); }
+.seg.s3 { background: var(--series-3); }
+.seg-total { display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; font-size: 13px; flex-wrap: wrap; gap: 8px; }
+.seg-total strong { font-size: 18px; }
+
+.chart-tip {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  background: #0F161E;
+  color: var(--aws-white);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-line;
+  max-width: 300px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+details.table-view { margin-top: 12px; font-size: 13px; }
+details.table-view summary { cursor: pointer; color: var(--aws-teal); }
+details.table-view table { margin-top: 8px; font-size: 13px; }
+
+/* リージョン */
+.region-wrap { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.region-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(29, 129, 2, 0.22);
+  color: var(--aws-white);
+  border: 1px solid #4CAF50;
+  border-radius: 14px;
+  padding: 3px 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.region-chip code { font-family: 'Courier New', monospace; font-size: 12px; color: #A5E6A7; }
+.region-chip.tokyo { background: rgba(255, 153, 0, 0.22); border-color: var(--aws-orange); font-weight: 700; }
+.region-chip.tokyo code { color: var(--aws-smile-orange); }
+
+/* 関連サービス */
+.related-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.related-item {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+.related-item .ri-name { color: var(--aws-white); font-weight: 600; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 14px; }
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+.summary-action strong { display: block; color: var(--aws-white); margin: 6px 0 4px 0; }
+.sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 11px;
+  border-radius: 10px;
+  padding: 0 9px;
+}
+
+/* リンク・フッター */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); text-decoration: underline; }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+footer ul { padding-left: 20px; margin: 8px 0 12px 0; }
+footer li { margin: 4px 0; }
+
+@media (max-width: 860px) {
+  .pillar-grid { grid-template-columns: repeat(2, 1fr); }
+  .source-grid { grid-template-columns: repeat(3, 1fr); }
+  .step-index { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 760px) {
+  body { padding: 12px; }
+  h1 { font-size: 24px; }
+  h2, .section-title { font-size: 20px; }
+  .section { padding: 16px; }
+  .before-after, .two-col, .price-grid, .pillar-grid { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: repeat(2, 1fr); }
+  .source-grid { grid-template-columns: repeat(2, 1fr); }
+  .step-index { grid-template-columns: 1fr; }
+  .seg .seg-label.wide-only { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- タイトルエリア -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">🏛️ AWS Agent Registry</span>
+      <span class="service-badge outline">🤖 Amazon Bedrock AgentCore</span>
+      <span class="service-badge ga">✅ フリートビューは一般提供 (GA)</span>
+      <span class="service-badge preview">🔬 一部機能はプレビュー</span>
+    </div>
+    <h1>AWS Agent Registry - フリートビューによるエージェントの一元的なガバナンス</h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 1 日</span>
+      <span class="sep">|</span>
+      サービス: AWS Agent Registry (Amazon Bedrock AgentCore)
+      <span class="sep">|</span>
+      機能: Fleet view (フリートビュー)
+    </div>
+  </div>
+
+  <!-- 統計 (KPI 行) -->
+  <div class="stat-row">
+    <div class="stat-card">
+      <div class="stat-icon">🔎</div>
+      <div class="stat-value">5<small> 種類</small></div>
+      <div class="stat-label">自動検出のソース<br>(3 種類を新たに追加)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🛑</div>
+      <div class="stat-value">1<small> クリック</small></div>
+      <div class="stat-label">AgentCore Runtime エージェントの隔離<br>(API 呼び出しにも対応)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🌏</div>
+      <div class="stat-value">10<small> リージョン</small></div>
+      <div class="stat-label">一般提供のリージョン<br>(東京リージョンを含む)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🔬</div>
+      <div class="stat-value">3<small> 機能</small></div>
+      <div class="stat-label">プレビューの機能<br>(シャドーエージェント、ID、コスト)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">⏱️</div>
+      <div class="stat-value">最大 20<small> 分</small></div>
+      <div class="stat-label">既存リソースの初回検出</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🔐</div>
+      <div class="stat-value">30<small> 秒以内</small></div>
+      <div class="stat-label">レコード可視性設定の反映<br>(レジストリが READY に戻ってから)</div>
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>AWS Agent Registry に、<span class="highlight">フリートビュー (fleet view)</span> の機能が追加されました。プラットフォーム管理者は、AWS Organizations の組織全体で稼働しているすべてのエージェントを 1 つのビューで確認でき、あわせてリスクシグナル、ワンクリックでの隔離 (quarantine)、ディスカバリーポリシーを利用できます。Agent Registry はこれまでも AgentCore Runtime と AgentCore Gateway のエージェントを自動で検出していましたが、フリートビューでは Amazon Quick、Amazon EKS、AWS DevOps Agent 上のエージェントも対象になります。</p>
+    <p>Amazon EKS のエージェントは、Deployment に予約ラベルを付けるだけで登録対象として宣言できます。さらに、AWS Continuum との統合により、エージェントのように動作しているものの登録されていない Amazon EKS 上のワークロード (シャドーエージェント) も表示できます (プレビュー)。各エージェントのレコードには、AWS IAM のワークロードアイデンティティ (プレビュー) で割り当てられた ID と、エージェントごとのコストと使用状況 (プレビュー) も表示されます。</p>
+    <p>管理者は同じビューからエージェントのフリート全体を管理できます。組織独自のリスク情報を各レコードに追加して本番環境への昇格を判断する承認ワークフローで活用したり、異常な動作をする AgentCore Runtime のエージェントをワンクリックまたは API 呼び出しで隔離したり、ディスカバリーポリシーでどのチームがどのエージェントを見つけられるかを制御したりできます。フリートビューは、AWS Agent Registry が利用可能なすべてのリージョンで一般提供 (GA) されています。</p>
+
+    <h3>🧭 フリートビューでできる 4 つのこと</h3>
+    <div class="pillar-grid">
+      <div class="pillar">
+        <span class="p-verb">見る</span>
+        <div class="p-icon">👀</div>
+        <div class="p-title">組織全体のエージェントを 1 つのビューで把握</div>
+        <div>5 種類のソースからの自動検出に加えて、シャドーエージェント、ワークロード ID、コストと使用状況 (いずれもプレビュー) をレコードで確認</div>
+      </div>
+      <div class="pillar teal">
+        <span class="p-verb">判断する</span>
+        <div class="p-icon">📝</div>
+        <div class="p-title">組織独自のリスク情報で本番昇格を承認</div>
+        <div>各レコードにリスク情報を追加し、どのエージェントを本番環境に昇格させるかを判断する承認ワークフローで利用</div>
+      </div>
+      <div class="pillar red">
+        <span class="p-verb">止める</span>
+        <div class="p-icon">🛑</div>
+        <div class="p-title">異常なエージェントをワンクリックで隔離</div>
+        <div>AgentCore Runtime のエージェントを、所有アカウントが別でもレジストリから隔離し、新規呼び出しを拒否</div>
+      </div>
+      <div class="pillar purple">
+        <span class="p-verb">制御する</span>
+        <div class="p-icon">🔐</div>
+        <div class="p-title">ディスカバリーポリシーで検出範囲を制御</div>
+        <div>呼び出し元の属性に応じて、どのチームがどのエージェントを見つけられるかを制御</div>
+      </div>
+    </div>
+
+    <h3>🔎 自動検出の対象 (5 種類)</h3>
+    <div class="source-grid">
+      <div class="source-tile">
+        <span class="tag existing">既存</span>
+        <div class="s-icon">🤖</div>
+        <div class="s-name">AgentCore Runtime</div>
+        <div class="s-sub">隔離の対象</div>
+      </div>
+      <div class="source-tile">
+        <span class="tag existing">既存</span>
+        <div class="s-icon">🔌</div>
+        <div class="s-name">AgentCore Gateway</div>
+        <div class="s-sub">GATEWAY レコード</div>
+      </div>
+      <div class="source-tile is-new">
+        <span class="tag new">NEW</span>
+        <div class="s-icon">☸️</div>
+        <div class="s-name">Amazon EKS</div>
+        <div class="s-sub">予約ラベル付き Deployment</div>
+      </div>
+      <div class="source-tile is-new">
+        <span class="tag new">NEW</span>
+        <div class="s-icon">💬</div>
+        <div class="s-name">Amazon Quick</div>
+        <div class="s-sub">Quick のエージェント</div>
+      </div>
+      <div class="source-tile is-new">
+        <span class="tag new">NEW</span>
+        <div class="s-icon">🛠️</div>
+        <div class="s-name">AWS DevOps Agent</div>
+        <div class="s-sub">Agent Space</div>
+      </div>
+    </div>
+    <div class="funnel-arrow">⇓</div>
+    <div class="funnel-target">📋 組織スコープのレジストリ ➜ 📊 フリートビュー<small>組織のすべてのメンバーアカウントと管理アカウントから、レジストリのリージョン内のリソースを検出</small></div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>Agent Registry の自動検出は AgentCore Runtime と AgentCore Gateway が対象で、Amazon EKS、Amazon Quick、AWS DevOps Agent で稼働するエージェントは同じ台帳で把握できなかった</li>
+          <li>登録されないまま稼働しているエージェント (シャドーエージェント) を見つけるには、別の調査や棚卸しの仕組みが必要だった</li>
+          <li>問題のあるエージェントを止めるには、エージェントを所有するアカウントで個別に対応する必要があり、組織の中央から即座に停止する手段がなかった</li>
+          <li>各エージェントがどの ID で動作し、どれだけのコストを消費しているかを、エージェントの台帳と結びつけて確認するのが難しかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>AgentCore Runtime と AgentCore Gateway に加えて、Amazon Quick、Amazon EKS、AWS DevOps Agent のエージェントが自動で検出され、組織全体のエージェントを 1 つのビューで確認できるようになった</li>
+          <li>Amazon EKS では Deployment に <code class="inline">agent-registry.amazonaws.com/workload-type</code> ラベルを付けるだけでエージェントや MCP サーバーとして登録できるようになった</li>
+          <li>AgentCore Runtime のエージェントを、所有アカウントが別でもレジストリのレコードからワンクリックまたは API で隔離できるようになった</li>
+          <li>各レコードでワークロードアイデンティティ、組織全体のコストと使用状況を確認できるようになった (いずれもプレビュー)</li>
+          <li>ディスカバリーポリシーにより、呼び出し元の属性に応じて検出できるレコードを制御できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <h3>🏢 組織スコープのレジストリとフリートビューの構成</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Admin(["👤 プラットフォーム管理者"])
+    Builder(["👩‍💻 ビルダーとエージェント"])
+
+    subgraph Org["🏢 AWS Organizations"]
+        subgraph Members["👥 メンバーアカウント"]
+            direction LR
+            RT["🤖 AgentCore Runtime"]
+            GW["🔌 AgentCore Gateway"]
+            EKS["☸️ Amazon EKS<br/>ラベル付き Deployment"]
+            QK["💬 Amazon Quick<br/>エージェント"]
+            DOA["🛠️ AWS DevOps Agent<br/>Agent Space"]
+            RT ~~~ GW ~~~ EKS ~~~ QK ~~~ DOA
+        end
+
+        subgraph Delegated["🛡️ 委任管理者アカウント"]
+            REG[("📋 組織スコープのレジストリ<br/>自動検出レコード")]
+            FV["📊 フリートビュー<br/>リスク情報 / ワークロード ID"]
+            OBS["💰 Observability タブ<br/>コストと使用状況"]
+            VIS{"🔐 ディスカバリーポリシー<br/>レコード可視性設定"}
+            REG --> FV
+            FV --> OBS
+            REG --> VIS
+        end
+    end
+
+    CON{{"🔍 AWS Continuum<br/>シャドーエージェント検出"}}
+    CW[("📈 CloudWatch Logs<br/>集約ルール")]
+
+    Members -->|自動検出| REG
+    CON -.->|プレビュー| FV
+    Members -.->|コスト付きスパン| CW
+    CW -.-> OBS
+    Admin --> FV
+    FV -->|隔離| RT
+    VIS -->|許可されたレコードのみ| Builder
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+
+    class Org cloud
+    class Members,Delegated layer
+    class RT,GW,EKS,QK,DOA compute
+    class REG,CW database
+    class Admin,Builder user
+    class FV,OBS internal
+    class CON input
+    class VIS decision
+      </pre>
+    </div>
+    <p class="note">組織スコープのレジストリが、メンバーアカウントの AgentCore Runtime、AgentCore Gateway、Amazon EKS、Amazon Quick、AWS DevOps Agent からエージェントを自動で検出し、フリートビューに集約します。コストと使用状況は CloudWatch Logs の集約ルールで集めたスパンから算出され、ビルダーはディスカバリーポリシーで許可されたレコードのみを検出できます。</p>
+
+    <h3>🛑 隔離と隔離解除のシーケンス</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant A as 👤 管理者
+    participant R as 📋 Agent Registry
+    participant RT as 🤖 AgentCore Runtime
+    participant EB as 📨 EventBridge
+    participant B as 👩‍💻 ビルダー
+
+    A->>R: QuarantineRegisteredWorkload 理由を指定
+    R-->>A: 202 QUARANTINING
+    R->>RT: 新規呼び出しを拒否しライブセッションを停止
+    Note over R: レコードを検出結果から除外
+    R->>EB: Quarantined のイベントを送信
+    B->>R: SearchDiscoverableRegistryRecords
+    R-->>B: 隔離中のレコードは返さない
+    A->>R: UnquarantineRegisteredWorkload
+    R-->>A: 202 UNQUARANTINING
+    R->>RT: 呼び出しの受け付けを再開
+      </pre>
+    </div>
+    <p class="note">隔離と隔離解除は非同期で処理されます。隔離中のレコードは検出 API や MCP エンドポイントから返されなくなり、<code class="inline">QUARANTINED</code> に達した時点で Amazon EventBridge にイベントが送信されます。</p>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+
+    <div class="feature-group-label">👀 見る: エージェントの検出と可視化</div>
+
+    <div class="card">
+      <h4><span class="feature-num">1</span>🔎 自動検出の対象拡大</h4>
+      <ul>
+        <li>既存の AgentCore Runtime と AgentCore Gateway に加えて、Amazon Quick のエージェント、Amazon EKS の Deployment、AWS DevOps Agent の Agent Space が自動検出の対象になった</li>
+        <li>組織スコープのレジストリでは、組織のすべてのメンバーアカウントと管理アカウントから、レジストリのリージョン内のリソースを検出する</li>
+        <li>検出されたリソースごとにレコードが作成され、リソースの変更、削除、アカウントの組織への参加や離脱に応じて同期される</li>
+        <li>API 変更履歴によると、今回のリリースでアカウントスコープの自動検出も追加されている</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h4><span class="feature-num">2</span>☸️ Amazon EKS エージェントの宣言 (予約ラベル)</h4>
+      <ul>
+        <li>Deployment 自体の <code class="inline">metadata.labels</code> に <code class="inline">agent-registry.amazonaws.com/workload-type</code> ラベルを付け、値を <code class="inline">AGENT</code> または <code class="inline">MCP</code> にする (Pod テンプレートのラベルは対象外)</li>
+        <li>値は大文字と小文字を区別し、それ以外の値の Deployment は無視される</li>
+        <li>レコードの表示名は <code class="inline">&lt;namespace&gt;/&lt;name&gt;</code>、説明は <code class="inline">kubernetes.io/description</code> アノテーションから設定される</li>
+        <li>Agent Registry が処理するのは、クラスター、名前空間、Deployment 名、アノテーションなどの Deployment のメタデータのみで、Amazon EKS のゼロオペレーターアクセス設計の範囲内で動作する</li>
+      </ul>
+    </div>
+
+    <div class="card purple">
+      <h4><span class="feature-num">3</span>👻 シャドーエージェントの可視化 <span class="tag preview">プレビュー</span></h4>
+      <ul>
+        <li>AWS Continuum との統合により、エージェントのように動作しているものの登録されていない Amazon EKS 上のワークロードを表示できる</li>
+        <li>AWS Blog によると、ゲート付きプレビューの AWS Continuum for agents は、AWS Agent Registry のような中央のサービスに登録されていないエージェントも含めて、AWS、Microsoft Azure、Google Cloud で稼働するエージェントを検出する。読み取り専用のアクセスで動作し、センサーのインストールは不要で、検出した各エージェントのモデル、フレームワーク、ツール、ID を記録する</li>
+      </ul>
+    </div>
+
+    <div class="card purple">
+      <h4><span class="feature-num">4</span>🪪 ワークロードアイデンティティの表示 <span class="tag preview">プレビュー</span></h4>
+      <ul>
+        <li>リソースが IAM のワークロードアイデンティティテンプレートに関連付けられている場合、レコードの来歴 (provenance) に <code class="inline">workloadIdentityTemplateArn</code> が記録される</li>
+        <li>対象は AgentCore Runtime、AgentCore Gateway、Amazon EKS の Deployment</li>
+        <li>Amazon EKS では、Deployment の ServiceAccount に関連付けられた EKS Pod Identity の設定からテンプレートが取得される</li>
+      </ul>
+    </div>
+
+    <div class="card purple">
+      <h4><span class="feature-num">5</span>💰 フリートのコストと使用状況 <span class="tag preview">プレビュー</span></h4>
+      <ul>
+        <li>組織スコープのレジストリの <span class="ui">[Observability]</span> タブで、組織内のすべてのアカウントにまたがるエージェントの推定コスト、トークン数、セッション数を確認できる</li>
+        <li>コストは、モデル推論、AgentCore Runtime のコンピューティング、AgentCore Memory、AgentCore Gateway、AgentCore Browser と Code Interpreter、評価 (evaluations) のリソースタイプ別に分解できる</li>
+        <li>エージェント別、アカウント別のコストに加えて、コストの高いセッションと、セッション内でエージェント同士が呼び出し合ったツリーを確認できる</li>
+      </ul>
+    </div>
+
+    <div class="feature-group-label">📝 判断する / 🛑 止める / 🔐 制御する: フリートの管理</div>
+
+    <div class="card teal">
+      <h4><span class="feature-num">6</span>📝 組織独自のリスク情報と承認ワークフロー</h4>
+      <ul>
+        <li>公式発表によると、組織独自のリスク情報を各エージェントのレコードに追加し、どのエージェントを本番環境に昇格させるかを判断する承認ワークフローで利用できる</li>
+        <li>ドキュメントでは、自動検出されたレコードに <code class="inline">UpdateRegistryRecord</code> で独自の情報を追加でき、自動検出がレコードを更新しても追加した値は保持されると説明されている</li>
+        <li>既存の承認プロセスとは、Amazon EventBridge の通知と <code class="inline">UpdateRegistryRecordStatus</code> API で連携できる</li>
+      </ul>
+    </div>
+
+    <div class="card red">
+      <h4><span class="feature-num">7</span>🛑 ワンクリックの隔離 (quarantine)</h4>
+      <ul>
+        <li>AgentCore Runtime から自動検出されたエージェントのレコードを隔離すると、AgentCore Runtime が新規の呼び出しを拒否し、実行中のセッションを停止する</li>
+        <li>エージェントの Runtime がレジストリと別のアカウントにあっても、Agent Registry がサービスリンクロールを通じて所有アカウントで Runtime を呼び出す</li>
+        <li>隔離中のレコードは検出結果から除外され、隔離を解除するまで維持される。解除時に理由は不要で、隔離前に承認済みだったレコードは承認済みのまま復帰する</li>
+      </ul>
+    </div>
+
+    <div class="card teal">
+      <h4><span class="feature-num">8</span>🔐 ディスカバリーポリシー</h4>
+      <ul>
+        <li>公式発表によると、どのチームがどのエージェントを見つけられるかを制御できる</li>
+        <li>ドキュメントでは、同じリリースで API に追加されたレコード可視性設定 (record visibility configuration) による Entitlement-based discovery が、この用途に対応する機能として説明されている</li>
+        <li>IAM のプリンシパルタグや JWT のクレームなどの呼び出し元の属性と、レコードのカスタムメタデータなどの属性を比較し、<code class="inline">Allow</code> と <code class="inline">Deny</code> のステートメントで検出できるレコードを決定する</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3>🔎 自動検出の対象リソース</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>リソース</th><th>sourceType</th><th>recordType</th><th>備考</th></tr></thead>
+        <tbody>
+          <tr><td>🤖 Amazon Bedrock AgentCore Runtime</td><td class="nowrap"><code class="inline">AWS::BedrockAgentCore::Runtime</code></td><td><code class="inline">AGENT</code> (<code class="inline">MCP</code> に変更可能)</td><td>隔離の対象</td></tr>
+          <tr><td>🔌 Amazon Bedrock AgentCore Gateway</td><td class="nowrap"><code class="inline">AWS::BedrockAgentCore::Gateway</code></td><td><code class="inline">GATEWAY</code> (変更不可)</td><td>-</td></tr>
+          <tr class="hl-row"><td>☸️ Amazon EKS Deployment</td><td class="nowrap"><code class="inline">AWS::EKS::Deployment</code></td><td>ラベルに応じて <code class="inline">AGENT</code> または <code class="inline">MCP</code></td><td>予約ラベルでオプトイン</td></tr>
+          <tr class="hl-row"><td>🛠️ AWS DevOps Agent の Agent Space</td><td class="nowrap"><code class="inline">AWS::DevOpsAgent::AgentSpace</code></td><td><code class="inline">AGENT</code></td><td>-</td></tr>
+          <tr class="hl-row"><td>💬 Amazon Quick のエージェント</td><td class="nowrap"><code class="inline">AWS::QuickSight::Agent</code></td><td><code class="inline">AGENT</code></td><td>承認できないため検出 API では返されない</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">自動検出されたレコードは <code class="inline">createdByAutoDetection</code> が <code class="inline">true</code> になり、来歴の relation が <code class="inline">DETECTED_FROM</code>、<code class="inline">sourceId</code> がソースリソースの ARN になります。レコード名には <code class="inline">aws-autodetected-</code> のプレフィックスが自動で付与されます。</p>
+
+    <h3>🏢 組織スコープとアカウントスコープ</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>項目</th><th>組織スコープ (ORGANIZATION)</th><th>アカウントスコープ (ACCOUNT)</th></tr></thead>
+        <tbody>
+          <tr><td>検出の対象</td><td>組織のすべてのメンバーアカウントと管理アカウント (レジストリのリージョン内)</td><td>レジストリを所有するアカウント (レジストリのリージョン内)</td></tr>
+          <tr><td>作成できるアカウント</td><td>管理アカウントまたは登録済みの委任管理者 (委任管理者を推奨)</td><td>任意のアカウント</td></tr>
+          <tr><td>AWS Organizations</td><td>必要 (信頼されたアクセスの有効化が必要)</td><td>不要</td></tr>
+          <tr><td>リージョンあたりの上限</td><td>組織全体で、自動検出が有効な組織スコープのレジストリは同時に 1 つ</td><td>アカウントごとに 1 つ</td></tr>
+          <tr><td>コストと使用状況の表示</td><td>対応 (プレビュー)</td><td>ドキュメントでは組織スコープのレジストリが対象</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🛑 隔離のステータス</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>quarantineStatus</th><th>意味</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">QUARANTINING</code></td><td>隔離を要求済み。Runtime が新規呼び出しを拒否し、実行中のセッションを停止している</td></tr>
+          <tr><td><code class="inline">QUARANTINED</code></td><td>エージェントの Runtime が隔離されている</td></tr>
+          <tr><td><code class="inline">UNQUARANTINING</code></td><td>隔離解除を要求済み。Runtime が呼び出しの受け付けを再開している</td></tr>
+          <tr><td>(値なし)</td><td>隔離されていない</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+stateDiagram-v2
+    direction LR
+    state "隔離なし" as NONE
+    NONE --> QUARANTINING: QuarantineRegisteredWorkload
+    QUARANTINING --> QUARANTINED: 適用完了で EventBridge に通知
+    QUARANTINED --> UNQUARANTINING: UnquarantineRegisteredWorkload
+    UNQUARANTINING --> NONE: 呼び出しの受け付けを再開
+
+    classDef normal fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef critical fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+
+    class NONE normal
+    class QUARANTINING,UNQUARANTINING warning
+    class QUARANTINED critical
+      </pre>
+    </div>
+    <p class="note">上の図は、隔離のステータスの表をもとに状態の移り変わりを示したものです。隔離には 1 - 255 文字の理由 (<code class="inline">reason</code>) が必須です。両操作は <code class="inline">202</code> を返す非同期処理で、適用がすべての呼び出し元に反映されるまで 5 分以上かかる場合があります。</p>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>日付</th><th>サービス</th><th>変更内容</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="nowrap">2026/12/01</td>
+            <td class="nowrap"><a href="https://awsapichanges.com/archive/changes/b32698-agent-registry-control.html" target="_blank" rel="noopener noreferrer" class="aws-link">agent-registry-control</a></td>
+            <td>2 new 8 updated api methods - <code class="inline">QuarantineRegisteredWorkload</code> と <code class="inline">UnquarantineRegisteredWorkload</code> を追加。<code class="inline">CreateRegistry</code>、<code class="inline">UpdateRegistry</code>、<code class="inline">GetRegistryRecord</code> などを更新し、レコード可視性、アカウントスコープの自動検出、Amazon Quick のエージェント、AWS DevOps Agent の Agent Space、Amazon EKS の Deployment の自動検出 (ワークロードアイデンティティテンプレートの ARN を含む)、レコードの Publisher 関連付けに対応</td>
+          </tr>
+          <tr>
+            <td class="nowrap">2026/12/01</td>
+            <td class="nowrap"><a href="https://awsapichanges.com/archive/changes/b32698-bedrock-agentcore-control.html" target="_blank" rel="noopener noreferrer" class="aws-link">bedrock-agentcore-control</a></td>
+            <td>17 updated api methods - Gateway と Runtime での IAM for agents のサポート、Policy でのサードパーティのガードレールプロバイダー、Runtime の <code class="inline">quarantineStatus</code> フィールドを追加</td>
+          </tr>
+          <tr>
+            <td class="nowrap">2026/12/01</td>
+            <td class="nowrap"><a href="https://awsapichanges.com/archive/changes/b32698-eks.html" target="_blank" rel="noopener noreferrer" class="aws-link">eks</a></td>
+            <td>4 updated api methods - EKS Pod Identity の関連付けに <code class="inline">workloadIdentityConfig</code> を追加し、ワークロードアイデンティティに対応</td>
+          </tr>
+          <tr>
+            <td class="nowrap">2026/12/01</td>
+            <td class="nowrap"><a href="https://awsapichanges.com/archive/changes/b32698-iam.html" target="_blank" rel="noopener noreferrer" class="aws-link">iam</a></td>
+            <td>29 new 5 updated api methods - エージェントとワークロードのアイデンティティ (プレビュー) に対応</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔐 IAM 権限</h3>
+    <p class="note">隔離と隔離解除は別々の IAM アクション (<code class="inline">agent-registry:QuarantineRegisteredWorkload</code> と <code class="inline">agent-registry:UnquarantineRegisteredWorkload</code>) です。マネージドポリシー <code class="inline">AgentRegistryFullAccess</code> には両方が含まれます。以下はインシデント対応担当者に隔離のみを許可するアイデンティティベースのポリシーの例です。</p>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">IAM ポリシー: インシデント対応担当者に隔離のみを許可</span></div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowQuarantineByIncidentResponders",
+      "Effect": "Allow",
+      "Action": [
+        "agent-registry:GetRegistryRecord",
+        "agent-registry:ListRegistryRecords",
+        "agent-registry:QuarantineRegisteredWorkload"
+      ],
+      "Resource": "*"
+    }
+  ]
+}</code></pre>
+    </div>
+    <p class="note">ドキュメントでは、隔離は同じ Runtime の自動検出レコードを持つ任意のレジストリから解除できるため、サービスコントロールポリシー (SCP) で <code class="inline">agent-registry:UnquarantineRegisteredWorkload</code> を制限することが推奨されています。以下は特定のロール以外による隔離解除を拒否する SCP の例です。</p>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">SCP: SecurityAdmin ロール以外の隔離解除を拒否</span></div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyUnquarantineExceptSecurityAdmin",
+      "Effect": "Deny",
+      "Action": "agent-registry:UnquarantineRegisteredWorkload",
+      "Resource": "*",
+      "Condition": {
+        "ArnNotLike": {
+          "aws:PrincipalArn": "arn:aws:iam::*:role/SecurityAdmin"
+        }
+      }
+    }
+  ]
+}</code></pre>
+    </div>
+    <div class="warn-box">⚠️ <strong>Resource の絞り込み</strong>: <code class="inline">Resource</code> は例として <code class="inline">*</code> にしています。実際の運用では、<a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-iam-permissions.html" target="_blank" rel="noopener noreferrer" class="aws-link">IAM Permissions</a> を参照して対象のレジストリやレコードに絞り込んでください。</div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>📝 前提条件</h3>
+    <ul class="prereq-list">
+      <li><span class="pnum">1</span><span>AWS Organizations の組織で、すべての機能が有効になっていること</span></li>
+      <li><span class="pnum">2</span><span>管理アカウントと、レジストリを所有する委任管理者アカウントにサインインでき、それぞれで必要な権限 (<code class="inline">organizations:EnableAWSServiceAccess</code>、<code class="inline">organizations:RegisterDelegatedAdministrator</code>、<code class="inline">iam:CreateServiceLinkedRole</code>、<code class="inline">agent-registry:CreateRegistry</code> など) を持っていること</span></li>
+      <li><span class="pnum">3</span><span>AWS Agent Registry が利用可能なリージョンで作業すること (自動検出はレジストリのリージョンでのみ動作)</span></li>
+      <li><span class="pnum">4</span><span><code class="inline">agent-registry-control</code> コマンドに対応した最新の AWS CLI</span></li>
+    </ul>
+
+    <h3>🗺️ 手順の全体像</h3>
+    <div class="step-index">
+      <div class="step-chip"><span class="sc-num">STEP 1</span>🔑 信頼されたアクセスとサービスリンクロールを有効化<span class="sc-acct">管理アカウント</span></div>
+      <div class="step-chip"><span class="sc-num">STEP 2</span>🛡️ 委任管理者を登録<span class="sc-acct">管理アカウント</span></div>
+      <div class="step-chip"><span class="sc-num">STEP 3</span>📋 組織スコープのレジストリを作成<span class="sc-acct">委任管理者アカウント</span></div>
+      <div class="step-chip"><span class="sc-num">STEP 4</span>☸️ EKS の Deployment をエージェントとして宣言<span class="sc-acct">各チームのクラスター</span></div>
+      <div class="step-chip"><span class="sc-num">STEP 5</span>🔍 検出されたレコードを確認し情報を追加<span class="sc-acct">委任管理者アカウント</span></div>
+      <div class="step-chip"><span class="sc-num">STEP 6</span>🛑 エージェントの隔離と解除<span class="sc-acct">委任管理者アカウント</span></div>
+      <div class="step-chip"><span class="sc-num">STEP 7</span>🔐 ディスカバリーポリシーを適用<span class="sc-acct">委任管理者アカウント</span></div>
+      <div class="step-chip optional"><span class="sc-num">STEP 8 (プレビュー)</span>💰 コストと使用状況を有効化<span class="sc-acct">管理アカウント、メンバーアカウント</span></div>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 1</span><span class="step-title">信頼されたアクセスとサービスリンクロールの有効化</span><span class="step-acct">管理アカウント</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+        <pre><code class="language-bash">aws organizations enable-aws-service-access \
+  --service-principal agent-registry.amazonaws.com
+
+aws iam create-service-linked-role \
+  --aws-service-name agent-registry.amazonaws.com</code></pre>
+      </div>
+      <p>管理アカウントで、AWS Agent Registry の信頼されたアクセスを有効にし、サービスリンクロール <code class="inline">AWSServiceRoleForAgentRegistry</code> を作成します。このロールは、委任管理者がレジストリを作成する場合でも管理アカウントに存在している必要があります。コンソールの <span class="ui">[Settings]</span> から信頼されたアクセスを有効にすると、ロールも作成されます。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 2</span><span class="step-title">委任管理者の登録</span><span class="step-acct">管理アカウント</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI</span></div>
+        <pre><code class="language-bash">aws organizations register-delegated-administrator \
+  --account-id &lt;delegated-admin-account-id&gt; \
+  --service-principal agent-registry.amazonaws.com</code></pre>
+      </div>
+      <p>組織スコープのレジストリを所有するメンバーアカウントを、AWS Agent Registry の委任管理者として登録します。登録後、組織の状態が反映されるまで少し時間がかかる場合があります。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 3</span><span class="step-title">組織スコープのレジストリを作成</span><span class="step-acct">委任管理者アカウント</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: 自動検出を有効にしたレジストリの作成と確認</span></div>
+        <pre><code class="language-bash">aws agent-registry-control create-registry \
+  --name "my-organization-registry" \
+  --description "Auto-detected resources across my organization" \
+  --auto-detection-configuration '{"scope":"ORGANIZATION","enabled":true}' \
+  --region us-east-1
+
+aws agent-registry-control get-registry \
+  --registry-id &lt;registry-id-or-arn&gt; \
+  --region us-east-1</code></pre>
+      </div>
+      <p>自動検出を有効にした組織スコープのレジストリを作成し、<code class="inline">get-registry</code> でレジストリの <code class="inline">status</code> が <code class="inline">READY</code>、<code class="inline">autoDetection.status</code> が <code class="inline">ACTIVE</code> になったことを確認します。既存リソースの初回検出には最大 20 分かかる場合があります。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 4</span><span class="step-title">Amazon EKS の Deployment をエージェントとして宣言</span><span class="step-acct">各チームのクラスター</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">YAML</span><span class="code-title">Deployment のマニフェスト</span></div>
+        <pre><code class="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout-agent
+  namespace: checkout
+  labels:
+    agent-registry.amazonaws.com/workload-type: AGENT
+  annotations:
+    kubernetes.io/description: "Answers order and checkout questions for customers"
+spec:
+  template:
+    spec:
+      serviceAccountName: checkout-agent-sa
+      # ...</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">稼働中の Deployment にラベルを付与</span></div>
+        <pre><code class="language-bash">kubectl label deployment checkout-agent -n checkout agent-registry.amazonaws.com/workload-type=AGENT</code></pre>
+      </div>
+      <p>マニフェストの Deployment 自体のラベルに <code class="inline">agent-registry.amazonaws.com/workload-type: AGENT</code> を追加するか、稼働中の Deployment に <code class="inline">kubectl label</code> でラベルを付けます。MCP サーバーの場合は値を <code class="inline">MCP</code> にします。ラベルを外すか Deployment を削除すると、レコードも削除されます。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 5</span><span class="step-title">検出されたレコードの確認と情報の追加</span><span class="step-acct">委任管理者アカウント</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: 自動検出レコードの一覧と説明の追加</span></div>
+        <pre><code class="language-bash">aws agent-registry-control list-registry-records \
+  --registry-id &lt;registry-id-or-arn&gt; \
+  --query "registryRecords[?starts_with(name, 'aws-autodetected-')].[displayName, recordType]" \
+  --region us-east-1
+
+aws agent-registry-control update-registry-record \
+  --registry-id &lt;registry-id-or-arn&gt; \
+  --record-id &lt;record-id&gt; \
+  --description '{"optionalValue":"MCP server exposing the order-management API as agent tools"}' \
+  --region us-east-1</code></pre>
+      </div>
+      <p>1 つ目のコマンドは、レコード一覧から <code class="inline">aws-autodetected-</code> で始まる自動検出レコードの表示名とレコードタイプを抽出します。2 つ目のコマンドは、自動検出されたレコードに説明を追加します。追加した <code class="inline">name</code>、<code class="inline">description</code>、記述子の <code class="inline">data</code> は、自動検出がレコードを更新しても保持されます。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 6</span><span class="step-title">エージェントの隔離と解除</span><span class="step-acct">委任管理者アカウント</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: 隔離、ステータスの確認、隔離の解除</span></div>
+        <pre><code class="language-bash"># 隔離 (理由は必須)
+aws agent-registry-control quarantine-registered-workload \
+  --registry-id "&lt;registryId&gt;" \
+  --record-id "&lt;recordId&gt;" \
+  --reason "Agent is calling an unapproved external endpoint" \
+  --region us-east-1
+
+# ステータスの確認
+aws agent-registry-control get-registry-record \
+  --registry-id "&lt;registryId&gt;" \
+  --record-id "&lt;recordId&gt;" \
+  --region us-east-1
+
+# 隔離の解除
+aws agent-registry-control unquarantine-registered-workload \
+  --registry-id "&lt;registryId&gt;" \
+  --record-id "&lt;recordId&gt;" \
+  --region us-east-1</code></pre>
+      </div>
+      <p>AgentCore Runtime から自動検出されたエージェントのレコードを隔離し、<code class="inline">get-registry-record</code> で <code class="inline">quarantineStatus</code> が <code class="inline">QUARANTINED</code> になったことを確認します。問題が解決したら隔離を解除します。</p>
+      <div class="console-path">
+        🖥️ コンソールの場合:
+        レコードを選択<span class="cp-arrow">→</span>
+        <span class="ui">[Manage]</span><span class="cp-arrow">→</span>
+        <span class="ui">[Quarantine]</span><span class="cp-arrow">→</span>
+        理由と <code class="inline">confirm</code> を入力して実行
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 7</span><span class="step-title">ディスカバリーポリシー (レコード可視性設定) の適用</span><span class="step-acct">委任管理者アカウント</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">configuration.json: 同じ部門のレコードのみ検出可能にする</span></div>
+        <pre><code class="language-json">{
+  "version": "1",
+  "statements": [
+    {
+      "sid": "same-department",
+      "effect": "Allow",
+      "principal": {
+        "iam:principalTag/department": {"Exists": true}
+      },
+      "resource": {
+        "customMetadata/department": {
+          "StringEquals": {"ref": "iam:principalTag/department"}
+        }
+      }
+    }
+  ]
+}</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: レジストリへの適用</span></div>
+        <pre><code class="language-bash">REGISTRY_ARN='arn:aws:agent-registry:us-east-1:111122223333:registry/&lt;registryId&gt;'
+
+aws agent-registry-control update-registry \
+  --registry-id "$REGISTRY_ARN" \
+  --record-visibility-configuration "$(jq -n --rawfile doc configuration.json '{put: {document: $doc}}')" \
+  --query '{status: status, pending: recordVisibilityConfigurationState.pending.change}' \
+  --region us-east-1</code></pre>
+      </div>
+      <p>上記の設定を <code class="inline">configuration.json</code> として保存し、<code class="inline">update-registry</code> でレジストリに適用します。この例では、呼び出し元の <code class="inline">department</code> プリンシパルタグと一致する <code class="inline">department</code> カスタムメタデータを持つレコードのみが検出されます。<code class="inline">customMetadata/department</code> はレジストリのスキーマで事前に宣言しておく必要があり、操作には <code class="inline">agent-registry:UpdateRegistry</code> と <code class="inline">agent-registry:PutRecordVisibilityConfiguration</code> の両方の権限が必要です。設定はレジストリが <code class="inline">READY</code> に戻ってから 30 秒以内に反映されます。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">STEP 8</span><span class="step-title">コストと使用状況の有効化</span><span class="tag preview">プレビュー</span><span class="step-acct">管理アカウント、メンバーアカウント</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">AWS CLI: CloudWatch の信頼されたアクセスを有効化 (管理アカウント)</span></div>
+        <pre><code class="language-bash">aws organizations enable-aws-service-access \
+  --service-principal observabilityadmin.amazonaws.com
+
+aws iam create-service-linked-role \
+  --aws-service-name observabilityadmin.amazonaws.com</code></pre>
+      </div>
+      <p>管理アカウントで CloudWatch の信頼されたアクセスを有効にします。その後、CloudWatch コンソールまたは CloudWatch Observability Admin API で集約ルールを作成し、組織全体をソースとして、以下のロググループをレジストリの所有アカウントに集約します。</p>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0;">
+        <span class="chip">📄 <code class="inline">aws/spans</code></span>
+        <span class="chip">📄 <code class="inline">/aws/bedrock-agentcore/runtimes/</code> で始まるロググループ</span>
+        <span class="chip">📄 <code class="inline">/aws/bedrock-agentcore/evaluations/</code> で始まるロググループ</span>
+      </div>
+      <p>メンバーアカウント側では、CloudWatch Transaction Search と AgentCore リソースのトレースを有効にし、モデル推論のコストを含めるにはエージェントのコードを AWS Distro for OpenTelemetry (ADOT) で計装しておく必要があります。</p>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>✅ メリット</h2>
+    <div class="two-col">
+      <div class="card">
+        <h4>💼 ビジネス面</h4>
+        <ul>
+          <li><strong>エージェントの全体像の把握</strong>: 組織内でどのエージェントがどのアカウントで稼働しているかを 1 か所で確認でき、ガバナンスや監査の起点として利用できる</li>
+          <li><strong>インシデント対応の迅速化</strong>: 問題のあるエージェントを中央から隔離でき、所有チームへの連絡や個別の対応を待たずに影響の拡大を抑えられる</li>
+          <li><strong>コストの可視化</strong>: エージェント別、アカウント別のコストを把握でき (プレビュー)、費用対効果の評価や予算管理に役立てられる</li>
+          <li><strong>本番昇格の統制</strong>: 組織独自のリスク情報を承認ワークフローに組み込み、本番環境に昇格させるエージェントを判断できる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <ul>
+          <li><strong>導入の手軽さ</strong>: 自動検出はフルマネージドで、各アカウントにエージェントやセンサーをインストールする必要がない。Amazon EKS ではラベルを 1 つ付けるだけで登録できる</li>
+          <li><strong>クロスアカウントの制御</strong>: Runtime がレジストリと別のアカウントにあっても、サービスリンクロールを通じて隔離できる</li>
+          <li><strong>監査と通知</strong>: 隔離と解除は AWS CloudTrail の管理イベントとして記録され、<code class="inline">QUARANTINED</code> への移行時には Amazon EventBridge にイベントが送信される</li>
+          <li><strong>属性ベースのアクセス制御</strong>: IAM のプリンシパルタグや JWT クレームを使い、チームごとに検出できるレコードを宣言的に制御できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚫 制限事項</h3>
+    <div class="card red">
+      <ul>
+        <li>隔離できるのは、AgentCore Runtime から自動検出されたエージェントのレコードのみで、手動で作成したレコードやほかのリソースタイプのレコードは隔離できない</li>
+        <li>隔離は Runtime への新規呼び出しの拒否と実行中のセッションの停止のみを行い、エージェントの実行ロールや認証情報の取り消し、すでに実行された呼び出しの取り消しは行わない</li>
+        <li>シャドーエージェントの表示、ワークロードアイデンティティの表示、コストと使用状況はプレビューのため、仕様が変更される可能性がある</li>
+        <li>ドキュメントでは、ディスカバリーポリシーに相当する Entitlement-based discovery もパブリックプレビューと記載されている</li>
+        <li>自動検出はレジストリのリージョンでのみ動作し、ほかのリージョンのリソースを検出するにはリージョンごとにレジストリを作成する必要がある</li>
+        <li>自動検出が有効な間は、自動検出されたレコードを削除できない。また、隔離中のレコードがある間は自動検出を無効にできない</li>
+        <li>Amazon Quick のエージェントから検出されたレコードは承認できないため、検出 API では返されない</li>
+      </ul>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="two-col">
+      <div class="card">
+        <h4>🔒 封じ込めの手順</h4>
+        <p>侵害が疑われるエージェントを封じ込めるには、隔離に加えて実行ロールの権限を削除する手順をあわせて用意しておく</p>
+      </div>
+      <div class="card">
+        <h4>⏱️ 隔離の反映時間</h4>
+        <p>隔離の適用がすべての呼び出し元に反映されるまで 5 分以上かかる場合がある</p>
+      </div>
+      <div class="card">
+        <h4>🕵️ 隔離の理由に含める情報</h4>
+        <p>隔離の理由 (<code class="inline">reason</code>) は CloudTrail ではマスクされるが、隔離を実行したレコードからは返されるため、機密情報や個人データを含めない</p>
+      </div>
+      <div class="card">
+        <h4>🏷️ 可視性設定が信頼する属性の保護</h4>
+        <p>レコード可視性設定が信頼する属性 (プリンシパルタグ、JWT クレーム、レコードのラベル) を、呼び出し元自身が変更できないように制御する</p>
+      </div>
+      <div class="card">
+        <h4>🧾 コストは推定値</h4>
+        <p><span class="ui">[Observability]</span> タブのコストは AgentCore が記録した使用量にもとづく推定値で、請求額ではない。請求額は AWS Cost Explorer や AWS Cost and Usage Report で確認する</p>
+      </div>
+      <div class="card">
+        <h4>🔀 名前空間の移行</h4>
+        <p>AWS Agent Registry は新しい <code class="inline">agent-registry</code> 名前空間で提供されており、パブリックプレビューの <code class="inline">bedrock-agentcore</code> 名前空間のサポートは 2026 年 10 月 30 日に終了すると案内されている。旧名前空間を使うスクリプトや SDK の呼び出しが残っていないか確認する</p>
+      </div>
+      <div class="card">
+        <h4>📚 ドキュメントの確認</h4>
+        <p>公式発表で説明されているシャドーエージェントの表示方法とリスク情報の具体的な設定方法は、確認した Agent Registry のドキュメントには詳しい記載がなかった。利用前に最新のドキュメントで確認が必要</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h3>📋 ユースケース 1: 組織全体のエージェントの棚卸し</h3>
+      <p><span class="uc-label">シナリオ</span>複数の事業部門が AgentCore Runtime や Amazon EKS など異なる基盤でエージェントを開発しており、セキュリティチームが組織全体のエージェントを把握したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-bash"># 各チームが EKS 上のエージェントにラベルを付与
+kubectl label deployment support-agent -n support agent-registry.amazonaws.com/workload-type=AGENT
+kubectl label deployment inventory-mcp -n inventory agent-registry.amazonaws.com/workload-type=MCP
+
+# セキュリティチームが組織スコープのレジストリで自動検出レコードを一覧表示
+aws agent-registry-control list-registry-records \
+  --registry-id &lt;registry-id-or-arn&gt; \
+  --query "registryRecords[?starts_with(name, 'aws-autodetected-')].[displayName, recordType]" \
+  --region us-east-1</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span>各アカウントに個別のツールを導入しなくても、AgentCore、Amazon EKS、Amazon Quick、AWS DevOps Agent のエージェントが 1 つのレジストリに集約され、棚卸しや監査の工数を削減できます。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>🚨 ユースケース 2: 異常な動作をするエージェントの即時隔離</h3>
+      <p><span class="uc-label">シナリオ</span>本番環境のエージェントが承認されていない外部エンドポイントを呼び出していることが判明し、原因を調査する間、エージェントを直ちに停止したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-bash"># 1. レジストリからエージェントを隔離
+aws agent-registry-control quarantine-registered-workload \
+  --registry-id "&lt;registryId&gt;" \
+  --record-id "&lt;recordId&gt;" \
+  --reason "Agent is calling an unapproved external endpoint" \
+  --region us-east-1
+
+# 2. 隔離の完了を確認 (quarantineStatus が QUARANTINED になるまで待機)
+aws agent-registry-control get-registry-record \
+  --registry-id "&lt;registryId&gt;" \
+  --record-id "&lt;recordId&gt;" \
+  --query quarantineStatus \
+  --region us-east-1
+
+# 3. 調査と修正の完了後に隔離を解除
+aws agent-registry-control unquarantine-registered-workload \
+  --registry-id "&lt;registryId&gt;" \
+  --record-id "&lt;recordId&gt;" \
+  --region us-east-1</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span>エージェントが別のアカウントで稼働していても、中央のレジストリから新規呼び出しの拒否と実行中のセッションの停止を行えます。EventBridge のイベントでセキュリティチームに通知し、CloudTrail で隔離と解除の操作を監査できます。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>🏦 ユースケース 3: 部門ごとのエージェント検出の制御</h3>
+      <p><span class="uc-label">シナリオ</span>財務部門向けのエージェントや MCP サーバーを、ほかの部門のビルダーが検出して利用できないようにしたい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">実装例: レコード可視性設定</span></div>
+        <pre><code class="language-json">{
+  "version": "1",
+  "statements": [
+    {
+      "sid": "same-department",
+      "effect": "Allow",
+      "principal": {
+        "iam:principalTag/department": {"Exists": true}
+      },
+      "resource": {
+        "customMetadata/department": {
+          "StringEquals": {"ref": "iam:principalTag/department"}
+        }
+      }
+    }
+  ]
+}</code></pre>
+      </div>
+      <p class="uc-effect"><span class="uc-label">効果</span><code class="inline">department=finance</code> のプリンシパルタグを持つロールのみが財務部門のレコードを検出でき、ほかの部門のロールには表示されなくなります。レコード可視性設定は検出結果の絞り込みのみを行い、エージェントそのものへのアクセスは保護しないため、各エージェント側の認可もあわせて設定します。</p>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>AWS Agent Registry の料金は、レジストリに保存されたレコード数と、検出 API (Search、List、Get) の呼び出し回数にもとづきます。前払いや最低料金はありません。</p>
+
+    <div class="price-grid">
+      <div class="price-tile">
+        <div class="pt-label">📋 レジストリレコード</div>
+        <div class="pt-free">毎月の無料枠</div>
+        <div class="pt-free-val">5,000 レコード</div>
+        <div class="pt-divider"></div>
+        <div class="pt-val">$0.400</div>
+        1,000 レコードあたり
+      </div>
+      <div class="price-tile">
+        <div class="pt-label">🔍 Search API の呼び出し</div>
+        <div class="pt-free">毎月の無料枠</div>
+        <div class="pt-free-val">1,000,000 回</div>
+        <div class="pt-divider"></div>
+        <div class="pt-val">$0.020</div>
+        1,000 回あたり
+      </div>
+      <div class="price-tile">
+        <div class="pt-label">📑 List と Get API の呼び出し (合算)</div>
+        <div class="pt-free">毎月の無料枠</div>
+        <div class="pt-free-val">2,000,000 回</div>
+        <div class="pt-divider"></div>
+        <div class="pt-val">$0.004</div>
+        1,000 回あたり
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>リソース</th><th>毎月の無料枠</th><th>無料枠を超えた場合の料金</th></tr></thead>
+        <tbody>
+          <tr><td>レジストリレコード</td><td>最初の 5,000 レコード</td><td>1,000 レコードあたり $0.400</td></tr>
+          <tr><td>Search API の呼び出し</td><td>最初の 1,000,000 回</td><td>1,000 回あたり $0.020</td></tr>
+          <tr><td>List と Get API の呼び出し (合算)</td><td>最初の 2,000,000 回</td><td>1,000 回あたり $0.004</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="note">
+      <li>課金対象は、その時点でレジストリに存在するレコード (Net Records) で、月の途中に追加したレコードは日割りで計算されます</li>
+      <li>レジストリを自社のエンドユーザーや顧客に再販する場合は無料枠の対象外です</li>
+      <li>フリートのコストと使用状況は、Agent Registry ではなく Amazon CloudWatch の料金 (テレメトリの取り込みと保存、クエリ、ログ内の機密データのマスキング) として従量課金されます。<span class="ui">[Observability]</span> タブを表示すると、レジストリのアカウントで CloudWatch Logs Insights のクエリが実行され、課金されます</li>
+      <li>料金ページには、自動検出、フリートビュー、隔離に関する個別の料金の記載はありません</li>
+    </ul>
+
+    <h3>📋 料金例</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>使用量</th><th>月額料金 (概算)</th></tr></thead>
+        <tbody>
+          <tr><td>3,000 レコード、Search 500,000 回、List と Get 1,000,000 回</td><td>$0 (すべて無料枠内)</td></tr>
+          <tr><td>10,000 レコード、Search 500,000 回、List と Get 1,000,000 回</td><td>$2.00 (レコード 5,000 件分)</td></tr>
+          <tr class="hl-row"><td>50,000 レコード、Search 3,000,000 回、List と Get 5,000,000 回</td><td>$70.00 (レコード $18.00 + Search $40.00 + List と Get $12.00)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="chart-card" aria-label="50,000 レコードの料金例の内訳">
+      <div class="chart-head">
+        <div class="chart-title">🧮 料金例 3 の内訳: 月額 $70.00<small>50,000 レコード、Search 3,000,000 回、List と Get 5,000,000 回。無料枠を差し引いた超過分のみ課金</small></div>
+        <div class="chart-legend">
+          <span><i class="swatch s1"></i>レコード</span>
+          <span><i class="swatch s2"></i>Search API</span>
+          <span><i class="swatch s3"></i>List と Get API</span>
+        </div>
+      </div>
+      <div class="seg-bar" role="group" aria-label="レコード $18.00 (約 26%)、Search API $40.00 (約 57%)、List と Get API $12.00 (約 17%)、合計 $70.00">
+        <div class="seg s1" style="flex: 18 1 0;" tabindex="0" data-tip="レコード: $18.00 (約 26%)&#10;50,000 - 無料枠 5,000 = 45,000 レコード&#10;45 × $0.400 / 1,000 レコード">$18</div>
+        <div class="seg s2" style="flex: 40 1 0;" tabindex="0" data-tip="Search API: $40.00 (約 57%)&#10;3,000,000 - 無料枠 1,000,000 = 2,000,000 回&#10;2,000 × $0.020 / 1,000 回">$40</div>
+        <div class="seg s3" style="flex: 12 1 0;" tabindex="0" data-tip="List と Get API: $12.00 (約 17%)&#10;5,000,000 - 無料枠 2,000,000 = 3,000,000 回&#10;3,000 × $0.004 / 1,000 回">$12</div>
+      </div>
+      <div class="seg-total">
+        <span class="note">この例では Search API の呼び出しが合計の半分以上を占めます。各セグメントにカーソルを合わせると計算式を表示します。</span>
+        <span>合計 <strong>$70.00</strong></span>
+      </div>
+      <details class="table-view">
+        <summary>表で見る</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>項目</th><th>使用量</th><th>無料枠</th><th>課金対象</th><th>単価</th><th>料金</th></tr></thead>
+            <tbody>
+              <tr><td>レコード</td><td class="num">50,000</td><td class="num">5,000</td><td class="num">45,000</td><td class="num">$0.400 / 1,000</td><td class="num">$18.00</td></tr>
+              <tr><td>Search API</td><td class="num">3,000,000</td><td class="num">1,000,000</td><td class="num">2,000,000</td><td class="num">$0.020 / 1,000</td><td class="num">$40.00</td></tr>
+              <tr><td>List と Get API</td><td class="num">5,000,000</td><td class="num">2,000,000</td><td class="num">3,000,000</td><td class="num">$0.004 / 1,000</td><td class="num">$12.00</td></tr>
+              <tr class="hl-row"><td>合計</td><td></td><td></td><td></td><td></td><td class="num">$70.00</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+    <p class="note">レコードは 1 か月間保存されている前提で計算しています。CloudWatch の料金は含まれていません。最新の料金は <a href="https://aws.amazon.com/bedrock/agentcore/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AgentCore の料金ページ</a> を確認してください。</p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p>フリートビューは、AWS Agent Registry が利用可能なすべてのリージョンで一般提供されています。AgentCore のリージョン一覧によると、AWS Agent Registry は以下の 10 リージョンで利用できます。</p>
+    <div class="region-wrap">
+      <span class="region-chip">🇺🇸 米国東部 (バージニア北部) <code>us-east-1</code></span>
+      <span class="region-chip">🇺🇸 米国東部 (オハイオ) <code>us-east-2</code></span>
+      <span class="region-chip">🇺🇸 米国西部 (オレゴン) <code>us-west-2</code></span>
+      <span class="region-chip">🇪🇺 欧州 (フランクフルト) <code>eu-central-1</code></span>
+      <span class="region-chip">🇪🇺 欧州 (アイルランド) <code>eu-west-1</code></span>
+      <span class="region-chip">🇪🇺 欧州 (ロンドン) <code>eu-west-2</code></span>
+      <span class="region-chip">🇦🇺 アジアパシフィック (シドニー) <code>ap-southeast-2</code></span>
+      <span class="region-chip tokyo">🗼 アジアパシフィック (東京) <code>ap-northeast-1</code></span>
+      <span class="region-chip">🇨🇦 カナダ (中部) <code>ca-central-1</code></span>
+      <span class="region-chip">🏛️ AWS GovCloud (米国西部) <code>us-gov-west-1</code></span>
+    </div>
+    <div class="example-box">🗼 <strong>東京リージョンでも利用できます。</strong>シャドーエージェントの表示などプレビューの機能の提供リージョンは、最新のドキュメントで確認してください。</div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-item">
+        <div class="ri-name">🤖 Amazon Bedrock AgentCore Runtime</div>
+        自動検出と隔離の対象。今回のリリースで Runtime に <code class="inline">quarantineStatus</code> フィールドが追加された
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🔌 Amazon Bedrock AgentCore Gateway</div>
+        自動検出の対象で、<code class="inline">GATEWAY</code> レコードとして登録される
+      </div>
+      <div class="related-item">
+        <div class="ri-name">☸️ Amazon EKS</div>
+        予約ラベルを付けた Deployment が自動検出され、EKS Pod Identity の関連付けからワークロードアイデンティティテンプレートが取得される
+      </div>
+      <div class="related-item">
+        <div class="ri-name">💬 Amazon Quick</div>
+        Quick のエージェントが自動検出の対象に追加された
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🛠️ AWS DevOps Agent</div>
+        Agent Space が <code class="inline">AGENT</code> レコードとして自動検出される
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🔍 AWS Continuum <span class="tag preview">プレビュー</span></div>
+        登録されていない Amazon EKS 上のシャドーエージェントの表示に利用される
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🪪 AWS IAM (エージェントとワークロードのアイデンティティ) <span class="tag preview">プレビュー</span></div>
+        各エージェントが動作する ID をレコードに表示するために利用される
+      </div>
+      <div class="related-item">
+        <div class="ri-name">📈 Amazon CloudWatch</div>
+        Transaction Search と集約ルールで、フリートのコストと使用状況のデータを集める
+      </div>
+      <div class="related-item">
+        <div class="ri-name">📨 Amazon EventBridge</div>
+        承認申請や隔離のイベントを通知し、既存の承認パイプラインやアラートと連携できる
+      </div>
+      <div class="related-item">
+        <div class="ri-name">🏢 AWS Organizations</div>
+        組織スコープの自動検出に、信頼されたアクセスと委任管理者を利用する
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>🎯 まとめ</h2>
+    <p>今回のフリートビューにより、AWS Agent Registry は、エージェントを検出するカタログから、<span class="highlight">組織全体のエージェントを把握し、制御するガバナンスの基盤</span>に拡張されました。特に、Amazon EKS や Amazon Quick を含む自動検出、AgentCore Runtime エージェントのクロスアカウントでの隔離、ディスカバリーポリシーは、エージェントの利用が広がる組織で大きな価値があります。まずは委任管理者アカウントで組織スコープのレジストリを作成し、自動検出でエージェントの全体像を確認することをお勧めします。そのうえで、隔離の権限設計 (SCP による解除の制限) と、実行ロールの権限削除を含むインシデント対応手順を整備してください。</p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>📋 レジストリを作成する</strong>
+        委任管理者アカウントで、自動検出を有効にした組織スコープのレジストリを作成する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>👀 全体像を確認する</strong>
+        自動検出されたレコードで、組織全体のエージェントの全体像を確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>🔐 隔離の権限を設計する</strong>
+        隔離と解除の IAM アクションを分け、SCP で隔離の解除を制限する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 4</span>
+        <strong>🚨 対応手順を整備する</strong>
+        隔離に加えて、実行ロールの権限削除を含むインシデント対応手順を用意する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/aws-agent-registry-fleet-view-governance/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/aws/aws-is-making-a-higher-standard-of-security-possible/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: AWS is making a higher standard of security possible</a></li>
+      <li><a href="https://docs.aws.amazon.com/agent-registry/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Agent Registry ドキュメント</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry.html" target="_blank" rel="noopener noreferrer" class="aws-link">開発者ガイド: AWS Agent Registry</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-auto-detection.html" target="_blank" rel="noopener noreferrer" class="aws-link">開発者ガイド: Auto-detecting resources in AWS Agent Registry</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-auto-detection-resource-types.html" target="_blank" rel="noopener noreferrer" class="aws-link">開発者ガイド: Supported resource types for auto-detection</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-organizations.html" target="_blank" rel="noopener noreferrer" class="aws-link">開発者ガイド: Using AWS Agent Registry with AWS Organizations</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-quarantining-records.html" target="_blank" rel="noopener noreferrer" class="aws-link">開発者ガイド: Quarantining workloads in AWS Agent Registry</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-record-visibility.html" target="_blank" rel="noopener noreferrer" class="aws-link">開発者ガイド: Entitlement-based discovery in AWS Agent Registry</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-cost-observability.html" target="_blank" rel="noopener noreferrer" class="aws-link">開発者ガイド: Viewing agent fleet cost and usage in AWS Agent Registry</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-iam-permissions.html" target="_blank" rel="noopener noreferrer" class="aws-link">開発者ガイド: IAM Permissions</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html" target="_blank" rel="noopener noreferrer" class="aws-link">AgentCore の対応リージョン</a></li>
+      <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/" target="_blank" rel="noopener noreferrer" class="aws-link">AgentCore ドキュメント</a></li>
+      <li><a href="https://aws.amazon.com/bedrock/agentcore/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon Bedrock AgentCore</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b32698-agent-registry-control.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: agent-registry-control (2026/12/01)</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b32698-bedrock-agentcore-control.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: bedrock-agentcore-control (2026/12/01)</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b32698-eks.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: eks (2026/12/01)</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b32698-iam.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: iam (2026/12/01)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<div class="chart-tip" id="chart-tip" role="tooltip" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: false,
+        theme: 'base',
+        fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+        themeVariables: {
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+    // Web フォントの読み込み完了後に描画し、ノード内の日本語テキストの幅を正しく計測する
+    const renderMermaid = () => mermaid.run({ querySelector: '.mermaid' });
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(renderMermaid, renderMermaid);
+    } else {
+        window.addEventListener('load', renderMermaid);
+    }
+</script>
+<script>
+    // グラフのツールチップ (ホバーとキーボードフォーカスの両方に対応)
+    (function () {
+        const tip = document.getElementById('chart-tip');
+        const place = (x, y) => {
+            const pad = 12;
+            const w = tip.offsetWidth;
+            const h = tip.offsetHeight;
+            const left = Math.min(x + pad, window.innerWidth - w - pad);
+            const top = (y + pad + h > window.innerHeight) ? y - h - pad : y + pad;
+            tip.style.left = Math.max(pad, left) + 'px';
+            tip.style.top = Math.max(pad, top) + 'px';
+        };
+        document.querySelectorAll('[data-tip]').forEach((el) => {
+            el.setAttribute('aria-label', el.dataset.tip.replace(/\n/g, '、'));
+            const show = () => { tip.textContent = el.dataset.tip; tip.hidden = false; };
+            el.addEventListener('mouseenter', (e) => { show(); place(e.clientX, e.clientY); });
+            el.addEventListener('mousemove', (e) => place(e.clientX, e.clientY));
+            el.addEventListener('mouseleave', () => { tip.hidden = true; });
+            el.addEventListener('focus', () => {
+                show();
+                const r = el.getBoundingClientRect();
+                place(r.left + r.width / 2, r.bottom);
+            });
+            el.addEventListener('blur', () => { tip.hidden = true; });
+        });
+    })();
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
