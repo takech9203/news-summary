@@ -1,0 +1,2129 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Azure Monitor: Azure Monitor pipeline による大規模 OpenTelemetry データのマネージド収集 - Infographic</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script>
+        mermaid.initialize({
+            startOnLoad: false,
+            // 複数の図で SVG の id が重複しないよう、連番の id を使う
+            deterministicIds: true,
+            theme: 'base',
+            themeVariables: {
+                primaryColor: '#0078D4',
+                primaryTextColor: '#323130',
+                primaryBorderColor: '#0078D4',
+                lineColor: '#0078D4',
+                secondaryColor: '#F3F2F1',
+                tertiaryColor: '#FAFAFA',
+                background: '#FFFFFF',
+                mainBkg: '#E6F2FF',
+                nodeBorder: '#0078D4',
+                clusterBkg: '#E6F2FF',
+                clusterBorder: '#0078D4',
+                edgeLabelBackground: '#FFFFFF',
+                textColor: '#323130',
+                fontFamily: "'Noto Sans JP', 'Segoe UI', 'Meiryo', sans-serif"
+            },
+            flowchart: {
+                htmlLabels: true,
+                curve: 'basis',
+                subGraphTitleMargin: { top: 4, bottom: 28 }
+            }
+        });
+        // Web フォント (Noto Sans JP) の読み込み後に描画し、ラベル幅を正しく計測する
+        window.addEventListener('DOMContentLoaded', function () {
+            var render = function () { mermaid.run({ querySelector: '.mermaid' }); };
+            if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(render);
+            } else {
+                render();
+            }
+        });
+    </script>
+    <style>
+        :root {
+            /* Azure Brand Colors */
+            --azure-blue: #0078D4;
+            --azure-dark-blue: #003D69;
+            --azure-light-blue: #50E6FF;
+
+            /* Microsoft Fluent Colors */
+            --ms-blue-900: #004578;
+            --ms-blue-800: #005A9E;
+            --ms-blue-700: #106EBE;
+            --ms-blue-600: #0078D4;
+            --ms-blue-500: #2B88D8;
+            --ms-blue-400: #71AFE5;
+            --ms-blue-300: #C7E0F4;
+            --ms-blue-200: #DEECF9;
+            --ms-blue-100: #EFF6FC;
+
+            /* Status Colors */
+            --ms-green: #107C10;
+            --ms-yellow: #FFB900;
+            --ms-orange: #FF8C00;
+            --ms-red: #D83B01;
+            --ms-purple: #8764B8;
+
+            /* Text Colors */
+            --ms-text-primary: #323130;
+            --ms-text-secondary: #605E5C;
+            --ms-text-disabled: #A19F9D;
+
+            /* Surface Colors */
+            --ms-surface: #FFFFFF;
+            --ms-surface-secondary: #FAF9F8;
+            --ms-surface-tertiary: #F3F2F1;
+            --ms-border: #EDEBE9;
+
+            /* Signals */
+            --sig-logs: #0078D4;
+            --sig-metrics: #008575;
+            --sig-traces: #8764B8;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Noto Sans JP', 'Segoe UI', 'Meiryo', sans-serif;
+            color: var(--ms-text-primary);
+            background: var(--ms-surface-secondary);
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+
+        a { color: var(--azure-blue); }
+
+        /* Inline code (pre 内の code は除外) */
+        :not(pre) > code {
+            font-family: 'Cascadia Code', 'Consolas', monospace, 'Noto Sans JP', sans-serif;
+            font-size: 0.88em;
+            background: var(--ms-surface-tertiary);
+            color: var(--ms-blue-900);
+            padding: 1px 6px;
+            border-radius: 4px;
+            border: 1px solid var(--ms-border);
+            overflow-wrap: anywhere;
+        }
+
+        /* ===== Header ===== */
+        .header {
+            background: linear-gradient(135deg, var(--azure-blue) 0%, var(--ms-blue-800) 50%, var(--azure-dark-blue) 100%);
+            color: white;
+            padding: 48px 40px 40px;
+            border-radius: 16px;
+            margin-bottom: 24px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .header::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            right: -20%;
+            width: 520px;
+            height: 520px;
+            background: radial-gradient(circle, rgba(80, 230, 255, 0.18) 0%, transparent 70%);
+            border-radius: 50%;
+        }
+
+        .header::after {
+            content: '';
+            position: absolute;
+            bottom: -30%;
+            left: -10%;
+            width: 320px;
+            height: 320px;
+            background: radial-gradient(circle, rgba(135, 100, 184, 0.22) 0%, transparent 70%);
+            border-radius: 50%;
+        }
+
+        .header > * { position: relative; z-index: 1; }
+
+        .header-meta {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 18px;
+            flex-wrap: wrap;
+        }
+
+        .service-badge {
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            color: white;
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: 500;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 16px;
+            font-size: 13px;
+            font-weight: 500;
+            color: #FFFFFF;
+        }
+
+        .badge-preview {
+            background: var(--ms-yellow);
+            color: var(--ms-text-primary);
+            font-weight: 700;
+        }
+
+        .badge-ga {
+            background: var(--ms-green);
+            font-weight: 700;
+        }
+
+        .badge-category {
+            background: #FFFFFF;
+            color: #5C2E91;
+            font-weight: 700;
+        }
+
+        .badge-effective {
+            background: rgba(0, 0, 0, 0.25);
+            border: 1px solid rgba(255, 255, 255, 0.35);
+        }
+
+        .header h1 {
+            font-size: 30px;
+            font-weight: 900;
+            line-height: 1.4;
+            margin-bottom: 8px;
+        }
+
+        .header h1 .accent { color: var(--azure-light-blue); }
+
+        .header-subtitle {
+            font-size: 17px;
+            font-weight: 700;
+            opacity: 0.95;
+            margin-bottom: 14px;
+        }
+
+        .header-description {
+            font-size: 15px;
+            opacity: 0.92;
+            max-width: 860px;
+            margin-bottom: 18px;
+        }
+
+        .release-date {
+            font-size: 14px;
+            opacity: 0.9;
+            margin-bottom: 22px;
+            line-height: 1.8;
+        }
+
+        .hero-points {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+        }
+
+        .hero-point {
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            border-radius: 10px;
+            padding: 12px 14px;
+        }
+
+        .hero-point .hp-icon {
+            font-size: 22px;
+            line-height: 1;
+            margin-bottom: 6px;
+        }
+
+        .hero-point .hp-title {
+            font-weight: 700;
+            font-size: 14px;
+            line-height: 1.4;
+        }
+
+        .hero-point .hp-sub {
+            font-size: 12px;
+            opacity: 0.88;
+            line-height: 1.5;
+            margin-top: 2px;
+        }
+
+        /* ===== Section ===== */
+        .section {
+            background: var(--ms-surface);
+            border: 1px solid var(--ms-border);
+            border-radius: 12px;
+            padding: 32px;
+            margin-bottom: 24px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+        }
+
+        .section-title {
+            font-size: 22px;
+            font-weight: 700;
+            color: var(--azure-blue);
+            margin-bottom: 20px;
+            padding-bottom: 12px;
+            border-bottom: 3px solid var(--ms-blue-200);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .section-title-icon { font-size: 26px; }
+
+        .sub-title {
+            font-size: 17px;
+            font-weight: 700;
+            color: var(--azure-dark-blue);
+            margin: 28px 0 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .lead {
+            font-size: 15px;
+            line-height: 1.85;
+            margin-bottom: 12px;
+        }
+
+        .muted {
+            font-size: 14px;
+            color: var(--ms-text-secondary);
+            line-height: 1.75;
+        }
+
+        .highlight-box {
+            background: var(--ms-blue-100);
+            border-left: 4px solid var(--azure-blue);
+            padding: 16px 20px;
+            border-radius: 0 8px 8px 0;
+            margin: 16px 0;
+            font-size: 15px;
+            line-height: 1.8;
+        }
+
+        .warn-box {
+            background: #FFF8E1;
+            border-left: 4px solid var(--ms-yellow);
+            padding: 16px 20px;
+            border-radius: 0 8px 8px 0;
+            margin: 16px 0;
+            font-size: 14.5px;
+            line-height: 1.8;
+        }
+
+        .warn-box strong { color: #8A4B00; }
+
+        .info-box {
+            background: var(--ms-surface-secondary);
+            border: 1px dashed var(--ms-blue-400);
+            padding: 14px 18px;
+            border-radius: 8px;
+            margin: 16px 0;
+            font-size: 14px;
+            line-height: 1.8;
+        }
+
+        /* What's new (3 points) */
+        .new-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 14px;
+            margin: 18px 0;
+        }
+
+        .new-card {
+            border-radius: 12px;
+            padding: 18px;
+            background: #FFFFFF;
+            border: 1px solid var(--ms-border);
+            border-top: 5px solid var(--azure-blue);
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04);
+        }
+
+        .new-card.n2 { border-top-color: var(--ms-purple); }
+        .new-card.n3 { border-top-color: var(--ms-green); }
+
+        .new-card .nc-num {
+            display: inline-block;
+            font-size: 12px;
+            font-weight: 900;
+            color: #FFFFFF;
+            background: var(--azure-blue);
+            border-radius: 50%;
+            width: 26px;
+            height: 26px;
+            line-height: 26px;
+            text-align: center;
+            margin-bottom: 8px;
+        }
+
+        .new-card.n2 .nc-num { background: var(--ms-purple); }
+        .new-card.n3 .nc-num { background: var(--ms-green); }
+
+        .new-card h5 {
+            font-size: 15px;
+            font-weight: 700;
+            margin-bottom: 6px;
+            line-height: 1.5;
+        }
+
+        .new-card p {
+            font-size: 13.5px;
+            line-height: 1.7;
+            color: var(--ms-text-secondary);
+        }
+
+        /* Engine / position */
+        .position-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px;
+            margin: 16px 0;
+        }
+
+        .position-card {
+            border-radius: 12px;
+            padding: 16px 18px;
+            font-size: 13.5px;
+            line-height: 1.75;
+            background: var(--ms-surface-secondary);
+            border: 1px solid var(--ms-border);
+        }
+
+        .position-card h5 {
+            font-size: 14.5px;
+            font-weight: 700;
+            color: var(--azure-dark-blue);
+            margin-bottom: 6px;
+        }
+
+        .src-tag {
+            display: inline-block;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 1px 8px;
+            border-radius: 8px;
+            margin-left: 6px;
+            vertical-align: middle;
+            background: var(--ms-blue-100);
+            color: var(--ms-blue-800);
+            border: 1px solid var(--ms-blue-300);
+        }
+
+        .src-tag.tc { background: #F3EEFB; color: #5C2E91; border-color: #D9C8EF; }
+
+        /* Before / After */
+        .before-after {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin: 20px 0;
+        }
+
+        .before {
+            background: #FFEBEE;
+            border: 2px solid var(--ms-red);
+            border-radius: 8px;
+            padding: 20px;
+        }
+
+        .after {
+            background: #E8F5E9;
+            border: 2px solid var(--ms-green);
+            border-radius: 8px;
+            padding: 20px;
+        }
+
+        .before h4 { color: var(--ms-red); margin-bottom: 12px; font-size: 16px; }
+        .after h4 { color: var(--ms-green); margin-bottom: 12px; font-size: 16px; }
+
+        .before ul, .after ul { list-style: none; padding: 0; }
+
+        .before ul li, .after ul li {
+            padding: 6px 0 6px 22px;
+            font-size: 14px;
+            line-height: 1.7;
+            position: relative;
+        }
+
+        .before ul li::before {
+            content: '!';
+            position: absolute;
+            left: 4px;
+            color: var(--ms-red);
+            font-weight: bold;
+        }
+
+        .after ul li::before {
+            content: '\2713';
+            position: absolute;
+            left: 0;
+            color: var(--ms-green);
+            font-weight: bold;
+        }
+
+        /* Stats */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 14px;
+            margin: 8px 0;
+        }
+
+        .stat-card {
+            background: linear-gradient(135deg, var(--azure-blue), var(--ms-blue-900));
+            color: white;
+            padding: 22px 14px;
+            border-radius: 12px;
+            text-align: center;
+        }
+
+        .stat-card.purple { background: linear-gradient(135deg, var(--ms-purple), #5C2E91); }
+        .stat-card.green { background: linear-gradient(135deg, #107C10, #0B5A0B); }
+        .stat-card.teal { background: linear-gradient(135deg, #008575, #005B50); }
+
+        .stat-value {
+            font-size: 32px;
+            font-weight: 900;
+            line-height: 1.2;
+        }
+
+        .stat-value small {
+            font-size: 15px;
+            font-weight: 700;
+            margin-left: 2px;
+        }
+
+        .stat-label {
+            font-size: 12.5px;
+            opacity: 0.95;
+            margin-top: 6px;
+            line-height: 1.5;
+        }
+
+        /* Mermaid */
+        .mermaid-container {
+            background: #FFFFFF;
+            border-radius: 12px;
+            padding: 24px;
+            margin: 20px 0;
+            border: 2px solid rgba(0, 120, 212, 0.3);
+            overflow-x: auto;
+        }
+
+        .mermaid {
+            display: flex;
+            justify-content: center;
+            background: #FFFFFF;
+        }
+
+        /* 横長の図は縮小しすぎないよう最小幅を確保し、横スクロールで表示する */
+        .mermaid-container.wide .mermaid { justify-content: flex-start; }
+        .mermaid-container.wide .mermaid svg { min-width: 1350px; }
+
+        .scroll-hint {
+            font-size: 12.5px;
+            color: var(--ms-text-secondary);
+            text-align: right;
+            margin: -12px 0 12px;
+        }
+
+        .diagram-caption {
+            font-size: 14px;
+            color: var(--ms-text-secondary);
+            line-height: 1.8;
+            background: var(--ms-surface-secondary);
+            border-radius: 8px;
+            padding: 14px 18px;
+        }
+
+        /* Feature Cards */
+        .feature-card {
+            display: flex;
+            gap: 16px;
+            background: var(--ms-surface);
+            border-left: 4px solid var(--azure-blue);
+            padding: 20px;
+            margin: 12px 0;
+            border-radius: 0 8px 8px 0;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06);
+            border-top: 1px solid var(--ms-border);
+            border-right: 1px solid var(--ms-border);
+            border-bottom: 1px solid var(--ms-border);
+        }
+
+        .feature-icon {
+            font-size: 24px;
+            width: 48px;
+            height: 48px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--ms-blue-100);
+            border-radius: 10px;
+            flex-shrink: 0;
+        }
+
+        .feature-num {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--azure-blue);
+            letter-spacing: 1px;
+        }
+
+        .feature-content { flex: 1; min-width: 0; }
+
+        .feature-content h4 {
+            font-size: 16px;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+
+        .feature-content ul {
+            padding-left: 18px;
+            font-size: 14px;
+            color: var(--ms-text-secondary);
+        }
+
+        .feature-content ul li { padding: 2px 0; line-height: 1.7; }
+
+        /* Signal routing */
+        .signal-rows { margin: 12px 0 4px; }
+
+        .signal-row {
+            display: grid;
+            grid-template-columns: 120px 1fr 40px 1fr;
+            gap: 10px;
+            align-items: center;
+            margin: 10px 0;
+        }
+
+        .sig-name {
+            color: #FFFFFF;
+            font-weight: 700;
+            font-size: 14px;
+            text-align: center;
+            padding: 10px 8px;
+            border-radius: 10px;
+        }
+
+        .sig-logs .sig-name { background: var(--sig-logs); }
+        .sig-traces .sig-name { background: var(--sig-traces); }
+        .sig-metrics .sig-name { background: var(--sig-metrics); }
+
+        .sig-box {
+            background: var(--ms-surface-secondary);
+            border: 1px solid var(--ms-border);
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 12.5px;
+            line-height: 1.6;
+            min-width: 0;
+        }
+
+        .sig-box .sb-label {
+            display: block;
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--ms-text-secondary);
+            margin-bottom: 2px;
+        }
+
+        .sig-arrow {
+            text-align: center;
+            font-size: 22px;
+            font-weight: 900;
+            color: var(--azure-blue);
+        }
+
+        .sig-logs .sig-box.dest { border-color: var(--sig-logs); background: var(--ms-blue-100); }
+        .sig-traces .sig-box.dest { border-color: var(--sig-traces); background: #F3EEFB; }
+        .sig-metrics .sig-box.dest { border-color: var(--sig-metrics); background: #E6F4F1; }
+
+        /* KQL categories */
+        .kql-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin: 12px 0 4px;
+        }
+
+        .kql-cat {
+            background: #FFFFFF;
+            border: 1px solid var(--ms-blue-300);
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 12.5px;
+            line-height: 1.7;
+        }
+
+        .kql-cat h6 {
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--azure-dark-blue);
+            margin-bottom: 4px;
+        }
+
+        /* DCR model */
+        .dcr-model {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            gap: 12px;
+            align-items: center;
+            margin: 14px 0 6px;
+        }
+
+        .dcr-box {
+            border-radius: 10px;
+            padding: 12px 14px;
+            font-size: 12.5px;
+            line-height: 1.65;
+            background: #FFFFFF;
+        }
+
+        .dcr-box h6 { font-size: 13.5px; font-weight: 700; margin-bottom: 4px; }
+
+        .dcr-settings { border: 2px solid var(--azure-blue); }
+        .dcr-settings h6 { color: var(--azure-blue); }
+        .dcr-flow { border: 2px solid var(--ms-purple); margin: 6px 0; }
+        .dcr-flow h6 { color: var(--ms-purple); }
+        .dcr-ext { border: 2px solid var(--ms-green); text-align: center; }
+        .dcr-ext h6 { color: var(--ms-green); }
+
+        .dcr-arrow {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--azure-blue);
+            text-align: center;
+            line-height: 1.4;
+        }
+
+        .dcr-arrow b { display: block; font-size: 24px; }
+
+        /* Tables */
+        .table-wrap { overflow-x: auto; }
+
+        .spec-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 12px 0;
+            font-size: 14px;
+        }
+
+        .spec-table th {
+            background: var(--ms-blue-100);
+            color: var(--azure-blue);
+            padding: 11px 14px;
+            text-align: left;
+            font-weight: 700;
+            border-bottom: 2px solid var(--azure-blue);
+            white-space: nowrap;
+        }
+
+        .spec-table td {
+            padding: 11px 14px;
+            border-bottom: 1px solid var(--ms-border);
+            vertical-align: top;
+            line-height: 1.65;
+        }
+
+        .spec-table td:first-child { font-weight: 700; min-width: 150px; }
+
+        .spec-table tr:hover td { background: var(--ms-surface-secondary); }
+
+        .spec-table.compare th:nth-child(2) { background: #FFF5F5; color: var(--ms-red); border-bottom-color: var(--ms-red); }
+        .spec-table.compare th:nth-child(3) { background: #E8F5E9; color: var(--ms-green); border-bottom-color: var(--ms-green); }
+
+        .cell-no { color: var(--ms-red); font-weight: 700; }
+        .cell-yes { color: var(--ms-green); font-weight: 700; }
+
+        /* Setup */
+        .checklist {
+            list-style: none;
+            padding: 0;
+            counter-reset: pre;
+        }
+
+        .checklist li {
+            counter-increment: pre;
+            position: relative;
+            padding: 10px 12px 10px 48px;
+            margin: 8px 0;
+            background: var(--ms-surface-secondary);
+            border: 1px solid var(--ms-border);
+            border-radius: 8px;
+            font-size: 14px;
+            line-height: 1.7;
+        }
+
+        .checklist li::before {
+            content: counter(pre);
+            position: absolute;
+            left: 12px;
+            top: 10px;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: var(--ms-green);
+            color: #FFFFFF;
+            font-size: 12px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .checklist.blue li::before { background: var(--azure-blue); }
+
+        .order-flow {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin: 14px 0;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        .order-flow .of-step {
+            background: #FFFFFF;
+            border: 2px solid var(--azure-blue);
+            color: var(--azure-dark-blue);
+            border-radius: 10px;
+            padding: 8px 12px;
+            line-height: 1.4;
+        }
+
+        .order-flow .of-step small { display: block; font-weight: 500; font-size: 11.5px; color: var(--ms-text-secondary); }
+        .order-flow .of-step.first { border-color: var(--ms-orange); }
+        .order-flow .of-arrow { color: var(--azure-blue); font-size: 18px; font-weight: 900; }
+
+        .method-tag {
+            display: inline-block;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 2px 10px;
+            border-radius: 10px;
+            background: var(--azure-blue);
+            color: #FFFFFF;
+        }
+
+        .method-tag.json { background: #5C2E91; }
+        .method-tag.client { background: #008575; }
+        .method-tag.kql { background: var(--ms-blue-800); }
+
+        /* Code Blocks */
+        .code-block {
+            background: #1E1E1E;
+            border-radius: 8px;
+            overflow: hidden;
+            margin: 14px 0;
+        }
+
+        .code-header {
+            background: #2D2D2D;
+            padding: 8px 16px;
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            font-size: 12px;
+            color: #B0B0B0;
+        }
+
+        .code-lang {
+            color: #9CDCFE;
+            font-weight: bold;
+        }
+
+        pre:not(.mermaid) {
+            background: #1E1E1E;
+            margin: 0;
+            padding: 0;
+            overflow-x: auto;
+        }
+
+        pre:not(.mermaid) code {
+            font-family: 'Cascadia Code', 'Consolas', monospace, 'Noto Sans JP', sans-serif;
+            font-size: 13.5px;
+            line-height: 1.6;
+            padding: 16px !important;
+            color: #E8E8E8;
+            display: block;
+            background: #1E1E1E;
+        }
+
+        /* Benefits */
+        .benefit-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        .benefit-col {
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid var(--ms-border);
+        }
+
+        .benefit-col.biz { background: linear-gradient(180deg, #F3EEFB, #FFFFFF); border-top: 4px solid var(--ms-purple); }
+        .benefit-col.tech { background: linear-gradient(180deg, var(--ms-blue-100), #FFFFFF); border-top: 4px solid var(--azure-blue); }
+
+        .benefit-col h4 {
+            font-size: 16px;
+            font-weight: 700;
+            margin-bottom: 12px;
+        }
+
+        .benefit-col.biz h4 { color: var(--ms-purple); }
+        .benefit-col.tech h4 { color: var(--azure-blue); }
+
+        .benefit-item {
+            background: #FFFFFF;
+            border: 1px solid var(--ms-border);
+            border-radius: 8px;
+            padding: 12px 14px;
+            margin: 10px 0;
+            font-size: 13.5px;
+            line-height: 1.7;
+        }
+
+        /* Limitations */
+        .limit-group { margin: 12px 0 20px; }
+
+        .limit-group-title {
+            font-size: 14px;
+            font-weight: 700;
+            color: #FFFFFF;
+            display: inline-block;
+            padding: 4px 14px;
+            border-radius: 14px;
+            margin-bottom: 10px;
+        }
+
+        .limit-group.preview .limit-group-title { background: #B37400; }
+        .limit-group.func .limit-group-title { background: var(--ms-orange); }
+        .limit-group.ops .limit-group-title { background: var(--ms-red); }
+
+        .limit-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .limitation-item {
+            display: flex;
+            gap: 10px;
+            padding: 12px 14px;
+            font-size: 13.5px;
+            line-height: 1.7;
+            border-radius: 8px;
+            background: #FFFAF3;
+            border: 1px solid #FFE0B2;
+        }
+
+        .limit-group.ops .limitation-item { background: #FFF5F5; border-color: #F8D0C4; }
+
+        .limitation-icon {
+            color: var(--ms-orange);
+            font-weight: bold;
+            flex-shrink: 0;
+        }
+
+        .limit-group.ops .limitation-icon { color: var(--ms-red); }
+
+        .span-all { grid-column: 1 / -1; }
+
+        /* Use Cases */
+        .usecase-card {
+            background: var(--ms-surface-secondary);
+            border: 1px solid var(--ms-border);
+            border-radius: 12px;
+            padding: 24px;
+            margin: 14px 0;
+        }
+
+        .usecase-card h4 {
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--azure-blue);
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .uc-num {
+            background: var(--azure-blue);
+            color: #FFFFFF;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 2px 10px;
+            border-radius: 10px;
+            flex-shrink: 0;
+        }
+
+        .usecase-scenario {
+            font-size: 14px;
+            margin-bottom: 12px;
+            line-height: 1.75;
+        }
+
+        .usecase-scenario strong { color: var(--ms-text-secondary); }
+
+        .usecase-effect {
+            font-size: 14px;
+            background: #E8F5E9;
+            padding: 12px 16px;
+            border-radius: 8px;
+            border-left: 3px solid var(--ms-green);
+            line-height: 1.75;
+        }
+
+        .usecase-effect strong { color: var(--ms-green); }
+
+        .uc-label {
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--azure-dark-blue);
+            margin: 8px 0 4px;
+        }
+
+        /* Pricing */
+        .pricing-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin: 16px 0;
+        }
+
+        .pricing-item {
+            background: var(--ms-surface-secondary);
+            border: 1px solid var(--ms-border);
+            border-radius: 10px;
+            padding: 16px;
+            text-align: center;
+        }
+
+        .pricing-item.free { background: #E8F5E9; border: 2px solid var(--ms-green); }
+
+        .pricing-item .p-icon { font-size: 28px; }
+
+        .pricing-item h5 {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--azure-blue);
+            margin: 4px 0;
+        }
+
+        .pricing-item.free h5 { color: var(--ms-green); }
+
+        .pricing-item p {
+            font-size: 13px;
+            color: var(--ms-text-secondary);
+            line-height: 1.65;
+        }
+
+        /* Regions */
+        .region-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 6px;
+            margin: 14px 0;
+        }
+
+        .region-chip {
+            background: var(--ms-surface-secondary);
+            border: 1px solid var(--ms-border);
+            border-radius: 6px;
+            padding: 6px 10px;
+            font-size: 12.5px;
+            line-height: 1.4;
+        }
+
+        .region-chip.jp {
+            background: var(--ms-blue-100);
+            border: 2px solid var(--azure-blue);
+            font-weight: 700;
+            color: var(--azure-dark-blue);
+        }
+
+        .region-chip.jp-warn {
+            background: #FFF8E1;
+            border: 2px dashed var(--ms-yellow);
+            font-weight: 700;
+            color: #8A4B00;
+        }
+
+        .region-legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 14px;
+            font-size: 12.5px;
+            color: var(--ms-text-secondary);
+        }
+
+        .region-legend span { display: inline-flex; align-items: center; gap: 6px; }
+        .region-legend i { display: inline-block; width: 16px; height: 12px; border-radius: 3px; }
+        .region-legend .l-jp { background: var(--ms-blue-100); border: 2px solid var(--azure-blue); }
+        .region-legend .l-warn { background: #FFF8E1; border: 2px dashed var(--ms-yellow); }
+
+        /* Related Services */
+        .related-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 14px;
+            margin: 12px 0;
+        }
+
+        .related-card {
+            background: var(--ms-surface-secondary);
+            border: 1px solid var(--ms-border);
+            border-radius: 10px;
+            padding: 16px;
+            display: flex;
+            gap: 12px;
+        }
+
+        .related-card .r-icon {
+            font-size: 22px;
+            width: 40px;
+            height: 40px;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #FFFFFF;
+            border: 1px solid var(--ms-border);
+            border-radius: 8px;
+        }
+
+        .related-card h5 {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--azure-blue);
+            margin-bottom: 4px;
+        }
+
+        .related-card p {
+            font-size: 13px;
+            color: var(--ms-text-secondary);
+            line-height: 1.65;
+        }
+
+        .related-links {
+            list-style: none;
+            padding: 0;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .related-links li a {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            background: #FFFFFF;
+            border: 1px solid var(--ms-blue-300);
+            border-radius: 10px;
+            padding: 12px 14px;
+            text-decoration: none;
+            font-size: 13.5px;
+            font-weight: 500;
+            line-height: 1.5;
+            height: 100%;
+        }
+
+        .related-links li a:hover { background: var(--ms-blue-100); }
+
+        /* Summary */
+        .summary-section {
+            background: linear-gradient(135deg, var(--ms-blue-100), #FFFFFF 60%);
+            border: 2px solid var(--ms-blue-300);
+        }
+
+        .action-list {
+            list-style: none;
+            padding: 0;
+            counter-reset: act;
+        }
+
+        .action-list li {
+            counter-increment: act;
+            display: flex;
+            gap: 14px;
+            align-items: flex-start;
+            background: #FFFFFF;
+            border: 1px solid var(--ms-border);
+            border-radius: 10px;
+            padding: 14px 16px;
+            margin: 10px 0;
+            font-size: 14px;
+            line-height: 1.7;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+        }
+
+        .action-list li::before {
+            content: counter(act);
+            flex-shrink: 0;
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, var(--azure-blue), var(--ms-blue-900));
+            color: #FFFFFF;
+            font-weight: 900;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .action-list li strong {
+            color: var(--azure-dark-blue);
+            display: block;
+        }
+
+        /* Footer */
+        .footer {
+            background: var(--ms-surface-tertiary);
+            border: 1px solid var(--ms-border);
+            border-radius: 12px;
+            padding: 24px 32px;
+            margin-top: 24px;
+            font-size: 13px;
+            color: var(--ms-text-secondary);
+        }
+
+        .footer h4 {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--ms-text-primary);
+            margin-bottom: 12px;
+        }
+
+        .footer a {
+            color: var(--azure-blue);
+            text-decoration: none;
+        }
+
+        .footer a:hover { text-decoration: underline; }
+
+        .footer-links {
+            list-style: none;
+            padding: 0;
+            columns: 2;
+            column-gap: 24px;
+        }
+
+        .footer-links li {
+            padding: 4px 0;
+            break-inside: avoid;
+        }
+
+        .tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 16px;
+        }
+
+        .tags span {
+            background: #FFFFFF;
+            border: 1px solid var(--ms-border);
+            border-radius: 12px;
+            padding: 2px 10px;
+            font-size: 12px;
+            color: var(--ms-blue-800);
+        }
+
+        .footer-source {
+            margin-top: 16px;
+            padding-top: 12px;
+            border-top: 1px solid var(--ms-border);
+            font-size: 12px;
+            color: var(--ms-text-disabled);
+        }
+
+        /* Responsive */
+        @media (max-width: 860px) {
+            .stats-grid { grid-template-columns: repeat(2, 1fr); }
+            .hero-points { grid-template-columns: repeat(2, 1fr); }
+            .new-grid { grid-template-columns: 1fr; }
+            .pricing-grid { grid-template-columns: 1fr; }
+            .region-grid { grid-template-columns: repeat(3, 1fr); }
+        }
+
+        @media (max-width: 768px) {
+            .container { padding: 16px; }
+            .header { padding: 32px 22px; }
+            .header h1 { font-size: 22px; }
+            .header-subtitle { font-size: 15px; }
+            .section { padding: 22px; }
+            .before-after,
+            .position-grid,
+            .benefit-grid,
+            .limit-grid,
+            .related-grid,
+            .related-links,
+            .kql-grid { grid-template-columns: 1fr; }
+            .signal-row { grid-template-columns: 1fr; gap: 6px; }
+            .sig-arrow { transform: rotate(90deg); }
+            .dcr-model { grid-template-columns: 1fr; }
+            .dcr-arrow b { transform: rotate(90deg); }
+            .region-grid { grid-template-columns: repeat(2, 1fr); }
+            .footer-links { columns: 1; }
+            .feature-card { flex-direction: column; }
+        }
+
+        @media (max-width: 520px) {
+            .hero-points { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+
+        <!-- ================= Header ================= -->
+        <div class="header">
+            <div class="header-meta">
+                <span class="service-badge">Azure Monitor</span>
+                <span class="service-badge">Azure Monitor pipeline</span>
+                <span class="badge badge-category">Management + Governance</span>
+                <span class="badge badge-preview">In Preview</span>
+                <span class="badge badge-effective">Public Preview</span>
+            </div>
+            <h1>OpenTelemetry の大規模収集を<br><span class="accent">Microsoft マネージドの経路</span>で Azure Monitor へ</h1>
+            <p class="header-subtitle">Managed At-Scale OpenTelemetry Data Collection using Azure Monitor pipeline</p>
+            <p class="header-description">
+                Azure Monitor pipeline で、OpenTelemetry (OTel) データを大規模にマネージド収集する機能がパブリックプレビューとして提供された。OpenTelemetry は計装 (インストルメンテーション) の共通標準だが、そのテレメトリを大規模に収集するには、オープンソースの OpenTelemetry Collector やサードパーティ製のコレクターを自分で運用・保守する必要があった。Azure Monitor pipeline は、OTel による計装から、大規模なデータ収集、Azure Monitor での分析までを Microsoft マネージドの経路でつなぐ。
+            </p>
+            <p class="release-date">
+                📅 リリース日: 2026-12-03<br>
+                🗓️ Azure Updates 上のプレビュー提供時期: 2026 年 11 月 / Tech Community 発表記事の公開: 2026-11-23
+            </p>
+            <div class="hero-points">
+                <div class="hero-point">
+                    <div class="hp-icon">📡</div>
+                    <div class="hp-title">3 シグナルを収集</div>
+                    <div class="hp-sub">ログ・メトリクス・トレースを 1 つの OTLP/gRPC リスナーで受信</div>
+                </div>
+                <div class="hero-point">
+                    <div class="hp-icon">⚙️</div>
+                    <div class="hp-title">取り込み前の KQL 変換</div>
+                    <div class="hp-sub">OTel ログをフィルター・集約・スキーマ化</div>
+                </div>
+                <div class="hero-point">
+                    <div class="hp-icon">💾</div>
+                    <div class="hp-title">永続ストレージ</div>
+                    <div class="hp-sub">接続断時も保持し、復旧後に自動バックフィル</div>
+                </div>
+                <div class="hero-point">
+                    <div class="hp-icon">🔐</div>
+                    <div class="hp-title">既定で mTLS</div>
+                    <div class="hp-sub">証明書は自動発行、認証はマネージド ID</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= Overview ================= -->
+        <div class="section">
+            <h2 class="section-title"><span class="section-title-icon">📋</span>概要</h2>
+
+            <h3 class="sub-title" style="margin-top:0;">🆕 今回のプレビューで可能になった 3 つのこと</h3>
+            <div class="new-grid">
+                <div class="new-card n1">
+                    <span class="nc-num">1</span>
+                    <h5>OTel のログ・メトリクス・トレースを大規模に収集</h5>
+                    <p>Azure Monitor pipeline で収集し、Azure Monitor に送信する。ログとトレースは Log Analytics ワークスペースの OTel テーブルに、メトリクスは Azure Monitor ワークスペースに格納される。</p>
+                </div>
+                <div class="new-card n2">
+                    <span class="nc-num">2</span>
+                    <h5>取り込み前にクライアント側で OTel ログを処理</h5>
+                    <p>OTel ログをスキーマ化、フィルター、集約してから取り込む。</p>
+                </div>
+                <div class="new-card n3">
+                    <span class="nc-num">3</span>
+                    <h5>ネットワーク断の間も収集を継続</h5>
+                    <p>送信できるようになるまで永続ストレージにテレメトリを保持する。</p>
+                </div>
+            </div>
+
+            <h3 class="sub-title">🧭 Azure Monitor pipeline の位置付け</h3>
+            <div class="position-grid">
+                <div class="position-card">
+                    <h5>📍 データソースの近くで動く一元的な制御ポイント <span class="src-tag">Microsoft Learn</span></h5>
+                    Azure Monitor pipeline はデータソースの近く (オンプレミスのデータセンター、エッジ、他クラウド) で動作する。OTel 対応は、<code>microsoft.monitor.pipeline</code> Arc 拡張機能を使う DCR (データ収集ルール) ベースの新しい構成モデル (プレビュー) で提供される。
+                </div>
+                <div class="position-card">
+                    <h5>🦀 Collector ゲートウェイの役割、ただし Collector のディストリビューションではない <span class="src-tag tc">発表記事</span></h5>
+                    OpenTelemetry Collector のゲートウェイと同じ受信、処理、エクスポートの役割を担う。ただし Go 製の OpenTelemetry Collector ではなく、Rust 製の OpenTelemetry Arrow Dataflow Engine の上に構築されているため、Collector のディストリビューションではないとされる。
+                </div>
+            </div>
+
+            <h3 class="sub-title">🔄 Before / After</h3>
+            <div class="before-after">
+                <div class="before">
+                    <h4>❌ Before: アップデート前の課題</h4>
+                    <ul>
+                        <li>OTel テレメトリを大規模に収集するには、オープンソースの OpenTelemetry Collector やサードパーティ製のコレクターを自分で運用・保守する必要があった</li>
+                        <li>発表記事は、計装済みのアプリ (およびエージェント) と Azure Monitor の間にあるこのレイヤーを、これまで利用者が自分で面倒を見る必要があったと説明している</li>
+                        <li>従来の (現在はレガシー扱いの) PipelineGroup 構成では OTLP ソースはプレビューだった。ドキュメント上の送信先は、ログを Log Analytics のカスタムテーブル (例: <code>OTelLogs_CL</code>) に送るものだけで、メトリクスとトレースの送信先は記載されていなかった</li>
+                    </ul>
+                </div>
+                <div class="after">
+                    <h4>✅ After: アップデート後の改善</h4>
+                    <ul>
+                        <li>OTel のログ、メトリクス、トレースを 1 つの OTLP/gRPC リスナーで受信できる。ログは <code>OTelLogs</code>、トレースは <code>OTelSpans</code> / <code>OTelEvents</code> / <code>OTelResources</code> テーブルに、メトリクスは Azure Monitor ワークスペースに送られる</li>
+                        <li>取り込み前に、KQL 変換で OTel ログのフィルター、集約、スキーマ化を行える</li>
+                        <li>永続ストレージを有効にすると、プロセスの再起動や接続断が起きてもデータが残り、接続が戻ると自動でバックフィルされる</li>
+                        <li>OTLP リスナーは既定で mTLS を使い、証明書は自動で発行される。Azure Monitor への認証はマネージド ID で行われる</li>
+                        <li>構成は DCR で管理し、DCR の関連付け (DCRA) を通じてパイプラインに配信される。DCR を変更しても拡張機能を再インストールする必要はない</li>
+                        <li>発表記事によると、パイプライン自体には料金がかからない</li>
+                    </ul>
+                </div>
+            </div>
+
+            <h3 class="sub-title">📊 数字で見るアップデート</h3>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-value">3<small>シグナル</small></div>
+                    <div class="stat-label">ログ / メトリクス / トレースを<br>1 つのリスナーで受信</div>
+                </div>
+                <div class="stat-card purple">
+                    <div class="stat-value">4317</div>
+                    <div class="stat-label">OTLP/gRPC リスナーの<br>既定ポート (TCP、既定で mTLS)</div>
+                </div>
+                <div class="stat-card green">
+                    <div class="stat-value">無料</div>
+                    <div class="stat-label">パイプライン自体の料金<br>(発表記事より)</div>
+                </div>
+                <div class="stat-card teal">
+                    <div class="stat-value">48</div>
+                    <div class="stat-label">DCR ベース構成の拡張機能が<br>使えるリージョン数 (ドキュメント記載)</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= Architecture ================= -->
+        <div class="section">
+            <h2 class="section-title"><span class="section-title-icon">🏗️</span>アーキテクチャ図</h2>
+            <div class="mermaid-container wide">
+                <pre class="mermaid">
+flowchart LR
+    subgraph Sources["📡 テレメトリソース"]
+        SDK["📱 OTel SDK で計装した<br/>アプリケーション"]
+        Col["🧩 既存の OTel Collector<br/>(agent / sidecar)"]
+    end
+
+    subgraph K8s["☸️ Arc 対応 Kubernetes クラスター (オンプレミス / エッジ / 他クラウド)"]
+        Listener["🔐 OTLP/gRPC リスナー<br/>TCP 4317 (既定で mTLS)"]
+        KQL["⚙️ KQL 変換<br/>(ログのみ: フィルター・集約・スキーマ化)"]
+        Export["📤 エクスポート<br/>(マネージド ID で認証)"]
+        Buf[("💾 永続ストレージ<br/>(オプション)")]
+    end
+
+    subgraph Azure["☁️ Azure Monitor"]
+        DCR["📋 Settings DCR /<br/>Dataflow DCR"]
+        LAW[("🗄️ Log Analytics ワークスペース<br/>OTelLogs / OTelSpans /<br/>OTelEvents / OTelResources")]
+        AMW[("📈 Azure Monitor<br/>ワークスペース")]
+    end
+
+    SDK -->|"OTLP/gRPC"| Listener
+    Col -->|"OTLP/gRPC"| Listener
+    Listener -->|"ログ"| KQL
+    Listener -->|"メトリクス・トレース<br/>(受信したまま)"| Export
+    KQL --> Export
+    Export -.-|"接続断時に保持し<br/>復旧後に自動バックフィル"| Buf
+    Export -->|"ログ・トレース"| LAW
+    Export -->|"メトリクス"| AMW
+    DCR -.->|"DCR 関連付けで<br/>構成を配信"| K8s
+                </pre>
+            </div>
+            <p class="scroll-hint">↔ 図は横にスクロールできます</p>
+            <p class="diagram-caption">
+                OTel SDK で計装したアプリケーションや既存の OTel Collector (agent / sidecar) は、OTLP/gRPC で Arc 対応 Kubernetes 上の Azure Monitor pipeline にテレメトリを送る。ログには KQL 変換を適用でき、メトリクスとトレースは受信したまま送信先へ流れる。最終的に、ログとトレースは Log Analytics ワークスペースの OTel テーブルに、メトリクスは Azure Monitor ワークスペースに格納される。パイプラインの構成は Azure 側の DCR で定義し、DCR の関連付けを通じて拡張機能に配信される。
+            </p>
+        </div>
+
+        <!-- ================= Features ================= -->
+        <div class="section">
+            <h2 class="section-title"><span class="section-title-icon">⚡</span>主要機能</h2>
+
+            <div class="feature-card">
+                <div class="feature-icon">📡</div>
+                <div class="feature-content">
+                    <div class="feature-num">FEATURE 01</div>
+                    <h4>OTel ログ、メトリクス、トレースの大規模収集</h4>
+                    <ul>
+                        <li>1 つの OTLP/gRPC リスナーで 3 種類のシグナルをすべて受信する。どのシグナルをどこに送るかは Dataflow DCR で指定する</li>
+                        <li>OTel SDK や既存の Collector (agent / sidecar) から標準の OTLP をそのまま受信する。発表記事によると、独自 SDK や新しいエージェントは不要である</li>
+                        <li>既存の agent / sidecar 型 Collector はそのまま残し、OTLP エクスポーターの送信先をパイプラインに向けるだけで使える</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="feature-card">
+                <div class="feature-icon">🧭</div>
+                <div class="feature-content">
+                    <div class="feature-num">FEATURE 02</div>
+                    <h4>シグナルごとの送信先</h4>
+                    <div class="signal-rows">
+                        <div class="signal-row sig-logs">
+                            <div class="sig-name">📝 ログ</div>
+                            <div class="sig-box"><span class="sb-label">データソース / ストリーム</span><code>otelLogs</code> / <code>Microsoft-OTel-Logs</code></div>
+                            <div class="sig-arrow">➜</div>
+                            <div class="sig-box dest"><span class="sb-label">送信先</span>Log Analytics ワークスペースの <code>OTelLogs</code> テーブル (または互換性のあるカスタムテーブル)</div>
+                        </div>
+                        <div class="signal-row sig-traces">
+                            <div class="sig-name">🧵 トレース</div>
+                            <div class="sig-box"><span class="sb-label">データソース / ストリーム</span><code>otelTraces</code> / <code>Microsoft-OTel-Traces-Spans</code>、<code>Microsoft-OTel-Traces-Events</code>、<code>Microsoft-OTel-Traces-Resources</code></div>
+                            <div class="sig-arrow">➜</div>
+                            <div class="sig-box dest"><span class="sb-label">送信先</span>Log Analytics ワークスペースの <code>OTelSpans</code>、<code>OTelEvents</code>、<code>OTelResources</code> テーブル</div>
+                        </div>
+                        <div class="signal-row sig-metrics">
+                            <div class="sig-name">📈 メトリクス</div>
+                            <div class="sig-box"><span class="sb-label">データソース / ストリーム</span><code>otelMetrics</code> / <code>Custom-Metrics-</code> で始まる任意名のストリーム</div>
+                            <div class="sig-arrow">➜</div>
+                            <div class="sig-box dest"><span class="sb-label">送信先</span>Azure Monitor ワークスペース (<code>Microsoft.Monitor/accounts</code>)</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="feature-card">
+                <div class="feature-icon">⚙️</div>
+                <div class="feature-content">
+                    <div class="feature-num">FEATURE 03</div>
+                    <h4>取り込み前のログ処理 (KQL 変換)</h4>
+                    <ul>
+                        <li><code>header.OtelLogs</code> ヘッダープロセッサで OTel ログを正規化し、その後に KQL で処理する</li>
+                        <li>KQL 変換の対象はログだけである。メトリクスとトレースには適用できない</li>
+                    </ul>
+                    <p class="muted" style="margin-top:8px;">ドキュメントでのサポートされる KQL の分類:</p>
+                    <div class="kql-grid">
+                        <div class="kql-cat">
+                            <h6>🔍 フィルター</h6>
+                            <code>where</code>、<code>has</code>、<code>in</code> など
+                        </div>
+                        <div class="kql-cat">
+                            <h6>📊 集約</h6>
+                            <code>summarize</code> と <code>sum()</code> / <code>count()</code> / <code>bin()</code> など
+                        </div>
+                        <div class="kql-cat">
+                            <h6>🧱 スキーマ化</h6>
+                            <code>extend</code>、<code>project</code>、<code>project-rename</code>、<code>parse_json</code> など
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="feature-card">
+                <div class="feature-icon">💾</div>
+                <div class="feature-content">
+                    <div class="feature-num">FEATURE 04</div>
+                    <h4>永続ストレージによる耐障害性</h4>
+                    <ul>
+                        <li>受信したテレメトリをローカルの永続ストレージにバッファリングする。Azure Monitor への接続が途切れたりコレクターが再起動したりしても、バッファから読み出して送信を再開する</li>
+                        <li>OTel のログ、メトリクス、トレースのデータソースごとに <code>persistence</code> (<code>maxStorageUsageMb</code>、<code>retentionPeriodMin</code>) を設定する</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="feature-card">
+                <div class="feature-icon">🔐</div>
+                <div class="feature-content">
+                    <div class="feature-num">FEATURE 05</div>
+                    <h4>セキュアな取り込みと認証</h4>
+                    <ul>
+                        <li>Kubernetes 上の OTLP リスナーは、既定で TCP 4317 を使い、mTLS が必須である。証明書は Certificate Manager 拡張機能を使って自動で発行される</li>
+                        <li>自分で用意した証明書 (customer-managed) を使う構成も選べる</li>
+                        <li>ARM テンプレートは、拡張機能のマネージド ID に Dataflow DCR 上の <strong>Monitoring Metrics Publisher</strong> ロールを自動で割り当てる</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="feature-card">
+                <div class="feature-icon">📋</div>
+                <div class="feature-content">
+                    <div class="feature-num">FEATURE 06</div>
+                    <h4>DCR ベースの一元的な構成管理</h4>
+                    <ul>
+                        <li>Settings DCR (<code>kind: PipelineSettings</code>) にリスナーと TLS 設定を、Dataflow DCR に収集対象とルーティングを定義する</li>
+                        <li>DCR の関連付け (DCRA) を通じて拡張機能に構成が配信される</li>
+                        <li>同じ Settings DCR のリスナーを複数の Dataflow DCR で共有できる。Dataflow DCR を追加すると、同じログを複数のワークスペースにファンアウトできる (例: 運用用とセキュリティ用のワークスペースに分ける)</li>
+                    </ul>
+                    <div class="dcr-model">
+                        <div>
+                            <div class="dcr-box dcr-settings">
+                                <h6>📋 Settings DCR</h6>
+                                <code>kind: PipelineSettings</code><br>リスナーと TLS 設定
+                            </div>
+                            <div class="dcr-box dcr-flow">
+                                <h6>🔀 Dataflow DCR (例: 運用用)</h6>
+                                収集対象とルーティング
+                            </div>
+                            <div class="dcr-box dcr-flow">
+                                <h6>🔀 Dataflow DCR (例: セキュリティ用)</h6>
+                                追加すると同じログを別ワークスペースへファンアウト
+                            </div>
+                        </div>
+                        <div class="dcr-arrow"><b>➜</b>DCR の関連付け<br>(DCRA)</div>
+                        <div class="dcr-box dcr-ext">
+                            <h6>☸️ パイプライン拡張機能</h6>
+                            <code>microsoft.monitor.pipeline</code><br>DCR を変更しても再インストール不要
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="feature-card">
+                <div class="feature-icon">🦀</div>
+                <div class="feature-content">
+                    <div class="feature-num">FEATURE 07</div>
+                    <h4>パイプラインの実行エンジン <span class="src-tag tc">発表記事より</span></h4>
+                    <ul>
+                        <li>Rust 製の OpenTelemetry Arrow Dataflow Engine の上に構築されている。このエンジンは F5、Microsoft、コミュニティのエンジニアが OpenTelemetry プロジェクト内でオープンに開発している</li>
+                        <li>スレッドパーコア設計のため、コアを増やすとスループットも上がる。上限付きキューとバックプレッシャーにより、高負荷時もメモリ使用量を予測しやすい</li>
+                    </ul>
+                </div>
+            </div>
+
+            <h3 class="sub-title">🆚 従来の PipelineGroup 構成との比較</h3>
+            <div class="table-wrap">
+                <table class="spec-table compare">
+                    <thead>
+                        <tr><th>観点</th><th>従来の PipelineGroup 構成 (レガシー)</th><th>DCR ベース構成 (今回のプレビュー)</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>拡張機能</td><td><code>microsoft.monitor.pipelinecontroller</code></td><td><code>microsoft.monitor.pipeline</code></td></tr>
+                        <tr><td>OTel の扱い</td><td>OTLP ソース (プレビュー)。ドキュメント上の送信先はログをカスタムテーブルに送るもののみ</td><td>ネイティブの OTel ログ、メトリクス、トレース</td></tr>
+                        <tr><td>OTel の送信先</td><td>Log Analytics のカスタムテーブル</td><td><code>OTelLogs</code> / <code>OTelSpans</code> / <code>OTelEvents</code> / <code>OTelResources</code>、Azure Monitor ワークスペース</td></tr>
+                        <tr><td>構成方法</td><td>Azure Portal または既存の CLI / ARM 手順 (既存デプロイの管理専用)</td><td>Azure CLI / ARM テンプレート (新規デプロイはすべてこちら)</td></tr>
+                        <tr><td>新規作成</td><td><span class="cell-no">不可</span> (新しい PipelineGroup デプロイを作成しないよう案内されている)</td><td><span class="cell-yes">推奨</span></td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ================= Tech Spec ================= -->
+        <div class="section">
+            <h2 class="section-title"><span class="section-title-icon">⚙️</span>技術仕様</h2>
+            <div class="table-wrap">
+                <table class="spec-table">
+                    <thead>
+                        <tr><th>項目</th><th>詳細</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>ステータス</td><td><span class="badge badge-preview" style="font-size:12px;padding:1px 10px;">Preview</span> OTel のログ、メトリクス、トレース (パブリックプレビュー)<br><span class="badge badge-ga" style="font-size:12px;padding:1px 10px;">GA</span> Syslog / CEF の収集</td></tr>
+                        <tr><td>デプロイ基盤</td><td>Arc 対応 Kubernetes (<code>microsoft.monitor.pipeline</code> 拡張機能、DCR ベース構成、プレビュー)</td></tr>
+                        <tr><td>その他のデプロイ基盤 (ドキュメント記載)</td><td>Azure 上の Linux VM、Arc 対応 Linux サーバー (VM 拡張機能、プレビュー)。Virtual Machine Scale Sets は非対応</td></tr>
+                        <tr><td>サポートされる Kubernetes ディストリビューション</td><td>VMware Tanzu Kubernetes Grid multicloud (TKGm) v1.28.11、SUSE Rancher K3s v1.33.3+k3s1、AKS Arc v1.32.7、OpenShift (ドキュメントの記載は「Strato version 1.6.1 以降でサポート」)</td></tr>
+                        <tr><td>受信プロトコル</td><td>OTLP over gRPC</td></tr>
+                        <tr><td>既定ポート</td><td>TCP 4317</td></tr>
+                        <tr><td>リスナーのセキュリティ</td><td>既定で mTLS (Certificate Manager 拡張機能で証明書を自動発行)。customer-managed 証明書も選択可</td></tr>
+                        <tr><td>Azure Monitor への認証</td><td>拡張機能のマネージド ID (Dataflow DCR 上の Monitoring Metrics Publisher ロール)</td></tr>
+                        <tr><td>構成リソース</td><td>Settings DCR (<code>kind: PipelineSettings</code>)、Dataflow DCR、DCR の関連付け (API バージョン <code>2025-05-11</code>)</td></tr>
+                        <tr><td>ドキュメント例で使われている拡張機能バージョン</td><td><code>0.1.8</code> (<code>preview</code> リリーストレイン)</td></tr>
+                        <tr><td>変換</td><td>KQL 変換。ログ (Syslog、CEF、OTel ログ) のみ対象</td></tr>
+                        <tr><td>リソース属性</td><td><code>enrichWithResourceAttributes</code> を指定すると <code>OTelLogs.ResourceAttributes</code> / <code>OTelSpans.ResourceAttributes</code> にコピーされる。既定では無効</td></tr>
+                        <tr><td>永続ストレージ</td><td>既存の ReadWriteMany PersistentVolume を指定する。バッファはデータソースごとに最低「202 MB × コレクターが使える CPU コア数」が必要</td></tr>
+                        <tr><td>送信先の制約</td><td>送信先は Azure Monitor (Log Analytics ワークスペース、Azure Monitor ワークスペース) のみ。外部の送信先は非対応</td></tr>
+                        <tr><td>実行エンジン (発表記事)</td><td>OpenTelemetry Arrow Dataflow Engine (Rust 製)</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ================= Setup ================= -->
+        <div class="section">
+            <h2 class="section-title"><span class="section-title-icon">🚀</span>設定方法</h2>
+
+            <h3 class="sub-title" style="margin-top:0;">✅ 前提条件</h3>
+            <ol class="checklist">
+                <li>Arc 対応 Kubernetes クラスター (技術仕様に記載のサポートされるディストリビューション)</li>
+                <li>パイプライン拡張機能より<strong>先に</strong>、Certificate Manager 拡張機能 (Certificate Management for Azure Arc) をクラスターにインストールしておくこと。パイプラインのオペレーターはこれを使って既定の証明書を発行する</li>
+                <li>サポート対象リージョンにある Log Analytics ワークスペース (ログとトレース用) と Azure Monitor ワークスペース (メトリクス用)。DCR は送信先ワークスペースと同じリージョンに作成する必要がある</li>
+                <li>Arc 拡張機能、DCR、DCRA、ロール割り当てを作成する権限。ロール割り当てには <code>Microsoft.Authorization/roleAssignments/write</code> が必要で、Owner、User Access Administrator、Role Based Access Control Administrator などが該当する</li>
+                <li>Azure CLI と、クラスターに対する <code>kubectl</code> アクセス</li>
+            </ol>
+            <div class="info-box">
+                ℹ️ ドキュメントの OTel サンプルテンプレートは、ログのファンアウトを示すために <strong>2 つの異なる Log Analytics ワークスペース</strong>と <strong>1 つの Azure Monitor ワークスペース</strong>を前提としている。
+            </div>
+
+            <h3 class="sub-title">🪜 セットアップの流れ</h3>
+            <div class="order-flow">
+                <div class="of-step first">① リージョン確認<small>DCR は送信先と同じリージョン</small></div>
+                <span class="of-arrow">➜</span>
+                <div class="of-step">② 拡張機能のインストール<small>Certificate Manager の後に</small></div>
+                <span class="of-arrow">➜</span>
+                <div class="of-step">③ ARM テンプレートのデプロイ<small>Settings DCR / Dataflow DCR / DCRA / ロール</small></div>
+                <span class="of-arrow">➜</span>
+                <div class="of-step">④ 状態の確認<small>az k8s-extension show</small></div>
+            </div>
+
+            <h3 class="sub-title"><span class="method-tag">Azure CLI</span></h3>
+            <div class="code-block">
+                <div class="code-header"><span class="code-lang">Bash</span><span>拡張機能のインストールと OTel 用 ARM テンプレートのデプロイ</span></div>
+                <pre><code class="language-bash"># 1. 送信先ワークスペースのリージョンを確認する (3 つの DCR は送信先と同じリージョンに作成する)
+az resource show --ids &lt;primary-log-analytics-workspace-resource-id&gt; \
+  --query "{name:name,location:location}" --output table
+az resource show --ids &lt;azure-monitor-workspace-resource-id&gt; \
+  --query "{name:name,location:location}" --output table
+
+# 2. Azure Monitor pipeline 拡張機能をインストールする (preview リリーストレイン)
+az k8s-extension create --subscription &lt;subscription-id&gt; \
+  --resource-group &lt;cluster-resource-group&gt; \
+  --cluster-name &lt;cluster-name&gt; \
+  --cluster-type connectedClusters \
+  --name &lt;extension-name&gt; \
+  --extension-type Microsoft.Monitor.Pipeline \
+  --scope cluster \
+  --release-namespace &lt;extension-namespace&gt; \
+  --release-train preview \
+  --version 0.1.8 \
+  --auto-upgrade-mode none
+
+# 3. OTel 用 ARM テンプレート (Settings DCR、Dataflow DCR、DCRA、ロール割り当て) をデプロイする
+az deployment group what-if --resource-group &lt;cluster-resource-group&gt; \
+  --template-file otel-all-signals-split-destinations.arm.json \
+  --parameters @otel-all-signals.parameters.json
+az deployment group create --name azure-monitor-pipeline-otel \
+  --resource-group &lt;cluster-resource-group&gt; \
+  --template-file otel-all-signals-split-destinations.arm.json \
+  --parameters @otel-all-signals.parameters.json
+
+# 4. 拡張機能の状態を確認する
+az k8s-extension show --name &lt;extension-name&gt; --cluster-name &lt;cluster-name&gt; \
+  --resource-group &lt;cluster-resource-group&gt; --cluster-type connectedClusters \
+  --query "{extensionType:extensionType,version:version,releaseTrain:releaseTrain,provisioningState:provisioningState,principalId:identity.principalId}"</code></pre>
+            </div>
+            <div class="warn-box">
+                ⚠️ ドキュメントでは、拡張機能を<strong>システム割り当てマネージド ID 付き</strong>でインストールするよう案内されている。また、OTel 用の ARM テンプレートは<strong>既存の拡張機能を構成するだけで、拡張機能自体はインストールしない</strong>。ARM テンプレートの全文は Microsoft Learn の「Collect OTel logs, metrics, and traces」セクションにある。
+            </div>
+
+            <h3 class="sub-title"><span class="method-tag json">ARM / JSON</span> Settings DCR (OTLP リスナー) の例</h3>
+            <p class="muted">ドキュメントの ARM テンプレートから抜粋したもので、パラメーターは既定値で展開している。</p>
+            <div class="code-block">
+                <div class="code-header"><span class="code-lang">JSON</span><span>kind: PipelineSettings</span></div>
+                <pre><code class="language-json">{
+  "type": "Microsoft.Insights/dataCollectionRules",
+  "apiVersion": "2025-05-11",
+  "kind": "PipelineSettings",
+  "properties": {
+    "pipelineSettings": {
+      "endpoints": [
+        {
+          "name": "otlp-grpc",
+          "type": "otlp",
+          "networkingConfig": {
+            "endpoint": "0.0.0.0:4317",
+            "transportProtocol": "tcp",
+            "ingressProtocol": "grpc"
+          }
+        }
+      ]
+    }
+  }
+}</code></pre>
+            </div>
+
+            <h3 class="sub-title"><span class="method-tag client">クライアント</span> アプリ / Collector の設定例</h3>
+            <p class="muted">発表記事に掲載されている設定例である。mTLS が既定のため、サーバー CA を信頼するだけでなく、クライアント証明書も提示する必要がある。</p>
+            <div class="code-block">
+                <div class="code-header"><span class="code-lang">Bash (環境変数)</span><span>OTLP エクスポーター</span></div>
+                <pre><code class="language-bash">OTEL_EXPORTER_OTLP_ENDPOINT=https://otel-pipeline.contoso.internal:4317
+OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+OTEL_EXPORTER_OTLP_CERTIFICATE=/etc/otel/pipeline-ca.pem
+OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE=/etc/otel/client.pem
+OTEL_EXPORTER_OTLP_CLIENT_KEY=/etc/otel/client-key.pem</code></pre>
+            </div>
+
+            <h3 class="sub-title"><span class="method-tag kql">KQL</span> 取り込みの確認</h3>
+            <div class="code-block">
+                <div class="code-header"><span class="code-lang">KQL</span><span>OTelLogs</span></div>
+                <pre><code class="language-plaintext">let marker = "&lt;unique-test-marker&gt;";
+OTelLogs
+| where TimeGenerated &gt; ago(30m)
+| where Body contains_cs marker
+    or tostring(Attributes) contains_cs marker
+    or tostring(ResourceAttributes) contains_cs marker
+| project TimeGenerated, Body, ServiceName, Attributes, ResourceAttributes
+| order by TimeGenerated desc</code></pre>
+            </div>
+            <div class="info-box">
+                🧵 <strong>トレース</strong>は <code>OTelSpans</code> と <code>OTelResources</code> で確認する (<code>OTelSpans.ResourceAttributesId</code> と <code>OTelResources.Id</code> で関連付ける)。<br>
+                📈 <strong>メトリクス</strong>は、Azure Monitor ワークスペースに対して PromQL で確認する。
+            </div>
+        </div>
+
+        <!-- ================= Benefits ================= -->
+        <div class="section">
+            <h2 class="section-title"><span class="section-title-icon">🎯</span>メリット</h2>
+            <div class="benefit-grid">
+                <div class="benefit-col biz">
+                    <h4>💼 ビジネス面</h4>
+                    <div class="benefit-item">大規模な OTel 収集のために、OSS やサードパーティのコレクターを自分で運用・保守する負担を減らせる</div>
+                    <div class="benefit-item">発表記事によると、パイプライン自体は無料である。コストは実行基盤のインフラとデータ取り込み量に集約される</div>
+                    <div class="benefit-item">取り込み前に OTel ログをフィルター・集約できるため、取り込み量とネットワーク帯域の削減につながる</div>
+                    <div class="benefit-item">1 つの OTel ストリームを運用用とセキュリティ用など複数のワークスペースに配信でき、チームごとの要件に合わせやすい</div>
+                </div>
+                <div class="benefit-col tech">
+                    <h4>🔧 技術面</h4>
+                    <div class="benefit-item">標準の OTLP/gRPC を受信するため、既存の OTel SDK による計装や agent / sidecar 型 Collector をそのまま使える</div>
+                    <div class="benefit-item">ログ、メトリクス、トレースが Azure Monitor の OTel 専用テーブルと Azure Monitor ワークスペースに格納されるため、カスタムテーブルを設計する必要がない</div>
+                    <div class="benefit-item">永続ストレージと自動バックフィルにより、エッジや接続が不安定な環境でのデータ損失リスクを下げられる</div>
+                    <div class="benefit-item">mTLS の既定化、証明書の自動発行、マネージド ID による認証で、資格情報や証明書を自分で管理する範囲が小さくなる</div>
+                    <div class="benefit-item">構成を DCR として ARM テンプレートで管理できるため、IaC やデプロイパイプラインに組み込みやすい</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= Limitations ================= -->
+        <div class="section">
+            <h2 class="section-title"><span class="section-title-icon">⚠️</span>デメリット・制約事項</h2>
+
+            <div class="limit-group preview">
+                <span class="limit-group-title">🧪 プレビュー・責任範囲・サポート対象</span>
+                <div class="limit-grid">
+                    <div class="limitation-item"><span class="limitation-icon">▲</span><span>パブリックプレビューであり、Arc 対応 Kubernetes 上の DCR ベース構成そのものもプレビューである</span></div>
+                    <div class="limitation-item"><span class="limitation-icon">▲</span><span>パイプラインは Azure が管理するが、実行環境の Kubernetes クラスターの運用・保守は利用者の責任である (共有責任モデル)</span></div>
+                    <div class="limitation-item span-all"><span class="limitation-icon">▲</span><span>公式にサポートされる Kubernetes ディストリビューションとバージョンは限られている。また、利用できるかどうかは、クラスターのリージョンで Arc 対応 Kubernetes と Certificate Manager 拡張機能がサポートされているかにも左右される</span></div>
+                </div>
+            </div>
+
+            <div class="limit-group func">
+                <span class="limit-group-title">🧩 機能の制約</span>
+                <div class="limit-grid">
+                    <div class="limitation-item"><span class="limitation-icon">▲</span><span>ソース一覧に記載されている OTel の受信プロトコルは OTLP over gRPC だけである</span></div>
+                    <div class="limitation-item"><span class="limitation-icon">▲</span><span>KQL 変換はログにのみ適用できる。メトリクスとトレースは受信したまま送信される</span></div>
+                    <div class="limitation-item span-all"><span class="limitation-icon">▲</span><span>Azure Portal で作れるのはレガシーの PipelineGroup デプロイだけである。新規デプロイと OTel の構成には Azure CLI / ARM テンプレートを使う必要がある</span></div>
+                </div>
+            </div>
+
+            <div class="limit-group ops">
+                <span class="limit-group-title">🛠️ 構成・運用上の注意</span>
+                <div class="limit-grid">
+                    <div class="limitation-item"><span class="limitation-icon">✕</span><span>DCR は送信先ワークスペースと同じリージョンに作成する必要がある。リージョンが一致しないとデプロイは <code>InvalidWorkspace</code> エラーで失敗する</span></div>
+                    <div class="limitation-item"><span class="limitation-icon">✕</span><span>1 つの Dataflow DCR では、あるストリームを 1 つの Log Analytics ワークスペースにしか送れない。ファンアウトするには Dataflow DCR を追加する</span></div>
+                    <div class="limitation-item"><span class="limitation-icon">✕</span><span>既定の mTLS では、クライアント証明書を提示しないクライアントは TLS ハンドシェイクで拒否され (<code>tls: certificate required</code>)、レコードは取り込まれない</span></div>
+                    <div class="limitation-item"><span class="limitation-icon">✕</span><span><code>OTelEvents</code> は親の <code>OTelSpans</code> より数分遅れて届くことがあり、テーブルをまたいだ到着順序は保証されない</span></div>
+                    <div class="limitation-item span-all"><span class="limitation-icon">✕</span><span>永続ストレージを使うには、既存の ReadWriteMany PersistentVolume を用意する必要がある。<code>maxStorageUsageMb</code> がコア数に対する最小値を下回るとパイプラインは起動しない。上限サイズや保持期間に達すると古いレコードから破棄される。また、コレクターが受け付ける前に失われたデータは復旧できない</span></div>
+                    <div class="limitation-item span-all"><span class="limitation-icon">✕</span><span>公開されているサイジングのベンチマークは Syslog / CEF を対象としたものである。OTel 固有のスループット値は確認できなかった</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= Use Cases ================= -->
+        <div class="section">
+            <h2 class="section-title"><span class="section-title-icon">💡</span>ユースケース</h2>
+
+            <div class="usecase-card">
+                <h4><span class="uc-num">USE CASE 1</span>🏢 自前運用の OTel Collector ゲートウェイの置き換え</h4>
+                <p class="usecase-scenario"><strong>シナリオ:</strong> オンプレミスのデータセンターで、OpenTelemetry Collector をゲートウェイとして自分で運用している。そのゲートウェイから Azure Monitor にテレメトリを送っている。</p>
+                <p class="uc-label">実装例</p>
+                <ol class="checklist blue">
+                    <li>データセンターの Arc 対応 Kubernetes クラスターに Certificate Manager 拡張機能と Azure Monitor pipeline 拡張機能をインストールする</li>
+                    <li>OTel 用の ARM テンプレートで Settings DCR / Dataflow DCR / DCRA をデプロイする</li>
+                    <li>既存の agent / sidecar 型 Collector の OTLP エクスポーターの送信先 (<code>OTEL_EXPORTER_OTLP_ENDPOINT</code>) をパイプラインのリスナーに変更する</li>
+                </ol>
+                <div class="usecase-effect"><strong>効果:</strong> ゲートウェイ層の運用を Azure Monitor pipeline に移し、ログとトレースは OTel テーブルで、メトリクスは Azure Monitor ワークスペースで分析できる。</div>
+            </div>
+
+            <div class="usecase-card">
+                <h4><span class="uc-num">USE CASE 2</span>✂️ 冗長な OTel ログの取り込み前フィルタリング</h4>
+                <p class="usecase-scenario"><strong>シナリオ:</strong> アプリケーションが大量の TRACE / DEBUG ログを出力しており、取り込みコストを抑えたい。</p>
+                <p class="uc-label">実装例: Microsoft Learn に掲載されている、INFO 以上のログだけを残す変換の例</p>
+                <div class="code-block">
+                    <div class="code-header"><span class="code-lang">JSON</span><span>transform.KQL</span></div>
+                    <pre><code class="language-json">{
+  "transformations": [
+    {
+      "name": "filterVerboseOtelLogs",
+      "headerProcessor": {
+        "processor": "header.OtelLogs"
+      },
+      "processors": [
+        {
+          "processor": "transform.KQL",
+          "configuration": {
+            "expression": "source | where severity_number &gt;= 9"
+          }
+        }
+      ]
+    }
+  ]
+}</code></pre>
+                </div>
+                <p class="muted" style="margin-bottom:12px;">この変換を <code>properties.dataSources.otelLogs[].transform</code> で選択する。</p>
+                <div class="usecase-effect"><strong>効果:</strong> 不要なログをクラウドに送る前に破棄し、帯域と取り込み量を減らせる。</div>
+            </div>
+
+            <div class="usecase-card">
+                <h4><span class="uc-num">USE CASE 3</span>🏭 接続が不安定なエッジ拠点でのテレメトリ収集</h4>
+                <p class="usecase-scenario"><strong>シナリオ:</strong> 工場や店舗などのエッジ拠点では、Azure への接続が一時的に途切れることがある。そうした拠点からも OTel テレメトリを取りこぼさずに集めたい。</p>
+                <p class="uc-label">実装例: 拡張機能の設定で ReadWriteMany PV を指定し、OTel の各データソースに <code>persistence</code> を追加する</p>
+                <div class="code-block">
+                    <div class="code-header"><span class="code-lang">JSON</span><span>otelLogs データソース + persistence</span></div>
+                    <pre><code class="language-json">{
+  "name": "otelLogs",
+  "mode": "pipeline",
+  "streams": [
+    "Microsoft-OTel-Logs"
+  ],
+  "endpointRouting": [
+    "otlp-grpc"
+  ],
+  "persistence": {
+    "maxStorageUsageMb": 1024,
+    "retentionPeriodMin": 1440
+  }
+}</code></pre>
+                </div>
+                <div class="usecase-effect"><strong>効果:</strong> 接続断やコレクターの再起動があってもバッファからデータを送り直せる。ただし、ドキュメントでは、本番で頼る前に復旧動作を検証するよう推奨されている。</div>
+            </div>
+        </div>
+
+        <!-- ================= Pricing ================= -->
+        <div class="section">
+            <h2 class="section-title"><span class="section-title-icon">💰</span>料金</h2>
+            <div class="pricing-grid">
+                <div class="pricing-item free">
+                    <div class="p-icon">🆓</div>
+                    <h5>Azure Monitor pipeline 自体</h5>
+                    <p>料金がかからない (発表記事より)</p>
+                </div>
+                <div class="pricing-item">
+                    <div class="p-icon">🖥️</div>
+                    <h5>パイプラインを動かすインフラ</h5>
+                    <p>課金対象</p>
+                </div>
+                <div class="pricing-item">
+                    <div class="p-icon">🗄️</div>
+                    <h5>取り込んだデータ</h5>
+                    <p>課金対象。Log Analytics ワークスペースと Azure Monitor ワークスペースの取り込み・保持の料金</p>
+                </div>
+            </div>
+            <p class="muted">🔗 <a href="https://azure.microsoft.com/pricing/details/monitor/" target="_blank" rel="noopener">Azure Monitor の料金ページ</a></p>
+        </div>
+
+        <!-- ================= Regions ================= -->
+        <div class="section">
+            <h2 class="section-title"><span class="section-title-icon">🌍</span>利用可能リージョン</h2>
+            <p class="lead">Microsoft Learn によると、DCR ベースの Kubernetes デプロイで使う <code>microsoft.monitor.pipeline</code> 拡張機能は次のリージョンで利用できる。プレビュー期間中は、DCR を送信先ワークスペースと同じリージョンにデプロイする必要がある。</p>
+            <div class="region-grid">
+                <div class="region-chip">Australia Central</div>
+                <div class="region-chip">Australia East</div>
+                <div class="region-chip">Australia Southeast</div>
+                <div class="region-chip">Austria East</div>
+                <div class="region-chip">Belgium Central</div>
+                <div class="region-chip">Brazil South</div>
+                <div class="region-chip">Canada Central</div>
+                <div class="region-chip">Canada East</div>
+                <div class="region-chip">Central India</div>
+                <div class="region-chip">Central US</div>
+                <div class="region-chip">Chile Central</div>
+                <div class="region-chip">Denmark East</div>
+                <div class="region-chip">East Asia</div>
+                <div class="region-chip">East US</div>
+                <div class="region-chip">East US 2</div>
+                <div class="region-chip">France Central</div>
+                <div class="region-chip">Germany West Central</div>
+                <div class="region-chip">Indonesia Central</div>
+                <div class="region-chip">Italy North</div>
+                <div class="region-chip jp">🇯🇵 Japan East</div>
+                <div class="region-chip jp-warn">🇯🇵 Japan West ※</div>
+                <div class="region-chip">Jio India West</div>
+                <div class="region-chip">Korea Central</div>
+                <div class="region-chip">Korea South</div>
+                <div class="region-chip">Malaysia West</div>
+                <div class="region-chip">Mexico Central</div>
+                <div class="region-chip">New Zealand North</div>
+                <div class="region-chip">North Central US</div>
+                <div class="region-chip">North Europe</div>
+                <div class="region-chip">Norway East</div>
+                <div class="region-chip">Poland Central</div>
+                <div class="region-chip">Qatar Central</div>
+                <div class="region-chip">South Africa North</div>
+                <div class="region-chip">South Central US</div>
+                <div class="region-chip">South India</div>
+                <div class="region-chip">Southeast Asia</div>
+                <div class="region-chip">Spain Central</div>
+                <div class="region-chip">Sweden Central</div>
+                <div class="region-chip">Switzerland North</div>
+                <div class="region-chip">UAE North</div>
+                <div class="region-chip">UK South</div>
+                <div class="region-chip">UK West</div>
+                <div class="region-chip">West Central US</div>
+                <div class="region-chip">West Europe</div>
+                <div class="region-chip">West India</div>
+                <div class="region-chip">West US</div>
+                <div class="region-chip">West US 2</div>
+                <div class="region-chip">West US 3</div>
+            </div>
+            <div class="region-legend">
+                <span><i class="l-jp"></i>日本リージョン</span>
+                <span><i class="l-warn"></i>※ Certificate Management for Azure Arc の対応リージョン一覧に記載なし (2026-12-03 時点)</span>
+            </div>
+            <div class="warn-box">
+                ⚠️ ドキュメントでは、利用できるかどうかは、クラスターのリージョンで <strong>Arc 対応 Kubernetes と Certificate Manager 拡張機能がサポートされているか</strong>にも左右されるとしている。なお、2026-12-03 時点の Certificate Management for Azure Arc の対応リージョン一覧には、<strong>Japan East は含まれているが Japan West は記載されていない</strong>。
+            </div>
+            <p class="muted">
+                最新の状況は <a href="https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/pipeline-support" target="_blank" rel="noopener">Azure Monitor pipeline support and availability</a> と <a href="https://azure.microsoft.com/explore/global-infrastructure/products-by-region/table" target="_blank" rel="noopener">Product availability by region</a> を参照。
+            </p>
+        </div>
+
+        <!-- ================= Related ================= -->
+        <div class="section">
+            <h2 class="section-title"><span class="section-title-icon">🔗</span>関連サービス・機能</h2>
+            <div class="related-grid">
+                <div class="related-card">
+                    <div class="r-icon">☸️</div>
+                    <div>
+                        <h5>Azure Arc 対応 Kubernetes</h5>
+                        <p>パイプラインのデプロイ基盤。オンプレミス、エッジ、他クラウドの Kubernetes クラスターを Azure から管理する。</p>
+                    </div>
+                </div>
+                <div class="related-card">
+                    <div class="r-icon">📜</div>
+                    <div>
+                        <h5>Certificate Management for Azure Arc (cert-manager / trust-manager)</h5>
+                        <p>パイプラインの既定の証明書を発行するために必須の拡張機能。パイプライン拡張機能より先にインストールする。</p>
+                    </div>
+                </div>
+                <div class="related-card">
+                    <div class="r-icon">🗄️</div>
+                    <div>
+                        <h5>Log Analytics ワークスペース</h5>
+                        <p><code>OTelLogs</code> / <code>OTelSpans</code> / <code>OTelEvents</code> / <code>OTelResources</code>。OTel ログとトレースの格納先。</p>
+                    </div>
+                </div>
+                <div class="related-card">
+                    <div class="r-icon">📈</div>
+                    <div>
+                        <h5>Azure Monitor ワークスペース</h5>
+                        <p>OTel メトリクスの格納先。Prometheus クエリ API (PromQL) で参照する。</p>
+                    </div>
+                </div>
+                <div class="related-card">
+                    <div class="r-icon">📋</div>
+                    <div>
+                        <h5>データ収集ルール (DCR)</h5>
+                        <p>パイプラインのリスナー、TLS、収集対象、ルーティングを定義する構成リソース。</p>
+                    </div>
+                </div>
+                <div class="related-card">
+                    <div class="r-icon">🤖</div>
+                    <div>
+                        <h5>Azure Monitor Agent (AMA)</h5>
+                        <p>監視対象のマシンやクラスターごとに動作し、ゲスト OS のイベント、パフォーマンスカウンター、ファイルなどをリソースの近くで収集する。Azure Monitor pipeline はネットワーク越しに多数の送信元からデータを集める一元的な収集基盤で、両者は併用されることが多い。</p>
+                    </div>
+                </div>
+                <div class="related-card">
+                    <div class="r-icon">🛡️</div>
+                    <div>
+                        <h5>Microsoft Sentinel</h5>
+                        <p>同じパイプラインで CEF を受信し、Sentinel を有効にしたワークスペースの <code>CommonSecurityLog</code> テーブルに送ることができる (CEF の収集は一般提供)。</p>
+                    </div>
+                </div>
+                <div class="related-card">
+                    <div class="r-icon">🏹</div>
+                    <div>
+                        <h5>OpenTelemetry Arrow (otel-arrow)</h5>
+                        <p>発表記事によると、パイプラインの実行エンジンの基盤となっている OpenTelemetry プロジェクト。</p>
+                    </div>
+                </div>
+            </div>
+
+            <h3 class="sub-title">🖼️ 関連インフォグラフィック</h3>
+            <ul class="related-links">
+                <li><a href="https://takech9203.github.io/news-summary/azure/20260421-azure-monitor-pipeline-ga.html" target="_blank" rel="noopener">🚀 Azure Monitor Pipeline: 一般提供開始 (GA)</a></li>
+                <li><a href="https://takech9203.github.io/news-summary/azure/20260226-azure-monitor-pipeline-secure-ingestion.html" target="_blank" rel="noopener">🔐 Azure Monitor Pipeline: Secure Ingestion &amp; Pod Placement</a></li>
+                <li><a href="https://takech9203.github.io/news-summary/azure/20260420-azure-monitor-otlp-ama-ingestion.html" target="_blank" rel="noopener">🤖 Azure Monitor: Azure Monitor Agent によるネイティブ OTLP インジェスト</a></li>
+                <li><a href="https://takech9203.github.io/news-summary/azure/20260413-aks-opentelemetry-azure-monitor.html" target="_blank" rel="noopener">☸️ Azure Monitor: AKS OpenTelemetry Monitoring</a></li>
+            </ul>
+        </div>
+
+        <!-- ================= Summary ================= -->
+        <div class="section summary-section">
+            <h2 class="section-title"><span class="section-title-icon">📝</span>まとめ</h2>
+            <p class="lead">
+                このアップデートで、Azure Monitor pipeline は OTel のログ、メトリクス、トレースを受け取り、Azure Monitor にまとめて届けるマネージドな収集レイヤーとして使えるようになった (パブリックプレビュー)。これまでは、オンプレミス、エッジ、他クラウドで大規模に OTel を収集するには、OpenTelemetry Collector などのゲートウェイを自分で運用する必要があった。今後は、Arc 対応 Kubernetes 上の Azure Monitor pipeline にその役割を任せられる。あわせて、OTel 専用テーブルと Azure Monitor ワークスペースへの格納、取り込み前のログ処理、永続ストレージによる耐障害性も利用できる。
+            </p>
+            <h3 class="sub-title">🧭 Solutions Architect への推奨アクション</h3>
+            <ol class="action-list">
+                <li><div><strong>現行の収集経路の棚卸し</strong>自分で運用している OTel Collector ゲートウェイの台数、設定、運用負荷を整理し、Azure Monitor pipeline で置き換えられる範囲を見極める</div></li>
+                <li><div><strong>前提条件の確認</strong>対象クラスターのディストリビューションとバージョンがサポート一覧にあるか確認する。あわせて、Arc 対応 Kubernetes、Certificate Manager 拡張機能、送信先ワークスペースのリージョン要件を確認する</div></li>
+                <li><div><strong>非本番環境での検証</strong>ドキュメントの OTel 用 ARM テンプレートで 3 種類のシグナルのルーティングを確かめる。mTLS のクライアント設定、KQL によるログのフィルター、永続ストレージの復旧動作も検証する</div></li>
+                <li><div><strong>既存の PipelineGroup 構成の扱いを検討</strong>PipelineGroup (レガシー) で運用中の環境がある場合は、新規デプロイが DCR ベース構成に統一されていることを踏まえて、今後の構成方針を決める</div></li>
+                <li><div><strong>コストの試算</strong>パイプライン自体は無料とされているため、実行基盤のインフラ費用と、フィルター適用後の取り込み量を基準にコストを見積もる</div></li>
+            </ol>
+        </div>
+
+        <!-- ================= Footer ================= -->
+        <div class="footer">
+            <h4>📚 出典・参考リンク</h4>
+            <ul class="footer-links">
+                <li><a href="https://azure.microsoft.com/updates?id=582683" target="_blank" rel="noopener">公式アップデート情報</a></li>
+                <li><a href="https://techcommunity.microsoft.com/blog/azureobservabilityblog/looking-for-a-managed-opentelemetry-collector-azure-monitor-pipeline-now-does-th/4576014" target="_blank" rel="noopener">Tech Community 発表記事 - Looking for a managed OpenTelemetry collector? Azure Monitor pipeline now does the job</a></li>
+                <li><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/pipeline-overview" target="_blank" rel="noopener">Microsoft Learn - What is Azure Monitor pipeline?</a></li>
+                <li><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/pipeline-configure-cli#collect-otel-logs-metrics-and-traces" target="_blank" rel="noopener">Microsoft Learn - Configure Azure Monitor pipeline with DCRs (Collect OTel logs, metrics, and traces)</a></li>
+                <li><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/pipeline-configure" target="_blank" rel="noopener">Microsoft Learn - Plan and deploy Azure Monitor pipeline</a></li>
+                <li><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/pipeline-support" target="_blank" rel="noopener">Microsoft Learn - Azure Monitor pipeline support and availability</a></li>
+                <li><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/pipeline-sources" target="_blank" rel="noopener">Microsoft Learn - Sources supported by Azure Monitor pipeline</a></li>
+                <li><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/pipeline-destinations" target="_blank" rel="noopener">Microsoft Learn - Destinations supported by Azure Monitor pipeline</a></li>
+                <li><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/pipeline-transformations" target="_blank" rel="noopener">Microsoft Learn - Configure Azure Monitor pipeline transformations</a></li>
+                <li><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/pipeline-persistent-storage" target="_blank" rel="noopener">Microsoft Learn - Configure persistent storage for Azure Monitor pipeline</a></li>
+                <li><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/pipeline-configure-vm" target="_blank" rel="noopener">Microsoft Learn - Configure Azure Monitor pipeline on Linux VMs (preview)</a></li>
+                <li><a href="https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/cert-manager-overview" target="_blank" rel="noopener">Microsoft Learn - Certificate Management for Azure Arc-enabled Kubernetes</a></li>
+                <li><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/otellogs" target="_blank" rel="noopener">Microsoft Learn - OTelLogs テーブル リファレンス</a></li>
+                <li><a href="https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/otelspans" target="_blank" rel="noopener">Microsoft Learn - OTelSpans テーブル リファレンス</a></li>
+                <li><a href="https://azure.microsoft.com/explore/global-infrastructure/products-by-region/table" target="_blank" rel="noopener">Product availability by region</a></li>
+                <li><a href="https://azure.microsoft.com/pricing/details/monitor/" target="_blank" rel="noopener">Azure Monitor の料金ページ</a></li>
+            </ul>
+            <div class="tags">
+                <span>#Azure</span>
+                <span>#AzureMonitor</span>
+                <span>#AzureMonitorPipeline</span>
+                <span>#OpenTelemetry</span>
+                <span>#OTLP</span>
+                <span>#AzureArc</span>
+                <span>#Kubernetes</span>
+                <span>#LogAnalytics</span>
+                <span>#AzureMonitorWorkspace</span>
+                <span>#Observability</span>
+                <span>#ハイブリッドクラウド</span>
+                <span>#パブリックプレビュー</span>
+                <span>#DevOps</span>
+                <span>#管理とガバナンス</span>
+            </div>
+            <div class="footer-source">
+                Source: Azure Updates / Microsoft Tech Community / Microsoft Learn
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+    <script>hljs.highlightAll();</script>
+</body>
+</html>
