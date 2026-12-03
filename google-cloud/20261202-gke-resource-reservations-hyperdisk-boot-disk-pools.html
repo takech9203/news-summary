@@ -1,0 +1,2416 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GKE: Pod 密度を考慮したリソース予約の最適化と Hyperdisk Storage Pools / Exapools からのノードブートディスク プロビジョニング</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      /* Google Brand Colors */
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+
+      /* Google Cloud UI Blue Scale */
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+
+      /* Text Colors */
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+
+      /* Surface Colors */
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+
+      /* Semantic Tints */
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+      --gc-orange-tint: #FFF0E5;
+
+      /* Extended Colors */
+      --gc-purple: #A142F4;
+      --gc-purple-dark: #681DA8;
+      --gc-teal: #00BCD4;
+      --gc-teal-dark: #00796B;
+      --gc-orange: #FF6D00;
+      --gc-orange-dark: #B34C00;
+      --gc-red-dark: #C5221F;
+      --gc-green-dark: #188038;
+
+      /* Chart series (validated: light surface #FFFFFF, all checks pass) */
+      --series-old: #EA4335;
+      --series-new110: #1A73E8;
+      --series-new32: #34A853;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ヘッダー */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+
+    .header-main { flex: 1 1 640px; }
+
+    .header-meta {
+      text-align: right;
+      flex: 0 0 auto;
+    }
+
+    h1, .title {
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 8px 0 0 0;
+      line-height: 1.45;
+    }
+
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 16px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 8px 0;
+    }
+
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 8px 0;
+    }
+
+    p { margin: 8px 0; }
+
+    .subtitle {
+      font-size: 15px;
+      color: var(--gc-outline);
+    }
+
+    .release-date {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+    }
+
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    .highlight-green {
+      background-color: var(--gc-green-tint);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-green-dark);
+      border-bottom: 2px solid var(--gc-green);
+    }
+
+    .highlight-orange {
+      background-color: var(--gc-orange-tint);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-orange-dark);
+      border-bottom: 2px solid var(--gc-orange);
+    }
+
+    .card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 12px 0;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+
+    .card h4 {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      line-height: 1.5;
+    }
+
+    .card.mem { border-left-color: var(--gc-blue-600); }
+    .card.cpu { border-left-color: var(--gc-teal); }
+    .card.pool { border-left-color: var(--gc-purple); }
+    .card.perf { border-left-color: var(--gc-orange); }
+    .card.mode { border-left-color: var(--gc-green); }
+
+    .card ul {
+      margin: 8px 0 0 0;
+      padding-left: 20px;
+    }
+
+    .card li {
+      margin: 4px 0;
+      font-size: 15px;
+    }
+
+    .item-num {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      height: 28px;
+      border-radius: 14px;
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 700;
+      padding: 0 6px;
+    }
+
+    .mem .item-num { background: var(--gc-blue-600); }
+    .cpu .item-num { background: var(--gc-teal-dark); }
+    .pool .item-num { background: var(--gc-purple); }
+    .perf .item-num { background: var(--gc-orange-dark); }
+    .mode .item-num { background: var(--gc-green-dark); }
+
+    .gc-link {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .gc-link:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    /* バッジ (白文字) */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated,
+    .badge-feature,
+    .badge-mode {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+
+    .badge { background: var(--gc-blue-600); }
+    .badge-ga { background: var(--gc-green); }
+    .badge-preview { background: var(--gc-orange); }
+    .badge-deprecated { background: var(--gc-red); }
+    .badge-feature { background: var(--gc-purple); }
+    .badge-mode { background: var(--gc-teal-dark); }
+
+    /* 注意・警告ボックス */
+    .note-box {
+      background: var(--gc-blue-tint);
+      border-left: 4px solid var(--gc-blue-600);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .warning-box {
+      background: var(--gc-yellow-tint);
+      border-left: 4px solid var(--gc-yellow);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .error-box {
+      background: var(--gc-red-tint);
+      border-left: 4px solid var(--gc-red);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .success-box {
+      background: var(--gc-green-tint);
+      border-left: 4px solid var(--gc-green);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .purple-box {
+      background: var(--gc-purple-tint);
+      border-left: 4px solid var(--gc-purple);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .note-box ul, .warning-box ul, .error-box ul, .success-box ul, .purple-box ul {
+      margin: 6px 0 0 0;
+      padding-left: 20px;
+    }
+
+    .note-box li, .warning-box li, .error-box li, .success-box li, .purple-box li {
+      margin: 4px 0;
+      font-size: 15px;
+    }
+
+    /* 統計カード */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px 16px;
+      text-align: center;
+    }
+
+    .stat-card.teal { background: linear-gradient(135deg, #00897B, #00695C); }
+    .stat-card.purple { background: linear-gradient(135deg, #A142F4, #681DA8); }
+    .stat-card.orange { background: linear-gradient(135deg, #E8710A, #B34C00); }
+
+    .stat-icon {
+      font-size: 26px;
+      line-height: 1;
+      margin-bottom: 6px;
+    }
+
+    .stat-value {
+      font-size: 34px;
+      font-weight: 700;
+      line-height: 1.2;
+      margin-bottom: 4px;
+    }
+
+    .stat-value.sm { font-size: 24px; }
+
+    .stat-value small {
+      font-size: 15px;
+      font-weight: 600;
+      opacity: 0.95;
+    }
+
+    .stat-label {
+      font-size: 13px;
+      opacity: 0.95;
+      line-height: 1.5;
+    }
+
+    /* 2 つのアップデート */
+    .twin-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .twin-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      border-top: 5px solid var(--gc-blue-600);
+    }
+
+    .twin-card.storage { border-top-color: var(--gc-purple); }
+
+    .twin-card .tc-num {
+      display: inline-block;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 10px;
+      margin-bottom: 6px;
+    }
+
+    .twin-card.storage .tc-num { background: var(--gc-purple); }
+
+    .twin-card h4 { font-size: 17px; }
+
+    .twin-card .tc-ver {
+      font-size: 13px;
+      color: var(--gc-on-surface);
+      background: var(--gc-surface-container-low);
+      border-radius: 6px;
+      padding: 6px 10px;
+      margin-top: 8px;
+    }
+
+    .audience {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .audience-chip {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-blue-200);
+      border-radius: 20px;
+      padding: 6px 14px;
+      font-size: 14px;
+      color: var(--gc-on-surface);
+    }
+
+    /* Before / After */
+    .before-after {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 12px;
+      align-items: stretch;
+      margin-top: 16px;
+    }
+
+    .ba-box {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .ba-box.before { border-top: 5px solid var(--gc-red); }
+    .ba-box.after { border-top: 5px solid var(--gc-green); }
+
+    .ba-label {
+      display: inline-block;
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 14px;
+      padding: 3px 12px;
+      border-radius: 12px;
+      margin-bottom: 8px;
+    }
+
+    .before .ba-label { background: var(--gc-red); }
+    .after .ba-label { background: var(--gc-green-dark); }
+
+    .ba-box ul {
+      margin: 0;
+      padding-left: 0;
+      list-style: none;
+    }
+
+    .ba-box li {
+      margin: 10px 0;
+      font-size: 14.5px;
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    .ba-box li .mk {
+      flex: 0 0 auto;
+      font-weight: 700;
+    }
+
+    .before li .mk { color: var(--gc-red); }
+    .after li .mk { color: var(--gc-green-dark); }
+
+    .ba-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+    }
+
+    /* Mermaid */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 16px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      background: #FFFFFF;
+      margin: 0;
+    }
+
+    .diagram-caption {
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+      background: var(--gc-surface);
+      border-radius: 8px;
+      padding: 12px 16px;
+      border: 1px dashed var(--gc-outline-variant);
+    }
+
+    /* フロー図 */
+    .flow-diagram {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+    }
+
+    .flow-step {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 10px 16px;
+      text-align: center;
+      min-width: 110px;
+      color: var(--gc-on-surface);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .flow-step.ok { border-color: var(--gc-green); background: var(--gc-green-tint); }
+    .flow-step.ng { border-color: var(--gc-red); background: var(--gc-red-tint); }
+    .flow-step.warn { border-color: var(--gc-yellow); background: var(--gc-yellow-tint); }
+    .flow-step.pool { border-color: var(--gc-purple); background: var(--gc-purple-tint); }
+
+    .flow-arrow {
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: bold;
+    }
+
+    /* 計算式 */
+    .formula {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-200);
+      border-radius: 12px;
+      padding: 18px 16px;
+      margin: 12px 0;
+    }
+
+    .fx-box {
+      border-radius: 10px;
+      padding: 8px 10px;
+      text-align: center;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      font-size: 14px;
+      line-height: 1.4;
+    }
+
+    .fx-box small {
+      display: block;
+      font-weight: 500;
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+      margin-top: 2px;
+    }
+
+    .fx-box.result { background: var(--gc-blue-600); color: #FFFFFF; }
+    .fx-box.result small { color: #E8F0FE; }
+    .fx-box.old { background: var(--gc-red-tint); border: 2px solid var(--gc-red); }
+    .fx-box.new { background: var(--gc-green-tint); border: 2px solid var(--gc-green); }
+    .fx-box.fn { background: var(--gc-blue-50); border: 2px solid var(--gc-blue-600); color: var(--gc-blue-900); }
+
+    .fx-op {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+    }
+
+    .overhead-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin: 12px 0;
+    }
+
+    .oh-item {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .oh-item .oh-val {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+    }
+
+    .oh-item .oh-lbl {
+      font-size: 13px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* バージョンマップ */
+    .ver-track {
+      display: grid;
+      grid-template-columns: 0.9fr 1.05fr 0.85fr 1.2fr;
+      gap: 12px;
+      position: relative;
+      margin: 16px 0 8px 0;
+    }
+
+    .ver-node {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 14px 12px 14px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      border-top: 4px solid var(--gc-outline);
+      position: relative;
+    }
+
+    .ver-node.v1 { border-top-color: var(--gc-outline); }
+    .ver-node.v2 { border-top-color: var(--gc-blue-600); }
+    .ver-node.v3 { border-top-color: var(--gc-blue-800); }
+    .ver-node.v4 { border-top-color: var(--gc-purple); }
+
+    .ver-node .vn-ver {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', 'Noto Sans JP', monospace;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      word-break: break-all;
+    }
+
+    .ver-node .vn-what {
+      font-size: 13.5px;
+      margin-top: 6px;
+      line-height: 1.55;
+    }
+
+    .ver-node .vn-what div { margin: 3px 0; }
+
+    .ver-node .vn-what code {
+      font-size: 11.5px;
+      padding: 1px 4px;
+    }
+
+    /* 棒グラフ (グループ化した横棒) */
+    .viz-root {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      border: 1px solid var(--gc-outline-variant);
+      padding: 20px 20px 16px 20px;
+      margin: 16px 0;
+      position: relative;
+    }
+
+    .viz-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0;
+    }
+
+    .viz-sub {
+      font-size: 13px;
+      color: var(--gc-on-surface-variant);
+      margin: 2px 0 10px 0;
+    }
+
+    .viz-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 13px;
+      color: var(--gc-on-surface);
+      margin-bottom: 12px;
+    }
+
+    .viz-legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+
+    .bc-row {
+      display: grid;
+      grid-template-columns: 72px 1fr;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 0;
+    }
+
+    .bc-cat {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bc-plot {
+      position: relative;
+      margin-right: 92px;
+    }
+
+    .bc-grid {
+      position: absolute;
+      top: -8px;
+      bottom: -8px;
+      width: 1px;
+      background: var(--gc-surface-container);
+      pointer-events: none;
+    }
+
+    .bc-hit {
+      position: relative;
+      height: 16px;
+      display: flex;
+      align-items: center;
+      cursor: default;
+      outline: none;
+    }
+
+    .bc-bar {
+      flex: 0 0 auto;
+      height: 14px;
+      border-radius: 0 4px 4px 0;
+      position: relative;
+      z-index: 1;
+      transition: opacity 0.15s;
+    }
+
+    .bc-hit + .bc-hit { margin-top: 2px; }
+
+    .bc-bar.s-old { background: var(--series-old); }
+    .bc-bar.s-new110 { background: var(--series-new110); }
+    .bc-bar.s-new32 { background: var(--series-new32); }
+
+    .viz-root.hovering .bc-bar { opacity: 0.35; }
+    .viz-root.hovering .bc-hit.active .bc-bar { opacity: 1; }
+
+    .bc-hit:focus-visible .bc-bar {
+      box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px var(--gc-blue-900);
+    }
+
+    .bc-val {
+      flex: 0 0 auto;
+      font-size: 12px;
+      color: var(--gc-on-surface);
+      margin-left: 6px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      position: relative;
+      z-index: 1;
+    }
+
+    .bc-axis {
+      display: grid;
+      grid-template-columns: 72px 1fr;
+      gap: 12px;
+      margin-top: 6px;
+    }
+
+    .bc-axis-track {
+      position: relative;
+      height: 18px;
+      margin-right: 92px;
+      font-size: 12px;
+      color: var(--gc-outline);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bc-axis-track span {
+      position: absolute;
+      transform: translateX(-50%);
+      white-space: nowrap;
+    }
+
+    .bc-axis-track span:first-child { transform: none; }
+    .bc-axis-track span:last-child { transform: translateX(-100%); }
+
+    .bc-axis-unit {
+      font-size: 12px;
+      color: var(--gc-outline);
+      text-align: right;
+    }
+
+    .viz-tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: var(--gc-on-surface);
+      color: #FFFFFF;
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 8px 12px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+      opacity: 0;
+      transition: opacity 0.1s;
+      z-index: 10;
+      white-space: nowrap;
+    }
+
+    .viz-tooltip.show { opacity: 1; }
+
+    .viz-tooltip .tt-head {
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+
+    .viz-tooltip .tt-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .viz-callout {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .viz-callout div {
+      background: var(--gc-green-tint);
+      border: 1px solid #A8DAB5;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 13px;
+      color: var(--gc-on-surface);
+    }
+
+    /* ゾーン決定ルール */
+    .zone-demo {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      border: 1px solid var(--gc-outline-variant);
+      padding: 16px 18px;
+      margin: 12px 0;
+    }
+
+    .zone-legend {
+      font-size: 13px;
+      color: var(--gc-on-surface-variant);
+      margin-bottom: 10px;
+    }
+
+    .zone-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    .zone-tile {
+      border-radius: 10px;
+      padding: 12px 10px;
+      text-align: center;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--gc-on-surface);
+    }
+
+    .zone-tile .zt-name {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', 'Noto Sans JP', monospace;
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    .zone-tile .zt-res {
+      font-weight: 700;
+      margin-top: 4px;
+    }
+
+    .zone-tile.ok { background: var(--gc-green-tint); border: 2px solid var(--gc-green); }
+    .zone-tile.ng { background: var(--gc-red-tint); border: 2px dashed var(--gc-red); }
+
+    .zone-tile.ok .zt-res { color: var(--gc-green-dark); }
+    .zone-tile.ng .zt-res { color: var(--gc-red-dark); }
+
+    /* 比較カード */
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin: 12px 0;
+    }
+
+    .compare-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 18px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .compare-card.good { border-top: 5px solid var(--gc-green); }
+    .compare-card.bad { border-top: 5px solid var(--gc-orange); }
+
+    .compare-card h4 {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', 'Noto Sans JP', monospace;
+      font-size: 15px;
+    }
+
+    .compare-card .cc-tag {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #FFFFFF;
+      border-radius: 10px;
+      padding: 1px 10px;
+      margin-left: 6px;
+      font-family: 'Google Sans', 'Noto Sans JP', sans-serif;
+    }
+
+    .compare-card.good .cc-tag { background: var(--gc-green-dark); }
+    .compare-card.bad .cc-tag { background: var(--gc-orange-dark); }
+
+    .compare-card p { font-size: 14.5px; }
+
+    /* 前提条件 */
+    .prereq-list {
+      list-style: none;
+      padding: 0;
+      margin: 8px 0;
+      counter-reset: prereq;
+    }
+
+    .prereq-list li {
+      counter-increment: prereq;
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 10px 14px 10px 52px;
+      margin: 8px 0;
+      position: relative;
+      font-size: 15px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .prereq-list li::before {
+      content: counter(prereq);
+      position: absolute;
+      left: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 26px;
+      height: 26px;
+      border-radius: 13px;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 手順 */
+    .step-group {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 16px 0;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .step-group > h3 { margin-top: 0; }
+
+    .step {
+      display: grid;
+      grid-template-columns: 40px 1fr;
+      gap: 12px;
+      margin: 16px 0;
+    }
+
+    .step-num {
+      width: 36px;
+      height: 36px;
+      border-radius: 18px;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+    }
+
+    .step-num.opt { background: var(--gc-outline); }
+    .step-group.pool-steps .step-num { background: var(--gc-purple); }
+
+    .step-body h4 { margin-top: 6px; }
+
+    .step-body p { font-size: 14.5px; }
+
+    /* コードブロック */
+    .code-block,
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      border-radius: 8px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', 'Noto Sans JP', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      overflow-x: auto;
+      color: #E8E8E8;
+      margin: 12px 0;
+    }
+
+    .code-block {
+      overflow: hidden;
+      padding: 0;
+    }
+
+    .code-header {
+      background: #2D2D2D;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      font-family: 'Google Sans', 'Noto Sans JP', sans-serif;
+    }
+
+    .code-lang {
+      color: #9CDCFE;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .code-title {
+      color: #AAAAAA;
+      text-align: right;
+    }
+
+    .code-block pre:not(.mermaid) {
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+      overflow-x: auto;
+    }
+
+    .code-block code {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', 'Noto Sans JP', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 16px !important;
+      display: block;
+      background: #1E1E1E !important;
+    }
+
+    pre code {
+      background: none;
+      border: none;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', 'Noto Sans JP', monospace;
+      font-size: 0.88em;
+      color: var(--gc-blue-900);
+      word-break: break-word;
+    }
+
+    /* テーブル */
+    .table-wrapper {
+      overflow-x: auto;
+      margin: 12px 0;
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 10px 14px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+    }
+
+    td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      vertical-align: top;
+      color: var(--gc-on-surface-variant);
+    }
+
+    td.num {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    td.key {
+      font-weight: 600;
+      color: var(--gc-on-surface);
+    }
+
+    .field-table td.key code { white-space: nowrap; }
+
+    tr:nth-child(even) td { background: var(--gc-surface-container-lowest); }
+    tr:hover td { background: var(--gc-blue-50); }
+
+    .td-new {
+      color: var(--gc-green-dark);
+      font-weight: 600;
+    }
+
+    .table-note {
+      font-size: 13px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* メリット */
+    .benefit-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .benefit-col {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .benefit-col.biz { border-top: 5px solid var(--gc-green); }
+    .benefit-col.tech { border-top: 5px solid var(--gc-blue-600); }
+
+    .benefit-col h3 { margin-top: 0; }
+
+    .benefit-item {
+      display: flex;
+      gap: 10px;
+      margin: 12px 0;
+      align-items: flex-start;
+    }
+
+    .benefit-item .bi-icon {
+      flex: 0 0 auto;
+      font-size: 20px;
+      line-height: 1.4;
+    }
+
+    .benefit-item strong {
+      color: var(--gc-on-surface);
+      display: block;
+      font-size: 15px;
+    }
+
+    .benefit-item span.desc {
+      font-size: 14px;
+    }
+
+    /* 制限事項 */
+    .limit-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 12px 0;
+    }
+
+    .limit-item {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 12px 14px;
+      border-left: 4px solid var(--gc-red);
+      font-size: 14px;
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      box-shadow: 0 1px 2px rgba(60, 64, 67, 0.1);
+    }
+
+    .limit-item .li-icon {
+      flex: 0 0 auto;
+      color: var(--gc-red-dark);
+      font-weight: 700;
+    }
+
+    .limit-item.wide { grid-column: 1 / -1; }
+
+    .consider-item {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      margin: 10px 0;
+      font-size: 14.5px;
+    }
+
+    .consider-item .ci-icon {
+      flex: 0 0 auto;
+      font-size: 18px;
+      line-height: 1.5;
+    }
+
+    /* トラブルシュート */
+    .trouble-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 12px 0;
+    }
+
+    .trouble-card {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 14px;
+      border-top: 4px solid var(--gc-yellow);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14px;
+    }
+
+    .trouble-card .tr-if {
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin-bottom: 6px;
+    }
+
+    .trouble-card .tr-then {
+      margin: 4px 0;
+    }
+
+    .trouble-card .tr-do {
+      margin-top: 8px;
+      background: var(--gc-blue-50);
+      border-radius: 6px;
+      padding: 6px 10px;
+      color: var(--gc-blue-900);
+    }
+
+    /* ユースケース */
+    .usecase {
+      background: linear-gradient(135deg, #E8F0FE 0%, #F8F9FA 100%);
+      border: 1px solid var(--gc-blue-200);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0;
+    }
+
+    .usecase-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .uc-num {
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      border-radius: 12px;
+      padding: 2px 12px;
+      flex: 0 0 auto;
+    }
+
+    .usecase-head h3 { margin: 0; font-size: 17px; }
+
+    .uc-label {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gc-blue-900);
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-blue-200);
+      border-radius: 10px;
+      padding: 1px 10px;
+      margin: 8px 0 2px 0;
+    }
+
+    .uc-effect {
+      background: var(--gc-green-tint);
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-top: 10px;
+      font-size: 14.5px;
+      border-left: 4px solid var(--gc-green);
+    }
+
+    /* 関連サービス */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .related-item {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+
+    .related-item strong {
+      display: block;
+      color: var(--gc-on-surface);
+      font-size: 15px;
+      margin-bottom: 4px;
+    }
+
+    /* まとめ */
+    .summary {
+      background: linear-gradient(135deg, #E8F0FE 0%, #F3E8FD 100%);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 22px 24px;
+      margin-bottom: 24px;
+    }
+
+    .summary h2 { border-bottom-color: var(--gc-blue-600); }
+
+    .action-list {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .action-item {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 14px;
+      font-size: 14px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .action-item .ai-step {
+      font-weight: 700;
+      color: var(--gc-blue-800);
+      margin-bottom: 4px;
+    }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .tag {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-blue-200);
+      color: var(--gc-blue-800);
+      border-radius: 14px;
+      padding: 3px 12px;
+      font-size: 13px;
+    }
+
+    .link-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 16px;
+    }
+
+    .link-list li {
+      background: var(--gc-surface);
+      border-radius: 8px;
+      padding: 10px 14px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+
+    .link-list .gc-link {
+      word-break: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .link-list li .ll-kind {
+      display: block;
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    footer ul {
+      margin: 4px 0 0 0;
+      padding-left: 18px;
+    }
+
+    footer li { margin: 2px 0; }
+
+    @media (max-width: 860px) {
+      .stat-grid { grid-template-columns: repeat(2, 1fr); }
+      .ver-track { grid-template-columns: repeat(2, 1fr); }
+      .zone-row { grid-template-columns: repeat(2, 1fr); }
+      .trouble-grid { grid-template-columns: 1fr; }
+      .action-list { grid-template-columns: 1fr; }
+      .overhead-row { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (max-width: 720px) {
+      body { padding: 12px; }
+      h1, .title { font-size: 23px; }
+      h2, .section-title { font-size: 20px; }
+      .header-meta { text-align: left; }
+      .twin-grid,
+      .benefit-grid,
+      .compare-grid,
+      .limit-grid,
+      .related-grid,
+      .link-list { grid-template-columns: 1fr; }
+      .before-after { grid-template-columns: 1fr; }
+      .ba-arrow { transform: rotate(90deg); font-size: 28px; }
+      .section { padding: 16px; }
+      .stat-value { font-size: 26px; }
+      .bc-row, .bc-axis { grid-template-columns: 56px 1fr; gap: 8px; }
+      .bc-plot { margin-right: 70px; }
+      .bc-axis-track { margin-right: 70px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- ヘッダー -->
+    <div class="header">
+      <div class="header-main">
+        <div>
+          <span class="badge">☸️ Google Kubernetes Engine</span>
+          <span class="badge-feature">Feature</span>
+          <span class="badge-mode">GKE Standard</span>
+          <span class="badge-mode">GKE Autopilot (ノードベース課金)</span>
+        </div>
+        <h1>⚙️ GKE: Pod 密度を考慮したリソース予約の最適化と、Hyperdisk Storage Pools / Exapools からのノードブートディスク プロビジョニング</h1>
+        <div class="subtitle">ノードのシステム予約メモリを Pod 数ベースで削減 / カスタム ComputeClass でブートディスクを Storage Pool から払い出し、IOPS・スループットも指定可能に</div>
+      </div>
+      <div class="header-meta">
+        <div class="subtitle">📅 リリース日</div>
+        <div class="release-date">2026-12-02</div>
+      </div>
+    </div>
+
+    <!-- 統計 -->
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-icon">📦</div>
+        <div class="stat-value">10–15<small>%</small></div>
+        <div class="stat-label">ノードのアップグレードで増え得る<br>ワークロード用メモリ</div>
+      </div>
+      <div class="stat-card teal">
+        <div class="stat-icon">🧮</div>
+        <div class="stat-value">≤ 1<small> vCPU</small></div>
+        <div class="stat-label">標準的なインスタンスの<br>CPU 予約上限 (1000 mCPU)</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-icon">⚡</div>
+        <div class="stat-value sm">3,000–160,000</div>
+        <div class="stat-label">ComputeClass で指定できる<br>ブートディスク IOPS</div>
+      </div>
+      <div class="stat-card orange">
+        <div class="stat-icon">🚀</div>
+        <div class="stat-value sm">140–2,400<small> MiB/s</small></div>
+        <div class="stat-label">ComputeClass で指定できる<br>ブートディスク スループット</div>
+      </div>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📌 概要</h2>
+      <p>2026 年 12 月 2 日、GKE のノードに関する <span class="highlight">2 つの機能アップデート</span>が発表されました。ノードの「計算リソース」と「ブートディスク」の両面で効率を高めるアップデートです。</p>
+
+      <div class="twin-grid">
+        <div class="twin-card">
+          <span class="tc-num">UPDATE 1</span>
+          <h4>🧠 Pod 密度を考慮したリソース予約の最適化</h4>
+          <p style="font-size: 14.5px;">システムコンポーネント用リソース予約のデフォルト計算アルゴリズムを最適化。ノードあたりの最大 Pod 数 (Pod 密度) を考慮した計算式でメモリ予約量が決まり、対象バージョンにノードをアップグレードするだけで、ワークロードが利用できるメモリが <span class="highlight-green">10%–15% 増える可能性</span>があります。標準的な (共有コアではない) インスタンスでは CPU 予約の上限が <strong>1 vCPU</strong> に制限されます。</p>
+          <div class="tc-ver">🔖 GKE <code>1.36.6-gke.1146000</code> 以降 / <code>1.37.2-gke.1325000</code> 以降のノード</div>
+        </div>
+        <div class="twin-card storage">
+          <span class="tc-num">UPDATE 2</span>
+          <h4>💽 Storage Pools / Exapools からのブートディスク プロビジョニング</h4>
+          <p style="font-size: 14.5px;">カスタム ComputeClass の <code>bootDiskStoragePools</code> フィールドで、Hyperdisk Balanced ノードブートディスクを <span class="highlight">Hyperdisk Storage Pools / Exapools から直接プロビジョニング</span>できるようになりました。同じくカスタム ComputeClass で、Hyperdisk Balanced ブートディスクのプロビジョニング IOPS とスループットも設定できます。</p>
+          <div class="tc-ver">🔖 GKE <code>1.37.2-gke.1803000</code> 以降 (Standard / Autopilot のノードベース課金)</div>
+        </div>
+      </div>
+
+      <h3>🎯 特に重要な読者</h3>
+      <div class="audience">
+        <span class="audience-chip">🏢 ノード数の多いクラスタの運用者</span>
+        <span class="audience-chip">💰 ノードあたりの集約率を高めてコストを最適化したいプラットフォームチーム</span>
+        <span class="audience-chip">🗄️ 大規模なブロックストレージを一元管理したいストレージ担当者</span>
+      </div>
+
+      <h3>🔄 アップデート前後の比較</h3>
+      <div class="before-after">
+        <div class="ba-box before">
+          <span class="ba-label">❌ Before (アップデート前の課題)</span>
+          <ul>
+            <li><span class="mk">✗</span><span>メモリ予約量がノードの総メモリに対する段階的な割合 (最初の 4 GiB の 25%、次の 4 GiB の 20% など) で決まり、実際に稼働する Pod 数とは無関係に、大きなノードほど多くのメモリがシステム用に予約されていた</span></li>
+            <li><span class="mk">✗</span><span>CPU 予約にも上限がなく、ノードの総 CPU に基づいて計算されていた</span></li>
+            <li><span class="mk">✗</span><span>Storage Pools をブートディスクに使うには、<code>--storage-pools</code> フラグを指定してクラスタやノードプールを手動で作成・更新する必要があり、通常のノードプール自動作成では Storage Pools を利用できなかった</span></li>
+            <li><span class="mk">✗</span><span>カスタム ComputeClass では、Hyperdisk Balanced ブートディスクの IOPS / スループットを指定するフィールド (<code>bootDiskProvisionedIops</code> / <code>bootDiskProvisionedThroughput</code>) が使えなかった</span></li>
+          </ul>
+        </div>
+        <div class="ba-arrow">➜</div>
+        <div class="ba-box after">
+          <span class="ba-label">✅ After (アップデート後の改善)</span>
+          <ul>
+            <li><span class="mk">✓</span><span>メモリ予約量が <code>Min(従来の計算結果, 15 MiB × 最大 Pod 数 + BaseOverhead)</code> で計算され、ノードをアップグレードするだけで割り当て可能メモリが増える</span></li>
+            <li><span class="mk">✓</span><span>CPU 予約は標準的なインスタンスで 1 vCPU (1000 mCPU) 以下に制限され、コア数の多いインスタンスでも複数コアをシステム予約に取られない</span></li>
+            <li><span class="mk">✓</span><span>ComputeClass の <code>bootDiskStoragePools</code> で、ノードプール自動作成で作られるノードのブートディスクもゾーンごとの Storage Pool / Exapool から払い出せる</span></li>
+            <li><span class="mk">✓</span><span>ComputeClass で Hyperdisk Balanced ブートディスクの IOPS (3,000–160,000) とスループット (140–2,400 MiB/s) を設定できる</span></li>
+            <li><span class="mk">✓</span><span>Autopilot クラスタでも、ノードベース課金のワークロードであればカスタム ComputeClass を通じてこれらの機能を利用できる</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- バージョンマップ -->
+    <div class="section">
+      <h2>🗺️ 必要な GKE バージョン早見表</h2>
+      <div class="ver-track">
+        <div class="ver-node v1">
+          <div class="vn-ver">1.34.1-gke.1431000+</div>
+          <div class="vn-what">
+            <div>📄 <code>bootDiskType</code> / <code>bootDiskSize</code> (<code>machineFamily</code> ルール)</div>
+          </div>
+        </div>
+        <div class="ver-node v2">
+          <div class="vn-ver">1.36.6-gke.1146000+</div>
+          <div class="vn-what">
+            <div>🧠 新しいリソース予約 (1.36 系)</div>
+            <div>🛠️ <code>reservedResourcesConfig</code> で予約量をカスタマイズ (Standard / Linux)</div>
+          </div>
+        </div>
+        <div class="ver-node v3">
+          <div class="vn-ver">1.37.2-gke.1325000+</div>
+          <div class="vn-what">
+            <div>🧠 新しいリソース予約 (1.37 以降)</div>
+          </div>
+        </div>
+        <div class="ver-node v4">
+          <div class="vn-ver">1.37.2-gke.1803000+</div>
+          <div class="vn-what">
+            <div>💽 <code>bootDiskStoragePools</code></div>
+            <div>⚡ <code>bootDiskProvisionedIops</code></div>
+            <div>🚀 <code>bootDiskProvisionedThroughput</code></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+
+      <h3 style="margin-top: 4px;">🧠 リソース予約の計算 (Before / After)</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    Upgrade(["👤 ノードを 1.36.6-gke.1146000+<br/>または 1.37.2-gke.1325000+ にアップグレード"])
+    Old["📐 従来の計算式<br/>ノード総メモリに対する段階的な割合<br/>25% / 20% / 10% / 6% / 2%"]
+    New["📐 Pod 密度を考慮した計算式<br/>15 MiB × MaxPodsPerNode + BaseOverhead<br/>COS: 500 MiB / Ubuntu: 700 MiB"]
+    Min{"⚖️ Min()<br/>小さい方を採用"}
+    Reserved["🔒 システム予約メモリ<br/>+ Pod 退避しきい値 100 MiB"]
+    Alloc["📦 Allocatable メモリが増加<br/>10%–15% 多く利用可能"]
+    Upgrade --> Old
+    Upgrade --> New
+    Old --> Min
+    New --> Min
+    Min --> Reserved
+    Reserved --> Alloc
+        </pre>
+      </div>
+      <p class="diagram-caption">💡 新しいバージョンでは、従来の計算式と Pod 密度ベースの計算式のうち小さい方がメモリ予約量として採用されるため、<strong>予約量が従来より大きくなることはありません</strong>。</p>
+
+      <h3>💽 カスタム ComputeClass による Storage Pools からのブートディスク プロビジョニング</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart LR
+    Admin(["👤 クラスタ管理者"])
+    CC["📄 カスタム ComputeClass<br/>bootDiskStoragePools<br/>bootDiskProvisionedIops / Throughput"]
+    Pod["📦 Pending Pod"]
+    CA["⚙️ Cluster Autoscaler<br/>ノードプール自動作成"]
+    subgraph ZoneA["🌐 ゾーン A"]
+        NodeA["🖥️ ノード (C3 / N4 など)"]
+        PoolA[("💽 Hyperdisk Storage Pool A")]
+    end
+    subgraph ZoneB["🌐 ゾーン B"]
+        NodeB["🖥️ ノード (C3 / N4 など)"]
+        PoolB[("💽 Storage Pool B / Exapool")]
+    end
+    Admin --> CC
+    CC --> CA
+    Pod --> CA
+    CA --> NodeA
+    CA --> NodeB
+    PoolA -.->|"Hyperdisk Balanced ブートディスク"| NodeA
+    PoolB -.->|"Hyperdisk Balanced ブートディスク"| NodeB
+        </pre>
+      </div>
+      <p class="diagram-caption">💡 ComputeClass では<strong>ゾーンごとに 1 つの Storage Pool</strong> を指定し、Cluster Autoscaler が新しいノードを作成する際に、そのゾーンの Storage Pool からブートディスクを払い出します。</p>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>✨ 主要機能</h2>
+
+      <div class="card mem">
+        <h4><span class="item-num">1</span><span>🧠 Pod 密度を考慮したメモリ予約</span></h4>
+        <ul>
+          <li>対象バージョン (1.36 系: <code>1.36.6-gke.1146000</code> 以降、1.37 以降: <code>1.37.2-gke.1325000</code> 以降) のノードプールでは、<code>MemoryReserved = Min(EarlierMemoryReservation, (15 MiB * MaxPodsPerNode) + BaseOverhead)</code> でメモリ予約量を計算</li>
+          <li><code>EarlierMemoryReservation</code> は従来バージョンの計算式による結果で、両者のうち小さい方が採用される</li>
+          <li><code>BaseOverhead</code> は Container-Optimized OS ノードイメージで 500 MiB、Ubuntu ノードイメージで 700 MiB。イメージストリーミングを有効にしている場合は追加のバッファが加算される</li>
+          <li>Pod 退避しきい値用として、別途 100 MiB が予約される</li>
+          <li>リリースノートによれば、対象バージョンへのアップグレードで、ワークロードが利用できるメモリが 10%–15% 増える可能性がある</li>
+        </ul>
+      </div>
+
+      <div class="card cpu">
+        <h4><span class="item-num">2</span><span>🧮 CPU 予約の上限 (1 vCPU)</span></h4>
+        <ul>
+          <li>対象バージョンのノードプールでは、標準的な (fractional ではない) インスタンスの CPU 予約合計が 1 vCPU (1000 mCPU) 以下に制限される</li>
+          <li>システムコンポーネントは必要に応じてこの上限を超えてバーストできる</li>
+          <li>計算式自体は「最初のコアの 6%、次のコアの 1%、次の 2 コアの 0.5%、4 コアを超える分の 0.25%」で、共有コアの E2 マシンタイプでは引き続き合計 1060 mCPU が予約される</li>
+        </ul>
+      </div>
+
+      <div class="card pool">
+        <h4><span class="item-num">3</span><span>💽 <code>bootDiskStoragePools</code> によるブートディスクの Storage Pools / Exapools プロビジョニング</span></h4>
+        <ul>
+          <li>GKE <code>1.37.2-gke.1803000</code> 以降、カスタム ComputeClass の優先度ルールの <code>storage.bootDiskStoragePools</code> に Hyperdisk Storage Pool または Exapool を指定できる</li>
+          <li>各エントリは <code>name</code> (必須)、<code>zone</code> (必須)、<code>project</code> (省略時はクラスタのプロジェクト) で構成され、1 ゾーンにつき 1 つの Storage Pool のみ指定できる</li>
+          <li>Storage Pools から払い出すことで、ノード間で同一の OS ファイルが重複排除され、実際に書き込まれた容量に対してのみ課金されるため、コスト削減につながる</li>
+        </ul>
+      </div>
+
+      <div class="card perf">
+        <h4><span class="item-num">4</span><span>⚡ Hyperdisk Balanced ブートディスクの IOPS / スループット設定</span></h4>
+        <ul>
+          <li><code>bootDiskProvisionedIops</code>: 各ノードのブートディスクにプロビジョニングする IOPS。<strong>3,000–160,000</strong> の範囲で指定</li>
+          <li><code>bootDiskProvisionedThroughput</code>: 各ノードのブートディスクにプロビジョニングするスループット (MiB/s)。<strong>140–2,400</strong> の範囲で指定</li>
+          <li>どちらも <code>bootDiskType</code> が <code>hyperdisk-balanced</code> の場合のみ指定できる</li>
+        </ul>
+      </div>
+
+      <div class="card mode">
+        <h4><span class="item-num">5</span><span>☸️ Standard / Autopilot の両方に対応</span></h4>
+        <ul>
+          <li>GKE Standard クラスタと、ノードベース課金モデルのワークロードを実行する GKE Autopilot クラスタで利用できる</li>
+          <li>Autopilot のデフォルトである Pod ベース課金モデルでは Storage Pools は利用できない</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 技術仕様: リソース予約 -->
+    <div class="section">
+      <h2>📐 技術仕様: リソース予約</h2>
+
+      <h3 style="margin-top: 4px;">🧮 新しいメモリ予約の計算式</h3>
+      <div class="formula">
+        <div class="fx-box result">MemoryReserved<small>システム予約メモリ</small></div>
+        <span class="fx-op">=</span>
+        <div class="fx-box fn">Min(</div>
+        <div class="fx-box old">EarlierMemoryReservation<small>従来の計算結果</small></div>
+        <span class="fx-op">,</span>
+        <div class="fx-box new">15 MiB × MaxPodsPerNode + BaseOverhead<small>Pod 密度ベース</small></div>
+        <div class="fx-box fn">)</div>
+      </div>
+      <div class="overhead-row">
+        <div class="oh-item"><div class="oh-val">500 MiB</div><div class="oh-lbl">BaseOverhead<br>Container-Optimized OS</div></div>
+        <div class="oh-item"><div class="oh-val">700 MiB</div><div class="oh-lbl">BaseOverhead<br>Ubuntu</div></div>
+        <div class="oh-item"><div class="oh-val">+ バッファ</div><div class="oh-lbl">イメージストリーミング<br>有効時に加算</div></div>
+        <div class="oh-item"><div class="oh-val">100 MiB</div><div class="oh-lbl">Pod 退避しきい値<br>(別途予約・新旧共通)</div></div>
+      </div>
+
+      <h3>📊 リソース予約の計算式比較</h3>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>従来のバージョン</th><th>1.36.6-gke.1146000+ / 1.37.2-gke.1325000+</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="key">メモリ予約</td><td>ノード総メモリに対する段階的な割合 (1 GiB 未満のマシンは 255 MiB)</td><td class="td-new"><code>Min(従来の計算結果, 15 MiB × MaxPodsPerNode + BaseOverhead)</code></td></tr>
+            <tr><td class="key">BaseOverhead</td><td>-</td><td>COS: 500 MiB / Ubuntu: 700 MiB (+ イメージストリーミング用バッファ)</td></tr>
+            <tr><td class="key">Pod 退避しきい値</td><td>100 MiB</td><td>100 MiB</td></tr>
+            <tr><td class="key">CPU 予約</td><td>6% / 1% / 0.5% / 0.25% の段階的な割合</td><td class="td-new">同じ計算式で、標準的なインスタンスでは上限 1 vCPU (1000 mCPU)</td></tr>
+            <tr><td class="key">予約量のカスタマイズ</td><td>-</td><td>Standard ノードプール (1.36.6-gke.1146000 以降) で <code>reservedResourcesConfig</code> により変更可能</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🪜 従来のメモリ予約の段階的な割合</h3>
+      <div class="table-wrapper">
+        <table>
+          <thead><tr><th>メモリ範囲</th><th>予約率</th></tr></thead>
+          <tbody>
+            <tr><td>最初の 4 GiB</td><td class="num">25%</td></tr>
+            <tr><td>次の 4 GiB (8 GiB まで)</td><td class="num">20%</td></tr>
+            <tr><td>次の 8 GiB (16 GiB まで)</td><td class="num">10%</td></tr>
+            <tr><td>次の 112 GiB (128 GiB まで)</td><td class="num">6%</td></tr>
+            <tr><td>128 GiB を超える分</td><td class="num">2%</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>📉 メモリ予約量の試算例 (Container-Optimized OS)</h3>
+      <div class="viz-root" id="memChart" role="img" aria-label="ノードのメモリ別メモリ予約量の比較。4 GiB: 従来 1,024 MiB、新 (最大 Pod 数 110) 1,024 MiB、新 (最大 Pod 数 32) 980 MiB。16 GiB: 従来 約 2,662 MiB、新 110 は 2,150 MiB、新 32 は 980 MiB。32 GiB: 従来 約 3,645 MiB、新 110 は 2,150 MiB、新 32 は 980 MiB。64 GiB: 従来 約 5,612 MiB、新 110 は 2,150 MiB、新 32 は 980 MiB。">
+        <p class="viz-title">ノードのメモリ別 システム予約メモリ (MiB)</p>
+        <p class="viz-sub">BaseOverhead 500 MiB で試算。Pod 退避しきい値 100 MiB とイメージストリーミングのバッファは新旧共通のため含めていません。バーにカーソルを合わせると値を表示します。</p>
+        <div class="viz-legend">
+          <span><i class="swatch" style="background: var(--series-old);"></i>従来の予約量</span>
+          <span><i class="swatch" style="background: var(--series-new110);"></i>新しい予約量 (最大 Pod 数 110)</span>
+          <span><i class="swatch" style="background: var(--series-new32);"></i>新しい予約量 (最大 Pod 数 32)</span>
+        </div>
+
+        <div class="bc-row">
+          <div class="bc-cat">4 GiB</div>
+          <div class="bc-plot">
+            <div class="bc-grid" style="left: 0%;"></div><div class="bc-grid" style="left: 33.333%;"></div><div class="bc-grid" style="left: 66.667%;"></div><div class="bc-grid" style="left: 100%;"></div>
+            <div class="bc-hit" tabindex="0" data-cat="4 GiB" data-series="従来の予約量" data-color="var(--series-old)" data-val="1,024 MiB" aria-label="4 GiB 従来の予約量 1,024 MiB"><div class="bc-bar s-old" style="width: 17.07%;"></div></div>
+            <div class="bc-hit" tabindex="0" data-cat="4 GiB" data-series="新しい予約量 (最大 Pod 数 110)" data-color="var(--series-new110)" data-val="1,024 MiB (従来の値を採用)" aria-label="4 GiB 新しい予約量 最大 Pod 数 110 1,024 MiB 従来の値を採用"><div class="bc-bar s-new110" style="width: 17.07%;"></div></div>
+            <div class="bc-hit" tabindex="0" data-cat="4 GiB" data-series="新しい予約量 (最大 Pod 数 32)" data-color="var(--series-new32)" data-val="980 MiB" aria-label="4 GiB 新しい予約量 最大 Pod 数 32 980 MiB"><div class="bc-bar s-new32" style="width: 16.33%;"></div></div>
+          </div>
+        </div>
+
+        <div class="bc-row">
+          <div class="bc-cat">16 GiB</div>
+          <div class="bc-plot">
+            <div class="bc-grid" style="left: 0%;"></div><div class="bc-grid" style="left: 33.333%;"></div><div class="bc-grid" style="left: 66.667%;"></div><div class="bc-grid" style="left: 100%;"></div>
+            <div class="bc-hit" tabindex="0" data-cat="16 GiB" data-series="従来の予約量" data-color="var(--series-old)" data-val="約 2,662 MiB" aria-label="16 GiB 従来の予約量 約 2,662 MiB"><div class="bc-bar s-old" style="width: 44.37%;"></div></div>
+            <div class="bc-hit" tabindex="0" data-cat="16 GiB" data-series="新しい予約量 (最大 Pod 数 110)" data-color="var(--series-new110)" data-val="2,150 MiB" aria-label="16 GiB 新しい予約量 最大 Pod 数 110 2,150 MiB"><div class="bc-bar s-new110" style="width: 35.83%;"></div></div>
+            <div class="bc-hit" tabindex="0" data-cat="16 GiB" data-series="新しい予約量 (最大 Pod 数 32)" data-color="var(--series-new32)" data-val="980 MiB" aria-label="16 GiB 新しい予約量 最大 Pod 数 32 980 MiB"><div class="bc-bar s-new32" style="width: 16.33%;"></div></div>
+          </div>
+        </div>
+
+        <div class="bc-row">
+          <div class="bc-cat">32 GiB</div>
+          <div class="bc-plot">
+            <div class="bc-grid" style="left: 0%;"></div><div class="bc-grid" style="left: 33.333%;"></div><div class="bc-grid" style="left: 66.667%;"></div><div class="bc-grid" style="left: 100%;"></div>
+            <div class="bc-hit" tabindex="0" data-cat="32 GiB" data-series="従来の予約量" data-color="var(--series-old)" data-val="約 3,645 MiB" aria-label="32 GiB 従来の予約量 約 3,645 MiB"><div class="bc-bar s-old" style="width: 60.75%;"></div></div>
+            <div class="bc-hit" tabindex="0" data-cat="32 GiB" data-series="新しい予約量 (最大 Pod 数 110)" data-color="var(--series-new110)" data-val="2,150 MiB" aria-label="32 GiB 新しい予約量 最大 Pod 数 110 2,150 MiB"><div class="bc-bar s-new110" style="width: 35.83%;"></div></div>
+            <div class="bc-hit" tabindex="0" data-cat="32 GiB" data-series="新しい予約量 (最大 Pod 数 32)" data-color="var(--series-new32)" data-val="980 MiB" aria-label="32 GiB 新しい予約量 最大 Pod 数 32 980 MiB"><div class="bc-bar s-new32" style="width: 16.33%;"></div></div>
+          </div>
+        </div>
+
+        <div class="bc-row">
+          <div class="bc-cat">64 GiB</div>
+          <div class="bc-plot">
+            <div class="bc-grid" style="left: 0%;"></div><div class="bc-grid" style="left: 33.333%;"></div><div class="bc-grid" style="left: 66.667%;"></div><div class="bc-grid" style="left: 100%;"></div>
+            <div class="bc-hit" tabindex="0" data-cat="64 GiB" data-series="従来の予約量" data-color="var(--series-old)" data-val="約 5,612 MiB" aria-label="64 GiB 従来の予約量 約 5,612 MiB"><div class="bc-bar s-old" style="width: 93.53%;"></div><span class="bc-val">約 5,612</span></div>
+            <div class="bc-hit" tabindex="0" data-cat="64 GiB" data-series="新しい予約量 (最大 Pod 数 110)" data-color="var(--series-new110)" data-val="2,150 MiB" aria-label="64 GiB 新しい予約量 最大 Pod 数 110 2,150 MiB"><div class="bc-bar s-new110" style="width: 35.83%;"></div><span class="bc-val">2,150</span></div>
+            <div class="bc-hit" tabindex="0" data-cat="64 GiB" data-series="新しい予約量 (最大 Pod 数 32)" data-color="var(--series-new32)" data-val="980 MiB" aria-label="64 GiB 新しい予約量 最大 Pod 数 32 980 MiB"><div class="bc-bar s-new32" style="width: 16.33%;"></div><span class="bc-val">980</span></div>
+          </div>
+        </div>
+
+        <div class="bc-axis">
+          <div class="bc-axis-unit">MiB</div>
+          <div class="bc-axis-track">
+            <span style="left: 0%;">0</span>
+            <span style="left: 33.333%;">2,000</span>
+            <span style="left: 66.667%;">4,000</span>
+            <span style="left: 100%;">6,000</span>
+          </div>
+        </div>
+
+        <div class="viz-callout">
+          <div>📉 64 GiB ノード: 従来 約 5,612 MiB → 2,150 MiB (最大 Pod 数 110) / 980 MiB (最大 Pod 数 32)</div>
+          <div>🧠 ノードのメモリが大きく、最大 Pod 数が少ないほど削減幅が大きい</div>
+        </div>
+        <div class="viz-tooltip" id="memTooltip" role="tooltip"></div>
+      </div>
+
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr><th>ノードのメモリ</th><th>従来の予約量</th><th>新しい予約量 (最大 Pod 数 110)</th><th>新しい予約量 (最大 Pod 数 32)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="key">4 GiB</td><td class="num">1,024 MiB</td><td class="num">1,024 MiB (従来の値を採用)</td><td class="num td-new">980 MiB</td></tr>
+            <tr><td class="key">16 GiB</td><td class="num">約 2,662 MiB</td><td class="num td-new">2,150 MiB</td><td class="num td-new">980 MiB</td></tr>
+            <tr><td class="key">32 GiB</td><td class="num">約 3,645 MiB</td><td class="num td-new">2,150 MiB</td><td class="num td-new">980 MiB</td></tr>
+            <tr><td class="key">64 GiB</td><td class="num">約 5,612 MiB</td><td class="num td-new">2,150 MiB</td><td class="num td-new">980 MiB</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-note">ℹ️ ドキュメントの計算式に基づき、Container-Optimized OS ノード (BaseOverhead 500 MiB) について試算した値です。実際に増える割り当て可能メモリは、マシンタイプ、最大 Pod 数、ノードイメージ、イメージストリーミングの有無によって異なります。</p>
+    </div>
+
+    <!-- 技術仕様: ComputeClass -->
+    <div class="section">
+      <h2>📄 技術仕様: ComputeClass の storage フィールド</h2>
+
+      <div class="table-wrapper">
+        <table class="field-table">
+          <thead>
+            <tr><th>フィールド</th><th>必要な GKE バージョン</th><th>説明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="key"><code>bootDiskStoragePools</code></td><td>1.37.2-gke.1803000 以降</td><td>ブートディスクの払い出しに使う Hyperdisk Storage Pools / Exapools のリスト。1 ゾーンにつき 1 つ</td></tr>
+            <tr><td class="key"><code>bootDiskProvisionedIops</code></td><td>1.37.2-gke.1803000 以降</td><td>各ノードのブートディスクの IOPS。3,000–160,000。<code>hyperdisk-balanced</code> のみ</td></tr>
+            <tr><td class="key"><code>bootDiskProvisionedThroughput</code></td><td>1.37.2-gke.1803000 以降</td><td>各ノードのブートディスクのスループット (MiB/s)。140–2,400。<code>hyperdisk-balanced</code> のみ</td></tr>
+            <tr><td class="key"><code>bootDiskType</code></td><td>1.34.1-gke.1431000 以降 (<code>machineFamily</code> ルール)</td><td><code>bootDiskStoragePools</code> を指定した場合は省略可能。指定する場合は Storage Pool のディスクタイプと一致させる</td></tr>
+            <tr><td class="key"><code>bootDiskSize</code></td><td>1.34.1-gke.1431000 以降 (<code>machineFamily</code> ルール)</td><td>各ノードのブートディスクサイズ (GiB)。最小 10</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🌐 ゾーンの決定ルール</h3>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr><th><code>location.zones[]</code> の設定</th><th>ノードが作成されるゾーン</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="key">指定あり</td><td>指定したゾーンが、<code>bootDiskStoragePools</code> の Storage Pool のゾーンと完全に一致している必要がある</td></tr>
+            <tr><td class="key">指定なし</td><td>指定した Storage Pool のゾーンのうち、リージョンクラスタのデフォルトゾーンでもあるゾーンのみ</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="zone-demo">
+        <div class="zone-legend">🧭 イメージ (<code>location.zones[]</code> 指定なしの場合): リージョンクラスタのデフォルトゾーン <strong>a / b / c</strong>、ComputeClass で Storage Pool を指定したゾーン <strong>a / b / f</strong></div>
+        <div class="zone-row">
+          <div class="zone-tile ok"><div class="zt-name">zone-a</div>デフォルトゾーン ✓<br>Storage Pool ✓<div class="zt-res">✅ ノード作成</div></div>
+          <div class="zone-tile ok"><div class="zt-name">zone-b</div>デフォルトゾーン ✓<br>Storage Pool ✓<div class="zt-res">✅ ノード作成</div></div>
+          <div class="zone-tile ng"><div class="zt-name">zone-c</div>デフォルトゾーン ✓<br>Storage Pool ✗<div class="zt-res">❌ 作成されない</div></div>
+          <div class="zone-tile ng"><div class="zt-name">zone-f</div>デフォルトゾーン ✗<br>Storage Pool ✓<div class="zt-res">❌ 作成されない</div></div>
+        </div>
+      </div>
+      <div class="warning-box">⚠️ Storage Pool を指定したゾーンがデフォルトゾーンでない場合や、Storage Pool を指定していないデフォルトゾーンには、ノードは作成されません。</div>
+
+      <h3>🧾 ComputeClass の設定例</h3>
+      <p>公式ドキュメントの例をもとにした、C3 マシンシリーズで 2 ゾーンの Storage Pool を使う ComputeClass です。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">YAML</span>
+          <span class="code-title">ccc-hd-storagepool.yaml (C3 / 2 ゾーン)</span>
+        </div>
+        <pre><code class="language-yaml">apiVersion: cloud.google.com/v1
+kind: ComputeClass
+metadata:
+  name: ccc-hd-storagepool
+spec:
+  nodePoolAutoCreation:
+    enabled: true
+  whenUnsatisfiable: DoNotScaleUp
+  priorities:
+  - machineFamily: c3
+    location:
+      zones: ['us-central1-a', 'us-central1-b']
+    storage:
+      bootDiskType: hyperdisk-balanced
+      bootDiskSize: 100
+      bootDiskStoragePools:
+      - name: my-storage-pool-a
+        zone: us-central1-a
+        project: my-project
+      - name: my-storage-pool-b
+        zone: us-central1-b
+        project: my-project</code></pre>
+      </div>
+
+      <p>ComputeClass リファレンスには、Storage Pool の指定と IOPS / スループットの指定を同じ優先度ルールで組み合わせた例も記載されています。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">YAML</span>
+          <span class="code-title">priorities の一部 (N4 / IOPS・スループット指定)</span>
+        </div>
+        <pre><code class="language-yaml">  - machineType: n4-standard-32
+    location:
+      zones: ['us-central1-c']
+    storage:
+      bootDiskProvisionedIops: 3000
+      bootDiskProvisionedThroughput: 140
+      bootDiskSize: 100
+      bootDiskType: hyperdisk-balanced
+      bootDiskStoragePools:
+      - name: my-storage-pool
+        project: my-project
+        zone: us-central1-c</code></pre>
+      </div>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>🛠️ 設定方法</h2>
+
+      <h3 style="margin-top: 4px;">✅ 前提条件</h3>
+      <ol class="prereq-list">
+        <li>リソース予約の最適化: ノードプールが GKE <code>1.36.6-gke.1146000</code> 以降 (1.36 系) または <code>1.37.2-gke.1325000</code> 以降 (1.37 以降) であること</li>
+        <li>ブートディスクの Storage Pools プロビジョニング: クラスタが GKE <code>1.37.2-gke.1803000</code> 以降であること</li>
+        <li>Hyperdisk Balanced をサポートする第 3 世代以降のマシンシリーズ (C3、N4 など) を使用すること</li>
+        <li>ブートディスクに使う Hyperdisk Balanced Storage Pool (または Exapool) が、ノードを作成するゾーンにあらかじめ存在すること</li>
+        <li>Autopilot の場合は、ワークロードがノードベース課金モデルを使用していること</li>
+      </ol>
+
+      <div class="step-group">
+        <h3>🧠 手順 (リソース予約の最適化)</h3>
+
+        <div class="step">
+          <div class="step-num">1</div>
+          <div class="step-body">
+            <h4>ノードプールを対象バージョンにアップグレード</h4>
+            <div class="code-block">
+              <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">gcloud</span></div>
+              <pre><code class="language-bash">gcloud container clusters upgrade CLUSTER_NAME \
+  --node-pool=NODE_POOL_NAME \
+  --cluster-version=VERSION \
+  --location=LOCATION</code></pre>
+            </div>
+            <p>新しいアルゴリズムは対象バージョンのノードで<strong>自動的に適用</strong>されるため、追加の設定は不要です。自動アップグレードを有効にしている場合は、ノードが対象バージョンに到達した時点で適用されます。</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">2</div>
+          <div class="step-body">
+            <h4>割り当て可能リソースを確認</h4>
+            <div class="code-block">
+              <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">kubectl</span></div>
+              <pre><code class="language-bash">kubectl get node NODE_NAME -o=yaml | grep -A 7 -B 7 capacity</code></pre>
+            </div>
+            <p>出力の <code>allocatable</code> セクションがワークロードに割り当て可能なリソース、<code>capacity</code> セクションがノードの総リソースです。</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num opt">3</div>
+          <div class="step-body">
+            <h4>(任意) Standard ノードプールで予約量をカスタマイズ</h4>
+            <p>イメージの大量 pull やカスタム DaemonSet の実行など、システム用により多くのリソースを確保したい場合は、Standard ノードプール (1.36.6-gke.1146000 以降、Linux) のノードシステム構成で予約量を変更できます。値は<strong>デフォルトの予約量以上、かつノード総容量の 50% 未満</strong>である必要があります。</p>
+            <div class="code-block">
+              <div class="code-header"><span class="code-lang">YAML</span><span class="code-title">ノードシステム構成</span></div>
+              <pre><code class="language-yaml"># 値は例。デフォルトの予約量以上、ノード総容量の 50% 未満で指定する
+kubeletConfig:
+  reservedResourcesConfig:
+    memoryReservedMib: 3072
+    cpuReservedMillicore: 500</code></pre>
+            </div>
+            <div class="code-block">
+              <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">適用中の予約量を確認</span></div>
+              <pre><code class="language-bash"># 適用中の予約量を確認
+gcloud container node-pools describe POOL_NAME \
+  --cluster=CLUSTER_NAME \
+  --location=LOCATION \
+  --format="yaml(config.kubeletConfig.reservedResourcesConfig)"</code></pre>
+            </div>
+            <p>出力の <code>effectiveMemoryReservedMib</code> と <code>effectiveCpuReservedMillicore</code> で、実際に適用されている予約量を確認できます。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="step-group pool-steps">
+        <h3>💽 手順 (Storage Pools からのブートディスク プロビジョニング)</h3>
+        <div class="flow-diagram">
+          <div class="flow-step pool">💽 Storage Pool<br>を作成</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step pool">📄 ComputeClass<br>を適用</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step pool">📦 ワークロードで<br>ComputeClass を選択</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step ok">🔍 Storage Pool 上か<br>確認</div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">1</div>
+          <div class="step-body">
+            <h4>Hyperdisk Balanced Storage Pool を作成</h4>
+            <div class="code-block">
+              <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">gcloud compute storage-pools create</span></div>
+              <pre><code class="language-bash">export PROJECT_ID=PROJECT_ID
+export ZONE=us-east4-c
+gcloud compute storage-pools create pool-$ZONE \
+  --provisioned-capacity=10tb --storage-pool-type=hyperdisk-balanced \
+  --zone=$ZONE --project=$PROJECT_ID --capacity-provisioning-type=advanced \
+  --performance-provisioning-type=advanced --provisioned-iops=10000 \
+  --provisioned-throughput=1024</code></pre>
+            </div>
+            <p>Advanced capacity / Advanced performance で、容量 10 TB、10,000 IOPS、1,024 MBps のスループットを持つ Storage Pool を作成する例です。<strong>ノードを作成する各ゾーンに Storage Pool を用意</strong>します。</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">2</div>
+          <div class="step-body">
+            <h4>カスタム ComputeClass を適用</h4>
+            <div class="code-block">
+              <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">kubectl</span></div>
+              <pre><code class="language-bash">kubectl apply -f ccc-hd-storagepool.yaml</code></pre>
+            </div>
+            <p>前述の設定例のように、<code>bootDiskStoragePools</code> でゾーンごとの Storage Pool を指定した ComputeClass を適用します。Storage Pool へのプロビジョニング失敗時に標準ディスクへフォールバックさせないよう、<code>whenUnsatisfiable: DoNotScaleUp</code> の設定が推奨されています。</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">3</div>
+          <div class="step-body">
+            <h4>ワークロードで ComputeClass を選択</h4>
+            <div class="code-block">
+              <div class="code-header"><span class="code-lang">YAML</span><span class="code-title">Pod spec</span></div>
+              <pre><code class="language-yaml">spec:
+  nodeSelector:
+    cloud.google.com/compute-class: ccc-hd-storagepool</code></pre>
+            </div>
+            <p>Pod に ComputeClass を指定すると、Cluster Autoscaler が ComputeClass の定義に従ってノードプールを自動作成し、Storage Pool からブートディスクを払い出します。</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">4</div>
+          <div class="step-body">
+            <h4>ブートディスクが Storage Pool 上にあるか確認</h4>
+            <div class="code-block">
+              <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">gcloud compute disks describe</span></div>
+              <pre><code class="language-bash">gcloud compute disks describe NODE_NAME \
+  --zone=ZONE \
+  --format="value(storagePool)"</code></pre>
+            </div>
+            <div class="warning-box" style="margin: 8px 0;">⚠️ 出力が空の場合は、Storage Pool へのプロビジョニングが失敗し、標準のディスクにフォールバックしています。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>🏆 メリット</h2>
+      <div class="benefit-grid">
+        <div class="benefit-col biz">
+          <h3>💼 ビジネス面</h3>
+          <div class="benefit-item"><span class="bi-icon">📈</span><div><strong>ノードあたりの集約率向上によるコスト最適化</strong><span class="desc">ノードをアップグレードするだけでワークロードに使えるメモリが増えるため、同じノード数でより多くの Pod を配置でき、ノード (VM) 単位で課金される構成ではコスト効率の向上が期待できる</span></div></div>
+          <div class="benefit-item"><span class="bi-icon">💰</span><div><strong>ブートディスクのストレージコスト削減</strong><span class="desc">Storage Pools から払い出すと、ノード間で同一の OS ファイルが重複排除され、実際に書き込まれた容量に対してのみ課金されるため、ノード数の多いクラスタでブートディスクのコストを抑えられる</span></div></div>
+          <div class="benefit-item"><span class="bi-icon">🗂️</span><div><strong>ストレージの一元管理</strong><span class="desc">ブートディスクの容量と性能を Storage Pool 単位でまとめて購入・管理でき、ディスクごとの容量計画が簡素化される</span></div></div>
+        </div>
+        <div class="benefit-col tech">
+          <h3>🔧 技術面</h3>
+          <div class="benefit-item"><span class="bi-icon">🪄</span><div><strong>設定変更不要のリソース効率改善</strong><span class="desc">新しいリソース予約アルゴリズムはノードのアップグレードだけで適用され、従来の計算結果より予約量が大きくなることはない</span></div></div>
+          <div class="benefit-item"><span class="bi-icon">🧮</span><div><strong>大型ノードでの CPU 確保</strong><span class="desc">CPU 予約が 1 vCPU に制限されるため、コア数の多いインスタンスでも割り当て可能 CPU を最大化できる</span></div></div>
+          <div class="benefit-item"><span class="bi-icon">🔗</span><div><strong>ノードプール自動作成との統合</strong><span class="desc">カスタム ComputeClass で宣言的に Storage Pool を指定できるため、自動スケールするノードプールでも Storage Pool を活用できる</span></div></div>
+          <div class="benefit-item"><span class="bi-icon">⚡</span><div><strong>ブートディスク性能の調整</strong><span class="desc">ComputeClass でブートディスクの IOPS / スループットを指定でき、ノード起動時のイメージ展開やログ書き込みなど、ブートディスクに負荷がかかるワークロードに合わせて性能を調整できる</span></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+
+      <h3 style="margin-top: 4px;">🚫 制限事項</h3>
+      <div class="limit-grid">
+        <div class="limit-item"><span class="li-icon">✗</span><span>リソース予約の最適化は、1.36.6-gke.1146000 以降 / 1.37.2-gke.1325000 以降のノードでのみ適用され、ノードのアップグレードが必要</span></div>
+        <div class="limit-item"><span class="li-icon">✗</span><span>共有コアの E2 マシンタイプでは、引き続き合計 1060 mCPU の CPU が予約される</span></div>
+        <div class="limit-item"><span class="li-icon">✗</span><span>予約量のカスタマイズ (<code>reservedResourcesConfig</code>) は Standard ノードプール (Linux、1.36.6-gke.1146000 以降) が対象で、デフォルト予約量以上かつノード総容量の 50% 未満に限られる</span></div>
+        <div class="limit-item"><span class="li-icon">✗</span><span>Storage Pools でサポートされるブートディスクのタイプは Hyperdisk Balanced のみ</span></div>
+        <div class="limit-item"><span class="li-icon">✗</span><span>第 1・第 2 世代のマシンシリーズ (N2、E2 など) は Hyperdisk をサポートしないため、<code>bootDiskStoragePools</code> を指定すると ComputeClass のステータスに <code>CrdMisconfigured</code> (理由: <code>NoSuitableMachineExists</code>) が表示される</span></div>
+        <div class="limit-item"><span class="li-icon">✗</span><span>C3 などの第 3 世代マシンシリーズはデフォルトで Persistent Disk を使うため、<code>bootDiskType: hyperdisk-balanced</code> の明示が必要 (N4、C4 などの第 4 世代は Hyperdisk のみをサポートするため指定不要)</span></div>
+        <div class="limit-item"><span class="li-icon">✗</span><span>セカンダリブートディスクは Storage Pools ではサポートされない</span></div>
+        <div class="limit-item"><span class="li-icon">✗</span><span>GKE は既存の Storage Pool にのみブートディスクをプロビジョニングする。通常のノードプール自動作成では Storage Pool を利用できず、手動作成のノードプールかカスタム ComputeClass のノードプール自動作成が必要</span></div>
+        <div class="limit-item"><span class="li-icon">✗</span><span>Autopilot ではノードベース課金モデルのワークロードのみが対象。Hyperdisk Storage Pool を設定した ComputeClass は Webhook で検証され、優先度ルールで <code>machineFamily</code> または <code>machineType</code> が明示されていない場合は拒否される</span></div>
+        <div class="limit-item"><span class="li-icon">✗</span><span>Hyperdisk Exapools は許可リスト制の一般提供 (GA) であり、利用にはアカウントチームへの連絡が必要</span></div>
+      </div>
+
+      <h3>⚖️ <code>whenUnsatisfiable</code> の選び方</h3>
+      <div class="compare-grid">
+        <div class="compare-card good">
+          <h4>DoNotScaleUp<span class="cc-tag">推奨</span></h4>
+          <p>Storage Pool へのプロビジョニングに失敗した場合はスケールアップしない。Storage Pool の効率化を前提にしたコスト計画を崩さない。</p>
+        </div>
+        <div class="compare-card bad">
+          <h4>ScaleUpAnyway<span class="cc-tag">要注意</span></h4>
+          <p>Storage Pool へのプロビジョニングに失敗した場合 (クォータ不足など)、GKE が<strong>通知なく標準の <code>pd-balanced</code> ディスクへフォールバック</strong>することがあり、想定外の課金につながる可能性がある。</p>
+        </div>
+      </div>
+
+      <h3>🩺 トラブル時の挙動と確認ポイント</h3>
+      <div class="trouble-grid">
+        <div class="trouble-card">
+          <div class="tr-if">🗑️ Storage Pool が存在しない / 削除された</div>
+          <div class="tr-then">→ スケールアップが失敗し、ワークロードは <strong>Pending</strong> のままになる</div>
+        </div>
+        <div class="trouble-card">
+          <div class="tr-if">📦 Storage Pool の容量が枯渇</div>
+          <div class="tr-then">→ Pod のイベントには <code>Internal error</code> を含む汎用的な <code>FailedScaleUp</code> しか表示されないことがある</div>
+          <div class="tr-do">🔍 Cloud Audit Logs の <code>v1.compute.instances.insert</code> や Storage Pool の詳細で原因を確認</div>
+        </div>
+        <div class="trouble-card">
+          <div class="tr-if">❓ ブートディスクの <code>storagePool</code> が空</div>
+          <div class="tr-then">→ Storage Pool へのプロビジョニングが失敗し、標準のディスクにフォールバックしている</div>
+        </div>
+      </div>
+
+      <h3>💡 考慮すべき点</h3>
+      <div class="consider-item"><span class="ci-icon">🧮</span><span>割り当て可能メモリが増えると、同じノードにより多くの Pod がスケジュールされる可能性がある。ワークロードのリソースリクエストを適切に設定し、ノードの容量計画を見直すことが望ましい</span></div>
+      <div class="consider-item"><span class="ci-icon">📏</span><span>Google Cloud コンソールは GB / MB 単位で表示されるため、GiB / MiB 単位のドキュメントの計算値と表示値が異なる場合がある</span></div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>💡 ユースケース</h2>
+
+      <div class="usecase">
+        <div class="usecase-head"><span class="uc-num">USE CASE 1</span><h3>🏢 大規模クラスタのノード集約率向上</h3></div>
+        <span class="uc-label">シナリオ</span>
+        <p>多数の Standard ノードプールで Web アプリケーションやマイクロサービスを運用しており、ノードあたりの最大 Pod 数をワークロードに合わせて抑えている。ノードのメモリ予約が大きく、割り当て可能メモリを増やしたい。</p>
+        <span class="uc-label">実装例</span>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">アップグレードと確認</span></div>
+          <pre><code class="language-bash"># ノードプールを対象バージョンにアップグレード
+gcloud container clusters upgrade CLUSTER_NAME \
+  --node-pool=NODE_POOL_NAME \
+  --cluster-version=1.37.2-gke.1325000 \
+  --location=LOCATION
+
+# アップグレード後の割り当て可能リソースを確認
+kubectl get node NODE_NAME -o=yaml | grep -A 7 -B 7 capacity</code></pre>
+        </div>
+        <div class="uc-effect">✅ <strong>効果</strong>: 設定変更なしでノードあたりの割り当て可能メモリが増え、同じノード数でより多くの Pod を配置できるため、ノード数の削減やコスト最適化につながる。</div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-head"><span class="uc-num">USE CASE 2</span><h3>💽 自動スケールするノードのブートディスクを Storage Pool で一元管理</h3></div>
+        <span class="uc-label">シナリオ</span>
+        <p>カスタム ComputeClass でノードプールを自動作成しているクラスタで、スケールアウトのたびに多数のノードのブートディスクが作成される。ブートディスクのコストを抑えつつ、容量と性能を Storage Pool 単位でまとめて管理したい。</p>
+        <span class="uc-label">実装例</span>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">YAML</span><span class="code-title">ComputeClass</span></div>
+          <pre><code class="language-yaml">apiVersion: cloud.google.com/v1
+kind: ComputeClass
+metadata:
+  name: ccc-hd-storagepool
+spec:
+  nodePoolAutoCreation:
+    enabled: true
+  whenUnsatisfiable: DoNotScaleUp
+  priorities:
+  - machineFamily: c3
+    location:
+      zones: ['us-central1-a', 'us-central1-b']
+    storage:
+      bootDiskType: hyperdisk-balanced
+      bootDiskSize: 100
+      bootDiskStoragePools:
+      - name: my-storage-pool-a
+        zone: us-central1-a
+      - name: my-storage-pool-b
+        zone: us-central1-b</code></pre>
+        </div>
+        <div class="uc-effect">✅ <strong>効果</strong>: ノード間で同一の OS ファイルが重複排除され、実際に書き込まれた容量のみが課金されるため、ブートディスクのストレージコストを削減できる。</div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-head"><span class="uc-num">USE CASE 3</span><h3>🤖 大規模 AI/ML ワークロードでの Exapools 活用</h3></div>
+        <span class="uc-label">シナリオ</span>
+        <p>1 つのゾーンに数千から数万規模の GPU / TPU ノードを展開し、ブートディスクやスクラッチディスクに大量の Hyperdisk Balanced を使用する AI/ML 基盤を運用している。</p>
+        <div class="flow-diagram">
+          <div class="flow-step">🖥️ 数千〜数万の<br>GPU / TPU ノード</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">📄 カスタム ComputeClass<br>で Exapool を指定</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step pool">🗄️ Hyperdisk Exapool<br>(1 ゾーン最小 500 TiB 規模)</div>
+        </div>
+        <div class="uc-effect">✅ <strong>効果</strong>: Hyperdisk Exapools は、Hyperdisk Storage Pools では 1 ゾーンに必要な容量を確保できない大規模ワークロード向けのプールであり、カスタム ComputeClass から Exapool を指定してノードのブートディスクを払い出せる。Compute Engine のドキュメントでは、15,000 台の GPU インスタンスがブートディスクとスクラッチディスクに Hyperdisk Balanced を使用する AI/ML トレーニングが、Exapools のワークロード例として挙げられている。</div>
+      </div>
+    </div>
+
+    <!-- 料金 -->
+    <div class="section">
+      <h2>💰 料金</h2>
+      <div class="note-box">🧠 <strong>リソース予約アルゴリズムの変更</strong>そのものについて、料金に関する記載は確認できませんでした。GKE Standard や Autopilot のノードベース課金ではノード (Compute Engine インスタンス) 単位で課金されるため、同じノードでワークロードに使えるメモリが増える分、コスト効率の向上が期待できます。</div>
+
+      <h3>💽 ブートディスク関連の料金体系</h3>
+      <div class="table-wrapper">
+        <table>
+          <thead><tr><th style="width: 24%;">対象</th><th>料金体系</th></tr></thead>
+          <tbody>
+            <tr><td class="key">Hyperdisk Balanced (プール外)</td><td>プロビジョニングした容量に対して GiB / 月単位で課金。加えて、ベースライン (3,000 IOPS、140 MBps) を超えるプロビジョニング IOPS / スループットに月額料金が発生</td></tr>
+            <tr><td class="key">Hyperdisk Storage Pools</td><td>プールにプロビジョニングした容量、スループット、IOPS に対して月単位で課金。プール内のディスクにプロビジョニングした IOPS、スループット、容量には課金されない。Advanced capacity / Advanced performance はシンプロビジョニングとデータ削減のため単価が高い。リソースベースの確約利用割引 (CUD) と継続利用割引 (SUD) の対象外</td></tr>
+            <tr><td class="key">Hyperdisk Exapools</td><td>購入した容量ユニット・性能ユニットの数と種類に基づいて課金。プール内のディスクにプロビジョニングした IOPS、スループット、容量には課金されない。1 年 / 3 年のブロックストレージ確約によるリソースベース CUD の対象</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-note">💲 具体的な単価は <a href="https://cloud.google.com/compute/disks-image-pricing" target="_blank" rel="noopener noreferrer" class="gc-link">ディスクの料金ページ</a> と <a href="https://cloud.google.com/kubernetes-engine/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">GKE の料金ページ</a> を参照してください。</p>
+    </div>
+
+    <!-- 利用可能リージョン -->
+    <div class="section">
+      <h2>🌍 利用可能リージョン</h2>
+      <div class="twin-grid" style="margin: 0;">
+        <div class="twin-card storage">
+          <h4>💽 Hyperdisk Balanced Storage Pools</h4>
+          <p style="font-size: 14.5px;">サポートされているリージョンとゾーンでのみ作成できます。対応状況は <a href="https://docs.cloud.google.com/compute/docs/disks/storage-pools" target="_blank" rel="noopener noreferrer" class="gc-link">Hyperdisk Storage Pools のドキュメント</a> を確認してください。</p>
+        </div>
+        <div class="twin-card">
+          <h4>🗄️ Hyperdisk Balanced / Throughput Exapools</h4>
+          <p style="font-size: 14.5px;"><span class="highlight">すべてのゾーン</span>で利用できます (許可リスト制)。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 関連サービス -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related-item"><strong>📄 カスタム ComputeClass</strong>ノードプール自動作成時のマシンシリーズ、ゾーン、ブートディスクなどを宣言的に定義する GKE の仕組み。今回の <code>bootDiskStoragePools</code> や IOPS / スループットのフィールドはここに追加された</div>
+        <div class="related-item"><strong>⚙️ Cluster Autoscaler / ノードプール自動作成</strong>ComputeClass の定義に従ってノードプールを作成し、Storage Pool からブートディスクを払い出す</div>
+        <div class="related-item"><strong>💽 Compute Engine Hyperdisk Storage Pools</strong>容量と性能をまとめて購入し、シンプロビジョニングとデータ削減によりストレージ使用効率を高める Hyperdisk のプール。GKE では Hyperdisk Balanced / Hyperdisk Throughput の永続ボリュームにも利用できる</div>
+        <div class="related-item"><strong>🗄️ Compute Engine Hyperdisk Exapools</strong>1 ゾーンあたり最小 500 TiB 規模の大容量ストレージを提供する Hyperdisk のプール。大規模な AI/ML や並列ファイルシステム向け</div>
+        <div class="related-item"><strong>🛠️ ノードシステム構成 (Node system configuration)</strong>Standard ノードプールで kubelet や sysctl の設定をカスタマイズする機能。<code>reservedResourcesConfig</code> でシステム用の CPU / メモリ予約量を調整できる</div>
+        <div class="related-item"><strong>🖼️ イメージストリーミング</strong>有効にすると、メモリ予約に追加のバッファが加算される</div>
+        <div class="related-item"><strong>📊 Cloud Monitoring</strong>Storage Pools / Exapools の容量や性能の使用状況をメトリクスで監視できる</div>
+      </div>
+    </div>
+
+    <!-- まとめ -->
+    <div class="summary">
+      <h2>📝 まとめ</h2>
+      <p>今回の 2 つのアップデートは、GKE ノードの<span class="highlight">「計算リソース」</span>と<span class="highlight">「ブートディスク」</span>の両面で効率を高めるものです。リソース予約の最適化は対象バージョンへのノードアップグレードだけで割り当て可能メモリが増えるため、まずはノードプールのバージョンを確認し、アップグレード後に <code>allocatable</code> の変化とノードの容量計画を見直すことを推奨します。ノード数の多いクラスタやカスタム ComputeClass で自動スケールしているクラスタでは、GKE 1.37.2-gke.1803000 以降で <code>bootDiskStoragePools</code> を使ってブートディスクを Storage Pool に集約し、<code>whenUnsatisfiable: DoNotScaleUp</code> を組み合わせてコスト削減効果を確実に得られる構成を検討するとよいでしょう。</p>
+      <div class="action-list">
+        <div class="action-item"><div class="ai-step">STEP 1 🔍 バージョン確認</div>ノードプールが 1.36.6-gke.1146000+ / 1.37.2-gke.1325000+ かを確認し、必要に応じてアップグレード</div>
+        <div class="action-item"><div class="ai-step">STEP 2 📊 容量計画の見直し</div><code>allocatable</code> の変化を確認し、リソースリクエストとノードの容量計画を見直す</div>
+        <div class="action-item"><div class="ai-step">STEP 3 💽 ブートディスク集約</div>1.37.2-gke.1803000+ で <code>bootDiskStoragePools</code> + <code>DoNotScaleUp</code> の構成を検討</div>
+      </div>
+      <div class="tags">
+        <span class="tag">#GoogleKubernetesEngine</span>
+        <span class="tag">#GKE</span>
+        <span class="tag">#ResourceReservations</span>
+        <span class="tag">#Allocatable</span>
+        <span class="tag">#NodeSizing</span>
+        <span class="tag">#ComputeClass</span>
+        <span class="tag">#Hyperdisk</span>
+        <span class="tag">#HyperdiskBalanced</span>
+        <span class="tag">#StoragePools</span>
+        <span class="tag">#Exapools</span>
+        <span class="tag">#BootDisk</span>
+        <span class="tag">#Autopilot</span>
+        <span class="tag">#CostOptimization</span>
+      </div>
+    </div>
+
+    <!-- 参考リンク -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li><span class="ll-kind">リリースノート</span><a href="https://docs.cloud.google.com/release-notes#December_02_2026" target="_blank" rel="noopener noreferrer" class="gc-link">公式リリースノート (2026-12-02)</a></li>
+        <li><span class="ll-kind">リリースノート</span><a href="https://docs.cloud.google.com/kubernetes-engine/docs/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">GKE リリースノート</a></li>
+        <li><span class="ll-kind">ドキュメント</span><a href="https://docs.cloud.google.com/kubernetes-engine/docs/concepts/plan-node-sizes#resource_reservations" target="_blank" rel="noopener noreferrer" class="gc-link">About GKE node sizing (リソース予約)</a></li>
+        <li><span class="ll-kind">ドキュメント</span><a href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/node-system-config#system-resource-reservations" target="_blank" rel="noopener noreferrer" class="gc-link">ノードシステム構成 - System resource reservations</a></li>
+        <li><span class="ll-kind">ドキュメント</span><a href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/persistent-volumes/hyperdisk-storage-pools#provision-boot-disks-ccc" target="_blank" rel="noopener noreferrer" class="gc-link">Provision node boot disks using Storage Pools (カスタム ComputeClass)</a></li>
+        <li><span class="ll-kind">ドキュメント</span><a href="https://docs.cloud.google.com/kubernetes-engine/docs/reference/crds/computeclass#storage" target="_blank" rel="noopener noreferrer" class="gc-link">ComputeClass CRD リファレンス (storage)</a></li>
+        <li><span class="ll-kind">ドキュメント</span><a href="https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/custom-computeclass#troubleshoot-storage-pools" target="_blank" rel="noopener noreferrer" class="gc-link">Troubleshoot provisioning boot disks in Storage Pools</a></li>
+        <li><span class="ll-kind">ドキュメント</span><a href="https://docs.cloud.google.com/compute/docs/disks/storage-pools" target="_blank" rel="noopener noreferrer" class="gc-link">Hyperdisk Storage Pools</a></li>
+        <li><span class="ll-kind">ドキュメント</span><a href="https://docs.cloud.google.com/compute/docs/disks/hyperdisk-exapools" target="_blank" rel="noopener noreferrer" class="gc-link">Hyperdisk Exapools</a></li>
+        <li><span class="ll-kind">料金</span><a href="https://cloud.google.com/compute/disks-image-pricing" target="_blank" rel="noopener noreferrer" class="gc-link">ディスクとイメージの料金</a></li>
+        <li><span class="ll-kind">料金</span><a href="https://cloud.google.com/kubernetes-engine/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">GKE の料金</a></li>
+      </ul>
+    </div>
+
+    <!-- フッター -->
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://docs.cloud.google.com/release-notes#December_02_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#December_02_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/kubernetes-engine/docs/release-notes</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/concepts/plan-node-sizes#resource_reservations" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/kubernetes-engine/docs/concepts/plan-node-sizes#resource_reservations</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/node-system-config#system-resource-reservations" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/kubernetes-engine/docs/how-to/node-system-config#system-resource-reservations</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/persistent-volumes/hyperdisk-storage-pools#provision-boot-disks-ccc" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/kubernetes-engine/docs/how-to/persistent-volumes/hyperdisk-storage-pools#provision-boot-disks-ccc</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/reference/crds/computeclass#storage" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/kubernetes-engine/docs/reference/crds/computeclass#storage</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/custom-computeclass#troubleshoot-storage-pools" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/custom-computeclass#troubleshoot-storage-pools</a></li>
+        <li><a href="https://docs.cloud.google.com/compute/docs/disks/storage-pools" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/compute/docs/disks/storage-pools</a></li>
+        <li><a href="https://docs.cloud.google.com/compute/docs/disks/hyperdisk-exapools" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/compute/docs/disks/hyperdisk-exapools</a></li>
+        <li><a href="https://cloud.google.com/compute/disks-image-pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/compute/disks-image-pricing</a></li>
+        <li><a href="https://cloud.google.com/kubernetes-engine/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/kubernetes-engine/pricing</a></li>
+      </ul>
+    </footer>
+  </div>
+
+  <!-- グラフのツールチップ -->
+  <script>
+    (function () {
+      var root = document.getElementById('memChart');
+      var tip = document.getElementById('memTooltip');
+      if (!root || !tip) { return; }
+      var hits = root.querySelectorAll('.bc-hit');
+
+      function show(el) {
+        root.classList.add('hovering');
+        hits.forEach(function (h) { h.classList.remove('active'); });
+        el.classList.add('active');
+        tip.innerHTML = '';
+        var head = document.createElement('div');
+        head.className = 'tt-head';
+        head.textContent = 'ノードのメモリ ' + el.getAttribute('data-cat');
+        var row = document.createElement('div');
+        row.className = 'tt-row';
+        var sw = document.createElement('i');
+        sw.className = 'swatch';
+        sw.style.background = el.getAttribute('data-color');
+        var txt = document.createElement('span');
+        txt.textContent = el.getAttribute('data-series') + ': ' + el.getAttribute('data-val');
+        row.appendChild(sw);
+        row.appendChild(txt);
+        tip.appendChild(head);
+        tip.appendChild(row);
+
+        var rootRect = root.getBoundingClientRect();
+        var bar = el.querySelector('.bc-bar');
+        var barRect = bar.getBoundingClientRect();
+        var left = barRect.right - rootRect.left + 12;
+        var top = barRect.top - rootRect.top - 10;
+        tip.classList.add('show');
+        var tipW = tip.offsetWidth;
+        if (left + tipW > root.clientWidth - 8) {
+          left = Math.max(8, barRect.right - rootRect.left - tipW - 12);
+          top = barRect.top - rootRect.top - tip.offsetHeight - 6;
+        }
+        tip.style.left = left + 'px';
+        tip.style.top = top + 'px';
+      }
+
+      function hide() {
+        root.classList.remove('hovering');
+        hits.forEach(function (h) { h.classList.remove('active'); });
+        tip.classList.remove('show');
+      }
+
+      hits.forEach(function (h) {
+        h.addEventListener('mouseenter', function () { show(h); });
+        h.addEventListener('focus', function () { show(h); });
+        h.addEventListener('mouseleave', hide);
+        h.addEventListener('blur', hide);
+      });
+    })();
+  </script>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'base',
+      themeVariables: {
+        fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124'
+      }
+    });
+    // 日本語 Web フォントの読み込み後に描画し、ノードの幅を正しく計測する
+    (function () {
+      var render = function () { mermaid.run({ querySelector: '.mermaid' }); };
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(render, render);
+      } else {
+        window.addEventListener('load', render);
+      }
+    })();
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>
