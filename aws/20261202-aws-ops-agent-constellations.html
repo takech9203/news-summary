@@ -1,0 +1,2007 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Ops Agent - チーム横断のインシデント対応を実現するコンステレーション機能</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.new {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.small-text { font-size: 14px; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(140, 79, 255, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* 対象ユーザー */
+.audience-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.audience {
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.5);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.audience .a-icon { font-size: 24px; display: block; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* フロー */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 96px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.opt { border-style: dashed; border-color: var(--aws-teal); }
+.step-chip.lead { border-color: var(--aws-purple); background: rgba(140, 79, 255, 0.12); }
+.step-chip.member { border-color: #4A90E2; background: rgba(74, 144, 226, 0.12); }
+.step-chip.good { border-color: #4CAF50; background: rgba(29, 129, 2, 0.15); }
+.step-chip.alert { border-color: #FF6B4A; background: rgba(209, 50, 18, 0.12); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+.step-arrow small { display: block; font-size: 10px; color: var(--aws-smile-orange); text-align: center; font-weight: 600; line-height: 1.2; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.star { border-color: var(--aws-orange); color: var(--aws-white); background: rgba(255, 153, 0, 0.25); font-weight: 700; }
+
+/* 役割カード */
+.role-legend {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.role-pill {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.role-pill strong { display: block; color: var(--aws-white); font-size: 15px; }
+.role-pill .r-en { display: block; font-family: 'Courier New', monospace; font-size: 12px; margin-bottom: 4px; }
+.role-pill.lead { background: rgba(140, 79, 255, 0.14); border: 2px solid var(--aws-purple); }
+.role-pill.lead .r-en { color: #C4A6FF; }
+.role-pill.member { background: rgba(74, 144, 226, 0.14); border: 2px solid #4A90E2; }
+.role-pill.member .r-en { color: #9CC6F5; }
+.role-pill.consumer { background: rgba(102, 187, 106, 0.14); border: 2px solid #66BB6A; }
+.role-pill.consumer .r-en { color: #A5E3A7; }
+.role-pill.dependency { background: rgba(255, 153, 0, 0.1); border: 2px solid var(--aws-orange); }
+.role-pill.dependency .r-en { color: var(--aws-smile-orange); }
+
+.line-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 13px;
+  margin: 8px 0 0 0;
+}
+
+.line-legend span { display: inline-flex; align-items: center; gap: 8px; }
+.line-legend i { display: inline-block; width: 42px; border-top: 3px solid var(--aws-orange); }
+.line-legend i.dotted { border-top-style: dotted; }
+
+.rel-group {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.rel-group > h4 { margin: 0 0 4px 0; color: var(--aws-white); font-size: 16px; }
+.rel-group > .rel-use { font-size: 13px; margin-bottom: 10px; }
+
+.role-card {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.role-card h5 { margin: 0 0 4px 0; font-size: 15px; color: var(--aws-white); }
+.role-card.lead { background: rgba(140, 79, 255, 0.1); border-left: 4px solid var(--aws-purple); }
+.role-card.member { background: rgba(74, 144, 226, 0.1); border-left: 4px solid #4A90E2; }
+.role-card.consumer { background: rgba(102, 187, 106, 0.1); border-left: 4px solid #66BB6A; }
+.role-card.dependency { background: rgba(255, 153, 0, 0.08); border-left: 4px solid var(--aws-orange); }
+
+.multi-role {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.multi-role div {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.multi-role strong { display: block; color: var(--aws-white); font-size: 15px; margin-bottom: 4px; }
+
+/* 推移性の図 */
+.chain {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 6px 0;
+}
+
+.chain-node {
+  border: 2px solid #4A90E2;
+  background: rgba(74, 144, 226, 0.12);
+  border-radius: 8px;
+  padding: 8px 14px;
+  color: var(--aws-white);
+  font-weight: 600;
+  font-size: 14px;
+  text-align: center;
+}
+
+.chain-node small { display: block; font-weight: 400; font-size: 11px; color: var(--aws-light-gray); }
+
+.chain-link {
+  color: var(--aws-orange);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.chain-link b { display: block; font-size: 20px; }
+
+.chain-result {
+  text-align: center;
+  font-size: 14px;
+  color: #FFB3A3;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+/* 相互合意の図 */
+.mutual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.mutual-side {
+  background: rgba(255, 255, 255, 0.04);
+  border: 2px dashed rgba(255, 153, 0, 0.6);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  font-size: 13px;
+  min-width: 180px;
+}
+
+.mutual-side strong { display: block; color: var(--aws-white); font-size: 14px; }
+.mutual-side code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.mutual-op { color: var(--aws-orange); font-size: 24px; font-weight: 700; }
+
+.mutual-result {
+  background: rgba(29, 129, 2, 0.18);
+  border: 2px solid #4CAF50;
+  border-radius: 8px;
+  padding: 10px 16px;
+  text-align: center;
+  color: #A5E3A7;
+  font-weight: 700;
+}
+
+.mutual-result small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; }
+
+/* ステータス */
+.status-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.status-card {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.status-card .st-name {
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 18px;
+  margin-bottom: 6px;
+}
+
+.status-card.s-active { border-color: rgba(76, 175, 80, 0.7); background: rgba(29, 129, 2, 0.1); }
+.status-card.s-active .st-name { color: #A5E3A7; }
+.status-card.s-pending { border-color: rgba(255, 153, 0, 0.7); background: rgba(255, 153, 0, 0.08); }
+.status-card.s-pending .st-name { color: var(--aws-smile-orange); }
+.status-card.s-broken { border-color: rgba(255, 107, 74, 0.7); background: rgba(209, 50, 18, 0.1); }
+.status-card.s-broken .st-name { color: #FFB3A3; }
+
+.perm {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.perm.ok { color: #A5E3A7; background: rgba(29, 129, 2, 0.2); border: 1px solid rgba(76, 175, 80, 0.6); }
+.perm.ng { color: #FFB3A3; background: rgba(209, 50, 18, 0.2); border: 1px solid rgba(255, 107, 74, 0.6); }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td.center { text-align: center; }
+td code.inline { font-size: 0.88em; }
+
+/* API カード */
+.api-card {
+  background: rgba(0, 161, 201, 0.07);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.api-card h4 { margin: 0 0 8px 0; color: #4FC3E8; font-size: 15px; }
+.api-card p { margin: 6px 0; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-num.opt { background: transparent; border: 2px dashed var(--aws-teal); color: var(--aws-white); }
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+.step-body ol { font-size: 14px; padding-left: 22px; margin: 8px 0; }
+.step-body ol li { margin: 5px 0; }
+
+.ui {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 0.92em;
+  color: var(--aws-white);
+}
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.limit-group h4 { margin: 0 0 8px 0; color: #FF8F75; font-size: 15px; }
+.limit-group .check-item { font-size: 14px; margin: 7px 0; }
+
+/* 考慮点 */
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* 料金 */
+.price-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.18), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.price-box .pb-icon { font-size: 36px; }
+.price-box .pb-main { color: var(--aws-white); font-weight: 700; font-size: 18px; }
+.price-box .pb-main .pb-big { font-size: 28px; color: #A5E3A7; }
+.price-box .pb-sub { font-size: 14px; }
+
+.price-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.pc-box {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.pc-box h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 15px; }
+.pc-box.single { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.5); }
+.pc-box.multi { background: rgba(140, 79, 255, 0.08); border: 1px solid rgba(140, 79, 255, 0.5); }
+
+.pc-spaces { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+.pc-spaces span {
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  text-align: center;
+}
+
+.pc-calc { font-family: 'Courier New', monospace; font-size: 13px; color: var(--aws-light-gray); margin-top: 6px; }
+.pc-total { font-weight: 700; color: var(--aws-white); font-size: 18px; margin-top: 4px; }
+
+.offer-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.offer {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.offer strong { display: block; color: var(--aws-white); margin-bottom: 4px; font-size: 15px; }
+
+/* リージョン */
+.region-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.region-area {
+  background: rgba(0, 161, 201, 0.07);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.region-area h4 { margin: 0 0 6px 0; color: #4FC3E8; font-size: 15px; }
+.region-area .chip { font-size: 12px; }
+.region-area .chip code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); }
+
+.region-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 16px 20px;
+}
+
+.region-box .region-icon { font-size: 36px; }
+.region-box .region-main { color: var(--aws-white); font-weight: 600; font-size: 17px; }
+.region-box .region-sub { font-size: 14px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .limit-grid, .price-compare, .offer-grid, .region-grid, .status-row, .multi-role { grid-template-columns: 1fr; }
+  .role-legend { grid-template-columns: 1fr 1fr; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS Ops Agent</span>
+      <span class="service-badge outline">旧 AWS DevOps Agent</span>
+      <span class="service-badge new">新機能</span>
+      <span class="service-badge outline">AWS IAM</span>
+      <span class="service-badge outline">AWS KMS</span>
+      <span class="service-badge outline">AWS CloudTrail</span>
+    </div>
+    <h1>🌌 AWS Ops Agent - チーム横断のインシデント対応を実現するコンステレーション機能</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 2 日</span> | AWS Ops Agent (旧 AWS DevOps Agent) | Agent Space Constellations (コンステレーション)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS は、AWS Ops Agent (旧 AWS DevOps Agent) でチーム横断のインシデント管理を行う<span class="highlight">コンステレーション (Agent Space Constellations)</span> のサポートを発表しました。コンステレーションは <strong>Agent Space 同士を直接接続する仕組み</strong>で、AWS Ops Agent は複数のチームとアプリケーションにまたがる調査を調整できるようになります。AWS Ops Agent はチームごとの Agent Space の関係を学習し、チーム横断のインシデント調査に適切なチームの Agent Space を参加させます。各チームは、自チームのエージェントのスキル、メモリー、機能、権限をこれまでどおり自分たちで設定、管理します。
+    </p>
+    <p>
+      インシデントが複数のチームやアプリケーションにまたがると、エスカレーションが繰り返され、引き継ぎのたびにコンテキストが失われがちです。コンステレーションでは、<strong>リード (lead) Agent Space がインシデントコマンダーとして機能</strong>し、メンバー (member) Agent Space に自律的に依頼して、それぞれが所有するリソースを調査させます。<strong>所見はリアルタイムで共有</strong>されるため、各チームは最初から共通のコンテキストに基づいて作業でき、より早く根本原因にたどり着けます。
+    </p>
+    <p>
+      接続には、インシデントのルーティングを表す「リードとメンバー」と、サービスの依存関係を表す「コンシューマー (consumer) と依存先 (dependency)」の <strong>2 種類の関係タイプ</strong>があります。Agent Space は同一アカウント、別アカウント、別の AWS Organizations 組織、別リージョンの間でも接続でき、<code class="inline">aws</code> パーティション内の AWS Ops Agent 対応リージョン (アジアパシフィック (東京) を含む) で利用できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🔗</div>
+        <div class="stat-value">2 <small>種類</small></div>
+        <div class="stat-label">関係タイプ<br>リードとメンバー / コンシューマーと依存先</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔁</div>
+        <div class="stat-value">最大 4 <small>回</small></div>
+        <div class="stat-label">1 つのチェーンの<br>ハンドオフ数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">👥</div>
+        <div class="stat-value">最大 100</div>
+        <div class="stat-label">Agent Space あたりの<br>コンシューマー数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🎖️</div>
+        <div class="stat-value">1 <small>つ</small></div>
+        <div class="stat-label">Agent Space あたりの<br>リード数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🚨</div>
+        <div class="stat-value">High</div>
+        <div class="stat-label">コンステレーションが<br>作成する調査の優先度</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌏</div>
+        <div class="stat-value">15 <small>リージョン</small></div>
+        <div class="stat-label"><code class="inline">aws</code> パーティションの<br>対応リージョン (東京を含む)</div>
+      </div>
+    </div>
+
+    <h3>🧭 コンステレーションの考え方</h3>
+    <div class="step-flow">
+      <div class="step-chip alert">🚨 インシデント<small>複数チームにまたがる</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip lead">🎖️ リード<small>インシデントコマンダー</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip member">👥 各チームのメンバー<small>自チームの権限で調査</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📋 所見を共有<small>リアルタイム</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip good">🎯 根本原因<small>より早く特定</small></div>
+    </div>
+
+    <h3>🔌 接続できる範囲</h3>
+    <div class="chip-row">
+      <span class="chip ok">✓ 同一アカウント</span>
+      <span class="chip ok">✓ 別アカウント</span>
+      <span class="chip ok">✓ 別の AWS Organizations 組織</span>
+      <span class="chip ok">✓ 別リージョン</span>
+      <span class="chip ng">✗ AWS GovCloud (US)</span>
+    </div>
+
+    <h3>👥 主な対象</h3>
+    <div class="audience-row">
+      <div class="audience"><span class="a-icon">🧩</span>マイクロサービスを多数のチームで運用している組織</div>
+      <div class="audience"><span class="a-icon">🏗️</span>共有プラットフォームを提供するプラットフォームエンジニアリングチーム</div>
+      <div class="audience"><span class="a-icon">🛡️</span>全社のインシデント対応を統括するサイト信頼性エンジニアリング (SRE) チーム</div>
+    </div>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>調査は 1 つの Agent Space の中で完結しており、原因が別チームの所有するリソースにある場合、そのチームへ人手でエスカレーションして調査を依頼し直す必要があった</li>
+          <li>チーム間の引き継ぎのたびに、それまでの調査結果やコンテキストが失われやすかった</li>
+          <li>複数チームのリソースを 1 つの Agent Space でまとめて調査しようとすると、各チームが自分たちのアカウントアクセス、統合、スキル、メモリーを独立して管理することが難しかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>リード Agent Space がインシデントコマンダーとしてメンバー Agent Space に調査を依頼し、メンバーは担当範囲外の原因をリードへエスカレーションできるようになった</li>
+          <li>コンシューマー Agent Space は、依存している他チームのサービスの Agent Space (依存先) に調査を依頼し、その所見を読み取れるようになった</li>
+          <li>接続された Agent Space の所見がリアルタイムで共有され、各チームが共通のコンテキストから調査を始められるようになった</li>
+          <li>各 Agent Space は自身の AWS アカウントアクセス、統合、ユーザー、学習済みのナレッジを保持したまま、チームを越えて連携できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <h3 style="margin-top: 0;">🏷️ 4 つの役割</h3>
+    <div class="role-legend">
+      <div class="role-pill lead"><strong>🎖️ リード</strong><span class="r-en">lead</span>チーム横断のインシデントを調整</div>
+      <div class="role-pill member"><strong>👥 メンバー</strong><span class="r-en">member</span>依頼されて調査し、範囲外はリードへエスカレーション</div>
+      <div class="role-pill consumer"><strong>🛍️ コンシューマー</strong><span class="r-en">consumer</span>他チームのサービスに依存し、依存先へ調査を依頼</div>
+      <div class="role-pill dependency"><strong>🧱 依存先</strong><span class="r-en">dependency</span>共有サービスを所有し、依頼されたときに調査</div>
+    </div>
+    <div class="line-legend">
+      <span><i></i>実線: リードとメンバー (双方向の依頼とエスカレーション)</span>
+      <span><i class="dotted"></i>点線: コンシューマーから依存先 (一方向の依頼)</span>
+    </div>
+
+    <p class="diagram-caption">ドキュメントで紹介されている 5 つの Agent Space で構成されたコンステレーションの例</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Commerce["🛒 Commerce チーム"]
+        direction LR
+        Website["🌐 Website<br/>リード"]
+        Payments["💳 Payments<br/>メンバー / コンシューマー"]
+        Mobile["📱 Mobile app<br/>コンシューマー"]
+        Website ~~~ Payments ~~~ Mobile
+    end
+
+    subgraph Infra["🏗️ Infrastructure チーム"]
+        direction LR
+        Database["🗄️ Database<br/>リード / 依存先"]
+        Compute["⚙️ Compute<br/>メンバー / 依存先"]
+        Database ~~~ Compute
+    end
+
+    Website <-->|リードとメンバー| Payments
+    Payments -.->|コンシューマーから依存先| Database
+    Mobile -.->|コンシューマーから依存先| Compute
+    Database <-->|リードとメンバー| Compute
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef lead fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef member fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef consumer fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class Commerce,Infra container
+    class Website,Database lead
+    class Payments,Compute member
+    class Mobile consumer
+      </pre>
+    </div>
+    <div class="diagram-note">
+      実線はリードとメンバーの接続で、リードはメンバーに調査を依頼し、メンバーはリードへエスカレーションします。点線はコンシューマーと依存先の接続で、コンシューマーは依存先に調査を依頼しますが、<strong>依存先からコンシューマーへのエスカレーションや調査の依頼は行われません</strong>。1 つの Agent Space が複数の役割を持つこともできます。
+    </div>
+    <div class="multi-role">
+      <div><strong>💳 Payments</strong>メンバー + コンシューマー</div>
+      <div><strong>🗄️ Database</strong>リード + 依存先</div>
+      <div><strong>⚙️ Compute</strong>メンバー + 依存先</div>
+    </div>
+
+    <p class="diagram-caption">メンバーからのエスカレーションを起点にチーム横断の調査が進む流れの例</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant Alert as 🚨 インシデント通知
+    participant Checkout as 🛒 Checkout メンバー
+    participant Lead as 🎖️ リード Agent Space
+    participant Payments as 💳 Payments メンバー
+    participant DB as 🗄️ Database 依存先
+
+    Alert->>Checkout: 調査を開始
+    Checkout->>Checkout: 自チームのアラーム、ツール、ナレッジで調査
+    Checkout->>Lead: 原因が担当範囲外のためエスカレーション
+    Note over Lead: 新しい調査を作成 優先度は High
+    Lead->>Payments: 担当リソースの調査を依頼
+    Payments->>DB: コンシューマーとして調査を依頼
+    DB-->>Payments: 所見のサマリーを返却
+    Payments-->>Lead: 所見のサマリーを返却
+    Lead->>Payments: フォローアップのメッセージを送信
+    Checkout->>Lead: リードの調査と所見を参照
+    Note over Checkout,DB: 1 つのチェーンのハンドオフは最大 4 回
+      </pre>
+    </div>
+    <div class="diagram-note">
+      調査はコンステレーション内の<strong>どの Agent Space からでも開始</strong>でき、AWS Ops Agent はまず自身の Agent Space のアラーム、ツール、ナレッジで調査します。<strong>所見が接続先の所有するものを指している場合にのみ</strong>、接続先の Agent Space に調査を依頼またはエスカレーションし、依頼された側は自身の権限と統合で調査を実行して所見のサマリーを返します。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>✨ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>🔍 チーム横断の調査<span class="card-en">Cross-team investigations</span></h4>
+        <ul>
+          <li>AWS Ops Agent が、接続された Agent Space で調査を開始する</li>
+          <li>依頼を受けた Agent Space は、自身の権限と統合を使って調査を実行する。統合はコンステレーション内で共有されないため、リードで設定した統合はメンバーでは利用できない</li>
+          <li>リードの調査は依頼先の調査へリンクし、依頼先の各調査は起点となった調査へリンクする</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">2</span>⬆️ エスカレーション<span class="card-en">Escalation</span></h4>
+        <ul>
+          <li>メンバーは、原因が自チームの担当範囲外にある場合に、インシデントを調整するリード Agent Space へエスカレーションする</li>
+          <li>エスカレーションは<strong>権限ではなくエージェントの振る舞い</strong>。リードへの依頼もエスカレーションも同じ操作で行われ、どちらを行うかは調査中に AWS Ops Agent が判断する</li>
+          <li>コンステレーションが作成する調査は、すべて優先度 High で開始される</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">3</span>📋 所見の共有<span class="card-en">Shared findings</span></h4>
+        <ul>
+          <li>依頼を受けた Agent Space は、依頼元の調査に所見のサマリーを返す</li>
+          <li>依頼元は相手の調査の所見を読み取り、フォローアップのメッセージを送信できる</li>
+          <li>ユーザーは、自分がアクセスできる Agent Space の調査のみを参照できる。たとえばリードにのみアクセスできるユーザーは、各メンバーがリードに返した内容は見られるが、メンバー自身の調査は見られない</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">4</span>🧠 Agent Space 間の関係の学習</h4>
+        <ul>
+          <li>リードはメンバーが何を所有しているかを学習し、各メンバーは自身のリードについて学習する。AWS Ops Agent はこの知識を使って、どの Agent Space に依頼するかを判断する</li>
+          <li>すべての調査で接続先に自動的に依頼するわけではなく、所見が接続先の所有物を指す場合にのみ依頼する</li>
+          <li>判断に影響を与えたい場合は、Agent Space にスキルやエージェント指示 (agent instructions) を追加する</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4><span class="card-num">5</span>🏠 チームごとの独立した管理</h4>
+        <ul>
+          <li>各 Agent Space は自身の AWS アカウントアクセス、統合、ユーザー、学習済みのナレッジを保持する。コンステレーションは Agent Space を統合するのではなく、Agent Space のペア間に直接接続を追加する</li>
+          <li>接続は双方の Agent Space オーナーがそれぞれ自分の側を作成して初めて有効になるため、合意なく他者が自分の Agent Space に接続することはできない</li>
+          <li>Agent Space 間の呼び出しは、各 Agent Space に登録した IAM ロール (コンステレーションロール) で行われ、AWS CloudTrail に記録される</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">6</span>🔔 通知ポリシーとの連携</h4>
+        <ul>
+          <li>リード Agent Space では、Slack や Microsoft Teams チャンネルの通知ポリシーの <span class="ui">Source integrations</span> で、どのメンバーからエスカレーションされた調査をチャンネルに投稿するかを選択できる</li>
+          <li>同日のアップデートにより、通知ポリシーは AWS CLI と API (<code class="inline">AssociateService</code> と <code class="inline">UpdateAssociation</code> の <code class="inline">notificationPolicy</code>) でも設定できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>⚙️ 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🔗 関係タイプ</h3>
+    <div class="grid-2">
+      <div class="rel-group">
+        <h4>🤝 リードとメンバー</h4>
+        <div class="rel-use">1 つのチームが他のチームのインシデントを調整する場合に使用</div>
+        <div class="role-card lead">
+          <h5>🎖️ リード (lead)</h5>
+          チーム横断のインシデントを調整する。メンバーに調査を依頼し、メンバーからのエスカレーションを受け取る
+        </div>
+        <div class="role-card member">
+          <h5>👥 メンバー (member)</h5>
+          リードから依頼されたときに自身の所有物を調査する。原因が担当範囲外の場合はリードへエスカレーションする
+        </div>
+      </div>
+      <div class="rel-group">
+        <h4>🔗 コンシューマーと依存先</h4>
+        <div class="rel-use">自チームのサービスが他チームのサービスに依存しているものの、そのチームが自チームのインシデントを調整しない場合に使用</div>
+        <div class="role-card consumer">
+          <h5>🛍️ コンシューマー (consumer)</h5>
+          他チームのサービスに依存する。依存先に調査を依頼する
+        </div>
+        <div class="role-card dependency">
+          <h5>🧱 依存先 (dependency)</h5>
+          共有プラットフォームやデータベースなど、他チームが依存するサービスを所有する。コンシューマーから依頼されたときに調査するが、コンシューマーへのエスカレーションや調査の依頼は行わない
+        </div>
+      </div>
+    </div>
+
+    <h3>🔐 接続ごとに許可される操作</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>操作</th><th>リードまたはメンバーから相手へ</th><th>コンシューマーから依存先へ</th><th>依存先からコンシューマーへ</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>相手の Agent Space で調査を開始する</td><td class="center"><span class="perm ok">可</span></td><td class="center"><span class="perm ok">可</span></td><td class="center"><span class="perm ng">不可</span></td></tr>
+          <tr><td>相手の Agent Space の調査にメッセージを送信する</td><td class="center"><span class="perm ok">可</span></td><td class="center"><span class="perm ok">可</span></td><td class="center"><span class="perm ng">不可</span></td></tr>
+          <tr><td>相手の Agent Space の調査、ジャーナルレコード、アセットを読み取る</td><td class="center"><span class="perm ok">可</span></td><td class="center"><span class="perm ok">可</span></td><td class="center"><span class="perm ng">不可</span></td></tr>
+          <tr><td>相手の Agent Space の名前と説明を読み取る</td><td class="center"><span class="perm ok">可</span></td><td class="center"><span class="perm ok">可</span></td><td class="center"><span class="perm ok">可</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="danger-box">
+      <strong>⚠️ 役割をアクセス制限の目的で使用しない</strong>: リードとメンバーは互いに同一のアクセス権を持ちます。リードとメンバーの区別は AWS Ops Agent が作業をルーティングする方法を表すもので、権限を変えるものではありません。そのため、接続先がアクセスできる範囲を制限する目的でリードやメンバーの役割を使用しないよう、ドキュメントで注意喚起されています。
+    </div>
+
+    <h3>🧾 コンステレーション権限セット</h3>
+    <p class="small-text">コンステレーション権限セットは、AWS マネージドポリシー <code class="inline">AIDevOpsConstellationAccessPolicy</code> に含まれる以下の操作です。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>操作</th><th>許可される内容</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">aidevops:GetAgentSpace</code></td><td>Agent Space の名前と説明の読み取り</td></tr>
+          <tr><td><code class="inline">aidevops:CreateBacklogTask</code></td><td>調査の開始</td></tr>
+          <tr><td><code class="inline">aidevops:UpdateBacklogTask</code></td><td>調査タスクの更新</td></tr>
+          <tr><td><code class="inline">aidevops:GetBacklogTask</code></td><td>調査タスクの読み取り</td></tr>
+          <tr><td><code class="inline">aidevops:ListBacklogTasks</code></td><td>調査タスクの一覧表示</td></tr>
+          <tr><td><code class="inline">aidevops:SendMessage</code></td><td>調査へのメッセージ送信</td></tr>
+          <tr><td><code class="inline">aidevops:ListExecutions</code></td><td>調査の実行の一覧表示</td></tr>
+          <tr><td><code class="inline">aidevops:ListJournalRecords</code></td><td>調査のジャーナルレコードの読み取り</td></tr>
+          <tr><td><code class="inline">aidevops:GetAsset</code></td><td>アセットの読み取り</td></tr>
+          <tr><td><code class="inline">aidevops:GetAssetContent</code></td><td>アセットのコンテンツのダウンロード</td></tr>
+          <tr><td><code class="inline">aidevops:GetAssetFile</code></td><td>アセット内のファイルの読み取り</td></tr>
+          <tr><td><code class="inline">aidevops:ListAssets</code></td><td>アセットの一覧表示</td></tr>
+          <tr><td><code class="inline">aidevops:ListAssetFiles</code></td><td>アセット内のファイルの一覧表示</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚫 接続しても相手に付与されない権限</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span><strong style="color: var(--aws-white);">相手の Agent Space の AWS アカウントやリソースへのアクセス</strong>: 各 Agent Space は自身の IAM ロールで調査します。ただし、相手がすでに作成したジャーナルレコードやアセットなどの所見には、相手のリソースの詳細が含まれる可能性があります</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span><strong style="color: var(--aws-white);">相手の Agent Space の設定、統合、ユーザーを変更する権限</strong></span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span><strong style="color: var(--aws-white);">相手が接続している他の Agent Space へのアクセス</strong>: 接続は推移的ではありません</span></div>
+    <div class="chain">
+      <div class="chain-node">A<small>Agent Space</small></div>
+      <div class="chain-link">B のリード<b>→</b></div>
+      <div class="chain-node">B<small>Agent Space</small></div>
+      <div class="chain-link">C のリード<b>→</b></div>
+      <div class="chain-node">C<small>Agent Space</small></div>
+    </div>
+    <div class="chain-result">✗ この場合でも A は C にアクセスできない</div>
+
+    <h3>📏 制限</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="min-width: 200px;">項目</th><th>値</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Agent Space あたりのリード数</td><td>1 (調整不可)</td></tr>
+          <tr><td>Agent Space あたりのメンバー数、依存先数</td><td>任意の数</td></tr>
+          <tr><td>Agent Space あたりのコンシューマー数</td><td>100 (調整不可)</td></tr>
+          <tr><td>2 つの Agent Space 間の接続数</td><td>1 (関係タイプも 1 つのみ、調整不可)</td></tr>
+          <tr><td>1 つの依頼とエスカレーションのチェーンにおけるハンドオフ数</td><td>4 (調整不可)</td></tr>
+          <tr><td>自己接続</td><td>不可</td></tr>
+          <tr><td>対象パーティション</td><td><code class="inline">aws</code> パーティション内のリージョンのみ。AWS GovCloud (US) は対象外</td></tr>
+          <tr><td>アカウント</td><td>同一アカウント、別アカウント、別の AWS Organizations 組織に属するアカウント間で接続可能</td></tr>
+          <tr><td>リージョン</td><td>別リージョンの Agent Space とも接続可能 (一部のリージョンの組み合わせはサポートされず、接続は Pending のままとなる)</td></tr>
+          <tr><td>関係タイプの変更</td><td>不可。双方で接続を削除してから新しい接続を作成する</td></tr>
+          <tr><td>作成方法</td><td>AWS Ops Agent コンソール、または <code class="inline">AssociateService</code> API (AWS CLI、AWS SDK)。AWS CloudFormation では作成不可</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="diagram-caption">🔁 ハンドオフ最大 4 回で対応できる 3 階層の構成</p>
+    <div class="step-flow">
+      <div class="step-chip member">👥 メンバー<small>枝 1</small></div>
+      <span class="step-arrow"><small>① エスカレーション</small>→</span>
+      <div class="step-chip lead">🎖️ リード<small>枝 1</small></div>
+      <span class="step-arrow"><small>② エスカレーション</small>→</span>
+      <div class="step-chip lead">🎖️ リードのリード<small>最上位</small></div>
+      <span class="step-arrow"><small>③ 依頼</small>→</span>
+      <div class="step-chip lead">🎖️ リード<small>別の枝</small></div>
+      <span class="step-arrow"><small>④ 依頼</small>→</span>
+      <div class="step-chip member">👥 メンバー<small>別の枝</small></div>
+    </div>
+    <div class="diagram-note">
+      ハンドオフが最大 4 回のため、メンバーからリード、さらにそのリードのリードへとエスカレーションし、別の枝のメンバーへ依頼を戻す 3 階層の構成まで対応できます。ただし、ハンドオフごとにレイテンシーとルーティングを誤る可能性が増えるため、フラットな構成が推奨されています (後述の「考慮すべき点」を参照)。
+    </div>
+
+    <h3>🚦 接続ステータス</h3>
+    <div class="status-row">
+      <div class="status-card s-active">
+        <div class="st-name">✅ Active</div>
+        双方の Agent Space が補完的な接続を作成済み。AWS Ops Agent は接続を使用できる
+      </div>
+      <div class="status-card s-pending">
+        <div class="st-name">⏳ Pending</div>
+        接続が未完了。相手が接続を作成していない、補完的でない役割で作成した、または自分の側を削除した
+      </div>
+      <div class="status-card s-broken">
+        <div class="st-name">💔 Broken</div>
+        相手の Agent Space オーナーが Agent Space を削除した。再び Active になることはない
+      </div>
+    </div>
+    <div class="info-box"><strong>💡 ポイント</strong>: AWS Ops Agent は、ステータスが Active の接続のみを使用します。</div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>2026/12/02</td>
+            <td><a href="https://awsapichanges.com/archive/changes/bc7c24-aidevops.html" target="_blank" rel="noopener noreferrer" class="aws-link">aidevops</a></td>
+            <td>7 updated api methods - Agent Space constellations の追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="grid-2">
+      <div class="api-card">
+        <h4>🔗 AssociateService / GetAssociation / ListAssociations</h4>
+        <p><code class="inline">configuration</code> に <code class="inline">agentspace</code> が追加されました。</p>
+        <div class="chip-row">
+          <span class="chip code">targetAgentSpaceArn</span>
+          <span class="chip code">relationshipType</span>
+          <span class="chip code">targetAgentSpaceName</span>
+          <span class="chip code">targetAgentSpaceDescription</span>
+        </div>
+        <p><code class="inline">relationshipType</code> に追加された値は以下のとおりです。</p>
+        <div class="chip-row">
+          <span class="chip code">lead</span>
+          <span class="chip code">member</span>
+          <span class="chip code">dependency</span>
+          <span class="chip code">consumer</span>
+        </div>
+      </div>
+      <div class="api-card">
+        <h4>🪪 RegisterService / GetService / ListServices</h4>
+        <p><code class="inline">agentspace</code> サービスタイプと、コンステレーションロールを指定する <code class="inline">assumableRoleArn</code> が追加されました。</p>
+        <div class="chip-row">
+          <span class="chip code">agentspace</span>
+          <span class="chip code">assumableRoleArn</span>
+        </div>
+      </div>
+    </div>
+
+    <h3>🛡️ コンステレーションロールの信頼ポリシー</h3>
+    <p class="small-text">コンステレーションロールを自分で作成する場合、<code class="inline">aidevops.amazonaws.com</code> に <code class="inline">sts:AssumeRole</code> と <code class="inline">sts:TagSession</code> を許可し、自身の Agent Space に限定する信頼ポリシーを設定します。権限ポリシーには <code class="inline">AIDevOpsConstellationAccessPolicy</code> をアタッチします。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">コンステレーションロールの信頼ポリシー</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Service": "aidevops.amazonaws.com"
+      },
+      "Action": [
+        "sts:AssumeRole",
+        "sts:TagSession"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:SourceAccount": "123456789012",
+          "aws:SourceArn": "arn:aws:aidevops:us-east-1:123456789012:agentspace/agent-space-id"
+        }
+      }
+    }
+  ]
+}</code></pre>
+    </div>
+    <div class="info-box">
+      <strong>💡 セッションポリシーによる制限</strong>: すべての接続のすべての Agent Space で同じマネージドポリシーを使用し、AWS Ops Agent は呼び出しごとに関係タイプで許可される操作だけに制限するセッションポリシーを適用します。たとえば、依存先のセッションはコンシューマーに対して <code class="inline">aidevops:GetAgentSpace</code> のみを呼び出せます。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>接続する 2 つの Agent Space が <code class="inline">aws</code> パーティション内のリージョンにあること (AWS GovCloud (US) は対象外)</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>相手の Agent Space の Amazon リソースネーム (ARN) を入手していること。相手のオーナーは Agent Space を開き、<span class="ui">Actions</span> から <span class="ui">Copy ARN</span> を選択して ARN をコピーできる</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>関係タイプと各側の役割について、相手の Agent Space オーナーと合意していること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>自分のアカウントで IAM ロールを作成またはパスする権限があること</span></div>
+
+    <h3>🧭 手順の流れ</h3>
+    <div class="step-flow">
+      <div class="step-chip">1. ロール準備<small>コンステレーションロール</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip opt">2. KMS 権限<small>該当する場合</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">3. 自分の側の接続<small>Pending</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">4. 相手の側の接続<small>補完的な役割</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip good">5. 接続を確認<small>Active</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip opt">6. 通知の絞り込み<small>オプション</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>コンステレーションロールを準備する</h4>
+        <p>コンステレーションロールは、自分の Agent Space が他の Agent Space を呼び出すときに AWS Ops Agent が引き受ける IAM ロールです。<strong style="color: var(--aws-white);">依存先の側も含め、接続の両側でそれぞれの Agent Space 用のロールが必要</strong>です。</p>
+        <div class="grid-2" style="margin: 10px 0;">
+          <div class="card teal">
+            <h4>🪄 コンソールで自動作成する場合</h4>
+            <p>ステップ 3 の <span class="ui">Register role</span> ページで <span class="ui">Auto-create a new Ops Agent role</span> を選択します。<code class="inline">AIDevOpsConstellationAccessPolicy</code> がアタッチされた <code class="inline">DevOpsAgentRole-Constellation-&lt;suffix&gt;</code> という名前のロールが作成されます。</p>
+          </div>
+          <div class="card purple">
+            <h4>🧰 自分で作成する場合</h4>
+            <p>Infrastructure as Code (IaC) でロールを管理している場合に選択します。前述の信頼ポリシーと <code class="inline">AIDevOpsConstellationAccessPolicy</code> を設定した専用ロールを作成します。CloudTrail イベントの帰属を明確にするため、Agent Space のモニタリングロールは再利用しないことが推奨されています。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num opt">2</div>
+      <div class="step-body">
+        <h4>カスタマーマネージドキーの権限を追加する (該当する場合)</h4>
+        <p>いずれかの Agent Space が AWS Key Management Service (AWS KMS) のカスタマーマネージドキーで暗号化されている場合、呼び出し側のコンステレーションロールにインラインポリシーを、暗号化された側のキーポリシーにステートメントを追加します。</p>
+        <div class="danger-box">
+          <strong>⚠️ 省略すると呼び出しが失敗する</strong>: <code class="inline">AIDevOpsConstellationAccessPolicy</code> には KMS の権限が含まれず、コンソールが作成するロールにも追加されないため、この手順を省略すると接続が Active でも呼び出しが失敗します。
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">JSON</span>
+            <span class="code-title">呼び出し側のコンステレーションロールに追加するインラインポリシー</span>
+          </div>
+          <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowConstellationPeerCmkDecryptViaDevOpsAgent",
+      "Effect": "Allow",
+      "Action": "kms:Decrypt",
+      "Resource": "arn:aws:kms:*:*:key/*",
+      "Condition": {
+        "StringLike": {
+          "kms:ViaService": "aidevops.*.amazonaws.com",
+          "kms:EncryptionContext:aws-crypto-ec:aws:aidevops:arn": "arn:aws:aidevops:*:*:agentspace/*"
+        }
+      }
+    }
+  ]
+}</code></pre>
+        </div>
+        <p><code class="inline">123456789012</code> は呼び出し側のアカウント ID、<code class="inline">us-east-1</code> は暗号化された Agent Space のリージョンに置き換えます。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">JSON</span>
+            <span class="code-title">暗号化された Agent Space のキーポリシーに追加するステートメント</span>
+          </div>
+          <pre><code class="language-json">{
+  "Sid": "AllowConstellationPeerViaDevOpsAgent",
+  "Effect": "Allow",
+  "Principal": {
+    "AWS": "arn:aws:iam::123456789012:root"
+  },
+  "Action": "kms:Decrypt",
+  "Resource": "*",
+  "Condition": {
+    "StringEquals": {
+      "kms:ViaService": "aidevops.us-east-1.amazonaws.com"
+    }
+  }
+}</code></pre>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>組み合わせ</th><th>呼び出し側</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>リードと暗号化されたメンバー</td><td>リード</td></tr>
+              <tr><td>メンバーと暗号化されたリード</td><td>メンバー (エスカレーションのため)</td></tr>
+              <tr><td>コンシューマーと暗号化された依存先</td><td>コンシューマー</td></tr>
+              <tr><td>両方が暗号化されている場合</td><td>双方のキーポリシーで相手のアカウントを許可する</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>自分の側の接続を作成する</h4>
+        <ol>
+          <li>AWS Ops Agent コンソールで <span class="ui">Agent Spaces</span> を選択し、接続する Agent Space を選択します</li>
+          <li><span class="ui">Constellations</span> タブを開き、<span class="ui">Agent Space Constellations</span> パネルの <span class="ui">Create connection</span> を選択します</li>
+          <li><span class="ui">Specify connection</span> ページの <span class="ui">Target agent space ARN</span> に相手の Agent Space の ARN を入力し、<span class="ui">Connection role</span> で自分の Agent Space の役割を選択します</li>
+          <li><span class="ui">Register role</span> ページで <span class="ui">Auto-create a new Ops Agent role</span> または <span class="ui">Assign an existing role</span> を選択します</li>
+          <li><span class="ui">Review and create</span> ページで内容を確認し、<span class="ui">Create connection</span> を選択します</li>
+        </ol>
+        <p><span class="ui">Connection role</span> の選択肢と意味は以下のとおりです。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>選択肢</th><th>意味</th><th>相手が選択する補完的な役割</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Connect as lead</td><td>相手が自分のメンバーになる</td><td>Connect as member</td></tr>
+              <tr><td>Connect as member</td><td>相手が自分のリードになる (すでにリードがある場合は選択不可)</td><td>Connect as lead</td></tr>
+              <tr><td>Connect as consumer</td><td>相手が自分の依存先になる</td><td>Connect as dependency</td></tr>
+              <tr><td>Connect as dependency</td><td>相手が自分のコンシューマーになる</td><td>Connect as consumer</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>作成直後の接続は <span class="ui">Connections</span> テーブルに Pending として表示され、相手が自分の側を作成するまで Pending のままです。API で接続を作成する場合は、API リファレンスに記載された <code class="inline">RegisterService</code> と <code class="inline">AssociateService</code> を使用します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI で接続を作成</span>
+          </div>
+          <pre><code class="language-bash"># コンステレーションロールを agentspace タイプのサービスとして登録する (レスポンスの serviceId を控える)
+aws devops-agent register-service \
+  --service agentspace \
+  --service-details '{"agentspace": {"assumableRoleArn": "arn:aws:iam::123456789012:role/DevOpsAgentRole-Constellation-checkout"}}' \
+  --region us-east-1
+
+# 登録したサービスを使って、相手の Agent Space への接続を作成する
+aws devops-agent associate-service \
+  --agent-space-id &lt;AGENT_SPACE_ID&gt; \
+  --service-id &lt;SERVICE_ID&gt; \
+  --configuration '{"agentspace": {"targetAgentSpaceArn": "arn:aws:aidevops:us-east-1:210987654321:agentspace/&lt;TARGET_AGENT_SPACE_ID&gt;", "relationshipType": "&lt;RELATIONSHIP_TYPE&gt;"}}' \
+  --region us-east-1</code></pre>
+        </div>
+        <p>1 つ目のコマンドは、Agent Space が接続先を呼び出すときに引き受けるロール (<code class="inline">assumableRoleArn</code>) を登録し、<code class="inline">serviceId</code> を返します。2 つ目のコマンドは、<code class="inline">configuration.agentspace</code> に相手の ARN と関係タイプ (<code class="inline">lead</code>、<code class="inline">member</code>、<code class="inline">dependency</code>、<code class="inline">consumer</code> のいずれか) を指定して接続を作成します。</p>
+        <div class="warn-box"><strong>⚠️ relationshipType の指定</strong>: <code class="inline">relationshipType</code> の各値とコンソールの <span class="ui">Connection role</span> との対応は、API ドキュメントで確認したうえで指定してください。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>相手に補完的な接続を作成してもらう</h4>
+        <p>自分の Agent Space の ARN を相手のオーナーに共有し、相手の Agent Space でステップ 1 から 3 を実施してもらいます。相手は <span class="ui">Target agent space ARN</span> に自分の Agent Space の ARN を入力し、前述の表の補完的な役割を選択します。</p>
+        <div class="mutual">
+          <div class="mutual-side"><strong>🙋 自分の側</strong><code>Connect as lead</code></div>
+          <span class="mutual-op">+</span>
+          <div class="mutual-side"><strong>🙋‍♀️ 相手の側</strong><code>Connect as member</code></div>
+          <span class="mutual-op">=</span>
+          <div class="mutual-result">✅ Active<small>双方の合意で接続が有効化</small></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>接続を確認する</h4>
+        <p>双方が接続を作成すると、数分程度でステータスが両側で Active に変わります。<span class="ui">Connections</span> テーブルは自動更新されないため、テーブル上部の更新ボタンを選択して最新の状態を確認します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">接続設定の確認</span>
+          </div>
+          <pre><code class="language-bash"># Agent Space の関連付けの一覧を取得し、agentspace タイプの接続設定を確認する
+aws devops-agent list-associations \
+  --agent-space-id &lt;AGENT_SPACE_ID&gt; \
+  --region us-east-1</code></pre>
+        </div>
+        <p>このコマンドは Agent Space の関連付けの一覧を返します。コンステレーションの接続は、<code class="inline">configuration</code> に <code class="inline">agentspace</code> を含む関連付けとして返されます。</p>
+        <div class="info-box"><strong>💡 表示の読み方</strong>: <span class="ui">Role of connected space</span> 列には自分ではなく相手の役割が表示されます。たとえばメンバーの Agent Space では、リードへの接続が <span class="ui">Lead</span> と表示されます。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num opt">6</div>
+      <div class="step-body">
+        <h4>エスカレーションされた調査の通知先を絞り込む (オプション)</h4>
+        <p>リード Agent Space で Slack または Microsoft Teams チャンネルの通知ポリシーを編集し、<span class="ui">Source integrations</span> で特定のメンバーへの接続 (Member agent space と表示) を選択すると、そのメンバーからエスカレーションされた調査だけをチャンネルに投稿できます。</p>
+        <p>リードがメンバーに依頼した調査や、コンシューマーが依存先に依頼した調査にはソースがないため、常にフィルターに一致します。</p>
+        <div class="warn-box"><strong>⚠️ 優先度フィルターに注意</strong>: コンステレーションが作成する調査は優先度 High で開始されるため、優先度 Critical のみでフィルターしたチャンネルには、優先度が Critical に変わるまで投稿されません。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>⏱️ 根本原因の特定までの時間短縮</strong>リードがインシデントコマンダーとして関係チームの Agent Space を自律的に巻き込み、所見をリアルタイムで共有するため、エスカレーションの往復や引き継ぎによる時間のロスを減らせる</div>
+        <div class="merit-item"><strong>🏢 組織構造に沿った運用</strong>各チームが自分たちの Agent Space、スキル、メモリー、権限を保持したまま連携できるため、チームの自律性を損なわずに全社的なインシデント対応を実現できる</div>
+        <div class="merit-item"><strong>🌐 大規模組織への適用</strong>ドキュメントによると、1 つの Agent Space に最大 100 のコンシューマーを接続でき、同一アカウント、別アカウント、別の AWS Organizations 組織、別リージョンの間でも接続できる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>🔒 最小限のアクセス共有</strong>接続によって相手の AWS アカウントやリソースへのアクセスは付与されず、各 Agent Space は自身の IAM ロールで調査する</div>
+        <div class="merit-item"><strong>🤝 相互合意に基づく接続</strong>接続は双方が自分の側を作成して初めて Active になるため、意図しない接続を防げる。さらに <code class="inline">aidevops:ServiceType</code> 条件キーを使った IAM ポリシーで、接続の作成自体を制御できる</div>
+        <div class="merit-item"><strong>📜 監査性</strong>Agent Space 間の呼び出しは専用のコンステレーションロールで行われ、AWS CloudTrail に記録される。調査同士は相互にリンクされるため、チーム横断の調査経路を追跡できる</div>
+        <div class="merit-item"><strong>🧩 柔軟なトポロジー</strong>リードのネスト、リードとメンバー、コンシューマーと依存先の組み合わせにより、実際のインシデントの流れやサービスの依存関係をモデル化できる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-grid">
+      <div class="limit-group">
+        <h4>🌍 対象範囲</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>AWS GovCloud (US) では利用できない。接続する 2 つの Agent Space は、いずれも <code class="inline">aws</code> パーティション内のリージョンにある必要がある</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>一部のリージョンの組み合わせでは接続がサポートされず、Pending のままとなる</span></div>
+      </div>
+      <div class="limit-group">
+        <h4>🔢 数の上限</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>1 つの Agent Space が持てるリードは 1 つ、コンシューマーは最大 100 で、いずれも調整できない</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>2 つの Agent Space 間の接続は 1 つのみ</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>1 つの依頼とエスカレーションのチェーンに含められるハンドオフは最大 4 回</span></div>
+      </div>
+      <div class="limit-group">
+        <h4>🔧 管理方法</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>関係タイプは変更できない。変更する場合は双方で削除してから作り直す必要がある</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>接続の権限は Agent Space 全体に適用され、特定の調査、特定の操作、特定のデータに限定することはできない</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>接続は AWS CloudFormation では作成できない。コンソールまたは <code class="inline">AssociateService</code> API を使用する</span></div>
+      </div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>👪 リードとメンバーは 1 つのデータ共有グループ</h4>
+        <p>各メンバーはリードの調査、ジャーナルレコード、アセットをすべて読み取れるため、同じリードの他のメンバーが提供した所見も参照できる。専用のリード Agent Space を作成してもユーザーは分離されるが、データは分離されない</p>
+      </div>
+      <div class="consider-card">
+        <h4>🏭 本番環境と非本番環境の分離</h4>
+        <p>接続が付与する権限は制限できないため、本番環境と非本番環境の Agent Space は別のコンステレーションに分けることが推奨されている。やむを得ず接続する場合は、非本番環境の Agent Space を本番環境の依存先にし、IAM で本番環境を管理するプリンシパルによる接続作成を拒否することが推奨されている</p>
+      </div>
+      <div class="consider-card">
+        <h4>📐 フラットな構成の推奨</h4>
+        <p>ハンドオフごとにレイテンシーが増え、ルーティングを誤る可能性も増えるため、リードを何段にも連ねるのではなく、関連する Agent Space を 1 つのリードの下にまとめることが推奨されている。同じリードのメンバー同士を、コンシューマーと依存先として重ねて接続することも避ける</p>
+      </div>
+      <div class="consider-card">
+        <h4>📊 クォータへの影響</h4>
+        <p>接続先が自分の Agent Space で開始した調査は、同時調査数などの自分の Agent Space のクォータにカウントされる</p>
+      </div>
+      <div class="consider-card">
+        <h4>⏳ 調査時間の増加</h4>
+        <p>インシデントが複数の Agent Space にまたがると、各 Agent Space で並行して調査が実行されるため、1 つの Agent Space で完結するインシデントより調査時間の合計が増える</p>
+      </div>
+      <div class="consider-card" style="background: rgba(209, 50, 18, 0.08); border-color: rgba(255, 107, 74, 0.45);">
+        <h4 style="color: #FF8F75;">🔑 カスタマーマネージドキー利用時の追加設定</h4>
+        <p>暗号化された Agent Space と接続する場合、IAM インラインポリシーと KMS キーポリシーの両方を設定しないと、接続が Active でも呼び出しが失敗する</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🧑‍🚒 ユースケース 1: 多数のチームが関わる顧客体験の障害対応</h4>
+      <p><span class="label">シナリオ:</span> ログインなどの 1 つのカスタマージャーニーが、多数のチームが管理する数百のコンポーネントに依存しており、障害時には関係するすべてのチームが調査する必要があるケース。AWS の発表ブログでは、Capital One が同様の課題に対してコンステレーションで各チームの Agent Space の対応を調整し、より早く根本原因にたどり着けるようになったとコメントしています。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-plaintext">1. インシデントを統括する SRE チームの Agent Space をリードにする
+2. Web フロントエンド、認証、決済など各チームの Agent Space をメンバーとして接続する
+3. リード側のスキルやエージェント指示に、各メンバーの担当範囲とエスカレーション方針を記述する
+4. リード側の Slack チャンネルの通知ポリシーで、エスカレーションを受け付けるメンバーを選択する</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: どのチームの Agent Space で調査が始まっても、担当範囲外の原因はリードへエスカレーションされ、リードが関係チームのメンバーに並行して調査を依頼します。各チームの所見が 1 つの調査に集約されるため、インシデントコマンダーは共通のコンテキストで判断できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🏗️ ユースケース 2: 共有プラットフォームを依存先として提供する</h4>
+      <p><span class="label">シナリオ:</span> データベース、ネットワーク、コンピューティング基盤などの共有プラットフォームを運用するチームが、多数のアプリケーションチームから調査依頼を受けているケース。アプリケーションチーム同士には共通のリードが存在しません。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-plaintext">1. プラットフォームチームの Agent Space を、各アプリケーションチームの Agent Space の依存先として接続する
+   (アプリケーション側は Connect as consumer、プラットフォーム側は Connect as dependency を選択)
+2. 1 つの依存先には最大 100 のコンシューマーを接続できる
+3. プラットフォーム側は自身の IAM ロールと統合でのみ調査し、コンシューマーにはエスカレーションしない</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: アプリケーションチームの調査で原因がプラットフォーム側にあると判断されると、AWS Ops Agent がプラットフォームの Agent Space に調査を依頼し、その所見を読み取ります。依存先はコンシューマーの Agent Space の名前と説明しか読み取れないため、アプリケーションチーム側の調査、ジャーナルレコード、アセットをプラットフォームチームに公開することなく協力できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🏭 ユースケース 3: 本番環境のコンステレーションのガバナンス</h4>
+      <p><span class="label">シナリオ:</span> 本番環境と非本番環境の Agent Space を運用している組織で、本番環境の所見 (リソース識別子、ログの抜粋、設定の詳細など) が非本番環境のユーザーに公開されることを防ぎたいケース。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">コンステレーション接続の作成を拒否する IAM ポリシー</span>
+        </div>
+        <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Deny",
+      "Action": "aidevops:AssociateService",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aidevops:ServiceType": "agentspace"
+        }
+      }
+    }
+  ]
+}</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: 本番環境の Agent Space を管理するプリンシパルにこのポリシーを適用すると、コンステレーションの接続の作成を拒否できます。<code class="inline">aidevops:ServiceType</code> 条件キーは <code class="inline">GetAssociation</code>、<code class="inline">UpdateAssociation</code>、<code class="inline">DisassociateService</code>、<code class="inline">ListWebhooks</code> にも適用されます (<code class="inline">ListAssociations</code> には適用されません)。接続を許可するプリンシパルを限定し、本番環境と非本番環境を別のコンステレーションに分けることで、意図しないデータ共有や本番環境のクォータ消費を防げます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-box">
+      <div class="pb-icon">⏱️</div>
+      <div>
+        <div class="pb-main">調査 (Investigations): <span class="pb-big">$0.0083</span> / エージェント秒</div>
+        <div class="pb-sub">コンステレーション内の調査は通常の調査と同じ方法で課金され、各調査が実行された Agent Space の調査時間に対して課金されます。料金ページによると、エージェントが実際に作業した時間に対して秒単位で課金され、アイドル中や待機中は課金されません。</div>
+      </div>
+    </div>
+
+    <h3>📊 1 つの Agent Space で完結する場合とチーム横断の場合の比較 (試算)</h3>
+    <div class="price-compare">
+      <div class="pc-box single">
+        <h4>🧍 1 つの Agent Space で完結</h4>
+        <div class="pc-spaces"><span>🧩 Agent Space<br>8 分</span></div>
+        <div class="pc-calc">480 秒 × 1 × $0.0083</div>
+        <div class="pc-total">約 $3.98 / インシデント</div>
+      </div>
+      <div class="pc-box multi">
+        <h4>👨‍👩‍👧 3 つの Agent Space にまたがる</h4>
+        <div class="pc-spaces"><span>🎖️ リード<br>8 分</span><span>👥 メンバー<br>8 分</span><span>👥 メンバー<br>8 分</span></div>
+        <div class="pc-calc">480 秒 × 3 × $0.0083</div>
+        <div class="pc-total">約 $11.95 / インシデント</div>
+      </div>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ 調査時間の合計が増える</strong>: インシデントが複数の Agent Space にまたがると、接続された各 Agent Space で同時に調査が実行されるため、1 つの Agent Space で完結するインシデントより調査時間の合計が増えます。
+    </div>
+
+    <h3>🧮 料金例</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th>月額料金 (概算)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1 つの Agent Space で完結する調査を月 10 回 (1 回あたり 8 分)</td><td>$39.84 (料金ページの例)</td></tr>
+          <tr><td>3 つの Agent Space (リード 1、メンバー 2) が各 8 分調査するインシデント 1 件</td><td>約 $11.95</td></tr>
+          <tr><td>上記のチーム横断インシデントを月 20 件</td><td>約 $239.04</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small-text">下 2 行は、各 Agent Space の調査時間を 8 分 (480 秒) と仮定し、エージェント秒あたり $0.0083 で計算した試算です。実際の料金はエージェントの作業時間によって異なるため、最新の料金は<a href="https://aws.amazon.com/devops-agent/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a>で確認してください。</p>
+
+    <h3>🎁 無料トライアルとクレジット</h3>
+    <div class="offer-grid">
+      <div class="offer">
+        <strong>🆓 2 か月間の無料トライアル</strong>
+        新規の AWS Ops Agent のお客様が対象。各月最大 10 の Agent Space と 20 時間の調査が含まれます。
+      </div>
+      <div class="offer">
+        <strong>🎫 AWS サポートプランのクレジット</strong>
+        有料の AWS サポートプランのお客様には、前月のサポート料金に応じた月次のクレジットが提供されます。
+      </div>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-box">
+      <div class="region-icon">📍</div>
+      <div>
+        <div class="region-main"><code class="inline">aws</code> パーティション内の AWS Ops Agent 対応リージョンすべて (アジアパシフィック (東京) を含む)</div>
+        <div class="region-sub">AWS GovCloud (US) では利用できません。</div>
+      </div>
+    </div>
+    <div class="region-grid">
+      <div class="region-area">
+        <h4>🌎 北米</h4>
+        <div class="chip-row">
+          <span class="chip">米国東部 (バージニア北部) <code>us-east-1</code></span>
+          <span class="chip">米国東部 (オハイオ) <code>us-east-2</code></span>
+          <span class="chip">米国西部 (オレゴン) <code>us-west-2</code></span>
+          <span class="chip">カナダ (中部) <code>ca-central-1</code></span>
+        </div>
+      </div>
+      <div class="region-area">
+        <h4>🌎 南米</h4>
+        <div class="chip-row">
+          <span class="chip">南米 (サンパウロ) <code>sa-east-1</code></span>
+        </div>
+      </div>
+      <div class="region-area">
+        <h4>🌏 アジアパシフィック</h4>
+        <div class="chip-row">
+          <span class="chip">ムンバイ <code>ap-south-1</code></span>
+          <span class="chip">シンガポール <code>ap-southeast-1</code></span>
+          <span class="chip">シドニー <code>ap-southeast-2</code></span>
+          <span class="chip star">🗼 東京 <code>ap-northeast-1</code></span>
+          <span class="chip">ソウル <code>ap-northeast-2</code></span>
+        </div>
+      </div>
+      <div class="region-area">
+        <h4>🌍 欧州</h4>
+        <div class="chip-row">
+          <span class="chip">フランクフルト <code>eu-central-1</code></span>
+          <span class="chip">アイルランド <code>eu-west-1</code></span>
+          <span class="chip">ロンドン <code>eu-west-2</code></span>
+          <span class="chip">パリ <code>eu-west-3</code></span>
+          <span class="chip">ストックホルム <code>eu-north-1</code></span>
+        </div>
+      </div>
+    </div>
+    <div class="info-box">
+      <strong>💡 リージョンをまたぐ接続とデータレジデンシー</strong>: 別リージョンの Agent Space 同士も接続できますが、一部のリージョンの組み合わせではサポートされていません。Agent Space とそのデータ (調査、トポロジー、推奨事項) は作成したリージョンに保存されるため、別リージョンと接続する場合はデータレジデンシーの要件も考慮してください。
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🤖 AWS Ops Agent</strong>本機能のベースとなる AI エージェント。同日に AWS DevOps Agent から名称が変更されたが、API、AWS CLI コマンド、SDK、IAM アクション、マネージドポリシー名は変わらない</div>
+      <div class="related-card"><strong>📝 AWS Ops Agent スキル / エージェント指示</strong>AWS Ops Agent がどの Agent Space に依頼またはエスカレーションするかの判断に影響を与えるために使用する</div>
+      <div class="related-card"><strong>🔔 通知ポリシー (Slack / Microsoft Teams)</strong>リード Agent Space で、どのメンバーからエスカレーションされた調査をチャンネルに投稿するかを選択できる。同日に AWS CLI と API での設定にも対応した</div>
+      <div class="related-card"><strong>🛡️ AWS IAM</strong>コンステレーションロール、マネージドポリシー <code class="inline">AIDevOpsConstellationAccessPolicy</code>、<code class="inline">aidevops:ServiceType</code> 条件キーによるアクセス制御に使用する</div>
+      <div class="related-card"><strong>🔑 AWS KMS</strong>カスタマーマネージドキーで暗号化された Agent Space と接続する場合、<code class="inline">kms:Decrypt</code> の権限設定が必要</div>
+      <div class="related-card"><strong>📜 AWS CloudTrail</strong>コンステレーションロールによる Agent Space 間の呼び出しが記録される</div>
+      <div class="related-card"><strong>🏢 AWS Organizations</strong>別の組織に属するアカウントの Agent Space とも接続できる</div>
+      <div class="related-card"><strong>🧑‍🔬 AWS Ops Agent スペシャリスト</strong>同日に発表された、ネットワーキングスペシャリスト (プレビュー) などのドメイン特化型の AWS マネージドエージェント</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      AWS Ops Agent のコンステレーションにより、<span class="highlight">チームごとの Agent Space の独立性を保ったまま</span>、リードをインシデントコマンダーとする<span class="highlight">チーム横断の調査と所見のリアルタイム共有</span>が可能になりました。リードとメンバーの接続は Agent Space 全体へのアクセスを相互に付与するため、データ共有の範囲を理解したうえで段階的に導入することが推奨されます。
+    </p>
+    <p>導入時は、以下の進め方が推奨されます。</p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🎯 対象を絞る</strong>
+        同じインシデントに繰り返し関わる本番環境の Agent Space に絞って始める
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🔍 共有範囲を理解する</strong>
+        リードとメンバーが互いにアクセスできるデータの範囲を把握する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>📐 フラットに構成する</strong>
+        リードを何段にも連ねず、関連する Agent Space を 1 つのリードの下にまとめる
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 4</span>
+        <strong>🧱 共有基盤は依存先に</strong>
+        共有プラットフォームは依存先として接続する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 5</span>
+        <strong>🛡️ 作成者を限定する</strong>
+        <code class="inline">aidevops:ServiceType</code> 条件キーを使った IAM ポリシーで、接続を作成できるプリンシパルを限定する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/aws-ops-agent-constellations/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/mt/aws-ops-agent-evolution-of-aws-devops-agent/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: AWS Ops Agent: The Next Evolution of AWS DevOps Agent</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/devopsagent/latest/userguide/configuring-integrations-and-knowledge-agent-space-constellations-index.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Agent Space Constellations</a></li>
+      <li><a href="https://docs.aws.amazon.com/devopsagent/latest/userguide/agent-space-constellations-connecting-agent-spaces-in-a-constellation.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Connecting Agent Spaces in a constellation</a></li>
+      <li><a href="https://docs.aws.amazon.com/devopsagent/latest/userguide/agent-space-constellations-managing-constellation-connections.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Managing constellation connections</a></li>
+      <li><a href="https://docs.aws.amazon.com/devopsagent/latest/userguide/connecting-to-ticketing-and-chat-notification-policies.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Notification policies</a></li>
+      <li><a href="https://docs.aws.amazon.com/devopsagent/latest/userguide/aws-devops-agent-security-devops-agent-iam-permissions.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Ops Agent IAM permissions</a></li>
+      <li><a href="https://docs.aws.amazon.com/devopsagent/latest/userguide/whats-new.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Release history</a></li>
+      <li><a href="https://docs.aws.amazon.com/devopsagent/latest/userguide/about-aws-devops-agent-supported-regions.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Supported Regions</a></li>
+      <li><a href="https://aws.amazon.com/devops-agent/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+    </ul>
+    <h4>AWS API Changes</h4>
+    <ul>
+      <li><a href="https://awsapichanges.com/archive/changes/bc7c24-aidevops.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: aidevops</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

@@ -1,0 +1,1907 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Aurora PostgreSQL - データグループによるマルチテナント管理 (プレビュー)</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.preview {
+  background: rgba(140, 79, 255, 0.25);
+  color: #D3BCFF;
+  border: 1px solid var(--aws-purple);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* 対象ユーザー */
+.audience-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.audience {
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.5);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.audience .a-icon { font-size: 24px; display: block; }
+
+/* 3 つの選択肢の比較 */
+.option-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.option-card {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.option-card h4 { margin: 0 0 4px 0; font-size: 16px; color: var(--aws-white); }
+.option-card .opt-sub { font-size: 12px; margin-bottom: 8px; display: block; }
+.option-card .opt-visual { font-size: 22px; letter-spacing: 2px; margin: 6px 0 10px 0; }
+.option-card.dedicated { background: rgba(209, 50, 18, 0.08); border: 1px solid rgba(255, 107, 74, 0.45); }
+.option-card.shared { background: rgba(255, 153, 0, 0.06); border: 1px solid rgba(255, 153, 0, 0.4); }
+.option-card.dg {
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.18), rgba(0, 161, 201, 0.12));
+  border: 2px solid #4CAF50;
+}
+.option-card.dg h4 { color: #A5E3A7; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.wide { grid-column: 1 / -1; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* フロー */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 96px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.opt { border-style: dashed; border-color: var(--aws-teal); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.new { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.15); font-size: 12px; font-weight: 700; padding: 1px 10px; }
+.chip.upd { border-color: rgba(0, 161, 201, 0.7); color: #9FE3F5; background: rgba(0, 161, 201, 0.15); font-size: 12px; font-weight: 700; padding: 1px 10px; }
+
+/* ステータスの流れ */
+.status-flow {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.status-card {
+  flex: 1 1 190px;
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.status-card.s-active { border-color: rgba(76, 175, 80, 0.6); }
+.status-card.s-prep { border-color: rgba(255, 153, 0, 0.6); }
+.status-card.s-move { border-color: rgba(255, 107, 74, 0.7); background: rgba(209, 50, 18, 0.08); }
+.status-card.s-done { border-color: rgba(0, 161, 201, 0.7); background: rgba(0, 161, 201, 0.07); }
+
+.status-card .st-phase { font-size: 12px; color: var(--aws-smile-orange); font-weight: 600; }
+.status-card .st-name { color: var(--aws-white); font-weight: 700; font-family: 'Courier New', monospace; font-size: 13px; margin: 2px 0 8px 0; word-break: break-all; }
+
+.perm-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin: 5px 0;
+}
+
+.perm {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.perm.ok { color: #A5E3A7; background: rgba(29, 129, 2, 0.2); border: 1px solid rgba(76, 175, 80, 0.6); }
+.perm.ng { color: #FFB3A3; background: rgba(209, 50, 18, 0.2); border: 1px solid rgba(255, 107, 74, 0.6); }
+.perm.tgt { color: #9FE3F5; background: rgba(0, 161, 201, 0.2); border: 1px solid rgba(0, 161, 201, 0.6); }
+
+.status-card .st-note { font-size: 12px; margin-top: 8px; color: var(--aws-light-gray); }
+
+.status-arrow {
+  display: flex;
+  align-items: center;
+  color: var(--aws-orange);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+/* ロールマッピング */
+.role-card {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.role-card h4 { margin: 0 0 6px 0; font-family: 'Courier New', monospace; font-size: 15px; word-break: break-all; }
+.role-card .role-use { color: var(--aws-white); font-weight: 600; margin-bottom: 6px; }
+.role-card.constrained { background: rgba(140, 79, 255, 0.08); border: 1px solid rgba(140, 79, 255, 0.5); }
+.role-card.constrained h4 { color: #C4A6FF; }
+.role-card.expect { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.5); }
+.role-card.expect h4 { color: #4FC3E8; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.limit-group h4 { margin: 0 0 8px 0; color: #FF8F75; font-size: 15px; }
+.limit-group .check-item { font-size: 14px; margin: 7px 0; }
+
+/* 考慮点 */
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* 料金 */
+.price-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.18), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.price-box .pb-icon { font-size: 36px; }
+.price-box .pb-main { color: var(--aws-white); font-weight: 700; font-size: 18px; }
+.price-box .pb-sub { font-size: 14px; }
+
+.inst-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.inst-box {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.inst-box h4 { margin: 0 0 4px 0; color: var(--aws-white); font-size: 15px; }
+.inst-box .inst-desc { font-size: 13px; margin-bottom: 10px; }
+.inst-box.many { background: rgba(209, 50, 18, 0.08); border: 1px solid rgba(255, 107, 74, 0.45); }
+.inst-box.few { background: rgba(29, 129, 2, 0.1); border: 1px solid rgba(76, 175, 80, 0.55); }
+
+.inst-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 8px 0;
+}
+
+.inst-grid i {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: rgba(255, 107, 74, 0.75);
+}
+
+.inst-few-grid {
+  display: flex;
+  gap: 12px;
+  margin: 8px 0;
+}
+
+.inst-few-grid .big-inst {
+  flex: 1;
+  background: rgba(76, 175, 80, 0.2);
+  border: 2px solid #4CAF50;
+  border-radius: 8px;
+  padding: 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--aws-white);
+}
+
+.inst-few-grid .big-inst .dg-dots { font-size: 13px; letter-spacing: 1px; display: block; margin-top: 4px; color: #A5E3A7; }
+
+.inst-total {
+  font-weight: 700;
+  color: var(--aws-white);
+  font-size: 15px;
+  margin-top: 6px;
+}
+
+/* リージョン */
+.region-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 16px 20px;
+}
+
+.region-box .region-icon { font-size: 36px; }
+.region-box .region-main { color: var(--aws-white); font-weight: 600; font-size: 17px; }
+.region-box .region-sub { font-size: 14px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .limit-grid, .option-grid, .inst-compare { grid-template-columns: 1fr; }
+  .status-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon Aurora PostgreSQL</span>
+      <span class="service-badge outline">Amazon RDS</span>
+      <span class="service-badge outline">AWS KMS</span>
+      <span class="service-badge outline">Amazon CloudWatch Database Insights</span>
+      <span class="service-badge preview">プレビュー</span>
+    </div>
+    <h1>🐘 Amazon Aurora PostgreSQL - データグループによるマルチテナント管理 (プレビュー)</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 2 日</span> | Amazon Aurora PostgreSQL | Data groups for Amazon Aurora (Preview)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS は、Amazon Aurora PostgreSQL の<span class="highlight">データグループ (data groups)</span> をプレビューとして発表しました。データグループは、Aurora DB クラスター内の 1 つ以上のデータベースをまとめるコンテナです。マルチテナントアプリケーションの開発者は、各テナントをデータグループとして表現することで、共有された Aurora クラスター上でもテナントごとにデータを個別に制御できるようになります。各データグループは<strong>独自の AWS KMS キーで暗号化</strong>でき、<strong>バックアップから個別に復元</strong>でき、アプリケーションを変更することなく<strong>数秒で別のクラスターへ移動</strong>できます。
+    </p>
+    <p>
+      移動の際、データは Aurora の分散ストレージ上にそのまま残り、変更されるのは<strong>メタデータのみ</strong>です。そのため、移動にかかる時間はデータグループのデータ量に依存しません。ドキュメントによると、移動中に対象データグループのデータベースが利用できなくなる時間は<strong>通常 1 桁秒</strong>で、移動元と移動先の DB クラスターは他のデータベースをダウンタイムなしで提供し続けます。データグループエンドポイントを使用すると、移動後もアプリケーションは同じホスト名で接続できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🚚</div>
+        <div class="stat-value">数秒</div>
+        <div class="stat-label">データ量に関係なく<br>別クラスターへ移動</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">通常 1 桁<small>秒</small></div>
+        <div class="stat-label">移動時に対象データベースが<br>利用できなくなる時間</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📁</div>
+        <div class="stat-value">最大 100 <small>個</small></div>
+        <div class="stat-label">クラスターあたりの<br>データグループ数 (デフォルト)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔗</div>
+        <div class="stat-value">最大 20 <small>個</small></div>
+        <div class="stat-label">クラスターあたりの<br>データグループエンドポイント数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔁</div>
+        <div class="stat-value">変更不要</div>
+        <div class="stat-label">移動後のアプリケーションの<br>接続先ホスト名</div>
+      </div>
+    </div>
+
+    <h3>👥 主な対象と利用方法</h3>
+    <p style="font-size: 14px;">プレビューは、米国東部 (オハイオ) リージョンの Amazon RDS Database Preview 環境で、Aurora PostgreSQL バージョン 19 Beta 4 を対象に提供されています。多数のテナントのデータベースをコスト効率よく運用しつつ、テナント単位の暗号化、復旧、配置変更を必要とする開発者や運用者が主な対象です。</p>
+    <div class="audience-row">
+      <div class="audience"><span class="a-icon">🏢</span>SaaS 事業者</div>
+      <div class="audience"><span class="a-icon">🧑‍💻</span>マルチテナントアプリケーションの開発者</div>
+      <div class="audience"><span class="a-icon">🛠️</span>テナント単位の暗号化、復旧、配置変更が必要な運用者</div>
+    </div>
+    <div class="chip-row">
+      <span class="chip">🖥️ Amazon RDS コンソール</span>
+      <span class="chip">⌨️ AWS CLI</span>
+      <span class="chip">🔌 Amazon RDS API</span>
+    </div>
+
+    <h3>⚖️ マルチテナント構成の選択肢</h3>
+    <div class="option-grid">
+      <div class="option-card dedicated">
+        <h4>🏠 テナントごとに専用クラスター</h4>
+        <span class="opt-sub">従来の選択肢 1</span>
+        <div class="opt-visual">🐘🐘🐘🐘🐘</div>
+        <div class="check-item"><span class="check-icon">✓</span><span>テナントごとに個別に制御できる</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>コストと運用負担が増加する</span></div>
+      </div>
+      <div class="option-card shared">
+        <h4>🏬 共有クラスターに集約</h4>
+        <span class="opt-sub">従来の選択肢 2</span>
+        <div class="opt-visual">🐘</div>
+        <div class="check-item"><span class="check-icon">✓</span><span>コストを抑えられる</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>テナント単位の暗号化キー、復元、配置変更の柔軟性を失う</span></div>
+      </div>
+      <div class="option-card dg">
+        <h4>📁 データグループ</h4>
+        <span class="opt-sub">新しい選択肢</span>
+        <div class="opt-visual">🐘 📁📁📁</div>
+        <div class="check-item"><span class="check-icon">✓</span><span>共有クラスター上でインフラストラクチャを共有</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>テナントごとの暗号化、復元、移動を維持</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>どちらを採用するかを後から調整できる</span></div>
+      </div>
+    </div>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>テナントごとに専用の DB クラスターを用意すれば個別に制御できたが、コストと運用負担が増加した</li>
+          <li>共有クラスターに複数のテナントを集約すればコストを抑えられたが、テナント単位の暗号化キー、復元、配置変更といった柔軟性を失っていた</li>
+          <li>専用クラスターと共有クラスターのどちらを採用するかを、設計の初期段階で決める必要があった</li>
+          <li>成長したテナントを別のクラスターへ移したり、ノイジーネイバー問題を解消するためにテナントを再配置したりするには、独自のツールを構築する必要があった</li>
+          <li>1 つのテナントで人為的ミスが発生した場合でも、クラスター全体を復元する必要があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>共有クラスター上でインフラストラクチャを共有しながら、テナントごとの制御を維持できるようになった</li>
+          <li>データグループごとに独自の KMS キーを指定でき、キーを無効化すると、そのキーを使用するデータグループのみへのアクセスをロックできるようになった</li>
+          <li>データ量に関係なく、テナントを数秒で別のクラスターへ移動できるようになった</li>
+          <li>単一または複数のデータグループのみを選択して、バックアップから復元できるようになった</li>
+          <li>データグループエンドポイントにより、移動後もアプリケーションの接続先を変更せずに済むようになった</li>
+          <li>CloudWatch Database Insights や SQL 関数で、データグループごとの負荷を把握できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption">データグループの全体構成と移動のイメージ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    App(["👤 SaaS アプリケーション"])
+
+    subgraph Region["☁️ 米国東部 オハイオ - Amazon RDS Database Preview 環境"]
+        EP["🔗 データグループエンドポイント<br/>tenant42-ep<br/>書き込み / 読み取り"]
+
+        subgraph C1["🐘 共有 DB クラスター orders-cluster-1"]
+            direction LR
+            DG0["📁 デフォルトデータグループ<br/>pg_default"]
+            DG17["📁 データグループ tenant17<br/>クラスターのキーで暗号化"]
+            DG42["📁 データグループ tenant42<br/>独自のキーで暗号化"]
+            DG0 ~~~ DG17 ~~~ DG42
+        end
+
+        subgraph C2["🐘 移動先 DB クラスター orders-cluster-2"]
+            DG42M["📁 データグループ tenant42<br/>移動後"]
+        end
+
+        Storage[("🗄️ Aurora 分散ストレージ<br/>I/O-Optimized<br/>同一のデータグループドメイン")]
+        KMS{{"🔑 AWS KMS<br/>テナント専用キー"}}
+        DI["📈 CloudWatch Database Insights<br/>Top datagroups"]
+    end
+
+    App --> EP
+    EP --> DG42
+    EP -.->|移動後に追従| DG42M
+    DG42 -.->|移動 メタデータのみ更新| DG42M
+    KMS -.->|個別に暗号化| DG42
+    C1 --> Storage
+    C2 --> Storage
+    DI -.->|データグループ別の DB 負荷| C1
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class Region cloud
+    class C1,C2 layer
+    class EP process
+    class DG0,DG17,DG42,DG42M database
+    class Storage storage
+    class KMS input
+    class DI internal
+    class App user
+      </pre>
+    </div>
+    <div class="diagram-note">
+      1 つの DB クラスター内に、テナントごとのデータグループとデフォルトデータグループが共存します。データグループの移動ではデータをコピーせず、分散ストレージ上の所有者 (メタデータ) のみが切り替わり、データグループエンドポイントは移動先の DB クラスターに自動的に追従します。
+    </div>
+
+    <p class="diagram-caption">データグループの移動シーケンス</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant Admin as 👤 管理者
+    participant RDS as 🔌 Amazon RDS API
+    participant Src as 🐘 移動元クラスター
+    participant Tgt as 🐘 移動先クラスター
+    participant App as 💻 アプリケーション
+
+    Admin->>RDS: move-data-group prepare-move
+    RDS->>Tgt: 受け入れ可否の確認とロールの準備
+    Note over Src: DDL は拒否 読み書きは継続
+    RDS-->>Admin: ステータス ready-to-move
+    alt 移動を実行する
+        Admin->>RDS: move-data-group execute-move
+        RDS->>Src: 書き込み停止とセッション終了
+        Src->>Tgt: ストレージの所有権を引き渡し
+        Note over Src,Tgt: データはコピーせずメタデータのみ更新
+        RDS-->>Admin: 移動先でステータス active
+        App->>Tgt: データグループエンドポイント経由で再接続
+    else 実行前にキャンセルする
+        Admin->>RDS: move-data-group cancel-move
+        RDS-->>Admin: 移動元でステータス active に戻る
+    end
+      </pre>
+    </div>
+    <div class="diagram-note">
+      データグループの移動は、<strong>準備 (prepare)</strong> と<strong>実行 (execute)</strong> の 2 ステップで構成され、各ステップを管理者が個別に開始します。実行を開始する前であれば、移動をキャンセルできます。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>✨ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>🔐 データグループ単位の暗号化<span class="card-en">Per data group encryption</span></h4>
+        <ul>
+          <li>各データグループを独自のカスタマーマネージドキーで暗号化できる。独自のキーを指定しない場合は、DB クラスターの暗号化設定 (カスタマーマネージドキー、AWS マネージドキー、AWS 所有キー) を継承する</li>
+          <li>キーはデータグループの作成時に選択し、後から変更できない。別のキーに切り替えるには、復元時に新しいキーを指定する</li>
+          <li>キーを無効化したり許可 (grant) を取り消したりすると、そのキーを使用するデータグループのみが <code class="inline">inaccessible-encryption-credentials</code> 状態になり、他のデータグループはオンラインのまま維持される。例えば、データの所有者がキーを管理し、キーを取り消してアクセスをロックするといった運用が可能になる</li>
+          <li>Aurora は暗号化コンテキスト <code class="inline">aws:rds:dg-id</code> を使用して許可を対象のデータグループに限定し、AWS CloudTrail でデータグループ単位にキーの使用状況を監査できる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">2</span>📈 データグループ単位のモニタリング<span class="card-en">Monitoring data groups</span></h4>
+        <ul>
+          <li>各データグループの接続数、トランザクション数、I/O など、DB クラスターに対する負荷を把握できる</li>
+          <li>CloudWatch Database Insights の [DB Load Analysis] タブで [Top datagroups] を選択すると、DB 負荷への寄与が大きいデータグループや、データグループごとの待機イベントを確認できる</li>
+          <li>SQL 関数 <code class="inline">aurora_datagroup_metrics()</code> で、データグループごとの読み取りと書き込みの IOPS を取得できる</li>
+          <li>データグループの操作は Amazon RDS イベント (ソースタイプ <code class="inline">data-group</code>) として通知され、Amazon EventBridge では詳細タイプ <code class="inline">RDS Data Group Event</code> で照合できる</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">3</span>🚚 DB クラスター間の移動<span class="card-en">Moving a data group to another DB cluster</span></h4>
+        <ul>
+          <li>同じ AWS アカウント、同じリージョン、同じデータグループドメインに属する DB クラスター間でデータグループを移動できる</li>
+          <li>データは分散ストレージ上にそのまま残り、メタデータのみが更新されるため、移動時間はデータ量に依存しない</li>
+          <li>準備 (<code class="inline">prepare-move</code>) と実行 (<code class="inline">execute-move</code>) の 2 ステップで構成され、実行前であれば <code class="inline">cancel-move</code> でキャンセルできる</li>
+          <li>対象データグループのデータベースが利用できなくなる時間は通常 1 桁秒で、移動元と移動先の DB クラスターの他のデータベースは影響を受けない</li>
+        </ul>
+        <p style="margin-top: 10px; color: var(--aws-white); font-weight: 600;">📦 データグループと一緒に移動するもの</p>
+        <div class="chip-row">
+          <span class="chip">テーブル</span>
+          <span class="chip">インデックス</span>
+          <span class="chip">シーケンス</span>
+          <span class="chip">ビュー</span>
+          <span class="chip">関数</span>
+          <span class="chip">トリガー</span>
+          <span class="chip">ラージオブジェクト</span>
+          <span class="chip">オプティマイザ統計</span>
+          <span class="chip">論理レプリケーションのサブスクリプションとパブリケーション</span>
+          <span class="chip">KMS キー</span>
+          <span class="chip">タグ</span>
+          <span class="chip">など</span>
+        </div>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">4</span>♻️ データグループ単位の復元<span class="card-en">Backing up and restoring</span></h4>
+        <ul>
+          <li>スナップショットからの復元またはポイントインタイムリカバリ (PITR) で、すべてのデータグループ、または最大 100 個のデータグループを選択して新しい DB クラスターに復元できる</li>
+          <li>復元先の DB クラスターには、選択したデータグループに加えてデフォルトデータグループが常に含まれる</li>
+          <li>復元時にデータグループごとに別の KMS キーを指定できる</li>
+          <li><code class="inline">describe-data-group-restore-windows</code> コマンドで、データグループを確実に復元できる期間 (復元ウィンドウ) を確認できる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">5</span>🔗 データグループエンドポイント<span class="card-en">Data group endpoints</span></h4>
+        <ul>
+          <li>1 つのデータグループに対する書き込みエンドポイントと読み取りエンドポイントのペアで、データグループの移動に追従する</li>
+          <li>アプリケーションは移動後も同じホスト名で接続でき、どのクラスターにどのデータグループがあるかを管理する必要がない</li>
+          <li>TLS (サーバー証明書の検証を含む) と IAM データベース認証に対応する</li>
+          <li>データグループの作成時、または作成後に有効化できる</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4><span class="card-num">6</span>📦 既存データベースの移行<span class="card-en">データグループマイグレーション</span></h4>
+        <ul>
+          <li>デフォルトデータグループにある既存のデータベースを、同じ DB クラスター内のデータグループへオンラインでコピーできる</li>
+          <li>コピー中もアプリケーションは読み書きを継続でき、コピー完了後にスイッチオーバーすると、データベース名を維持したままデータグループ内のコピーに切り替わる</li>
+          <li>プレビューでは SQL 関数 (<code class="inline">aurora_start_data_group_migration</code> など) でのみ操作でき、スイッチオーバーは手動で開始する</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>⚙️ 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📐 主要な仕様と制限値</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>対象エンジン</td><td>Aurora PostgreSQL バージョン 19 Beta 4 (エンジンバージョン <code class="inline">19.0</code>)</td></tr>
+          <tr><td>提供環境</td><td>米国東部 (オハイオ) リージョンの Amazon RDS Database Preview 環境</td></tr>
+          <tr><td>ストレージ構成</td><td>Aurora I/O-Optimized (<code class="inline">aurora-iopt1</code>) が必須 (作成元と移動先の両方)</td></tr>
+          <tr><td>クラスターあたりのデータグループ数</td><td>デフォルトで最大 100 個 (AWS サポートへの依頼で引き上げを相談可能)</td></tr>
+          <tr><td>1 回の復元で選択できるデータグループ数</td><td>最大 100 個 (またはすべて)</td></tr>
+          <tr><td>クラスターあたりのデータグループエンドポイント数</td><td>最大 20 個 (書き込みと読み取りのペアで 1 個)</td></tr>
+          <tr><td>データグループ名</td><td>1 - 36 文字、英字で始まる英数字のみ (ハイフンやアンダースコアは不可)、大文字と小文字を区別しない、作成後は変更不可</td></tr>
+          <tr><td>データグループエンドポイント名</td><td>1 - 63 文字、英字で始まる英数字とハイフン、AWS アカウントとリージョン内で一意</td></tr>
+          <tr><td>移動の範囲</td><td>同じ AWS アカウント、同じリージョン、同じデータグループドメインの DB クラスター間 (プレビューではデータグループドメインは 1 つのみ)</td></tr>
+          <tr><td>移動先ボリュームのサイズ</td><td>移動後も 256 TiB 未満であること</td></tr>
+          <tr><td>移動時に利用できなくなる時間</td><td>通常 1 桁秒 (対象データグループのデータベースのみ)</td></tr>
+          <tr><td>暗号化キー</td><td>対称暗号化 KMS キーのみ (非対称キーと HMAC キーは非対応)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ 上限値の確認</strong>: AWS Blog では、1 つのクラスターに 1,000 を超えるデータグループを収容できると紹介されています。プレビューのドキュメントではデフォルトの上限が 100 個とされているため、大規模な構成を計画する場合は上限引き上げの可否を事前に確認してください。
+    </div>
+
+    <h3>📖 主要な用語</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="min-width: 150px;">用語</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>データグループ</td><td>別の DB クラスターへ移動できる、データベースのコンテナ。Aurora PostgreSQL では、データグループと同じ名前のテーブルスペースが作成され、そのテーブルスペースに作成したデータベースがデータグループに属する</td></tr>
+          <tr><td>デフォルトデータグループ</td><td>作成したデータグループに属さないすべてのデータベースを保持する領域。<code class="inline">postgres</code>、<code class="inline">rdsadmin</code>、<code class="inline">template0</code>、<code class="inline">template1</code> を含み、SQL ビューでは <code class="inline">pg_default</code> として表示される</td></tr>
+          <tr><td>データグループ識別子</td><td><code class="inline">dg-a1b2c3d4-5678-90ab-cdef-EXAMPLE11111</code> のような一意の ID。作成後の API や CLI の操作では、名前ではなく識別子または ARN を指定する</td></tr>
+          <tr><td>データグループドメイン</td><td>DB クラスターボリュームの作成時に割り当てられるプロパティ。同じデータグループドメインの DB クラスター間でのみ、メタデータの更新による移動が可能</td></tr>
+          <tr><td>ロールマッピング</td><td>データベースのロールやユーザーとデータグループを関連付けるメタデータ。移動時に、移動先でロールを作成するか既存のロールを使用するかの判断に使われる</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚦 移動中のステータスとアプリケーションへの影響</h3>
+    <div class="status-flow">
+      <div class="status-card s-active">
+        <div class="st-phase">移動前</div>
+        <div class="st-name">active</div>
+        <div class="perm-line"><span>読み取り</span><span class="perm ok">可</span></div>
+        <div class="perm-line"><span>書き込み (DML)</span><span class="perm ok">可</span></div>
+        <div class="perm-line"><span>スキーマ変更 (DDL)</span><span class="perm ok">可</span></div>
+      </div>
+      <div class="status-arrow">→</div>
+      <div class="status-card s-prep">
+        <div class="st-phase">準備ステップ</div>
+        <div class="st-name">preparing-for-move<br>ready-to-move</div>
+        <div class="perm-line"><span>読み取り</span><span class="perm ok">可</span></div>
+        <div class="perm-line"><span>書き込み (DML)</span><span class="perm ok">可</span></div>
+        <div class="perm-line"><span>スキーマ変更 (DDL)</span><span class="perm ng">不可</span></div>
+      </div>
+      <div class="status-arrow">→</div>
+      <div class="status-card s-move">
+        <div class="st-phase">実行ステップ</div>
+        <div class="st-name">move-in-progress</div>
+        <div class="perm-line"><span>読み取り</span><span class="perm ng">不可</span></div>
+        <div class="perm-line"><span>書き込み (DML)</span><span class="perm ng">不可</span></div>
+        <div class="perm-line"><span>スキーマ変更 (DDL)</span><span class="perm ng">不可</span></div>
+        <div class="st-note">開いているセッションは終了される</div>
+      </div>
+      <div class="status-arrow">→</div>
+      <div class="status-card s-done">
+        <div class="st-phase">移動後</div>
+        <div class="st-name">active</div>
+        <div class="perm-line"><span>読み取り</span><span class="perm tgt">移動先でのみ可</span></div>
+        <div class="perm-line"><span>書き込み (DML)</span><span class="perm tgt">移動先でのみ可</span></div>
+        <div class="perm-line"><span>スキーマ変更 (DDL)</span><span class="perm tgt">移動先でのみ可</span></div>
+      </div>
+    </div>
+
+    <h3>👤 ロールマッピングの種類</h3>
+    <p style="font-size: 14px;">データベースのロールは DB クラスター全体に属するため、データグループを移動する場合は、データグループ内のオブジェクトを所有する、または権限を持つすべてのロールをマッピングする必要があります。移動しない場合、マッピングは不要です。</p>
+    <div class="grid-2">
+      <div class="role-card constrained">
+        <h4>DATAGROUP_CONSTRAINED</h4>
+        <div class="role-use">🎯 用途: 1 つのデータグループ専用のアプリケーションロール</div>
+        <p style="margin: 0;">移動先に同じ名前のロールが存在しないことが条件。準備ステップで移動先にロールが作成され、移動完了後に移動元のロールは削除される</p>
+      </div>
+      <div class="role-card expect">
+        <h4>EXPECT_NAME_MATCH</h4>
+        <div class="role-use">🤝 用途: クラスター管理者ユーザーやレポート用ロールなど、複数のデータグループで共有するロール</div>
+        <p style="margin: 0;">移動先に同じ名前のロールが事前に存在している必要がある。データグループ内のオブジェクトに対する権限と所有権のみが移動し、移動元のロールはそのまま残る</p>
+      </div>
+    </div>
+    <div class="info-box">
+      <strong>💡 クラスター管理者ユーザー</strong>: クラスター管理者ユーザー (例: <code class="inline">postgres</code>) は、移動するすべてのデータグループに <code class="inline">EXPECT_NAME_MATCH</code> としてマッピングする必要があり、移動元と移動先で同じ名前である必要があります。
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>2026/12/02</td>
+            <td><a href="https://awsapichanges.com/archive/changes/bc7c24-rds.html" target="_blank" rel="noopener noreferrer" class="aws-link">rds</a></td>
+            <td>25 new 29 updated api methods - Aurora PostgreSQL と S3 Tables の統合、Aurora Branching、Aurora DB Cluster Groups、Aurora Data Groups のサポートを追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size: 14px;">このうち、データグループに関連する API は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>API</th><th>区分</th><th>主なパラメータと変更点</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">CreateDataGroup</code></td><td><span class="chip new">新規</span></td><td><code class="inline">DBClusterIdentifier</code>、<code class="inline">DataGroupName</code>、<code class="inline">KmsKeyId</code>、<code class="inline">AdditionalEncryptionContext</code>、<code class="inline">EnableEndpoint</code>、<code class="inline">DataGroupEndpointName</code>、<code class="inline">Tags</code></td></tr>
+          <tr><td><code class="inline">DescribeDataGroups</code></td><td><span class="chip new">新規</span></td><td><code class="inline">DataGroupIdentifier</code>、<code class="inline">DBClusterIdentifier</code>、<code class="inline">Filters</code>、<code class="inline">MaxRecords</code>、<code class="inline">Marker</code></td></tr>
+          <tr><td><code class="inline">ModifyDataGroup</code></td><td><span class="chip new">新規</span></td><td><code class="inline">DataGroupIdentifier</code>、<code class="inline">EnableEndpoint</code>、<code class="inline">DataGroupEndpointName</code> (エンドポイントの有効化、名前変更、無効化)</td></tr>
+          <tr><td><code class="inline">MoveDataGroup</code></td><td><span class="chip new">新規</span></td><td><code class="inline">DataGroupIdentifier</code>、<code class="inline">MoveOperation</code> (<code class="inline">prepare-move</code> / <code class="inline">execute-move</code> / <code class="inline">cancel-move</code>)、<code class="inline">TargetDBClusterIdentifier</code></td></tr>
+          <tr><td><code class="inline">DeleteDataGroup</code></td><td><span class="chip new">新規</span></td><td><code class="inline">DataGroupIdentifier</code>。データベースを削除した後、ステータスが <code class="inline">active</code>、<code class="inline">create-failed</code>、<code class="inline">inaccessible-encryption-credentials</code> の場合のみ削除可能</td></tr>
+          <tr><td><code class="inline">DescribeDataGroupRestoreWindows</code></td><td><span class="chip new">新規</span></td><td>データグループを復元できる期間を取得</td></tr>
+          <tr><td><code class="inline">DescribeDBClusterSnapshotDataGroups</code></td><td><span class="chip new">新規</span></td><td>DB クラスタースナップショットに含まれるデータグループを取得</td></tr>
+          <tr><td><code class="inline">RestoreDBClusterFromSnapshot</code>、<code class="inline">RestoreDBClusterToPointInTime</code></td><td><span class="chip upd">更新</span></td><td>リクエストに <code class="inline">DataGroupRestoreConfigurations</code> (<code class="inline">DataGroupIdentifier</code>、<code class="inline">KmsKeyId</code>、<code class="inline">AdditionalEncryptionContext</code>) を追加</td></tr>
+          <tr><td><code class="inline">DescribeDBClusters</code></td><td><span class="chip upd">更新</span></td><td>レスポンスに <code class="inline">DataGroupDomainIdentifier</code>、<code class="inline">CustomDataGroupPresent</code> を追加</td></tr>
+          <tr><td><code class="inline">DescribeDBEngineVersions</code></td><td><span class="chip upd">更新</span></td><td>レスポンスに <code class="inline">SupportsDataGroups</code> を追加</td></tr>
+          <tr><td><code class="inline">DescribeEvents</code></td><td><span class="chip upd">更新</span></td><td><code class="inline">SourceType</code> に <code class="inline">data-group</code> を追加</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size: 14px;"><code class="inline">DataGroup</code> オブジェクトの <code class="inline">Status</code> は、以下のいずれかです。</p>
+    <div class="chip-row">
+      <span class="chip code">creating</span>
+      <span class="chip code">create-failed</span>
+      <span class="chip code">active</span>
+      <span class="chip code">inaccessible-encryption-credentials</span>
+      <span class="chip code">preparing-for-move</span>
+      <span class="chip code">cancelling-move</span>
+      <span class="chip code">ready-to-move</span>
+      <span class="chip code">move-in-progress</span>
+      <span class="chip code">deleting</span>
+      <span class="chip code">restoring</span>
+      <span class="chip code">modifying</span>
+    </div>
+
+    <h3>🔐 IAM 権限</h3>
+    <p style="font-size: 14px;">データグループの操作に必要な主な IAM アクションは以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>IAM アクション</th><th>用途</th><th>対象リソース</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">rds:CreateDataGroup</code>、<code class="inline">rds:DescribeDataGroups</code>、<code class="inline">rds:ModifyDataGroup</code>、<code class="inline">rds:DeleteDataGroup</code></td><td>データグループの作成、表示、変更、削除</td><td>データグループを含む DB クラスター</td></tr>
+          <tr><td><code class="inline">rds:MoveDataGroup</code></td><td>データグループの移動</td><td>移動元と移動先の両方の DB クラスター</td></tr>
+          <tr><td><code class="inline">rds:DescribeDataGroupRestoreWindows</code></td><td>復元ウィンドウの確認</td><td>DB クラスター (自動バックアップを指定する場合はそのバックアップも)</td></tr>
+          <tr><td><code class="inline">rds:DescribeDBClusterSnapshotDataGroups</code></td><td>スナップショット内のデータグループの確認</td><td>DB クラスタースナップショット</td></tr>
+          <tr><td><code class="inline">rds:AddTagsToDataGroup</code>、<code class="inline">rds:RemoveTagsFromDataGroup</code></td><td>データグループへのタグの追加と削除</td><td><code class="inline">*</code> (加えて <code class="inline">rds:AddTagsToResource</code> / <code class="inline">rds:RemoveTagsFromResource</code> が必要)</td></tr>
+          <tr><td><code class="inline">rds:RestoreDBClusterFromSnapshot</code>、<code class="inline">rds:RestoreDBClusterToPointInTime</code></td><td>データグループを含む DB クラスターの復元</td><td>通常の復元と同様</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="danger-box">
+      <strong>⚠️ 個別のデータグループは IAM ポリシーで指定できない</strong>: ドキュメントによると、IAM ポリシーで個別のデータグループを指定することはできません。DB クラスターを操作できるユーザーは、そのクラスター内のすべてのデータグループを操作できる点に注意してください。
+    </div>
+
+    <h3>🔑 KMS キーの権限</h3>
+    <p style="font-size: 14px;">データグループの作成や移動のたびに、Aurora は KMS キーに対する権限を確認します。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>操作</th><th>データグループが使用するキー</th><th>必要な権限</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>作成</td><td>独自の KMS キー</td><td><code class="inline">kms:DescribeKey</code>、<code class="inline">kms:CreateGrant</code></td></tr>
+          <tr><td>作成</td><td>DB クラスターの KMS キー</td><td><code class="inline">kms:DescribeKey</code>、<code class="inline">kms:Decrypt</code></td></tr>
+          <tr><td>移動</td><td>独自の KMS キー</td><td><code class="inline">kms:DescribeKey</code>、<code class="inline">kms:Decrypt</code></td></tr>
+          <tr><td>移動</td><td>DB クラスターの KMS キー</td><td>移動元と移動先の DB クラスターのキーに対する <code class="inline">kms:DescribeKey</code>、<code class="inline">kms:Decrypt</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size: 14px;">ドキュメントでは、<code class="inline">kms:ViaService</code> 条件で Aurora 経由のリクエストに限定し、許可の作成をデータグループの暗号化コンテキストに制約するキーポリシーが推奨されています。以下は、そのキーポリシー例から許可の作成に関するステートメントを抜粋したものです (リージョン部分は <code class="inline">us-east-2</code> に置き換えています)。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">キーポリシーのステートメント例 (抜粋)</span>
+      </div>
+      <pre><code class="language-json">{
+  "Sid": "AllowDataGroupGrantsThroughAurora",
+  "Effect": "Allow",
+  "Principal": {
+    "AWS": "arn:aws:iam::111122223333:role/DataGroupAdmin"
+  },
+  "Action": "kms:CreateGrant",
+  "Resource": "*",
+  "Condition": {
+    "StringEquals": {
+      "kms:ViaService": "rds.us-east-2.amazonaws.com",
+      "kms:GrantConstraintType": "EncryptionContextSubset"
+    },
+    "StringLike": {
+      "kms:EncryptionContext:aws:rds:dg-id": "dg-*"
+    },
+    "ForAllValues:StringEquals": {
+      "kms:GrantOperations": [
+        "Encrypt",
+        "Decrypt",
+        "GenerateDataKey",
+        "DescribeKey",
+        "CreateGrant"
+      ]
+    }
+  }
+}</code></pre>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ kms:GrantOperations の列挙</strong>: <code class="inline">kms:GrantOperations</code> には、Aurora が作成する許可の操作 (<code class="inline">Encrypt</code>、<code class="inline">Decrypt</code>、<code class="inline">GenerateDataKey</code>、<code class="inline">DescribeKey</code>、<code class="inline">CreateGrant</code>) をすべて列挙する必要があります。1 つでも欠けると許可の作成が拒否され、データグループは作成されません。完全なポリシー例は <a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups-encrypting.html" target="_blank" rel="noopener noreferrer" class="aws-link">Encrypting data groups in Amazon Aurora</a> を参照してください。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>米国東部 (オハイオ) リージョンの Amazon RDS Database Preview 環境にアクセスし、プレビュー環境の制限事項に同意していること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>エンジンバージョン <code class="inline">19.0</code> (Aurora PostgreSQL 19 Beta 4) で、Aurora I/O-Optimized ストレージを使用し、ライター DB インスタンスを持つ DB クラスターがあること。データグループを移動する場合は、同じエンジンバージョン (マイナーバージョンとパッチレベルまで) と同じクラスター管理者ユーザー名を持つ 2 つ目の DB クラスターが必要</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>DB クラスターパラメータグループで <code class="inline">rds.babelfish_status</code> が <code class="inline">on</code> ではなく、<code class="inline">aurora.enhanced_logical_replication</code> が有効化されていないこと</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>データグループの操作に必要な IAM 権限と、使用する KMS キーに対する権限があること</span></div>
+
+    <h3>🧭 手順の流れ</h3>
+    <div class="step-flow">
+      <div class="step-chip">1. クラスター作成<small>I/O-Optimized</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">2. データグループ作成<small>KMS キー + エンドポイント</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">3. ロールマッピング<small>データベース作成</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">4. 移動<small>prepare → execute</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">5. 個別復元<small>PITR / スナップショット</small></div>
+    </div>
+    <div class="info-box">
+      <strong>💡 Database Preview 環境のエンドポイント</strong>: AWS CLI で Database Preview 環境を操作する場合は、エンドポイント <code class="inline">rds-preview.us-east-2.amazonaws.com</code> を指定します。ステップ 1 ではオプションを明示していますが、以降のコマンド例では <code class="inline">--region us-east-2 --endpoint-url https://rds-preview.us-east-2.amazonaws.com</code> を省略しています。
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>対応エンジンバージョンの確認と DB クラスターの作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash"># データグループに対応するエンジンバージョンを確認
+aws rds describe-db-engine-versions \
+    --region us-east-2 \
+    --endpoint-url https://rds-preview.us-east-2.amazonaws.com \
+    --engine aurora-postgresql \
+    --query "DBEngineVersions[?SupportsDataGroups].EngineVersion" \
+    --output text
+
+# I/O-Optimized ストレージで DB クラスターを作成
+aws rds create-db-cluster \
+    --region us-east-2 \
+    --endpoint-url https://rds-preview.us-east-2.amazonaws.com \
+    --db-cluster-identifier orders-cluster-1 \
+    --engine aurora-postgresql \
+    --engine-version 19.0 \
+    --storage-type aurora-iopt1 \
+    --master-username postgres \
+    --manage-master-user-password
+
+# ライター DB インスタンスを作成
+aws rds create-db-instance \
+    --region us-east-2 \
+    --endpoint-url https://rds-preview.us-east-2.amazonaws.com \
+    --db-instance-identifier orders-cluster-1-instance-1 \
+    --db-cluster-identifier orders-cluster-1 \
+    --db-instance-class db.r8g.large \
+    --engine aurora-postgresql</code></pre>
+        </div>
+        <p>最初のコマンドは、<code class="inline">SupportsDataGroups</code> が <code class="inline">true</code> のエンジンバージョンを一覧表示します。続いて、<code class="inline">--storage-type aurora-iopt1</code> で I/O-Optimized ストレージを指定して DB クラスターを作成し、ライター DB インスタンスを追加します。<code class="inline">--manage-master-user-password</code> は、管理者ユーザーのパスワードを AWS Secrets Manager で管理するオプションです。データグループを移動する場合は、同じ手順で <code class="inline">orders-cluster-2</code> も作成します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>独自の KMS キーとエンドポイントを指定してデータグループを作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash"># テナント 57 用のデータグループを作成
+aws rds create-data-group \
+    --db-cluster-identifier orders-cluster-1 \
+    --data-group-name tenant57 \
+    --kms-key-id arn:aws:kms:us-east-2:111122223333:key/a1b2c3d4-5678-90ab-cdef-EXAMPLE22222 \
+    --additional-encryption-context '{"tenant":"57"}' \
+    --enable-endpoint \
+    --data-group-endpoint-name tenant57-ep
+
+# ステータスが active になるまで確認
+aws rds describe-data-groups \
+    --data-group-identifier dg-a1b2c3d4-5678-90ab-cdef-EXAMPLE22222 \
+    --query "DataGroups[0].[Status,Endpoint,ReaderEndpoint]" \
+    --output text</code></pre>
+        </div>
+        <p><code class="inline">tenant57</code> という名前のデータグループを作成し、テナント専用の KMS キーで暗号化します。<code class="inline">--additional-encryption-context</code> で独自の暗号化コンテキストを追加でき、キーポリシーの条件にも利用できます。<code class="inline">--enable-endpoint</code> と <code class="inline">--data-group-endpoint-name</code> により、移動に追従するデータグループエンドポイントを同時に有効化します。出力に含まれる <code class="inline">DataGroupIdentifier</code> を控えておき、以降の操作で使用します。</p>
+        <div class="warn-box"><strong>⚠️ 作成前に検討</strong>: データグループ名とキーは後から変更できないため、作成前に十分に検討してください。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>ロールのマッピングとデータベースの作成</h4>
+        <p>ライター DB インスタンスにクラスター管理者ユーザー (<code class="inline">postgres</code>) で接続し、以下の SQL を実行します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">PostgreSQL</span>
+          </div>
+          <pre><code class="language-sql">-- クラスター管理者ユーザーを EXPECT_NAME_MATCH としてマッピング (移動に必須)
+SELECT * FROM aurora_datagroup_add_role_access('tenant57', 'EXPECT_NAME_MATCH', 'postgres');
+
+-- テナント専用のアプリケーションロールを作成し、DATAGROUP_CONSTRAINED としてマッピング
+CREATE ROLE tenant57_app LOGIN PASSWORD '&lt;password&gt;';
+SELECT * FROM aurora_datagroup_add_role_access('tenant57', 'DATAGROUP_CONSTRAINED', 'tenant57_app');
+
+-- データグループと同名のテーブルスペースを指定してデータベースを作成
+CREATE DATABASE tenant57_db TABLESPACE tenant57;
+ALTER DATABASE tenant57_db OWNER TO tenant57_app;
+
+-- マッピングを確認
+SELECT * FROM aurora_datagroup_list_role_access();</code></pre>
+        </div>
+        <p>データグループを作成すると、同じ名前のテーブルスペース (<code class="inline">tenant57</code>) が自動的に作成されます。<code class="inline">CREATE DATABASE</code> の <code class="inline">TABLESPACE</code> 句でこのテーブルスペースを指定すると、データベースがデータグループに属します。データグループを指定せずに作成したデータベースは、デフォルトデータグループに配置されます。ドキュメントでは、オブジェクトを作成する前にロールをマッピングすることが推奨されています。</p>
+        <div class="warn-box"><strong>⚠️ 所有者の指定方法</strong>: <code class="inline">CREATE DATABASE ... OWNER</code> でデータグループ専用ロールを所有者に指定する方法はエラーになるため、<code class="inline">ALTER DATABASE ... OWNER TO</code> を使用します。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>データグループを別のクラスターへ移動</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash"># 移動の準備 (移動先の確認とロールの作成)
+aws rds move-data-group \
+    --data-group-identifier dg-a1b2c3d4-5678-90ab-cdef-EXAMPLE22222 \
+    --move-operation prepare-move \
+    --target-db-cluster-identifier orders-cluster-2
+
+# ステータスが ready-to-move になるまで確認
+aws rds describe-data-groups \
+    --data-group-identifier dg-a1b2c3d4-5678-90ab-cdef-EXAMPLE22222 \
+    --query "DataGroups[0].[Status,DBClusterIdentifier,TargetDBClusterIdentifier]" \
+    --output text
+
+# 移動の実行
+aws rds move-data-group \
+    --data-group-identifier dg-a1b2c3d4-5678-90ab-cdef-EXAMPLE22222 \
+    --move-operation execute-move \
+    --target-db-cluster-identifier orders-cluster-2</code></pre>
+        </div>
+        <p>準備ステップでは、移動先の DB クラスターがデータグループを受け入れられるかを確認し、<code class="inline">DATAGROUP_CONSTRAINED</code> ロールやデータベースを移動先に作成します。この間、アプリケーションは読み書きを継続できますが、DDL は拒否されます。ステータスが <code class="inline">ready-to-move</code> になったら実行ステップを開始します。</p>
+        <p>実行ステップでは書き込みが停止され、対象データベースの開いているセッションは SQLSTATE <code class="inline">57P01</code> で終了し、未完了のトランザクションはロールバックされます。ステータスが <code class="inline">active</code> になり、<code class="inline">DBClusterIdentifier</code> が移動先を示せば移動は完了です。実行前であれば <code class="inline">--move-operation cancel-move</code> でキャンセルできます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>特定のデータグループのみを復元</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash"># データグループの復元ウィンドウを確認
+aws rds describe-data-group-restore-windows \
+    --data-group-identifier dg-a1b2c3d4-5678-90ab-cdef-EXAMPLE22222
+
+# tenant57 のみを指定時刻に復元した新しい DB クラスターを作成
+aws rds restore-db-cluster-to-point-in-time \
+    --db-cluster-identifier tenant57-restore-1 \
+    --source-db-cluster-identifier orders-cluster-2 \
+    --restore-to-time 2026-12-02T06:00:00Z \
+    --data-group-restore-configurations '[
+        {"DataGroupIdentifier": "dg-a1b2c3d4-5678-90ab-cdef-EXAMPLE22222"}
+    ]'
+
+# 復元した DB クラスターにライター DB インスタンスを追加
+aws rds create-db-instance \
+    --db-instance-identifier tenant57-restore-1-instance-1 \
+    --db-cluster-identifier tenant57-restore-1 \
+    --db-instance-class db.r8g.large \
+    --engine aurora-postgresql</code></pre>
+        </div>
+        <p><code class="inline">describe-data-group-restore-windows</code> で、データグループを確実に復元できる期間を確認します。ポイントインタイムリカバリでは、指定した時刻にその DB クラスター上に存在していたデータグループのみが復元対象になります。移動したデータグループは、移動先 DB クラスターのバックアップで移動時刻以降がカバーされます。</p>
+        <p>復元先は新しい DB クラスターで、DB インスタンスを持たないため、ライター DB インスタンスを追加します。インスタンスが利用可能になると、データグループのステータスが <code class="inline">restoring</code> から <code class="inline">active</code> に変わります。なお、データグループエンドポイントは復元されないため、必要に応じて新しい名前で有効化します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>💰 インフラストラクチャコストの最適化</strong>多数のテナントを共有クラスターに集約しつつテナント単位の制御を維持でき、ワークロードが縮小した場合は利用率の低いクラスターを統合してコストを削減できる</div>
+        <div class="merit-item"><strong>🧩 アーキテクチャ判断の柔軟化</strong>専用クラスターか共有クラスターかを最初に決める必要がなくなり、まずは共有クラスターで開始し、成長したテナントだけを専用クラスターに移すといった段階的な運用が可能になる</div>
+        <div class="merit-item"><strong>🔒 テナントごとのセキュリティ要件への対応</strong>テナント専用の KMS キーで暗号化し、キーを取り消すことでそのテナントのデータへのアクセスだけをロックできるため、顧客ごとのデータ管理要件に対応しやすくなる</div>
+        <div class="merit-item"><strong>🚑 インシデント復旧の迅速化</strong>人為的ミスなどで 1 つのテナントのデータが破損した場合でも、他のテナントを巻き込まずに対象のデータグループのみを復元できる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>⚡ データ量に依存しない高速な移動</strong>データをコピーせずメタデータのみを更新するため、大規模なテナントでも数秒で別のクラスターへ移動できる</div>
+        <div class="merit-item"><strong>🛡️ 他のテナントへの影響の最小化</strong>移動中も移動元と移動先の DB クラスターは他のデータベースをダウンタイムなしで提供し続ける</div>
+        <div class="merit-item"><strong>🔗 接続先管理の簡素化</strong>データグループエンドポイントが移動に追従するため、テナントの配置を記録した構成テーブルやプロキシを更新する必要がない</div>
+        <div class="merit-item"><strong>🔍 ノイジーネイバーの可視化</strong>CloudWatch Database Insights の [Top datagroups] や <code class="inline">aurora_datagroup_metrics()</code> で、負荷の大きいデータグループを特定し、再配置の判断に活用できる</div>
+        <div class="merit-item"><strong>🧰 独自ツールが不要</strong>テナントの移動、復元、暗号化をマネージドな API と SQL 関数で実行でき、移行用のツールを構築、保守する必要がない</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-grid">
+      <div class="limit-group">
+        <h4>🧪 プレビュー環境の制約</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>プレビュー版のため、仕様は変更される可能性があり、本番環境では使用できない。Database Preview 環境では、DB インスタンスと DB クラスターは作成から 60 日後にバックアップやスナップショットとともに削除される</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>対象は Aurora PostgreSQL バージョン 19 Beta 4 のみで、提供リージョンは米国東部 (オハイオ) の Database Preview 環境のみ (東京リージョン、大阪リージョンは対象外)</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>Aurora I/O-Optimized ストレージが必須で、Aurora Standard ストレージは非対応</span></div>
+      </div>
+      <div class="limit-group">
+        <h4>🔀 プレビューで併用できない機能</h4>
+        <div class="chip-row">
+          <span class="chip ng">Blue/Green デプロイ</span>
+          <span class="chip ng">ゼロ ETL 統合</span>
+          <span class="chip ng">Babelfish for Aurora PostgreSQL</span>
+          <span class="chip ng">拡張論理レプリケーション</span>
+          <span class="chip ng">Aurora PostgreSQL Limitless Database</span>
+          <span class="chip ng">Aurora のデータベースクラスターグループ</span>
+        </div>
+      </div>
+      <div class="limit-group">
+        <h4>📵 プレビューで未対応の操作</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>データグループを含むスナップショットのコピー、共有、Amazon S3 へのエクスポート</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>クロスアカウントのクローン</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>データグループの名前変更</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>データグループマイグレーションの自動スイッチオーバー</span></div>
+      </div>
+      <div class="limit-group">
+        <h4>📏 スコープと管理単位の制約</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>移動できるのは同じ AWS アカウント、同じリージョン内の DB クラスター間のみ</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>バックアップポリシーやスナップショットをデータグループ単位で設定することはできず、バックアップは DB クラスター全体が対象</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>IAM ポリシーを個別のデータグループに限定できない</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>既存データベースのデータグループへの移行は SQL 関数でのみ実行でき、DB クラスターごとに同時に 1 件しか実行できない</span></div>
+      </div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🏷️ 名前とキーは変更不可</h4>
+        <p>データグループ名と KMS キーは作成後に変更できないため、移動先候補のすべての DB クラスターで一意となる名前 (例: <code class="inline">tenant42</code>) と、キーの管理方針を事前に決めておく</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔁 リトライ処理の実装</h4>
+        <p>移動の実行時に開いているセッションは終了し、トランザクションはロールバックされるため、アプリケーションに SQLSTATE <code class="inline">57P01</code> のリトライ処理を実装する。移動完了直後の約 30 秒間は新規接続が失敗する可能性がある</p>
+      </div>
+      <div class="consider-card wide">
+        <h4>🔧 移動後に再設定が必要な項目</h4>
+        <div class="chip-row">
+          <span class="chip">列レベルの権限</span>
+          <span class="chip code">WITH GRANT OPTION</span>
+          <span class="chip code">WITH ADMIN OPTION</span>
+          <span class="chip">データベースの接続数制限</span>
+          <span class="chip">パブリケーションの所有者</span>
+          <span class="chip"><code class="inline">EXPECT_NAME_MATCH</code> ロールの <code class="inline">ALTER ROLE ... IN DATABASE ... SET</code> 設定</span>
+          <span class="chip">など</span>
+        </div>
+      </div>
+      <div class="consider-card">
+        <h4>🧹 VACUUM の一時停止</h4>
+        <p>移動後、Aurora が移動先での処理を完了するまで、移動したデータベースで <code class="inline">VACUUM</code> と自動バキュームが実行されない。小さなデータベースでも数時間かかる場合がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔢 トランザクション ID</h4>
+        <p>移動した行は移動元のトランザクション ID を保持するため、<code class="inline">xmin</code> やスナップショットを移動の前後で比較するアプリケーションは、移動後に保存した値をリセットする必要がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>⏸️ 移動が拒否または待機になる条件</h4>
+        <p>データベースが論理レプリケーションスロットを所有している場合や、プリペアドトランザクションが開いている場合は、移動が拒否または待機状態になる</p>
+      </div>
+      <div class="consider-card">
+        <h4>🌐 接続プールと DNS キャッシュ</h4>
+        <p>接続プールや DNS キャッシュを使用している場合は、移動後に新しい接続が移動元に向かわないよう、DNS の TTL を短くするかキャッシュをフラッシュする</p>
+      </div>
+      <div class="consider-card wide" style="background: rgba(209, 50, 18, 0.08); border-color: rgba(255, 107, 74, 0.45);">
+        <h4 style="color: #FF8F75;">🔑 キーが利用できなくなった場合</h4>
+        <p>データグループのキーが <code class="inline">inaccessible-encryption-credentials</code> 状態になった後は、キーを再度有効化してもデータグループは利用可能にならず、スナップショットまたはポイントインタイムからの復元が必要になる。また、DB クラスターのキーが利用できなくなると、独自のキーを持つデータグループを含むすべてのデータグループが利用できなくなる</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🚀 ユースケース 1: 急成長したテナントを専用クラスターへ移動</h4>
+      <p><span class="label">シナリオ:</span> SaaS アプリケーションで各顧客を個別のデータグループとして <code class="inline">orders-cluster-1</code> に集約している。顧客 <code class="inline">tenant42</code> のワークロードが急増し、他の顧客の性能に影響し始めたため、<code class="inline">tenant42</code> を余裕のある <code class="inline">orders-cluster-2</code> に移動する。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">2 ステップでの移動</span>
+        </div>
+        <pre><code class="language-bash"># 準備ステップ。アプリケーションは読み書きを継続できる
+aws rds move-data-group \
+    --data-group-identifier dg-a1b2c3d4-5678-90ab-cdef-EXAMPLE11111 \
+    --move-operation prepare-move \
+    --target-db-cluster-identifier orders-cluster-2
+
+# ready-to-move を確認後、業務影響の少ない時間帯に実行
+aws rds move-data-group \
+    --data-group-identifier dg-a1b2c3d4-5678-90ab-cdef-EXAMPLE11111 \
+    --move-operation execute-move \
+    --target-db-cluster-identifier orders-cluster-2</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: データ量に関係なく、通常 1 桁秒の中断で <code class="inline">tenant42</code> を移動できます。他の顧客のデータベースは移動中も利用可能で、データグループエンドポイントを使用していれば、アプリケーションの接続先を変更する必要はありません。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🔍 ユースケース 2: ノイジーネイバーの特定と再配置</h4>
+      <p><span class="label">シナリオ:</span> 共有クラスターのパフォーマンスが低下しているが、どのテナントが原因かを特定できていない。データグループごとの負荷を確認し、負荷の大きいテナントを別のクラスターへ再配置する。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">データグループごとの負荷の確認</span>
+        </div>
+        <pre><code class="language-sql">-- データグループごとの読み取りと書き込みの IOPS を確認
+SELECT datagroup_name, metric_name, metric_value, metric_unit, last_updated
+  FROM aurora_datagroup_metrics()
+ ORDER BY datagroup_name, metric_name;
+
+-- データグループごとのデータベース数、接続数、トランザクション数を確認
+SELECT t.spcname AS data_group,
+       count(*) AS databases,
+       sum(s.numbackends) AS connections,
+       sum(s.xact_commit + s.xact_rollback) AS transactions
+  FROM pg_database d
+  JOIN pg_tablespace t ON t.oid = d.dattablespace
+  JOIN pg_stat_database s ON s.datid = d.oid
+ WHERE has_database_privilege(d.oid, 'CONNECT')
+ GROUP BY t.spcname
+ ORDER BY transactions DESC;</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: SQL 関数や CloudWatch Database Insights の [Top datagroups] で、DB 負荷への寄与が大きいデータグループを特定できます。独自のツールを構築することなく、特定したテナントを別のクラスターへ移動してノイジーネイバー問題を解消できます。逆に、ワークロードが縮小した場合は、利用率の低い複数のクラスターのデータグループを少数のクラスターに統合してコストを削減できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🚑 ユースケース 3: 単一テナントの誤操作からの復旧</h4>
+      <p><span class="label">シナリオ:</span> 運用作業のミスにより、特定の顧客 (<code class="inline">tenant57</code>) のデータが誤って削除された。他の顧客のデータには影響を与えずに、誤操作の直前の状態を復元したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">単一データグループのポイントインタイムリカバリ</span>
+        </div>
+        <pre><code class="language-bash"># 誤操作の直前の時刻を指定し、tenant57 のみを含む DB クラスターを復元
+aws rds restore-db-cluster-to-point-in-time \
+    --db-cluster-identifier tenant57-recovery \
+    --source-db-cluster-identifier orders-cluster-1 \
+    --restore-to-time 2026-12-02T05:55:00Z \
+    --data-group-restore-configurations '[
+        {"DataGroupIdentifier": "dg-a1b2c3d4-5678-90ab-cdef-EXAMPLE22222"}
+    ]'</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: クラスター全体ではなく、対象のデータグループ (とデフォルトデータグループ) のみを含む新しい DB クラスターとして復元できるため、復旧に必要なデータを他のテナントのデータと切り離して確認できます。元の DB クラスターで稼働中の他のテナントには影響しません。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>📦 ユースケース 4: 既存の共有データベースをデータグループへ移行</h4>
+      <p><span class="label">シナリオ:</span> 既存のマルチテナント環境で、テナントごとのデータベースがデフォルトデータグループに作成されている。今後テナント単位で移動や復元ができるよう、既存のデータベースをデータグループへ移行する。</p>
+      <div class="step-flow" style="margin: 12px 0;">
+        <div class="step-chip">開始<small>aurora_start_data_group_migration</small></div>
+        <span class="step-arrow">→</span>
+        <div class="step-chip">オンラインコピー<small>読み書きは継続</small></div>
+        <span class="step-arrow">→</span>
+        <div class="step-chip">READY_TO_SWITCH<small>進捗を確認</small></div>
+        <span class="step-arrow">→</span>
+        <div class="step-chip">スイッチオーバー<small>手動で開始</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">データグループマイグレーション</span>
+        </div>
+        <pre><code class="language-sql">-- 移行を開始 (orders データベースを tenant42 データグループへ)
+SELECT aurora_start_data_group_migration('orders', 'tenant42');
+
+-- 進捗を確認
+SELECT name, status,
+       round(100.0 * size_migrated / NULLIF(total_size, 0), 1) AS percent_copied
+  FROM information_schema.aurora_data_group_migration_status;
+
+-- status が READY_TO_SWITCH になったらスイッチオーバー
+SELECT aurora_switchover_data_group_migration('orders');</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: コピー中もアプリケーションは読み書きを継続でき、スイッチオーバー後もデータベース名は変わらないため、接続文字列を変更する必要がありません。スイッチオーバー時には読み書きが短時間中断されるため、利用の少ない時間帯に実施し、接続のリトライを用意しておくことが推奨されています。なお、移行の開始、スイッチオーバー、キャンセルには <code class="inline">rds_superuser</code> ロールのメンバーである必要があります。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-box">
+      <div class="pb-icon">🏷️</div>
+      <div>
+        <div class="pb-main">プレビュー期間中は標準の Aurora 料金を適用</div>
+        <div class="pb-sub">ドキュメントによると、データグループで使用する DB クラスターに対して標準の Aurora 料金が適用されます。データグループ自体に固有の料金は記載されていません。</div>
+      </div>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ ストレージの料金体系</strong>: プレビューではデータグループに Aurora I/O-Optimized ストレージが必要であり、I/O-Optimized は Aurora Standard ストレージとは異なる料金体系である点に注意が必要です。
+    </div>
+
+    <h3>📊 料金例: テナント数 50 の SaaS アプリケーション</h3>
+    <p style="font-size: 14px;">具体的な単価は <a href="https://aws.amazon.com/rds/aurora/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Aurora の料金ページ</a> で確認してください。以下は、構成の違いによる課金対象リソースの比較例です。</p>
+    <div class="inst-compare">
+      <div class="inst-box many">
+        <h4>🏠 テナントごとに専用の DB クラスターを作成</h4>
+        <div class="inst-desc">50 クラスター、各 1 インスタンス</div>
+        <div class="inst-grid">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+        <div class="inst-total">課金対象 (概算): DB インスタンス 50 台分 + 50 クラスター分のストレージと I/O</div>
+      </div>
+      <div class="inst-box few">
+        <h4>📁 共有 DB クラスター 2 つに 50 個のデータグループを集約</h4>
+        <div class="inst-desc">2 クラスター、各 1 インスタンス</div>
+        <div class="inst-few-grid">
+          <div class="big-inst">🐘 共有 DB クラスター<span class="dg-dots">📁📁📁📁📁</span></div>
+          <div class="big-inst">🐘 共有 DB クラスター<span class="dg-dots">📁📁📁📁📁</span></div>
+        </div>
+        <div class="inst-total">課金対象 (概算): DB インスタンス 2 台分 + 2 クラスター分のストレージ (I/O-Optimized)</div>
+      </div>
+    </div>
+    <div class="info-box">
+      実際に必要なインスタンス数やサイズはワークロードによって異なります。データグループを使用すると、テナントの成長に応じて必要なテナントだけを専用クラスターへ移動できるため、集約と分離のバランスを後から調整できます。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-box">
+      <div class="region-icon">📍</div>
+      <div>
+        <div class="region-main">米国東部 (オハイオ) (us-east-2) の Amazon RDS Database Preview 環境</div>
+        <div class="region-sub">プレビューは上記の環境でのみ提供されています。東京リージョンおよび大阪リージョンは対象外です。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🔑 AWS Key Management Service (AWS KMS)</strong>データグループごとのカスタマーマネージドキーによる暗号化に使用する。暗号化コンテキストで許可をデータグループ単位に限定できる</div>
+      <div class="related-card"><strong>📈 Amazon CloudWatch Database Insights</strong>[Top datagroups] で、データグループごとの DB 負荷と待機イベントを分析できる</div>
+      <div class="related-card"><strong>📣 Amazon EventBridge / Amazon RDS イベント通知</strong>詳細タイプ <code class="inline">RDS Data Group Event</code> で、作成、移動、削除などのデータグループイベントを検知し、自動化に組み込める</div>
+      <div class="related-card"><strong>📜 AWS CloudTrail</strong>データグループの API 呼び出しと、データグループ専用キーに対する KMS 操作を記録する</div>
+      <div class="related-card"><strong>💾 Aurora I/O-Optimized</strong>プレビューでデータグループを使用するために必須のストレージ構成</div>
+      <div class="related-card"><strong>🧩 Aurora のデータベースクラスターグループ</strong>同日にプレビューが発表された、アプリケーションデータを複数のクラスターに分割して 1 つのグループとして運用する機能 (Aurora MySQL)。プレビューではデータグループと併用できない</div>
+      <div class="related-card"><strong>📐 Aurora PostgreSQL Limitless Database</strong>水平スケーリングのための既存機能。プレビューではデータグループと併用できない</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Aurora PostgreSQL のデータグループにより、マルチテナントアプリケーションは、<span class="highlight">共有クラスターのコスト効率</span>と、<span class="highlight">テナントごとの暗号化、復元、配置変更の柔軟性</span>を両立できるようになりました。データ量に依存せず数秒でテナントを移動できるため、専用クラスターと共有クラスターのどちらを選ぶかを最初に決める必要がなくなる点が大きな価値です。
+    </p>
+    <p>SaaS を提供する組織には、以下の進め方が推奨されます。</p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🧪 Database Preview 環境で検証</strong>
+        データグループの作成、ロールのマッピング、移動と復元の流れを検証する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🏷️ 命名規則を設計</strong>
+        移動先候補のすべての DB クラスターで一意となるデータグループ名を決める
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🔑 KMS キーの管理方針を評価</strong>
+        テナント専用キーを使うか、クラスターのキーを継承するかを決める
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 4</span>
+        <strong>🔗 接続ルーティングを設計</strong>
+        データグループエンドポイントの利用を含めて、接続先の管理方法を評価する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-aurora-data-groups/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/aws/aws-helps-agents-do-more-with-your-data/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: AWS helps agents do more with your data</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Working with Aurora data groups</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups-overview.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Overview of Aurora data groups</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups-getting-started.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Getting started with Aurora data groups</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups-reqs-limits.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Aurora data groups requirements and considerations</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups-moving.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Moving a data group to another DB cluster</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups-encrypting.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Encrypting data groups in Amazon Aurora</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups-backup.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Backing up and restoring DB clusters with data groups</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups-endpoints.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Data group endpoints</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups-users.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Managing roles for data groups</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups-migrating.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Migrating existing databases into a data group</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-data-groups-monitoring.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Monitoring data groups</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/working-with-the-apg-database-preview-environment.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Working with the database preview environment</a></li>
+      <li><a href="https://aws.amazon.com/rds/aurora/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon Aurora の料金</a></li>
+    </ul>
+    <h4>AWS API Changes</h4>
+    <ul>
+      <li><a href="https://awsapichanges.com/archive/changes/bc7c24-rds.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: rds</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

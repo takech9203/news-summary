@@ -1,0 +1,2136 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Aurora PostgreSQL - Amazon S3 Tables との統合 (プレビュー)</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.preview {
+  background: rgba(140, 79, 255, 0.25);
+  color: #D6C2FF;
+  border: 1px solid var(--aws-purple);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.wide { grid-column: 1 / -1; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* 整合性の図 */
+.consistency {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 10px 0 4px 0;
+}
+
+.consistency .cs-item {
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.consistency .cs-item strong { display: block; color: var(--aws-white); font-size: 14px; }
+.consistency .cs-item.tx { background: rgba(29, 129, 2, 0.15); border: 1px solid rgba(76, 175, 80, 0.6); }
+.consistency .cs-item.ev { background: rgba(255, 153, 0, 0.12); border: 1px solid rgba(255, 153, 0, 0.5); }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.sec { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+.chip.warn { border-color: rgba(255, 153, 0, 0.7); color: #FFD599; background: rgba(255, 153, 0, 0.12); }
+.chip.jp { border-color: var(--aws-orange); background: rgba(255, 153, 0, 0.3); color: var(--aws-white); font-weight: 700; }
+
+/* フロー */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 16px;
+  text-align: center;
+  min-width: 120px;
+  max-width: 210px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.flow-step.goal { border-color: #4CAF50; background: rgba(29, 129, 2, 0.15); }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box ul, .warn-box ul, .info-box ul { margin: 6px 0 0 0; padding-left: 20px; }
+.danger-box li, .warn-box li, .info-box li { margin: 4px 0; }
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* 命名規則の変換図 */
+.name-map {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1.3fr;
+  gap: 10px;
+  align-items: stretch;
+  margin: 14px 0;
+}
+
+.nm-box {
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.nm-box h5 { margin: 0 0 8px 0; font-size: 14px; color: var(--aws-white); }
+.nm-box .nm-row { margin: 4px 0; }
+.nm-box .nm-key { color: var(--aws-light-gray); font-size: 12px; display: block; }
+.nm-box code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; word-break: break-all; }
+.nm-box.src { background: rgba(232, 234, 246, 0.08); border: 1px solid rgba(197, 202, 233, 0.6); }
+.nm-box.tgt { background: rgba(76, 175, 80, 0.1); border: 1px solid rgba(76, 175, 80, 0.6); }
+.nm-box.qry { background: rgba(0, 161, 201, 0.1); border: 1px solid rgba(0, 161, 201, 0.6); }
+.nm-arrow { color: var(--aws-orange); font-size: 22px; font-weight: 700; display: flex; align-items: center; }
+
+/* データルールの評価順 */
+.rule-stack { margin: 14px 0; }
+
+.rule {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.rule .rule-num {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.rule .rule-body { flex: 1; min-width: 0; }
+.rule .rule-body strong { color: var(--aws-white); }
+.rule .rule-body code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; word-break: break-all; }
+.rule .rule-body small { display: block; font-size: 12px; color: var(--aws-light-gray); }
+
+.rule.default { background: rgba(255, 255, 255, 0.04); border: 1px dashed rgba(255, 255, 255, 0.35); }
+.rule.default .rule-num { background: rgba(255, 255, 255, 0.15); color: var(--aws-white); }
+.rule.exclude { background: rgba(209, 50, 18, 0.1); border: 1px solid rgba(255, 107, 74, 0.5); }
+.rule.exclude .rule-num { background: #FF6B4A; color: var(--aws-white); }
+.rule.include { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(76, 175, 80, 0.55); }
+.rule.include .rule-num { background: #4CAF50; color: var(--aws-white); }
+.rule.result { background: linear-gradient(135deg, rgba(255, 153, 0, 0.18), rgba(0, 161, 201, 0.12)); border: 1px solid rgba(255, 153, 0, 0.6); }
+.rule.result .rule-num { background: var(--aws-orange); color: var(--aws-squid-ink); }
+
+.rule-arrow {
+  text-align: center;
+  color: var(--aws-orange);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 3px 0;
+}
+
+.rule-arrow small { font-size: 12px; color: var(--aws-light-gray); font-weight: 400; margin-left: 6px; }
+
+/* スキーマ変更の区分 */
+.tier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.tier {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.tier h4 { margin: 0 0 4px 0; font-size: 15px; }
+.tier .tier-action { font-size: 13px; font-weight: 600; color: var(--aws-white); margin: 0 0 8px 0; }
+.tier ul { margin: 0; padding-left: 18px; }
+.tier li { margin: 4px 0; }
+.tier.ok { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(76, 175, 80, 0.6); }
+.tier.ok h4 { color: #4CAF50; }
+.tier.resync { background: rgba(255, 153, 0, 0.1); border: 1px solid rgba(255, 153, 0, 0.55); }
+.tier.resync h4 { color: var(--aws-smile-orange); }
+.tier.fail { background: rgba(209, 50, 18, 0.1); border: 1px solid rgba(255, 107, 74, 0.55); }
+.tier.fail h4 { color: #FF8F75; }
+
+/* API 一覧 */
+.api-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.api-card {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+}
+
+.api-card.new {
+  background: rgba(29, 129, 2, 0.1);
+  border: 1px solid rgba(76, 175, 80, 0.5);
+}
+
+.api-card .api-name {
+  font-family: 'Courier New', monospace;
+  color: #4FC3E8;
+  font-weight: 700;
+  font-size: 15px;
+  display: block;
+  word-break: break-all;
+}
+
+.api-card.new .api-name { color: #4CAF50; }
+
+.api-card .api-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: rgba(0, 161, 201, 0.25);
+  color: #9EE3F5;
+  margin: 4px 0 8px 0;
+}
+
+.api-card.new .api-tag { background: rgba(76, 175, 80, 0.25); color: #A5E3A7; }
+.api-card p { margin: 4px 0; }
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 110px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.src { border-color: #9FA8DA; }
+.step-chip.tgt { border-color: #4CAF50; }
+.step-chip.ops { border-color: var(--aws-teal); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.limit-group h4 { margin: 0 0 8px 0; color: #FF8F75; font-size: 15px; }
+.limit-group .check-item { font-size: 14px; margin: 7px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* 料金 */
+.price-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.18), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.price-box .pb-icon { font-size: 36px; }
+.price-box .pb-main { color: var(--aws-white); font-weight: 700; font-size: 18px; }
+.price-box .pb-sub { font-size: 14px; }
+
+.cost-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.cost-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.cost-card .cc-icon { font-size: 24px; display: block; }
+.cost-card strong { color: var(--aws-white); display: block; margin: 4px 0; font-size: 14px; }
+
+/* リージョン */
+.region-groups {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.region-group {
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.12), rgba(255, 153, 0, 0.06));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.region-group h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+.region-group h4 small { color: var(--aws-light-gray); font-weight: 400; font-size: 12px; margin-left: 4px; }
+.region-group.apac { grid-column: 1 / -1; border-color: rgba(255, 153, 0, 0.6); }
+.region-group .chip { font-size: 12px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .api-grid, .tier-grid, .region-groups, .consistency { grid-template-columns: 1fr; }
+  .stat-row, .cost-grid { grid-template-columns: 1fr 1fr; }
+  .name-map { grid-template-columns: 1fr; }
+  .nm-arrow { justify-content: center; transform: rotate(90deg); }
+  .flow-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon Aurora PostgreSQL</span>
+      <span class="service-badge outline">Amazon S3 Tables</span>
+      <span class="service-badge outline">Apache Iceberg</span>
+      <span class="service-badge outline">Amazon RDS API</span>
+      <span class="service-badge preview">プレビュー</span>
+    </div>
+    <h1>🧊 Amazon Aurora PostgreSQL - Amazon S3 Tables との統合 (プレビュー)</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 2 日</span> | Amazon Aurora PostgreSQL 互換エディション、Amazon S3 Tables | Aurora PostgreSQL integration with Amazon S3 Tables (Preview)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon Aurora PostgreSQL と Amazon S3 Tables の統合がプレビューとして発表されました。このフルマネージドな統合は、Aurora PostgreSQL の運用データを Amazon S3 Tables のテーブルバケットへ <span class="highlight">Apache Iceberg テーブル</span>として継続的にレプリケーションし、変更を<strong>数分以内</strong>にデータレイクへ反映します。ユーザーは Aurora PostgreSQL クラスター、ターゲットのテーブルバケット、レプリケーション対象のテーブルを選択するだけで、<strong>構築や保守が必要なパイプラインはありません</strong>。
+    </p>
+    <p>
+      レプリケーションの範囲はデータベース、スキーマ、テーブル、列の単位で指定でき、個人を特定できる情報 (PII) などの<span class="highlight">機密列をソース側で除外</span>できます。初回のフル同期のあとは、INSERT、UPDATE、DELETE に加えてスキーマ変更も自動的にターゲットへ反映されます。レプリケーションされたテーブルはオープンな Iceberg 形式で保存されるため、Amazon Athena、Amazon EMR、Amazon Redshift、Apache Spark などの Iceberg 互換エンジンでクエリできます。
+    </p>
+    <p>
+      プレビューは Aurora PostgreSQL バージョン 16.4 以降、17.4 以降、18.3 以降を対象に、両サービスが利用可能なすべての AWS 商用リージョン (<strong>東京、大阪を含む</strong>) で提供されています。プロビジョンドクラスターと Aurora Serverless クラスターの両方に対応し、Amazon RDS コンソール、AWS CLI、AWS SDK、AWS CloudFormation から設定できます。プレビュー期間中は、<span class="highlight">継続的なレプリケーション自体に料金はかかりません</span>。運用データを数分の鮮度でダッシュボードや AI エージェントから分析したいユーザーにとって重要なアップデートです。
+    </p>
+
+    <p class="diagram-caption">✅ 選ぶのは 3 つだけ</p>
+    <div class="flow-diagram">
+      <div class="flow-step">🐘 Aurora PostgreSQL<br>クラスター<small>ソースを選択</small></div>
+      <span class="flow-arrow">+</span>
+      <div class="flow-step">🪣 テーブルバケット<small>ターゲットを選択</small></div>
+      <span class="flow-arrow">+</span>
+      <div class="flow-step">📋 対象テーブル<small>データルールで指定</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step goal">🧊 Iceberg テーブル<small>数分以内に継続反映</small></div>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">数分以内</div>
+        <div class="stat-label">ソースのコミットから<br>ターゲットへの反映まで</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🆓</div>
+        <div class="stat-value">無料</div>
+        <div class="stat-label">プレビュー期間中の<br>継続的なレプリケーション</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧊</div>
+        <div class="stat-value">Iceberg <small>V2</small></div>
+        <div class="stat-label">オープンなテーブル形式<br>(Athena / EMR / Redshift など)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🐘</div>
+        <div class="stat-value">16.4 / 17.4 / 18.3 <small>以降</small></div>
+        <div class="stat-label">対象の Aurora<br>PostgreSQL バージョン</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📋</div>
+        <div class="stat-value">最大 500 <small>ルール</small></div>
+        <div class="stat-label">データルールの上限<br>(DB / スキーマ / テーブル / 列)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🗾</div>
+        <div class="stat-value">東京、大阪</div>
+        <div class="stat-label">すべての AWS 商用リージョンで<br>プレビュー提供</div>
+      </div>
+    </div>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>Aurora PostgreSQL の運用データをデータレイクで分析するには、運用データベースと分析基盤の間に ETL パイプラインを構築し、保守し続ける必要があった</li>
+          <li>Aurora PostgreSQL の zero-ETL 統合の連携先は Amazon Redshift と Amazon SageMaker lakehouse であり、S3 Tables 上のオープンな Iceberg テーブルへ直接レプリケーションするマネージドな手段はなかった</li>
+          <li>ソース側のスキーマ変更 (列の追加や名前変更など) にパイプラインを追従させる作業や、機密列の除外処理を独自に実装する必要があった</li>
+          <li>本番データベースに分析クエリを直接実行すると、運用ワークロードに負荷がかかる懸念があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>クラスター、テーブルバケット、対象テーブルを選ぶだけで、運用データが数分以内に Iceberg テーブルとして S3 Tables に継続レプリケーションされるようになった</li>
+          <li>データルールにより、データベース、スキーマ、テーブル、列の単位でレプリケーション範囲を指定し、機密列がクラスター外に出ないように除外できるようになった</li>
+          <li>列の追加や名前変更などのスキーマ変更が自動的にターゲットへ反映され、メタデータ操作で適用できない変更は対象テーブルが自動で再同期されるようになった</li>
+          <li>Aurora の拡張論理レプリケーションを使用して変更を取得するため、プライマリ DB インスタンスへの性能影響を最小限に抑えつつ、分析クエリをデータレイク側で実行できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption">S3 Tables 統合の全体構成</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    User(["👤 アプリケーション"])
+
+    subgraph Region["☁️ AWS リージョン 同一リージョン内"]
+        subgraph Source["🐘 Aurora PostgreSQL クラスター 16.4 / 17.4 / 18.3 以降"]
+            direction LR
+            Primary["🖥️ プライマリ DB インスタンス<br/>プロビジョンド または Serverless"]
+            WAL["📜 拡張論理レプリケーション<br/>aurora.enhanced_logical_replication"]
+            Primary ~~~ WAL
+        end
+
+        subgraph Integration["🔄 S3 Tables 統合 フルマネージド"]
+            direction LR
+            Rules{"📋 データルール<br/>DB / スキーマ / テーブル / 列<br/>機密列を除外"}
+            Sync["📦 初回フル同期<br/>既存データをコピー"]
+            CDC["⚡ CDC 継続レプリケーション<br/>INSERT / UPDATE / DELETE / DDL"]
+            Rules ~~~ Sync ~~~ CDC
+        end
+
+        subgraph Bucket["🪣 S3 Tables テーブルバケット"]
+            direction LR
+            NS1[("🧊 名前空間 prefix_sales<br/>public_orders など<br/>Iceberg V2 テーブル")]
+            NS2[("🧊 名前空間 prefix_crm<br/>public_customers など")]
+            Meta[("📊 integrations_metadata<br/>テーブル単位のステータス")]
+            NS1 ~~~ NS2 ~~~ Meta
+        end
+
+        Glue["🗂️ AWS Glue Data Catalog<br/>s3tablescatalog"]
+
+        subgraph Engines["🔍 Iceberg 互換の分析エンジン"]
+            direction LR
+            Athena["Amazon Athena"]
+            EMR["Amazon EMR / Apache Spark"]
+            RS["Amazon Redshift"]
+            Agent["🤖 AI エージェント / BI"]
+            Athena ~~~ EMR ~~~ RS ~~~ Agent
+        end
+    end
+
+    User --> Primary
+    Primary -->|既存データ| Sync
+    WAL -->|コミット済みの変更| CDC
+    Rules -.->|対象を絞り込み| Sync
+    Rules -.->|対象を絞り込み| CDC
+    Sync --> Bucket
+    CDC -->|数分以内に反映| Bucket
+    Bucket -.->|分析サービス統合を有効化| Glue
+    Glue --> Engines
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+
+    class Region cloud
+    class Source,Integration,Bucket,Engines layer
+    class Primary database
+    class WAL,Sync,CDC internal
+    class Rules decision
+    class NS1,NS2,Meta storage
+    class Glue process
+    class Athena,EMR,RS,Agent compute
+    class User user
+      </pre>
+    </div>
+    <div class="diagram-note">
+      統合は、データルールで選択したテーブルの既存データを<strong>初回フル同期</strong>でコピーしたあと、拡張論理レプリケーションで取得したコミット済みの変更を <strong>CDC (Change Data Capture)</strong> で継続的に反映します。テーブルバケットにはソースデータベースごとに名前空間が作成され、AWS Glue Data Catalog を経由して各種分析エンジンからクエリできます。
+    </div>
+
+    <p class="diagram-caption">統合のライフサイクル</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant Admin as 👤 管理者
+    participant RDS as 🐘 Amazon RDS
+    participant APG as 🗄️ Aurora PostgreSQL
+    participant S3T as 🪣 S3 Tables
+    participant ATH as 🔍 Amazon Athena
+
+    Admin->>RDS: create-integration でデータルールを指定
+    Note over RDS: ステータス creating
+    RDS->>APG: 対象テーブルの既存データを取得
+    RDS->>S3T: 名前空間とテーブルを作成し初回フル同期
+    Note over RDS: ステータス active
+    loop 継続レプリケーション
+        APG->>RDS: コミット済みトランザクションの変更
+        RDS->>S3T: Iceberg テーブルにトランザクション単位で書き込み
+    end
+    APG->>RDS: DDL によるスキーマ変更
+    alt メタデータ操作で適用可能
+        RDS->>S3T: 列の追加や名前変更を反映
+    else メタデータ操作で適用不可
+        RDS->>S3T: 対象テーブルを自動で再同期
+    end
+    ATH->>S3T: 数分前の運用データをクエリ
+      </pre>
+    </div>
+    <div class="diagram-note">
+      ステータスが <code class="inline">active</code> になったあとは継続的にレプリケーションが行われ、スキーマ変更の種類に応じて<strong>メタデータ操作での反映</strong>または<strong>対象テーブルの自動再同期</strong>が行われます。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card wide">
+        <h4><span class="card-num">1</span>フルマネージドな継続レプリケーション<span class="card-en">Fully managed continuous replication</span></h4>
+        <ul>
+          <li>統合の作成時に、選択したテーブルの既存データをターゲットへコピーする<strong>初回フル同期</strong>が実行される</li>
+          <li>初回フル同期のあとは、拡張論理レプリケーションを通じて INSERT、UPDATE、DELETE を取得し、ソースのトランザクションがコミットされたあとにターゲットへ書き込む</li>
+          <li>新規または変更された行は、通常<strong>コミット後数分以内</strong>にターゲットへ反映される</li>
+          <li>レプリケーションはソースの書き込み量に応じて自動的にスケールし、レプリケーション遅延の監視や必要時の自動再同期も統合が処理する</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">2</span>トランザクション整合性<span class="card-en">Transactional consistency</span></h4>
+        <ul>
+          <li>統合はソースのトランザクションを完全な単位でターゲットに書き込むため、各ターゲットテーブルはソーステーブルとトランザクション整合性を保つ</li>
+          <li>トランザクション全体が書き込まれるまで変更は表示されないため、部分的なトランザクションが見えることはない</li>
+          <li>テーブル間では結果整合性となり、Iceberg テーブルごとに独立してコミットされるため、複数テーブルを結合するクエリではテーブルごとにわずかに異なる時点のデータが反映される場合がある</li>
+        </ul>
+        <div class="consistency">
+          <div class="cs-item tx"><strong>テーブル単位</strong>トランザクション整合性</div>
+          <div class="cs-item ev"><strong>テーブル間</strong>結果整合性</div>
+        </div>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">3</span>データルールによるきめ細かな範囲指定<span class="card-en">Data rules</span></h4>
+        <ul>
+          <li>JSON 形式のデータルールで、データベース、スキーマ、テーブル、列の単位でレプリケーション対象を選択できる</li>
+          <li><code class="inline">ExcludeColumns</code> で PII などの機密列を除外し、クラスター外に出さないようにできる</li>
+          <li>名前の先頭、末尾、または両方にワイルドカード (<code class="inline">*</code>) を使用できる (例: <code class="inline">orders_*</code>、<code class="inline">*_pii</code>)</li>
+          <li>行単位のフィルタリングには対応していない</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">4</span>自動スキーマ進化<span class="card-en">Automatic schema evolution</span></h4>
+        <ul>
+          <li>NULL 許容でデフォルト値のない列の追加、主キー以外の列の削除、列名の変更、互換性のある型の拡張 (<code class="inline">INTEGER</code> から <code class="inline">BIGINT</code> など) は、Iceberg のメタデータ操作として中断なく適用される</li>
+          <li>デフォルト値付きの列の追加や互換性のない型変更など、メタデータ操作で適用できない変更は、対象テーブルが自動で再同期される</li>
+          <li>ソースで新しく作成されたテーブルが選択済みのデータベースやスキーマに含まれる場合、自動的にレプリケーション対象に追加される</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">5</span>オープンな Apache Iceberg 形式での提供<span class="card-en">Open Apache Iceberg format</span></h4>
+        <ul>
+          <li>データはネイティブの Apache Iceberg V2 テーブルとして書き込まれ、Amazon RDS が管理するテーブルとして扱われる</li>
+          <li>テーブルバケットで AWS 分析サービスとの統合を有効にすると、各名前空間が AWS Glue Data Catalog の <code class="inline">s3tablescatalog/{テーブルバケット名}</code> 配下にデータベースとして表示される</li>
+          <li>Amazon Athena、Amazon EMR、Amazon Redshift、AWS Glue、Apache Spark、Trino、Aurora など、カタログを読み取れるエンジンからクエリできる</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">6</span>セキュリティとアクセス制御<span class="card-en">Security and access control</span></h4>
+        <ul>
+          <li>統合用の IAM ロールを作成する必要はなく、テーブルバケットのリソースポリシーでサービスプリンシパル <code class="inline">export.rds.amazonaws.com</code> に権限を付与する</li>
+          <li>レプリケーションされたテーブルへのアクセスは、Aurora のデータベース権限とは別に、IAM で名前空間やテーブルの単位で制御できる。AWS Lake Formation によるガバナンスも適用できる</li>
+          <li>統合、ソース DB クラスター、ターゲットテーブルバケットのそれぞれで、カスタマーマネージド AWS KMS キーを使用できる</li>
+          <li>同一リージョン内であれば、別の AWS アカウントのテーブルバケットをターゲットにできる</li>
+        </ul>
+      </div>
+      <div class="card teal wide">
+        <h4><span class="card-num">7</span>監視と運用<span class="card-en">Monitoring and operations</span></h4>
+        <ul>
+          <li>統合全体のステータスに加えて、テーブル単位のレプリケーション状態をテーブルバケット内のステータステーブルで確認できる</li>
+          <li>Amazon CloudWatch で <code class="inline">ReplicationLag</code> などのメトリクスを監視でき、Amazon RDS イベントで再同期やテーブル障害の通知を受け取れる</li>
+          <li>手動での再同期は、統合全体またはテーブル単位で実行できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3>🧾 統合の基本仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>ソース</td><td>Aurora PostgreSQL DB クラスター (バージョン 16.4 以降、17.4 以降、18.3 以降)</td></tr>
+          <tr><td>クラスタータイプ</td><td>プロビジョンド、Aurora Serverless</td></tr>
+          <tr><td>ターゲット</td><td>Amazon S3 Tables のテーブルバケット (ソースと同一リージョン)</td></tr>
+          <tr><td>統合の単位</td><td>1 つの統合で 1 つの Aurora DB クラスターを 1 つのテーブルバケットへレプリケーション</td></tr>
+          <tr><td>ターゲットの形式</td><td>Apache Iceberg V2 (UPDATE と DELETE は equality delete ファイルとして書き込み)</td></tr>
+          <tr class="focus"><td>反映までの時間</td><td>通常、ソースのコミット後数分以内</td></tr>
+          <tr><td>整合性</td><td>テーブル単位はトランザクション整合性、テーブル間は結果整合性</td></tr>
+          <tr><td>範囲の指定</td><td>データベース、スキーマ、テーブル、列 (行単位は非対応)</td></tr>
+          <tr><td>データルールの上限</td><td>最大 500 ルール、各列リストは最大 100 エントリ</td></tr>
+          <tr class="focus"><td>必須要件</td><td>レプリケーション対象のテーブルに主キーが必要</td></tr>
+          <tr><td>ターゲットテーブル</td><td>読み取り専用 (クエリと削除は可能、INSERT / UPDATE / DELETE は不可)</td></tr>
+          <tr><td>設定方法</td><td>Amazon RDS コンソール、AWS CLI、AWS SDK、AWS CloudFormation</td></tr>
+          <tr><td>クォータ</td><td>zero-ETL 統合とアカウント単位のクォータを共有。S3 Tables はテーブルバケットあたり最大 100,000 テーブル</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔧 ソース DB クラスターのパラメータ</h3>
+    <p style="font-size: 14px;">ソース DB クラスターには、カスタム DB クラスターパラメータグループで以下のパラメータを設定する必要があります。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>パラメータ</th><th>値</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">rds.logical_replication</code></td><td><code class="inline">1</code></td></tr>
+          <tr><td><code class="inline">aurora.enhanced_logical_replication</code></td><td><code class="inline">1</code></td></tr>
+          <tr><td><code class="inline">aurora.logical_replication_backup</code></td><td><code class="inline">0</code></td></tr>
+          <tr><td><code class="inline">aurora.logical_replication_globaldb</code></td><td><code class="inline">0</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ 拡張論理レプリケーションの影響</strong>: 拡張論理レプリケーションを有効にすると、<code class="inline">REPLICA IDENTITY FULL</code> が設定されていなくてもすべての列の値が WAL (先行書き込みログ) に書き込まれるため、ソース DB クラスターの <strong>IOPS が増加する可能性</strong>があります。また、<code class="inline">aurora.enhanced_logical_replication</code> を有効化または無効化すると、プライマリ DB インスタンスのすべての論理レプリケーションスロットが無効化されるため、<strong>統合の実行中はパラメータの状態を変更しない</strong>ことが推奨されています。
+    </div>
+
+    <h3>🏷️ 名前空間とテーブルの命名規則</h3>
+    <div class="name-map">
+      <div class="nm-box src">
+        <h5>🐘 ソース (Aurora PostgreSQL)</h5>
+        <div class="nm-row"><span class="nm-key">データベース</span><code>sales</code></div>
+        <div class="nm-row"><span class="nm-key">スキーマ.テーブル</span><code>public.orders</code></div>
+        <div class="nm-row"><span class="nm-key">列</span><code>CustomerName</code></div>
+      </div>
+      <div class="nm-arrow">→</div>
+      <div class="nm-box tgt">
+        <h5>🪣 ターゲット (S3 Tables)</h5>
+        <div class="nm-row"><span class="nm-key">名前空間</span><code>my_prefix_sales</code></div>
+        <div class="nm-row"><span class="nm-key">テーブル</span><code>public_orders</code></div>
+        <div class="nm-row"><span class="nm-key">列</span><code>CustomerName</code></div>
+      </div>
+      <div class="nm-arrow">→</div>
+      <div class="nm-box qry">
+        <h5>🔍 Athena での指定</h5>
+        <div class="nm-row"><code>"s3tablescatalog/my-table-bucket"</code></div>
+        <div class="nm-row"><code>."my_prefix_sales"</code></div>
+        <div class="nm-row"><code>."public_orders"</code></div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>対象</th><th>命名規則</th><th>例 (プレフィックス <code class="inline">my_prefix</code>)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>名前空間</td><td><code class="inline">{TargetPrefix}_{データベース名}</code></td><td><code class="inline">sales</code> データベース → <code class="inline">my_prefix_sales</code></td></tr>
+          <tr><td>テーブル</td><td><code class="inline">{スキーマ名}_{テーブル名}</code></td><td><code class="inline">public.orders</code> → <code class="inline">public_orders</code></td></tr>
+          <tr><td>列</td><td>ソースの列名をそのまま使用</td><td><code class="inline">CustomerName</code> → <code class="inline">CustomerName</code></td></tr>
+          <tr><td>ステータステーブル</td><td><code class="inline">integrations_metadata</code> 名前空間の <code class="inline">integration_table_status_{統合 ID}</code></td><td>統合 ID のハイフンはアンダースコアに置換</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      名前空間名とテーブル名では、大文字の ASCII 文字は小文字に、ハイフンはアンダースコアに変換されます。スペース、ピリオド、ASCII 以外の文字を含むテーブル名はレプリケーションされず、<code class="inline">SOURCE_UNSUPPORTED_TABLE_NAME</code> の理由で <code class="inline">FAILED</code> 状態になります。変換後の名前が他のテーブルと重複する場合は <code class="inline">TARGET_NAME_COLLISION</code> となります。
+    </div>
+
+    <h3>📋 データルールの例</h3>
+    <p style="font-size: 14px;">以下は、<code class="inline">sales</code> データベースの <code class="inline">public</code> スキーマと <code class="inline">billing</code> スキーマのみをレプリケーションし、すべてのテーブルから <code class="inline">ssn</code> 列と <code class="inline">date_of_birth</code> 列を除外する例です (ドキュメントの例を基に作成)。</p>
+    <div class="grid-2">
+      <div class="code-block" style="margin: 0;">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">data-rules.json</span>
+        </div>
+        <pre><code class="language-json">[
+  {
+    "Database": "*",
+    "Schema": "*",
+    "Table": "*",
+    "Properties": { "TargetPrefix": "my_prefix", "ExcludeColumns": ["*"] }
+  },
+  {
+    "Database": "sales",
+    "Schema": "public",
+    "Table": "*",
+    "Properties": { "IncludeColumns": ["*"] }
+  },
+  {
+    "Database": "sales",
+    "Schema": "billing",
+    "Table": "*",
+    "Properties": { "IncludeColumns": ["*"] }
+  },
+  {
+    "Database": "*",
+    "Schema": "*",
+    "Table": "*",
+    "Properties": { "ExcludeColumns": ["ssn", "date_of_birth"] }
+  }
+]</code></pre>
+      </div>
+      <div class="rule-stack" style="margin: 0;">
+        <div class="rule default">
+          <span class="rule-num">0</span>
+          <div class="rule-body"><strong>デフォルトルール (Aurora が自動追加)</strong><br><code>*.*.*</code> → <code>"IncludeColumns": ["*"]</code><small>すべてを含める</small></div>
+        </div>
+        <div class="rule-arrow">↓<small>先頭から順に適用、後のルールが上書き</small></div>
+        <div class="rule exclude">
+          <span class="rule-num">1</span>
+          <div class="rule-body"><code>*.*.*</code> → <code>"ExcludeColumns": ["*"]</code><small>いったんすべてを除外 + <code>TargetPrefix</code> を設定</small></div>
+        </div>
+        <div class="rule-arrow">↓</div>
+        <div class="rule include">
+          <span class="rule-num">2</span>
+          <div class="rule-body"><code>sales.public.*</code> → <code>"IncludeColumns": ["*"]</code><small>必要な対象を含める</small></div>
+        </div>
+        <div class="rule-arrow">↓</div>
+        <div class="rule include">
+          <span class="rule-num">3</span>
+          <div class="rule-body"><code>sales.billing.*</code> → <code>"IncludeColumns": ["*"]</code><small>必要な対象を含める</small></div>
+        </div>
+        <div class="rule-arrow">↓</div>
+        <div class="rule exclude">
+          <span class="rule-num">4</span>
+          <div class="rule-body"><code>*.*.*</code> → <code>"ExcludeColumns": ["ssn", "date_of_birth"]</code><small>機密列を除外するルールは最後に配置</small></div>
+        </div>
+        <div class="rule-arrow">↓</div>
+        <div class="rule result">
+          <span class="rule-num">✓</span>
+          <div class="rule-body"><strong>結果</strong>: <code>sales.public</code> と <code>sales.billing</code> の全テーブル<small><code>ssn</code> 列と <code>date_of_birth</code> 列を除く</small></div>
+        </div>
+      </div>
+    </div>
+    <p style="font-size: 14px; margin-top: 16px;">データルールの主な仕様は以下のとおりです。</p>
+    <div class="check-item"><span class="check-icon">✓</span><span>Aurora はユーザーのルールの前に、すべてを含めるデフォルトルール (<code class="inline">*.*.*</code> で <code class="inline">"IncludeColumns": ["*"]</code>) を追加する。そのため、一部のみをレプリケーションするには、最初のルールで <code class="inline">"ExcludeColumns": ["*"]</code> を指定してすべてを除外してから、必要な対象を含める</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>ルールは先頭から順に適用され、後のルールが前のルールを上書きする。機密列を除外するルールは最後に配置する</span></div>
+    <div class="check-item"><span class="cross-icon">!</span><span>1 つのルール内では <code class="inline">ExcludeColumns</code> のあとに <code class="inline">IncludeColumns</code> が適用されるため、<code class="inline">"IncludeColumns": ["*"], "ExcludeColumns": ["ssn"]</code> と指定しても <code class="inline">ssn</code> はレプリケーションされる</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><code class="inline">TargetPrefix</code> は <code class="inline">Database</code>、<code class="inline">Schema</code>、<code class="inline">Table</code> がすべて <code class="inline">*</code> のルール 1 つにのみ設定できる。1 - 64 文字で、小文字で始まり、小文字、数字、アンダースコアのみ使用でき、<code class="inline">aws</code> で始めることはできない</span></div>
+    <div class="check-item"><span class="cross-icon">!</span><span>名前の比較では大文字と小文字が区別される。<code class="inline">ssn</code> と <code class="inline">SSN</code> の両方を除外するには両方を指定する</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>同じテーブルバケットに複数の統合を作成する場合は、統合ごとに異なる <code class="inline">TargetPrefix</code> を指定する</span></div>
+
+    <h3>🔀 スキーマ変更の扱い</h3>
+    <div class="tier-grid">
+      <div class="tier ok">
+        <h4>✅ 再同期なしで適用</h4>
+        <p class="tier-action">Iceberg のメタデータ操作としてレプリケーションを中断せずに適用</p>
+        <ul>
+          <li>NULL 許容でデフォルト値のない列の追加</li>
+          <li>主キー以外の列の削除</li>
+          <li>列名の変更</li>
+          <li>互換性のある型の拡張</li>
+          <li>テーブルの作成、削除、TRUNCATE</li>
+        </ul>
+      </div>
+      <div class="tier resync">
+        <h4>🔄 自動再同期</h4>
+        <p class="tier-action">対象テーブルを自動で再同期。再同期中も既存データはクエリ可能</p>
+        <ul>
+          <li>デフォルト値、IDENTITY / SERIAL、生成式、<code class="inline">NOT NULL</code> 制約を持つ列の追加</li>
+          <li>互換性のない型変更</li>
+          <li>主キーの置き換え</li>
+          <li>テーブル名やスキーマ名、データベース名の変更</li>
+        </ul>
+      </div>
+      <div class="tier fail">
+        <h4>❌ テーブルが FAILED</h4>
+        <p class="tier-action">ソース側で原因を修正する必要がある</p>
+        <ul>
+          <li>主キーの削除</li>
+          <li>非対応のデータ型への変更</li>
+        </ul>
+      </div>
+    </div>
+    <div class="info-box">
+      ソースでテーブルを削除すると、対応する Iceberg テーブルも削除されます。この動作には、テーブルバケットのポリシーで <code class="inline">s3tables:DeleteTable</code> を許可しておく必要があります。
+    </div>
+
+    <h3>🔢 データ型のマッピング (主なもの)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>PostgreSQL の型</th><th>Iceberg の型</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">BIGINT</code>、<code class="inline">BIGSERIAL</code></td><td><code class="inline">long</code></td></tr>
+          <tr><td><code class="inline">INTEGER</code>、<code class="inline">SMALLINT</code>、<code class="inline">SERIAL</code></td><td><code class="inline">int</code></td></tr>
+          <tr><td><code class="inline">NUMERIC(p, s)</code></td><td><code class="inline">decimal(p, s)</code></td></tr>
+          <tr><td><code class="inline">REAL</code> / <code class="inline">DOUBLE PRECISION</code></td><td><code class="inline">float</code> / <code class="inline">double</code></td></tr>
+          <tr><td><code class="inline">TIMESTAMP</code> / <code class="inline">TIMESTAMPTZ</code></td><td><code class="inline">timestamp</code> / <code class="inline">timestamptz</code></td></tr>
+          <tr><td><code class="inline">DATE</code></td><td><code class="inline">date</code></td></tr>
+          <tr><td><code class="inline">TEXT</code>、<code class="inline">VARCHAR</code>、<code class="inline">CHAR</code>、<code class="inline">UUID</code>、<code class="inline">TIME</code>、<code class="inline">INTERVAL</code></td><td><code class="inline">string</code></td></tr>
+          <tr><td><code class="inline">JSON</code>、<code class="inline">JSONB</code>、配列型 (<code class="inline">INTEGER[]</code> など)</td><td><code class="inline">string</code> (JSON テキストとして格納)</td></tr>
+          <tr><td><code class="inline">BYTEA</code>、<code class="inline">BIT(n)</code>、<code class="inline">BIT VARYING</code></td><td><code class="inline">binary</code></td></tr>
+          <tr><td><code class="inline">MONEY</code></td><td><code class="inline">decimal(20, 3)</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="danger-box">
+      <strong>🚫 レプリケーションされない型</strong>: 以下の型の列を含むテーブルはレプリケーションされず、<code class="inline">SOURCE_UNSUPPORTED_TYPE</code> の理由で <code class="inline">FAILED</code> 状態になります。<strong>データルールで該当列を除外することで回避</strong>できます。
+      <ul>
+        <li>精度とスケールの指定がない <code class="inline">NUMERIC</code>、精度が 38 を超える <code class="inline">NUMERIC</code>、スケールが精度より大きいか負の <code class="inline">NUMERIC</code></li>
+        <li>複合型やその他のユーザー定義型 (ENUM、ドメインを含む)</li>
+        <li><code class="inline">HSTORE</code></li>
+        <li>範囲型 (<code class="inline">INT4RANGE</code> など) と複数範囲型</li>
+        <li>幾何型と地理空間型 (<code class="inline">POINT</code>、<code class="inline">POLYGON</code>、PostGIS の型など)</li>
+      </ul>
+    </div>
+
+    <h3>📈 監視メトリクス</h3>
+    <p style="font-size: 14px;">CloudWatch のメトリクスは、zero-ETL 統合ではないものの <code class="inline">AWS/RDS/ZETL</code> 名前空間に <code class="inline">IntegrationId</code> ディメンション付きで出力されます。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>メトリクス</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td><code class="inline">ReplicationLag</code></td><td>ターゲットがソースからどれだけ遅れているか (秒)</td></tr>
+          <tr><td><code class="inline">BytesProcessed</code></td><td>統合の作成以降にソースから処理したデータ量</td></tr>
+          <tr><td><code class="inline">InsertCount</code> / <code class="inline">UpdateCount</code> / <code class="inline">DeleteCount</code></td><td>ターゲットに適用した挿入、更新、削除の件数</td></tr>
+          <tr><td><code class="inline">DdlCount</code></td><td>ターゲットに適用したスキーマ変更の件数</td></tr>
+          <tr><td><code class="inline">IntegrationHealthy</code></td><td>統合全体の正常性 (0 または 1)</td></tr>
+          <tr class="focus"><td><code class="inline">TablesReplicating</code> / <code class="inline">TablesErrored</code> / <code class="inline">TablesDropped</code></td><td>レプリケーション中、エラー、削除されたテーブルの数</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="grid-2">
+      <div class="card teal">
+        <h4>🔄 統合のステータス</h4>
+        <div class="chip-row">
+          <span class="chip code">creating</span>
+          <span class="chip ok">active</span>
+          <span class="chip code">modifying</span>
+          <span class="chip info">syncing</span>
+          <span class="chip warn">needs_attention</span>
+          <span class="chip ng">failed</span>
+          <span class="chip code">deleting</span>
+        </div>
+      </div>
+      <div class="card green">
+        <h4>🧊 各テーブルの状態</h4>
+        <div class="chip-row">
+          <span class="chip ok">SYNCED</span>
+          <span class="chip warn">RESYNC_REQUIRED</span>
+          <span class="chip info">RESYNC_INITIATED</span>
+          <span class="chip info">RESYNC_REPLAYING</span>
+          <span class="chip ng">FAILED</span>
+        </div>
+      </div>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ 注意</strong>: 統合が <code class="inline">active</code> でも、一部のテーブルが <code class="inline">FAILED</code> になっている場合があります。テーブル単位のステータスも確認してください。
+    </div>
+    <p style="font-size: 14px;">このページで取り上げた、テーブルが <code class="inline">FAILED</code> になる主な理由は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>理由</th><th>原因</th><th>対処</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">SOURCE_TABLE_MISSING_PRIMARY_KEY</code></td><td>テーブルに主キーがない</td><td>主キーを追加するか、データルールで対象外にする</td></tr>
+          <tr><td><code class="inline">SOURCE_UNSUPPORTED_TYPE</code></td><td>非対応のデータ型の列がある</td><td>データルールで該当列を除外する</td></tr>
+          <tr><td><code class="inline">SOURCE_UNSUPPORTED_TABLE_NAME</code></td><td>テーブル名にスペース、ピリオド、ASCII 以外の文字が含まれる</td><td>ソース側で原因を修正する</td></tr>
+          <tr><td><code class="inline">TARGET_NAME_COLLISION</code></td><td>変換後の名前が他のテーブルと重複する</td><td>ソース側で原因を修正する</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>2026/12/02</td>
+            <td><a href="https://awsapichanges.com/archive/changes/bc7c24-rds.html" target="_blank" rel="noopener noreferrer" class="aws-link">rds</a></td>
+            <td>25 new 29 updated api methods - Aurora PostgreSQL と S3 Tables の統合、Aurora Branching、Aurora DB Cluster Groups、Aurora Data Groups のサポートを追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size: 14px;">S3 Tables 統合に関連する主な API の内容は以下のとおりです。</p>
+    <div class="api-grid">
+      <div class="api-card">
+        <span class="api-name">CreateIntegration / ModifyIntegration</span>
+        <span class="api-tag">更新</span>
+        <p><code class="inline">DataRules</code> (JSON 文字列) でレプリケーション範囲と <code class="inline">TargetPrefix</code> を指定。S3 Tables をターゲットとする場合、zero-ETL 統合用の <code class="inline">DataFilter</code> は使用できない</p>
+      </div>
+      <div class="api-card new">
+        <span class="api-name">ResyncIntegration</span>
+        <span class="api-tag">新規</span>
+        <p><code class="inline">IntegrationIdentifier</code> (必須) に加えて、<code class="inline">Tables</code> (<code class="inline">database.schema.table</code>、<code class="inline">database.schema.*</code>、<code class="inline">database.*.*</code> 形式) または <code class="inline">FullResync</code> のいずれかを指定</p>
+      </div>
+      <div class="api-card">
+        <span class="api-name">DescribeIntegrations</span>
+        <span class="api-tag">更新</span>
+        <p>単一の統合を指定した場合、S3 Tables ターゲットでは <code class="inline">Statistics</code> (<code class="inline">ReplicationLagMilliseconds</code>、<code class="inline">TablesReplicating</code>、<code class="inline">TablesErrored</code>、<code class="inline">TablesDropped</code>) が返される</p>
+      </div>
+    </div>
+    <div class="info-box">
+      <code class="inline">ResyncIntegration</code> の <code class="inline">Tables</code> に指定できるエントリ数は、ドキュメントでは 1 - 100 件、awsapichanges.com に公開された API モデルでは最大 99 件と記載されています。プレビュー期間中は仕様が変更される可能性があるため、利用時に最新の API リファレンスを確認してください。
+    </div>
+
+    <h3>🔐 必要な IAM 権限</h3>
+    <p style="font-size: 14px;">統合を作成する IAM プリンシパルには、以下の権限が必要です。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>権限</th><th>用途</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">rds:CreateIntegration</code></td><td>統合の作成</td></tr>
+          <tr><td><code class="inline">s3tables:GetTableBucket</code>、<code class="inline">s3tables:CreateNamespace</code>、<code class="inline">s3tables:DeleteNamespace</code></td><td>ターゲットテーブルバケットの参照と名前空間の作成、削除</td></tr>
+          <tr><td><code class="inline">kms:DescribeKey</code>、<code class="inline">kms:Decrypt</code>、<code class="inline">kms:CreateGrant</code></td><td>ソース DB クラスターまたは統合でカスタマーマネージドキーを使用する場合</td></tr>
+          <tr><td><code class="inline">s3tables:CreateTableBucket</code>、<code class="inline">s3tables:PutTableBucketPolicy</code>、<code class="inline">s3tables:GetTableBucketPolicy</code></td><td>テーブルバケットとリソースポリシーを準備する場合</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size: 14px;">ドキュメントでは、特定の名前空間のテーブルのみ読み取りを許可する例として、<code class="inline">s3tables:namespace</code> 条件キーを使用した以下のアイデンティティベースポリシーが紹介されています。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">特定の名前空間のみ読み取りを許可するポリシー</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadOneNamespace",
+      "Effect": "Allow",
+      "Action": [
+        "s3tables:GetTable",
+        "s3tables:GetTableMetadataLocation",
+        "s3tables:GetTableData"
+      ],
+      "Resource": "arn:aws:s3tables:&lt;region&gt;:111122223333:bucket/my-table-bucket/table/*",
+      "Condition": {
+        "StringEquals": { "s3tables:namespace": "sales_replica_postgres" }
+      }
+    }
+  ]
+}</code></pre>
+    </div>
+    <div class="info-box">
+      Amazon Athena などからクエリする場合は、AWS Glue Data Catalog の権限、または Lake Formation を使用する場合は名前空間に対する Lake Formation の権限も必要です。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>対象リージョンに、Aurora PostgreSQL バージョン 16.4 以降、17.4 以降、または 18.3 以降の DB クラスターがあり、少なくとも 1 つの DB インスタンスが含まれていること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>ソース DB クラスター内のすべてのデータベースが UTF-8 エンコーディングを使用していること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>レプリケーション対象のテーブルに主キーが定義されていること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>統合を作成する IAM プリンシパルに、前述の IAM 権限が付与されていること</span></div>
+    <div class="check-item"><span class="prereq-num">5</span><span>ターゲットのテーブルバケットが、ソース DB クラスターと同じリージョンにあること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip src">1. パラメータグループ<small>ソース</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip src">2. 適用と再起動<small>ソース</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip src">3. 主キーの確認<small>ソース</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip tgt">4. テーブルバケット<small>ターゲット</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip tgt">5. 分析サービス統合<small>ターゲット</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">6. 統合の作成<small>統合</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip ops">7. ステータス確認<small>運用</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip ops">8. クエリ<small>運用</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip ops">9. 再同期<small>必要に応じて</small></div>
+    </div>
+    <p style="font-size: 14px;">以下は、ドキュメントのチュートリアルを基にした AWS CLI での手順です。コンソールでは、統合の作成画面からテーブルバケットを新規作成でき、同一アカウントのテーブルバケットであればリソースポリシーも自動で設定されます。</p>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>カスタム DB クラスターパラメータグループを作成する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash"># エンジンのメジャーバージョンに合わせたパラメータグループを作成
+aws rds create-db-cluster-parameter-group \
+  --db-cluster-parameter-group-name my-s3t-params \
+  --db-parameter-group-family aurora-postgresql17 \
+  --description "Parameter group for Aurora PostgreSQL integration with S3 Tables"
+
+# 論理レプリケーションと拡張論理レプリケーションを有効化
+aws rds modify-db-cluster-parameter-group \
+  --db-cluster-parameter-group-name my-s3t-params \
+  --parameters \
+    "ParameterName=rds.logical_replication,ParameterValue=1,ApplyMethod=pending-reboot" \
+    "ParameterName=aurora.enhanced_logical_replication,ParameterValue=1,ApplyMethod=pending-reboot" \
+    "ParameterName=aurora.logical_replication_backup,ParameterValue=0,ApplyMethod=pending-reboot" \
+    "ParameterName=aurora.logical_replication_globaldb,ParameterValue=0,ApplyMethod=pending-reboot"</code></pre>
+        </div>
+        <p>統合に必要な 4 つのパラメータを設定したカスタム DB クラスターパラメータグループを作成します。パラメータグループファミリーは、使用するエンジンのメジャーバージョン (<code class="inline">aurora-postgresql16</code>、<code class="inline">aurora-postgresql17</code>、<code class="inline">aurora-postgresql18</code>) に合わせて指定します。これらのパラメータは再起動後に適用されます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>パラメータグループを適用し、再起動して設定を確認する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash"># 既存クラスターにパラメータグループを関連付け
+aws rds modify-db-cluster \
+  --db-cluster-identifier my-source-cluster \
+  --db-cluster-parameter-group-name my-s3t-params \
+  --apply-immediately
+
+# プライマリ DB インスタンスを再起動して設定を反映
+aws rds reboot-db-instance --db-instance-identifier my-source-instance-1
+aws rds wait db-instance-available --db-instance-identifier my-source-instance-1</code></pre>
+        </div>
+        <p>既存のクラスターにパラメータグループを関連付けた場合は、統合を作成する前にプライマリ DB インスタンスを再起動する必要があります。再起動後に psql で接続し、<code class="inline">SHOW rds.logical_replication;</code> と <code class="inline">SHOW aurora.enhanced_logical_replication;</code> がいずれも <code class="inline">on</code> を返すことを確認します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>主キーのないテーブルを確認する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">psql</span>
+          </div>
+          <pre><code class="language-sql">-- レプリケーション対象の各データベースで実行
+SELECT n.nspname AS schema_name, c.relname AS table_name
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind = 'r'
+  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+  AND NOT EXISTS (SELECT 1 FROM pg_constraint p
+                  WHERE p.conrelid = c.oid AND p.contype = 'p');</code></pre>
+        </div>
+        <p>主キーのないテーブルを一覧表示します。主キーがないテーブルは <code class="inline">SOURCE_TABLE_MISSING_PRIMARY_KEY</code> の理由で <code class="inline">FAILED</code> 状態となりレプリケーションされないため、事前に主キーを追加するか、データルールで対象外にします。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>テーブルバケットとリソースポリシーを作成する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash"># ターゲットのテーブルバケットを作成
+aws s3tables create-table-bucket \
+  --name my-table-bucket \
+  --region us-east-1
+
+# リソースポリシーをテーブルバケットに設定
+aws s3tables put-table-bucket-policy \
+  --table-bucket-arn arn:aws:s3tables:us-east-1:111122223333:bucket/my-table-bucket \
+  --resource-policy file://s3t-bucket-policy.json
+
+# 設定したポリシーを確認
+aws s3tables get-table-bucket-policy \
+  --table-bucket-arn arn:aws:s3tables:us-east-1:111122223333:bucket/my-table-bucket</code></pre>
+        </div>
+        <p>テーブルバケットを作成し、統合のサービスプリンシパル <code class="inline">export.rds.amazonaws.com</code> に名前空間とテーブルの作成、テーブルデータの読み書きを許可するリソースポリシーを設定します。ポリシーはテーブルバケット用とテーブル用の 2 つのステートメントで構成され、<code class="inline">aws:SourceAccount</code> と <code class="inline">aws:SourceArn</code> 条件キーでソース DB クラスターを限定します。<code class="inline">s3t-bucket-policy.json</code> の内容は、ドキュメントの <a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/zero-etl.setting-up.html#s3tables-integration.setting-up.bucket-policy" target="_blank" rel="noopener noreferrer" class="aws-link">Creating the table bucket and resource policy</a> に記載されているポリシーを使用してください。ソースでのテーブル削除をターゲットに反映させるには、<code class="inline">s3tables:DeleteTable</code> の許可も必要です。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>AWS 分析サービスとの統合を有効にする</h4>
+        <p>Amazon Athena などのエンジンからターゲットテーブルを読み取るには、テーブルバケットで AWS 分析サービスとの統合を有効にします。この設定は<strong>アカウントとリージョンの組み合わせごとに 1 回</strong>行い、Amazon S3 コンソールまたは AWS CLI で設定できます。テーブル単位のステータスを確認するクエリも、この設定に依存します。手順は <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-integrating-aws.html" target="_blank" rel="noopener noreferrer" class="aws-link">Integrating Amazon S3 Tables with AWS analytics services</a> を参照してください。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">6</div>
+      <div class="step-body">
+        <h4>統合を作成する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash">aws rds create-integration \
+  --integration-name my-s3tables-integration \
+  --source-arn arn:aws:rds:us-east-1:111122223333:cluster:my-source-cluster \
+  --target-arn arn:aws:s3tables:us-east-1:111122223333:bucket/my-table-bucket \
+  --data-rules file://data-rules.json</code></pre>
+        </div>
+        <p>ソース DB クラスターの ARN、ターゲットテーブルバケットの ARN、データルールを指定して統合を作成します。<code class="inline">data-rules.json</code> には、前述の「データルールの例」のような JSON 配列を記述します。オプションで <code class="inline">--kms-key-id</code> によるカスタマーマネージドキーの指定、<code class="inline">--additional-encryption-context</code>、<code class="inline">--description</code>、<code class="inline">--tags</code> を指定できます。</p>
+        <div class="warn-box">
+          <strong>⚠️ 作成後に変更できない項目</strong>: ソース DB クラスター、ターゲットテーブルバケット、<code class="inline">TargetPrefix</code>、統合の KMS キーは作成後に変更できないため、作成時に適切な値を指定してください。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">7</div>
+      <div class="step-body">
+        <h4>統合のステータスを確認する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash"># 統合の名前とステータスを一覧表示
+aws rds describe-integrations \
+  --query "Integrations[].[IntegrationName,Status]" \
+  --output table</code></pre>
+        </div>
+        <p>統合のステータスは初回フル同期の間は <code class="inline">creating</code> で、完了すると <code class="inline">active</code> に変わります。ドキュメントのチュートリアルでは、3 行のテーブルで<strong>約 8 - 11 分</strong>かかると記載されています。所要時間はテーブルの数とサイズに依存します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">8</div>
+      <div class="step-body">
+        <h4>レプリケーションされたデータをクエリする</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">Amazon Athena</span>
+          </div>
+          <pre><code class="language-sql">-- Amazon Athena でレプリケーションされたテーブルをクエリ
+SELECT * FROM "s3tablescatalog/my-table-bucket"."my_prefix_sales"."public_orders" LIMIT 10;
+
+-- FAILED 状態のテーブルを確認
+SELECT source_table_name, status_reason, status_detail
+FROM "s3tablescatalog/my-table-bucket"."integrations_metadata"."integration_table_status_5b9f3d2e_1111_2222_3333_444455556666"
+WHERE target_table_current_state = 'FAILED';</code></pre>
+        </div>
+        <p>Athena では <code class="inline">"s3tablescatalog/{テーブルバケット名}"."{名前空間}"."{テーブル}"</code> の形式でテーブルを指定します。2 つ目のクエリは、<code class="inline">integrations_metadata</code> 名前空間のステータステーブルから <code class="inline">FAILED</code> 状態のテーブルと理由を取得します。Amazon RDS コンソールでは、統合の詳細ページの [Table status] タブからサンプルクエリを Athena で直接実行できます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">9</div>
+      <div class="step-body">
+        <h4>必要に応じて再同期する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash"># 特定のテーブルのみ再同期
+aws rds resync-integration \
+  --integration-identifier arn:aws:rds:us-east-1:111122223333:integration:5b9f3d2e-1111-2222-3333-444455556666 \
+  --tables sales.public.orders sales.public.customers
+
+# 統合全体を再同期
+aws rds resync-integration \
+  --integration-identifier arn:aws:rds:us-east-1:111122223333:integration:5b9f3d2e-1111-2222-3333-444455556666 \
+  --full-resync</code></pre>
+        </div>
+        <p>テーブルの問題を修正したあとなどに、指定したテーブルまたは統合全体を再同期します。再同期は統合のステータスが <code class="inline">active</code> または <code class="inline">needs_attention</code> のときに実行でき、実行中のステータスは <code class="inline">syncing</code> になります。再同期中もターゲットの既存データはクエリできます。</p>
+        <div class="info-box">
+          <strong>💡 ヒント</strong>: コンソールからの再同期は常に統合全体が対象となるため、テーブル単位で再同期する場合は AWS CLI または API を使用します。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>⏱️ 分析までのリードタイム短縮</strong>運用データが数分以内にデータレイクに反映されるため、数分前のデータに基づくダッシュボードやレポートを提供できる</div>
+        <div class="merit-item"><strong>🤖 AI エージェントの意思決定の質の向上</strong>AI エージェントが最新の運用データとデータレイク内の履歴データを組み合わせて分析できる</div>
+        <div class="merit-item"><strong>💰 パイプライン運用コストの削減</strong>ETL パイプラインの構築や保守が不要になり、エンジニアリングチームはアプリケーション開発に集中できる</div>
+        <div class="merit-item"><strong>🆓 プレビュー期間中のコスト優位性</strong>プレビュー期間中は継続的なレプリケーション自体に料金がかからず、評価を始めやすい</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>🧊 オープンフォーマットによるエンジンの選択肢</strong>ネイティブの Apache Iceberg V2 テーブルとして保存されるため、ワークロードに適した分析エンジンを自由に選択できる</div>
+        <div class="merit-item"><strong>🛡️ ソースへの影響の最小化</strong>拡張論理レプリケーションを使用して変更を取得し、分析クエリはデータレイク側で実行するため、本番データベースへの負荷を抑えられる</div>
+        <div class="merit-item"><strong>🔀 スキーマ変更への自動追従</strong>多くの DDL 変更がメタデータ操作で反映され、適用できない変更も自動再同期で処理される</div>
+        <div class="merit-item"><strong>🔐 機密データの保護</strong>データルールで機密列を除外し、クラスター外に出さないようにできる。IAM と Lake Formation で名前空間単位のアクセス制御も可能</div>
+        <div class="merit-item"><strong>📈 運用の可視性</strong>テーブル単位のステータステーブル、CloudWatch メトリクス、RDS イベントにより、レプリケーションの状態を詳細に把握できる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚫 制限事項</h3>
+    <div class="grid-2">
+      <div class="limit-group">
+        <h4>🧪 プレビューと対象範囲</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>プレビュー版のため、AWS サービス条件のベータ版およびプレビューに関する条項が適用され、仕様は一般提供 (GA) までに変更される可能性がある</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>ソースは Aurora PostgreSQL のみで、Aurora MySQL は対象外。Aurora Limitless Database も非対応</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>ソース DB クラスターとターゲットテーブルバケットは同一リージョンである必要がある</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>行単位のフィルタリングには対応していない</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>ターゲットテーブルは読み取り専用で、INSERT、UPDATE、DELETE で変更できない</span></div>
+      </div>
+      <div class="limit-group">
+        <h4>🧊 テーブルとデータ型</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>レプリケーション対象のテーブルには主キーが必要。主キーの先頭列に <code class="inline">REAL</code>、<code class="inline">DOUBLE PRECISION</code>、<code class="inline">BOOLEAN</code> は使用できず、データルールで主キー列を除外することもできない</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>パーティションテーブルと UNLOGGED テーブルはレプリケーションされない</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>一部のデータ型 (精度指定のない <code class="inline">NUMERIC</code>、ユーザー定義型、<code class="inline">HSTORE</code>、範囲型、幾何型など) を含むテーブルは、該当列を除外しない限りレプリケーションされない</span></div>
+      </div>
+      <div class="limit-group wide" style="grid-column: 1 / -1;">
+        <h4>🔧 クラスターの運用操作</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>ソース DB クラスターのメジャーバージョンアップグレード後は統合を継続できないため、アップグレード前に統合を削除し、アップグレード後に再作成する必要がある</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>スナップショットからの復元、ポイントインタイムリカバリ、クローン、コピーしたスナップショットから作成したクラスターは統合を引き継がない</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>統合が存在する DB クラスターやそのインスタンスの名前を変更できない。Blue/Green デプロイのスイッチオーバー時には統合を事前に削除する必要がある</span></div>
+      </div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>📊 IOPS の増加</h4>
+        <p>拡張論理レプリケーションによりソース DB クラスターの IOPS が増加する可能性があるため、事前に影響を評価する</p>
+      </div>
+      <div class="consider-card">
+        <h4>🎭 動的マスキングは適用されない</h4>
+        <p><code class="inline">pg_columnmask</code> 拡張機能で作成した動的マスキングポリシーはレプリケーションデータに適用されず、マスキング対象の列もマスキングされずにターゲットへ届く。機密列は必ず <code class="inline">ExcludeColumns</code> で除外する</p>
+      </div>
+      <div class="consider-card">
+        <h4>🕰️ 過去のスナップショット</h4>
+        <p>レプリケーション後に列を除外しても、過去の Iceberg スナップショットにはその列のデータが残る。過去分も削除する場合は、データルールを変更したうえでターゲットテーブルを削除し、再同期する</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔄 データルール変更時の再同期</h4>
+        <p>データルールを変更すると、変更の影響範囲に関係なく、対象範囲内のすべてのテーブルが再同期される</p>
+      </div>
+      <div class="consider-card">
+        <h4>🧩 equality delete への対応</h4>
+        <p>UPDATE と DELETE は Iceberg V2 の equality delete として書き込まれるため、Athena、EMR、Redshift 以外のエンジンを使用する場合は equality delete への対応を確認する</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔗 結合クエリのタイミング</h4>
+        <p>テーブル間は結果整合性のため、再同期中のテーブルを含む結合クエリは、再同期が完了して <code class="inline">SYNCED</code> に戻るまで避けることが推奨されている</p>
+      </div>
+      <div class="consider-card">
+        <h4>📦 大きなトランザクション</h4>
+        <p>1 GB を超えるトランザクションはレプリケーション遅延の増加につながるため、トランザクションは 1 GB 未満に抑えることが推奨されている</p>
+      </div>
+      <div class="consider-card">
+        <h4>👀 テーブル単位の監視</h4>
+        <p>統合が <code class="inline">active</code> でも一部のテーブルが <code class="inline">FAILED</code> になっている場合があるため、テーブル単位のステータスや <code class="inline">TablesErrored</code> メトリクスも監視する</p>
+      </div>
+      <div class="consider-card wide">
+        <h4>🔑 削除権限の付与範囲</h4>
+        <p>ターゲットテーブルや名前空間を削除する権限 (<code class="inline">s3tables:DeleteTable</code>、<code class="inline">s3tables:DeleteNamespace</code>、<code class="inline">s3tables:DeleteTableBucket</code>) は、必要なユーザーにのみ付与する</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>📊 ユースケース 1: 運用データのニアリアルタイムダッシュボード</h4>
+      <p><span class="label">シナリオ</span>: EC サイトの注文データを Aurora PostgreSQL で管理している。売上や在庫のダッシュボードを、本番データベースに負荷をかけずに数分の鮮度で更新したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">Amazon Athena で直近 1 時間の注文を集計</span>
+        </div>
+        <pre><code class="language-sql">-- Amazon Athena で直近 1 時間の注文を集計
+SELECT date_trunc('minute', created_at) AS minute,
+       count(*) AS orders,
+       sum(amount) AS revenue
+FROM "s3tablescatalog/my-table-bucket"."my_prefix_sales"."public_orders"
+WHERE created_at &gt; current_timestamp - interval '1' hour
+GROUP BY 1
+ORDER BY 1;</code></pre>
+      </div>
+      <div class="effect">
+        <strong>効果</strong>: ETL パイプラインを構築せずに、数分前のデータに基づくダッシュボードを提供できます。分析クエリはデータレイク側で実行されるため、本番の運用ワークロードへの影響を抑えられます。
+      </div>
+    </div>
+
+    <div class="usecase">
+      <h4>🤖 ユースケース 2: AI エージェントによる運用データと履歴データの横断分析</h4>
+      <p><span class="label">シナリオ</span>: AWS Blog で紹介されている例のように、不正検知エージェントが現在の決済を過去数百万件のトランザクションと照合する。Aurora の最新の決済データと、データレイク内の過去データを同じ Iceberg 環境で分析したい。</p>
+      <div class="flow-diagram">
+        <div class="flow-step">🐘 1. レプリケーション<small>Aurora PostgreSQL の決済テーブルを S3 Tables 統合でレプリケーション</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">🗂️ 2. 一元管理<small>データレイク内の過去の取引履歴と同じ AWS Glue Data Catalog で管理</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">🤖 3. 結合クエリ<small>AI エージェントが Amazon Athena などを使用して両者を結合してクエリ</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step goal">🔁 4. アプリから参照<small>必要に応じて Aurora PostgreSQL の Iceberg 直接クエリ機能で分析結果をアプリケーションから参照</small></div>
+      </div>
+      <div class="effect">
+        <strong>効果</strong>: 運用データを分析基盤へ取り込むためのパイプラインを用意することなく、エージェントが最新の運用データと履歴データの両方を参照できます。AWS Blog では、Aurora PostgreSQL からデータレイクの Iceberg / Parquet データを直接クエリする既存機能と組み合わせることで、運用データと履歴データを<strong>双方向につなげられる</strong>と紹介されています。
+      </div>
+    </div>
+
+    <div class="usecase">
+      <h4>🔐 ユースケース 3: 機密列を除外した分析チームへのデータ提供</h4>
+      <p><span class="label">シナリオ</span>: 顧客テーブルには社会保障番号や生年月日などの PII が含まれる。分析チームには顧客の属性や行動データを提供したいが、PII はクラスター外に出したくない。また、分析用アカウントは本番アカウントとは分離されている。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">crm データベースから PII を除外するデータルール</span>
+        </div>
+        <pre><code class="language-json">[
+  {"Database": "*", "Schema": "*", "Table": "*", "Properties": {"TargetPrefix": "analytics", "ExcludeColumns": ["*"]}},
+  {"Database": "crm", "Schema": "public", "Table": "*", "Properties": {"IncludeColumns": ["*"]}},
+  {"Database": "*", "Schema": "*", "Table": "*", "Properties": {"ExcludeColumns": ["ssn*", "date_of_birth"]}}
+]</code></pre>
+      </div>
+      <div class="effect">
+        <strong>効果</strong>: 機密列はソース側で除外されるため、ターゲットには一度も書き込まれません。同一リージョン内であれば分析用アカウントのテーブルバケットをターゲットにでき、<code class="inline">s3tables:namespace</code> 条件キーや Lake Formation で名前空間単位のアクセス制御を行えます。
+      </div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-box">
+      <div class="pb-icon">🆓</div>
+      <div>
+        <div class="pb-main">プレビュー期間中、継続的なレプリケーションは無料</div>
+        <div class="pb-sub">Aurora PostgreSQL から Amazon S3 Tables への変更の継続的なレプリケーションには料金がかかりません。ただし、統合が使用する AWS リソースには標準料金が適用されます。</div>
+      </div>
+    </div>
+
+    <h3>🧾 課金要素</h3>
+    <div class="cost-grid">
+      <div class="cost-card">
+        <span class="cc-icon">📦</span>
+        <strong>Aurora のエクスポート料金</strong>
+        テーブルの初回フル同期に対して発生
+      </div>
+      <div class="cost-card">
+        <span class="cc-icon">💾</span>
+        <strong>Aurora の I/O およびストレージ料金</strong>
+        統合のためにクラスターで有効化される変更ログ (ドキュメントでは enhanced binlog と記載) に対して発生
+      </div>
+      <div class="cost-card">
+        <span class="cc-icon">🪣</span>
+        <strong>Amazon S3 Tables の料金</strong>
+        レプリケーションされたテーブルのストレージとコンパクションに対して発生
+      </div>
+      <div class="cost-card">
+        <span class="cc-icon">🔍</span>
+        <strong>分析サービスの料金</strong>
+        Amazon Athena などでクエリを実行する場合、各サービスの料金体系に従って別途発生
+      </div>
+    </div>
+
+    <h3>🧮 料金例</h3>
+    <p style="font-size: 14px;">リージョンごとの単価は <a href="https://aws.amazon.com/rds/aurora/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Aurora の料金ページ</a> と <a href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon S3 の料金ページ</a> で確認してください。以下は、利用パターンごとに発生する主な課金要素の目安です。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>利用パターン</th><th>主に発生する料金 (概算の考え方)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>統合を新規作成する (初回フル同期)</td><td>対象テーブルのデータ量に応じた Aurora のエクスポート料金 + S3 Tables のストレージ料金</td></tr>
+          <tr class="focus"><td>継続的なレプリケーション (プレビュー期間中)</td><td>レプリケーション自体は無料。変更ログに伴う Aurora の I/O とストレージ料金 + S3 Tables のストレージとコンパクション料金</td></tr>
+          <tr><td>データルールの変更や再同期</td><td>対象テーブルの再ロードに伴うエクスポート料金と S3 Tables の書き込み、ストレージ料金が追加で発生する可能性がある</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      <strong>💡 コスト削減のポイント</strong>: レプリケーション範囲を必要なデータベース、スキーマ、テーブル、列に絞り込むことで、フル同期の所要時間とテーブルバケットに書き込まれるデータ量を削減できます。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p>プレビューは、両サービスが利用可能なすべての AWS 商用リージョンで提供されています。サポートされるリージョンとエンジンバージョンの一覧によると、<span class="highlight">アジアパシフィック (東京) とアジアパシフィック (大阪) も対象</span>で、いずれもバージョン 16.4 以降、17.4 以降、18.3 以降をサポートしています。</p>
+    <div class="region-groups">
+      <div class="region-group apac">
+        <h4>🌏 アジアパシフィック<small>14 リージョン</small></h4>
+        <div class="chip-row">
+          <span class="chip jp">🗾 東京</span>
+          <span class="chip jp">🗾 大阪</span>
+          <span class="chip">ソウル</span>
+          <span class="chip">シンガポール</span>
+          <span class="chip">シドニー</span>
+          <span class="chip">メルボルン</span>
+          <span class="chip">ムンバイ</span>
+          <span class="chip">ハイデラバード</span>
+          <span class="chip">ジャカルタ</span>
+          <span class="chip">香港</span>
+          <span class="chip">マレーシア</span>
+          <span class="chip">ニュージーランド</span>
+          <span class="chip">台北</span>
+          <span class="chip">タイ</span>
+        </div>
+      </div>
+      <div class="region-group">
+        <h4>🇺🇸 米国<small>4 リージョン</small></h4>
+        <div class="chip-row">
+          <span class="chip">米国東部 (バージニア北部)</span>
+          <span class="chip">米国東部 (オハイオ)</span>
+          <span class="chip">米国西部 (北カリフォルニア)</span>
+          <span class="chip">米国西部 (オレゴン)</span>
+        </div>
+      </div>
+      <div class="region-group">
+        <h4>🇪🇺 欧州<small>8 リージョン</small></h4>
+        <div class="chip-row">
+          <span class="chip">フランクフルト</span>
+          <span class="chip">アイルランド</span>
+          <span class="chip">ロンドン</span>
+          <span class="chip">ミラノ</span>
+          <span class="chip">パリ</span>
+          <span class="chip">スペイン</span>
+          <span class="chip">ストックホルム</span>
+          <span class="chip">チューリッヒ</span>
+        </div>
+      </div>
+      <div class="region-group" style="grid-column: 1 / -1;">
+        <h4>🌐 その他<small>8 リージョン</small></h4>
+        <div class="chip-row">
+          <span class="chip">カナダ (中部)</span>
+          <span class="chip">カナダ西部 (カルガリー)</span>
+          <span class="chip">南米 (サンパウロ)</span>
+          <span class="chip">アフリカ (ケープタウン)</span>
+          <span class="chip">イスラエル (テルアビブ)</span>
+          <span class="chip">中東 (バーレーン)</span>
+          <span class="chip">中東 (UAE)</span>
+          <span class="chip">メキシコ (中部)</span>
+        </div>
+      </div>
+    </div>
+    <div class="warn-box">
+      <strong>🚫 対象外</strong>: 中国リージョン (北京、寧夏) と AWS GovCloud (US) リージョンは対象外です。最新の対応状況は <a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.Aurora_Fea_Regions_DB-eng.Feature.Zero-ETL.html" target="_blank" rel="noopener noreferrer" class="aws-link">Supported Regions and Aurora DB engines for zero-ETL integrations</a> を確認してください。
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🪣 Amazon S3 Tables</strong>レプリケーション先となる、Apache Iceberg テーブルに最適化されたテーブルバケットを提供する</div>
+      <div class="related-card"><strong>🔄 Aurora zero-ETL 統合</strong>Amazon Redshift や Amazon SageMaker lakehouse へのレプリケーション機能。S3 Tables 統合はセットアップ手順、パラメータ、アカウント単位のクォータ、CloudWatch のメトリクス名前空間を共有する</div>
+      <div class="related-card"><strong>🔁 Aurora PostgreSQL の Iceberg / Parquet 直接クエリ</strong>2026 年 9 月に提供開始された、データレイクのデータを Aurora PostgreSQL から直接クエリする機能。S3 Tables 統合と組み合わせることで、運用データと履歴データを双方向に連携できる</div>
+      <div class="related-card"><strong>🔍 Amazon Athena / Amazon EMR / Amazon Redshift</strong>レプリケーションされた Iceberg テーブルをクエリする分析エンジン。いずれも Iceberg V2 の equality delete に対応している</div>
+      <div class="related-card"><strong>🗂️ AWS Glue Data Catalog / AWS Lake Formation</strong>レプリケーションされたテーブルのメタデータを一元管理し、名前空間単位のガバナンスを適用する</div>
+      <div class="related-card"><strong>🎭 Aurora PostgreSQL 動的データマスキング (pg_columnmask)</strong>マスキングポリシーはレプリケーションデータに適用されないため、データルールによる列の除外と併用する必要がある</div>
+      <div class="related-card"><strong>📈 Amazon CloudWatch / Amazon RDS イベント</strong>レプリケーション遅延やテーブル障害を監視、通知する</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Aurora PostgreSQL と Amazon S3 Tables の統合により、運用データを<span class="highlight">パイプラインなしで数分以内に</span> Apache Iceberg テーブルとしてデータレイクへ届けられるようになりました。データルールによる機密列の除外や自動スキーマ進化を備え、ダッシュボードや AI エージェントが最新の運用データを本番データベースに負荷をかけずに分析できる点が大きな価値です。東京、大阪リージョンでもプレビューが利用でき、継続的なレプリケーション自体はプレビュー期間中無料です。
+    </p>
+    <p>まずは検証用の Aurora PostgreSQL クラスターで、以下の項目を評価することを推奨します。</p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🔎 要件を確認</strong>
+        検証用クラスターで、主キーやデータ型の要件を確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>📋 データルールを設計</strong>
+        レプリケーション範囲と機密列の除外ルールを設計する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>📊 IOPS への影響を評価</strong>
+        拡張論理レプリケーションによるソースの IOPS 増加を評価する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 4</span>
+        <strong>👀 監視方法を決める</strong>
+        テーブル単位のステータスと CloudWatch メトリクスの監視方法を評価する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表・ブログ</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/aurora-postgresql-s3-tables-preview/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/aws/aws-helps-agents-do-more-with-your-data/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: AWS helps agents do more with your data</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/s3tables-integration.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Integration with Amazon S3 Tables (Preview)</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/zero-etl.setting-up.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Getting started with Aurora zero-ETL integrations</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/s3tables-integration.creating.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Creating integrations with Amazon S3 Tables</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/s3tables-integration.data-rules.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Data rules for integrations with Amazon S3 Tables</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/s3tables-integration.schema-changes.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Schema changes for integrations with Amazon S3 Tables</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/s3tables-integration.data-type-mapping.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Data type mapping for integrations with Amazon S3 Tables</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/s3tables-integration.monitoring.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Viewing and monitoring integrations with Amazon S3 Tables</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/zero-etl.reqs-lims.html#s3tables-integration.limitations" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Limitations for integrations with Amazon S3 Tables</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/s3tables-integration.security.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Security for integrations with Amazon S3 Tables</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/s3tables-integration.tutorial.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Tutorial: Integration with Amazon S3 Tables</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.Aurora_Fea_Regions_DB-eng.Feature.Zero-ETL.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Supported Regions and Aurora DB engines for zero-ETL integrations</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-integrating-aws.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Integrating Amazon S3 Tables with AWS analytics services</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/rds/aurora/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon Aurora</a></li>
+      <li><a href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon S3</a></li>
+    </ul>
+    <h4>AWS API Changes</h4>
+    <ul>
+      <li><a href="https://awsapichanges.com/archive/changes/bc7c24-rds.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: rds</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

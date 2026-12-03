@@ -1,0 +1,1967 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Ops Agent - コード変更リスク分析の一般提供開始</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.new {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.small-text { font-size: 14px; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(140, 79, 255, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* 確認する観点 */
+.question-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.question {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px dashed rgba(0, 161, 201, 0.7);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.question .q-icon { font-size: 26px; display: block; }
+.question strong { display: block; color: var(--aws-white); font-size: 15px; margin: 2px 0 4px 0; }
+
+/* タイムライン */
+.timeline {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 18px 0 10px 0;
+}
+
+.timeline::before {
+  content: '';
+  position: absolute;
+  top: 13px;
+  left: 6%;
+  right: 6%;
+  border-top: 3px dashed rgba(255, 153, 0, 0.5);
+}
+
+.tl-item {
+  position: relative;
+  text-align: center;
+  font-size: 13px;
+}
+
+.tl-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--aws-dark-squid);
+  border: 3px solid var(--aws-orange);
+  margin: 0 auto 8px auto;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+
+.tl-item.now .tl-dot { background: var(--aws-orange); }
+.tl-item.future .tl-dot { border-style: dashed; border-color: var(--aws-teal); }
+
+.tl-date { color: var(--aws-smile-orange); font-weight: 700; font-size: 14px; }
+.tl-item.future .tl-date { color: #4FC3E8; }
+.tl-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-top: 6px;
+}
+.tl-item.now .tl-box { border-color: rgba(255, 153, 0, 0.6); background: rgba(255, 153, 0, 0.1); }
+.tl-box strong { display: block; color: var(--aws-white); font-size: 14px; }
+
+/* 対象ユーザー */
+.audience-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.audience {
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.5);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.audience .a-icon { font-size: 24px; display: block; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.full { grid-column: 1 / -1; }
+
+/* 4 つの観点 */
+.viewpoint-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 10px 0 4px 0;
+}
+
+.viewpoint {
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.viewpoint .vp-icon { font-size: 24px; display: block; text-align: center; }
+.viewpoint strong { display: block; color: var(--aws-white); font-size: 14px; text-align: center; margin: 2px 0 6px 0; }
+.viewpoint.v1 { border-top: 3px solid var(--aws-orange); }
+.viewpoint.v2 { border-top: 3px solid var(--aws-purple); }
+.viewpoint.v3 { border-top: 3px solid var(--aws-teal); }
+.viewpoint.v4 { border-top: 3px solid #4CAF50; }
+
+/* フロー */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 96px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.opt { border-style: dashed; border-color: var(--aws-teal); }
+.step-chip.input { border-color: #66BB6A; background: rgba(102, 187, 106, 0.12); }
+.step-chip.decide { border-color: var(--aws-purple); background: rgba(140, 79, 255, 0.12); }
+.step-chip.proc { border-color: #4A90E2; background: rgba(74, 144, 226, 0.12); }
+.step-chip.good { border-color: #4CAF50; background: rgba(29, 129, 2, 0.15); }
+.step-chip.alert { border-color: #FF6B4A; background: rgba(209, 50, 18, 0.12); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+.step-arrow small { display: block; font-size: 10px; color: var(--aws-smile-orange); text-align: center; font-weight: 600; line-height: 1.2; }
+.step-op { color: var(--aws-smile-orange); font-size: 18px; font-weight: 700; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.star { border-color: var(--aws-orange); color: var(--aws-white); background: rgba(255, 153, 0, 0.25); font-weight: 700; }
+
+/* 重大度 */
+.sev {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 1px 10px;
+  border-radius: 10px;
+  margin: 2px 2px;
+}
+
+.sev.blocking { color: #FFB3A3; background: rgba(209, 50, 18, 0.25); border: 1px solid #FF6B4A; }
+.sev.warning { color: #FFD08A; background: rgba(255, 153, 0, 0.2); border: 1px solid var(--aws-orange); }
+.sev.info { color: #9FDDF0; background: rgba(0, 161, 201, 0.2); border: 1px solid var(--aws-teal); }
+
+/* 推奨アクション */
+.action {
+  display: inline-block;
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.action.block { color: #FFFFFF; background: var(--aws-red); }
+.action.caution { color: var(--aws-squid-ink); background: var(--aws-orange); }
+.action.standard { color: #FFFFFF; background: var(--aws-green); }
+.action.perm { color: #FFFFFF; background: #00799A; }
+.action.nodata { color: #FFFFFF; background: #5F6B7A; }
+
+/* レビュー深度の比較 */
+.depth-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.depth-card {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.depth-card.static { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.5); }
+.depth-card.verify { background: rgba(140, 79, 255, 0.08); border: 1px solid rgba(140, 79, 255, 0.55); }
+
+.depth-card h4 { margin: 0 0 4px 0; color: var(--aws-white); font-size: 16px; }
+.depth-card .d-key { font-family: 'Courier New', monospace; font-weight: 700; font-size: 13px; }
+.depth-card.static .d-key { color: #4FC3E8; }
+.depth-card.verify .d-key { color: #C4A6FF; }
+
+.time-bar-wrap { margin: 12px 0 8px 0; }
+.time-bar-label { font-size: 12px; display: flex; justify-content: space-between; }
+.time-bar-label b { color: var(--aws-white); font-size: 18px; }
+.time-bar {
+  height: 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin-top: 4px;
+}
+.time-bar span { display: block; height: 100%; border-radius: 6px; }
+.depth-card.static .time-bar span { width: 45%; background: var(--aws-teal); }
+.depth-card.verify .time-bar span { width: 100%; background: var(--aws-purple); }
+
+.trait-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+/* 優先順位 */
+.priority-row {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.priority {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  text-align: center;
+  min-width: 150px;
+}
+
+.priority .p-rank {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+
+.priority strong { display: block; color: var(--aws-white); font-size: 14px; }
+.priority-gt { color: var(--aws-orange); font-size: 22px; font-weight: 700; align-self: center; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td.center { text-align: center; }
+td code.inline { font-size: 0.88em; }
+tr.row-ng td { background: rgba(209, 50, 18, 0.08); }
+tr.row-ng td:first-child { color: #FFB3A3; }
+
+/* フィルターの評価 */
+.filter-logic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.filter-group {
+  border: 2px dashed rgba(0, 161, 201, 0.7);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  text-align: center;
+  background: rgba(0, 161, 201, 0.06);
+}
+
+.filter-group .fg-title { display: block; color: #4FC3E8; font-weight: 700; font-size: 12px; margin-bottom: 4px; }
+.filter-group .fg-and { color: var(--aws-smile-orange); font-weight: 700; margin: 0 4px; }
+.filter-or {
+  color: var(--aws-white);
+  background: var(--aws-purple);
+  font-weight: 700;
+  font-size: 13px;
+  border-radius: 12px;
+  padding: 2px 10px;
+}
+
+/* API カード */
+.api-card {
+  background: rgba(0, 161, 201, 0.07);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.api-card h4 { margin: 0 0 8px 0; color: #4FC3E8; font-size: 15px; }
+.api-card p { margin: 6px 0; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.arrow-icon { color: var(--aws-orange); font-size: 16px; flex-shrink: 0; font-weight: 700; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-num.opt { background: transparent; border: 2px dashed var(--aws-teal); color: var(--aws-white); }
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+.step-body ol { font-size: 14px; padding-left: 22px; margin: 8px 0; }
+.step-body ol li { margin: 5px 0; }
+
+.ui {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 0.92em;
+  color: var(--aws-white);
+}
+
+/* 名称変更 */
+.rename {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.rename-box {
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.rename-box code { font-family: 'Courier New', monospace; font-weight: 700; font-size: 13px; word-break: break-all; }
+.rename-box small { display: block; font-size: 11px; margin-bottom: 2px; }
+.rename-box.old { background: rgba(209, 50, 18, 0.1); border: 1px solid rgba(255, 107, 74, 0.6); }
+.rename-box.old code { color: #FFB3A3; text-decoration: line-through; }
+.rename-box.new { background: rgba(29, 129, 2, 0.15); border: 1px solid #4CAF50; }
+.rename-box.new code { color: #A5E3A7; }
+.rename-arrow { color: var(--aws-orange); font-size: 24px; font-weight: 700; }
+
+/* コミットステータスの判定 */
+.status-map {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 10px 0 6px 0;
+}
+
+.status-map div {
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.status-map .sm-fail { background: rgba(209, 50, 18, 0.15); border: 1px solid #FF6B4A; }
+.status-map .sm-pass { background: rgba(29, 129, 2, 0.15); border: 1px solid #4CAF50; }
+.status-map strong { display: block; color: var(--aws-white); font-size: 14px; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.limit-group h4 { margin: 0 0 8px 0; color: #FF8F75; font-size: 15px; }
+.limit-group .check-item { font-size: 14px; margin: 7px 0; }
+
+/* 考慮点 */
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.danger { background: rgba(209, 50, 18, 0.08); border-color: rgba(255, 107, 74, 0.45); }
+.consider-card.danger h4 { color: #FF8F75; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* 料金 */
+.free-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.25), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(76, 175, 80, 0.6);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.free-banner .fb-icon { font-size: 40px; }
+.free-banner .fb-main { color: var(--aws-white); font-weight: 700; font-size: 18px; }
+.free-banner .fb-main .fb-big { font-size: 28px; color: #A5E3A7; }
+.free-banner .fb-sub { font-size: 14px; }
+
+.price-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.pc-box {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.pc-box h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+.pc-box.static { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.5); }
+.pc-box.verify { background: rgba(140, 79, 255, 0.08); border: 1px solid rgba(140, 79, 255, 0.5); }
+.pc-free { display: inline-block; font-size: 12px; font-weight: 700; color: #A5E3A7; background: rgba(29, 129, 2, 0.25); border: 1px solid #4CAF50; border-radius: 10px; padding: 0 8px; }
+.pc-price { font-size: 26px; font-weight: 700; color: var(--aws-white); margin-top: 6px; }
+.pc-price small { font-size: 13px; font-weight: 500; color: var(--aws-light-gray); }
+
+/* リージョン */
+.region-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.region-area {
+  background: rgba(0, 161, 201, 0.07);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.region-area h4 { margin: 0 0 6px 0; color: #4FC3E8; font-size: 15px; }
+.region-area .chip { font-size: 12px; }
+.region-area .chip code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); }
+
+.region-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 16px 20px;
+}
+
+.region-box .region-icon { font-size: 36px; }
+.region-box .region-main { color: var(--aws-white); font-weight: 600; font-size: 17px; }
+.region-box .region-sub { font-size: 14px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .limit-grid, .price-compare, .region-grid, .depth-compare, .question-row, .status-map { grid-template-columns: 1fr; }
+  .viewpoint-grid, .timeline { grid-template-columns: 1fr 1fr; }
+  .timeline::before { display: none; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS Ops Agent</span>
+      <span class="service-badge outline">旧 AWS DevOps Agent</span>
+      <span class="service-badge new">一般提供 (GA)</span>
+      <span class="service-badge outline">Amazon CloudWatch</span>
+      <span class="service-badge outline">AWS IAM</span>
+      <span class="service-badge outline">AWS KMS</span>
+      <span class="service-badge outline">GitHub / GitLab</span>
+    </div>
+    <h1>🛡️ AWS Ops Agent - コード変更リスク分析の一般提供開始</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 2 日</span> | AWS Ops Agent (旧 AWS DevOps Agent) | コード変更リスク分析 (Code Change Risk Analysis)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS は、AWS Ops Agent (旧 AWS DevOps Agent) の<span class="highlight">コード変更リスク分析 (Code Change Risk Analysis)</span> の一般提供 (GA) を発表しました。本機能は、接続されたリポジトリと環境から AWS Ops Agent が学習した<strong>コードの依存関係とアプリケーショントポロジー</strong>を活用し、コード変更を<strong>デプロイする前に本番環境でのリスクをレビュー</strong>します。2026 年 6 月にプレビューとして発表されたリリースレディネスレビュー (Release Readiness Review) は、今回の GA にあわせてコード変更リスク分析へ名称が変更されました。
+    </p>
+    <p>
+      分析はカスタムエージェント、チャット、Webhook から依頼できるほか、GitHub のプルリクエストや GitLab のマージリクエストに対する自動分析を有効化することもできます。GA にあわせて、リポジトリのブランチごとに<strong>レビュー深度 (静的コード分析または検証テスト)</strong> を設定できるようになりました。設定はリポジトリルートの <code class="inline">.aws-code-review.yaml</code> ファイルで行い、チャットや MCP (Model Context Protocol) からレビューごとに深度を指定することもできます。
+    </p>
+    <p>
+      本機能は AWS Ops Agent が利用可能なすべての商用リージョンで提供され、<span class="highlight">2027 年 2 月 2 日までは追加費用なし</span>で利用できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🎉</div>
+        <div class="stat-value">GA</div>
+        <div class="stat-label">一般提供を開始<br>旧リリースレディネスレビュー</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔭</div>
+        <div class="stat-value">4 <small>観点</small></div>
+        <div class="stat-label">標準 / 依存関係 /<br>本番環境 / 検証テスト</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⚡</div>
+        <div class="stat-value">約 5 <small>分</small></div>
+        <div class="stat-label">静的コード分析の<br>一般的な所要時間</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧪</div>
+        <div class="stat-value">約 11 <small>分</small></div>
+        <div class="stat-label">検証テスト付きの<br>一般的な所要時間</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🆓</div>
+        <div class="stat-value">無料</div>
+        <div class="stat-label">2027 年 2 月 2 日まで<br>追加費用なし</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌏</div>
+        <div class="stat-value">15 <small>リージョン</small></div>
+        <div class="stat-label">すべての商用リージョン<br>(東京を含む)</div>
+      </div>
+    </div>
+
+    <h3>🔍 本番環境のインテリジェンスで確認すること</h3>
+    <div class="question-row">
+      <div class="question"><span class="q-icon">📈</span><strong>メトリクスとアラーム</strong>コード変更が AWS やサードパーティのオブザーバビリティメトリクスとアラームを壊さないか</div>
+      <div class="question"><span class="q-icon">🔐</span><strong>IAM ポリシーとリソースポリシー</strong>本番環境の AWS Identity and Access Management (IAM) ポリシーやリソースポリシーによって、変更が期待どおりに動作しなくなる可能性がないか</div>
+      <div class="question"><span class="q-icon">🔀</span><strong>データフロー</strong>対象の本番環境でデータフローが失敗しないか</div>
+    </div>
+
+    <h3>🗓️ リリースまでの経緯と今後の予定</h3>
+    <div class="timeline">
+      <div class="tl-item">
+        <div class="tl-dot">🧪</div>
+        <div class="tl-date">2026 年 6 月</div>
+        <div class="tl-box"><strong>プレビュー発表</strong>リリースレディネスレビューとして米国東部 (バージニア北部) のみで提供</div>
+      </div>
+      <div class="tl-item">
+        <div class="tl-dot">🏷️</div>
+        <div class="tl-date">2026 年 11 月 17 日</div>
+        <div class="tl-box"><strong>ステータス名の変更</strong>この日より前のレビューは旧名称 <code class="inline">release-readiness-review</code> でステータスを投稿</div>
+      </div>
+      <div class="tl-item now">
+        <div class="tl-dot">🎉</div>
+        <div class="tl-date">2026 年 12 月 2 日</div>
+        <div class="tl-box"><strong>GA と名称変更</strong>コード変更リスク分析として全商用リージョンで提供。リリーステストは提供終了</div>
+      </div>
+      <div class="tl-item future">
+        <div class="tl-dot">💰</div>
+        <div class="tl-date">2027 年 2 月 2 日</div>
+        <div class="tl-box"><strong>無料期間の期限</strong>以降は静的コード分析と検証テストが別の料金項目として課金</div>
+      </div>
+    </div>
+
+    <h3>👥 主な対象</h3>
+    <div class="audience-row">
+      <div class="audience"><span class="a-icon">🤖</span>AI コーディングエージェントを活用する開発チーム</div>
+      <div class="audience"><span class="a-icon">🏗️</span>プラットフォームエンジニアリングチーム</div>
+      <div class="audience"><span class="a-icon">🛡️</span>サイト信頼性エンジニアリング (SRE) チーム</div>
+    </div>
+    <p class="small-text">本番リリースの安全性を高めたい組織が主な対象です。</p>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>一般的なコードレビューでは、変更が本番環境の IAM ポリシー、リソースポリシー、アラーム設定と整合するかを、レビュアーが本番環境を個別に調べて判断する必要があった</li>
+          <li>リポジトリをまたぐ依存関係による破壊的変更は、単一リポジトリの差分を確認するだけでは検出が難しかった</li>
+          <li>プレビュー版のリリースレディネスレビューは米国東部 (バージニア北部) リージョンのみの提供で、ブランチごとにレビューの深さを使い分ける設定ファイルも提供されていなかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>コード変更リスク分析が GA となり、AWS Ops Agent が利用可能なすべての商用リージョンで開発プロセスに組み込めるようになった</li>
+          <li>本番環境のメトリクス、アラーム、IAM ポリシー、リソースポリシー、データフローを考慮したリスク評価を、デプロイ前に自動で受けられるようになった</li>
+          <li><code class="inline">.aws-code-review.yaml</code> を使ってブランチごとに静的コード分析と検証テストを使い分け、速度とコスト、精度のバランスを調整できるようになった</li>
+          <li>検証テスト環境で AWS Key Management Service (AWS KMS) の顧客管理キーを利用できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption" style="margin-top: 0;">レビューの起点から結果の返却までの全体像</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Triggers["🚀 レビューの起点"]
+        direction LR
+        T1["💻 コーディングエージェント<br/>Kiro / Claude Code"]
+        T2["🔀 プルリクエスト<br/>GitHub / GitLab"]
+        T3["💬 チャット / カスタムエージェント<br/>Webhook / MCP"]
+        T1 ~~~ T2 ~~~ T3
+    end
+
+    subgraph OpsAgent["🤖 AWS Ops Agent - Agent Space"]
+        Depth{"⚖️ レビュー深度の決定<br/>.aws-code-review.yaml"}
+        Static["🔍 静的コード分析"]
+        Verify["🧪 静的コード分析<br/>+ 検証テスト"]
+        Depth -->|static-analysis| Static
+        Depth -->|verification-testing| Verify
+    end
+
+    subgraph Context["📚 分析に使うコンテキスト"]
+        direction LR
+        KG[("🕸️ リポジトリ間<br/>ナレッジグラフ")]
+        Skills["📐 組織の標準<br/>スキル / AGENTS.md"]
+        Prod["📈 本番環境の情報<br/>メトリクス / アラーム / IAM / トポロジー"]
+        KG ~~~ Skills ~~~ Prod
+    end
+
+    VEnv["🔒 検証環境<br/>AWS マネージド / KMS 顧客管理キー対応"]
+    Report["📋 レポート<br/>推奨アクション / リスク所見 / 推奨事項"]
+    Output["💬 インラインコメント<br/>コミットステータス"]
+
+    T1 --> Depth
+    T2 --> Depth
+    T3 --> Depth
+    Context -.-> Static
+    Context -.-> Verify
+    Verify --> VEnv
+    Static --> Report
+    Verify --> Report
+    Report --> Output
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class Triggers,OpsAgent,Context container
+    class T1,T2,T3 input
+    class Depth decision
+    class Static,Verify internal
+    class KG storage
+    class Skills,Prod,Report,Output process
+    class VEnv warning
+      </pre>
+    </div>
+    <div class="diagram-note">
+      コーディングエージェント、プルリクエスト、チャットなどからレビューが要求されると、AWS Ops Agent が<strong>レビュー深度を決定</strong>し、<strong>リポジトリ間ナレッジグラフ、組織の標準、本番環境の情報</strong>を用いて分析します。検証テストを選択した場合は AWS が管理する検証環境でビルド、実行、テストが行われ、結果はレポート、インラインコメント、コミットステータスとして返されます。
+    </div>
+
+    <p class="diagram-caption">⚖️ レビュー深度の優先順位</p>
+    <div class="priority-row">
+      <div class="priority"><span class="p-rank">優先 1</span><strong>💬 リクエストで指定</strong>チャットや MCP で指定した深度</div>
+      <span class="priority-gt">&gt;</span>
+      <div class="priority"><span class="p-rank">優先 2</span><strong>📄 overrides のルール</strong>when に最初に一致したルール</div>
+      <span class="priority-gt">&gt;</span>
+      <div class="priority"><span class="p-rank">優先 3</span><strong>📄 default</strong>どのルールにも一致しない場合</div>
+      <span class="priority-gt">&gt;</span>
+      <div class="priority"><span class="p-rank">ファイルなし</span><strong>🤖 自動選択</strong>AWS Ops Agent が深度を選択</div>
+    </div>
+
+    <p class="diagram-caption">レビュー深度の決定フロー</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Req(["📥 レビュー要求"]) --> Q1{"チャットや MCP で<br/>深度を指定したか"}
+    Q1 -->|はい| UseReq["指定された深度を使用"]
+    Q1 -->|いいえ| Q2{"ターゲットブランチに<br/>.aws-code-review.yaml があるか"}
+    Q2 -->|なし| Auto["AWS Ops Agent が<br/>深度を自動選択"]
+    Q2 -->|あり| Q3{"overrides の when に<br/>一致するルールがあるか"}
+    Q3 -->|一致| UseRule["最初に一致した<br/>ルールの深度を使用"]
+    Q3 -->|不一致| UseDefault["default の深度を使用"]
+    UseReq --> Q4{"verification-testing かつ<br/>自動検証テストが有効か"}
+    UseRule --> Q4
+    UseDefault --> Q4
+    Auto --> Q4
+    Q4 -->|はい| VT["🧪 検証テスト付きで実行"]
+    Q4 -->|いいえ| SA["🔍 静的コード分析で実行"]
+
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+
+    class Req input
+    class Q1,Q2,Q3,Q4 decision
+    class UseReq,UseRule,UseDefault,Auto process
+    class VT,SA internal
+      </pre>
+    </div>
+    <div class="diagram-note">
+      <strong>リクエストで指定した深度が設定ファイルより優先</strong>されます。検証テストを実行するには、リポジトリで自動検証テスト (Automatic verification testing) を有効化しておく必要があり、無効の場合は静的コード分析で実行され、その理由がレポートに記載されます。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>✨ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card full">
+        <h4><span class="card-num">1</span>🔭 4 種類の観点によるリスク評価</h4>
+        <div class="viewpoint-grid">
+          <div class="viewpoint v1"><span class="vp-icon">📐</span><strong>標準の評価</strong>自然言語のスキルとして定義した組織の標準やベストプラクティス (セキュリティ、信頼性、パフォーマンス、運用) に照らして変更を評価。Policy as Code の専門知識は不要</div>
+          <div class="viewpoint v2"><span class="vp-icon">🕸️</span><strong>リポジトリ間の依存関係分析</strong>接続されたリポジトリをインデックス化したナレッジグラフで、あるリポジトリの変更が別のリポジトリの利用側を壊すケースを特定</div>
+          <div class="viewpoint v3"><span class="vp-icon">📈</span><strong>本番環境のインテリジェンス</strong>オブザーバビリティメトリクスとアラーム、本番環境の IAM ポリシーとリソースポリシー、データフローへの影響を確認</div>
+          <div class="viewpoint v4"><span class="vp-icon">🧪</span><strong>自動検証テスト</strong>AWS Ops Agent が管理する検証環境で変更をビルド、実行、テスト</div>
+        </div>
+      </div>
+
+      <div class="card teal">
+        <h4><span class="card-num">2</span>⚖️ ブランチごとのレビュー深度設定</h4>
+        <ul>
+          <li><strong>静的コード分析</strong> (<code class="inline">static-analysis</code>): ビルドや実行を行わずにレビュー。所要時間が短く低コストだが、誤検知が多い</li>
+          <li><strong>静的コード分析と検証テスト</strong> (<code class="inline">verification-testing</code>): 検証環境でビルド、実行、テストも行う。誤検知は少ないが、時間とコストがかかる</li>
+          <li>リポジトリルートの <code class="inline">.aws-code-review.yaml</code> でブランチごとに設定でき、チャットや AWS Ops Agent MCP サーバーからのリクエスト時に個別に指定することもできる</li>
+        </ul>
+      </div>
+
+      <div class="card purple">
+        <h4><span class="card-num">3</span>🔗 ワークフローの複数の地点への統合</h4>
+        <div class="step-flow" style="margin: 8px 0 10px 0;">
+          <div class="step-chip input">💻 コード生成中<small>コミット前</small></div>
+          <span class="step-arrow">→</span>
+          <div class="step-chip input">🔀 PR / MR<small>自動レビュー</small></div>
+          <span class="step-arrow">→</span>
+          <div class="step-chip input">💬 オンデマンド<small>任意のタイミング</small></div>
+        </div>
+        <ul>
+          <li><strong>コード生成中</strong>: Kiro Power や Claude Code プラグインを通じて、コミット前に IDE 上でレビュー。AWS Transform custom でも専用スキルを利用可能</li>
+          <li><strong>プルリクエストとマージリクエスト</strong>: GitHub と GitLab で作成または更新されると自動でレビューし、所見を修正案とともにインラインコメントとして投稿</li>
+          <li><strong>オンデマンド</strong>: チャット、カスタムエージェント、Webhook から任意のブランチ、コミット、リポジトリのレビューを依頼し、所見について追加の質問が可能</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h4><span class="card-num">4</span>📋 推奨アクション付きのレポート</h4>
+        <ul>
+          <li>各レビューは、推奨アクション、変更の概要、影響するコード箇所を含むリスク所見、推奨事項を含むレポートを生成</li>
+          <li>所見は以下の重大度で分類され、エージェントの評価手順と使用ツールを記録した<strong>実行ジャーナル</strong>も確認できる<br>
+            <span class="sev blocking">Blocking</span><span class="sev warning">Warning</span><span class="sev info">Informational</span>
+          </li>
+          <li>プッシュで新しいコミットが追加されると、<strong>前回レビュー以降の差分</strong>に焦点を当てて再レビューし、引き続き該当する過去の所見を引き継ぐ</li>
+        </ul>
+      </div>
+
+      <div class="card green">
+        <h4><span class="card-num">5</span>🔒 検証環境のセキュリティ機能</h4>
+        <ul>
+          <li>AWS KMS の顧客管理キーによる暗号化をサポート</li>
+          <li>外部への通信は事前定義された許可リストのドメインに制限。社内のアーティファクトリポジトリなどにアクセスする場合は、Release Management 環境を作成してお客様の VPC に接続できる</li>
+          <li>以下の安全ガードレールが常に適用される
+            <div class="chip-row">
+              <span class="chip ng">🚫 平文の認証情報を含むツール呼び出しをブロック</span>
+              <span class="chip ng">🚫 機密ファイルの持ち出しを検出</span>
+              <span class="chip ng">🚫 AWS リソースを変更する API 呼び出しをブロック</span>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>⚙️ 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🚦 推奨アクション</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="min-width: 190px;">推奨アクション</th><th>意味</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><span class="action block">⛔ BLOCK</span></td><td>重大なリスクが高い確度で確認された、またはテストで再現された。リリース前に解決が必要</td></tr>
+          <tr><td><span class="action caution">⚠️ Deploy with Caution</span></td><td>ブロックのしきい値には達しないが、対応すべきリスクが見つかった。リリース前に確認が必要</td></tr>
+          <tr><td><span class="action standard">✅ Standard Deployment</span></td><td>対応すべきリリースリスクは特定されなかった</td></tr>
+          <tr><td><span class="action perm">🔑 Request Permissions</span></td><td>変更の分析に必要なアクセス権がなく、レビューを完了できなかった。権限を付与して再実行する</td></tr>
+          <tr><td><span class="action nodata">❔ Insufficient Data</span></td><td>利用可能な変更コンテキストから重要な問いに回答できなかった。レポートの critical gaps を参照する</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>⏱️ レビュー深度と所要時間</h3>
+    <div class="depth-compare">
+      <div class="depth-card static">
+        <h4>🔍 静的コード分析</h4>
+        <span class="d-key">static-analysis</span>
+        <div class="time-bar-wrap">
+          <div class="time-bar-label"><span>一般的な所要時間</span><b>約 5 分</b></div>
+          <div class="time-bar"><span></span></div>
+        </div>
+        <div class="trait-row">
+          <span class="chip">ビルドと実行: 行わない</span>
+          <span class="chip ng">誤検知: 多い</span>
+          <span class="chip ok">コスト: 低い</span>
+        </div>
+      </div>
+      <div class="depth-card verify">
+        <h4>🧪 静的コード分析 + 検証テスト</h4>
+        <span class="d-key">verification-testing</span>
+        <div class="time-bar-wrap">
+          <div class="time-bar-label"><span>一般的な所要時間</span><b>約 11 分</b></div>
+          <div class="time-bar"><span></span></div>
+        </div>
+        <div class="trait-row">
+          <span class="chip">ビルドと実行: 検証環境で行う</span>
+          <span class="chip ok">誤検知: 少ない</span>
+          <span class="chip ng">コスト: 高い</span>
+        </div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>静的コード分析</th><th>静的コード分析 + 検証テスト</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>設定値</td><td><code class="inline">static-analysis</code></td><td><code class="inline">verification-testing</code></td></tr>
+          <tr><td>ビルドと実行</td><td>行わない</td><td>検証環境で行う</td></tr>
+          <tr><td>一般的な所要時間</td><td>約 5 分</td><td>約 11 分</td></tr>
+          <tr><td>誤検知</td><td>多い</td><td>少ない</td></tr>
+          <tr><td>コスト</td><td>低い</td><td>高い</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small-text">所要時間は変更の規模と複雑さによって異なります。</p>
+
+    <h3>📈 本番環境コンテキストの取得範囲</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="min-width: 180px;">対象</th><th>内容</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>☁️ AWS リソース</td><td>Amazon CloudWatch のメトリクスとアラーム、Agent Space に関連付けられた AWS アカウントのリソース設定を読み取る</td></tr>
+          <tr><td>🕸️ アプリケーショントポロジー</td><td>Agent Space に関連付けられた AWS アカウントのリソーストポロジーから、変更対象のリソースに接続するリソースを特定する</td></tr>
+          <tr><td>🔌 MCP サーバーツール</td><td>接続したカスタム MCP サーバーのうち、許可リストに登録された <code class="inline">READ_ONLY</code> のツールのみを呼び出す</td></tr>
+          <tr class="row-ng"><td>🚫 読み取らない情報</td><td>ログイベント、AWS Secrets Manager のシークレット値、AWS Systems Manager のパラメーター値、Amazon S3 オブジェクトや Amazon DynamoDB アイテムなどのアプリケーションデータ</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box"><strong>💡 ポイント</strong>: IAM ロールで読み取りが拒否された場合、そのチェックは所見ではなく<strong>検証不能</strong>として扱われます。また、リソースを変更する操作は呼び出されません。</div>
+
+    <h3>🔀 自動レビューのトリガー設定</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="min-width: 170px;">項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>トリガーイベント</td><td>プルリクエストまたはマージリクエストの作成、既存のプルリクエストまたはマージリクエストへのコミットのプッシュ</td></tr>
+          <tr><td>トリガーフィルター</td><td>ターゲットブランチ (必須、正規表現可) とトリガーイベント (任意) を組み合わせたフィルターグループ</td></tr>
+          <tr><td>フィルターの評価</td><td>グループ内の条件は AND、複数グループ間は OR</td></tr>
+          <tr><td>上限</td><td>リポジトリまたはプロジェクトごとに最大 5 フィルターグループ、1 グループあたり最大 20 ブランチパターン</td></tr>
+          <tr><td>対象リポジトリ</td><td>プライベートリポジトリのみ (パブリックリポジトリは自動トリガーの対象外)</td></tr>
+          <tr><td>コミットステータス名</td><td><code class="inline">aws-devops-agent/code-change-risk-analysis</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="filter-logic">
+      <div class="filter-group"><span class="fg-title">フィルターグループ 1</span>ターゲットブランチ <span class="fg-and">AND</span> トリガーイベント</div>
+      <span class="filter-or">OR</span>
+      <div class="filter-group"><span class="fg-title">フィルターグループ 2</span>ターゲットブランチ <span class="fg-and">AND</span> トリガーイベント</div>
+      <span class="filter-or">OR</span>
+      <div class="filter-group"><span class="fg-title">最大 5 グループ</span>1 グループあたり最大 20 ブランチパターン</div>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="api-card">
+      <h4>📡 AWS API Changes フィードの確認結果 (2026 年 12 月 3 日時点)</h4>
+      <p>本機能に直接対応する API 変更は確認できませんでした。同日に公開された <a href="https://awsapichanges.com/archive/changes/bc7c24-aidevops.html" target="_blank" rel="noopener noreferrer" class="aws-link">aidevops</a> の変更 (7 updated api methods) は、Agent Space constellations に関するものです。</p>
+    </div>
+
+    <h3>📄 レビュー深度の設定ファイル</h3>
+    <p class="small-text">ドキュメントに記載されている <code class="inline">.aws-code-review.yaml</code> の例です。<code class="inline">main</code> へのプルリクエストでは検証テストを実行し、それ以外では静的コード分析を実行します。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">YAML</span>
+        <span class="code-title">.aws-code-review.yaml</span>
+      </div>
+      <pre><code class="language-yaml">version: 1
+reviews:
+  default:
+    review_depth: static-analysis
+  overrides:
+    - when:
+        target_branch: main
+      review_depth: verification-testing
+    - when:
+        source_branch: "wip/**"
+        target_branch: "staging/*"
+      review_depth: static-analysis</code></pre>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="min-width: 210px;">キー</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">version</code></td><td>ファイル形式のバージョン (任意)。サポートされる値は <code class="inline">1</code> のみ</td></tr>
+          <tr><td><code class="inline">default</code></td><td>どの override にも一致しないレビューに適用する深度</td></tr>
+          <tr><td><code class="inline">overrides</code></td><td>上から順に評価されるルールのリスト。<code class="inline">when</code> の条件がすべて一致した最初のルールが深度を決定する</td></tr>
+          <tr><td><code class="inline">target_branch</code> / <code class="inline">source_branch</code></td><td>ブランチ名またはパターン、もしくはそのリスト。GitHub Actions のブランチフィルター構文に従い、<code class="inline">*</code> は <code class="inline">/</code> 以外の任意の文字、<code class="inline">**</code> は任意の文字に一致する。<code class="inline">!</code> による否定はサポートされない</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small-text">設定ファイルの適用ルールは以下のとおりです。</p>
+    <div class="check-item"><span class="arrow-icon">→</span><span>プルリクエストやマージリクエストでは、マージ元ではなく<strong style="color: var(--aws-white);">ターゲットブランチ</strong>の <code class="inline">.aws-code-review.yaml</code> が読み込まれます。そのため、プルリクエスト自身が自分のレビュー深度を変更することはできません</span></div>
+    <div class="check-item"><span class="arrow-icon">→</span><span>チャットでブランチやコミットのレビューを依頼した場合、ベースブランチを指定すればそのブランチのファイルが、指定しなければレビュー対象のブランチまたはコミットのファイルが読み込まれます</span></div>
+    <div class="check-item"><span class="arrow-icon">→</span><span>1 回のレビューが複数のリポジトリにまたがる場合、各リポジトリが要求する深度のうち<strong style="color: var(--aws-white);">最も深いもの</strong>が適用されます</span></div>
+    <div class="check-item"><span class="arrow-icon">→</span><span>ファイルが不正な YAML であるなど利用できない場合でもレビューは実行され、エージェントが深度を選択し、問題が実行ジャーナルに記録されます</span></div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>AWS Ops Agent が利用可能な商用リージョンに Agent Space が作成済みであること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>レビュー対象の GitHub リポジトリまたは GitLab プロジェクトがあること (自動のプルリクエストレビューはプライベートリポジトリのみが対象)</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>本番環境のコンテキストを活用する場合、対象の AWS アカウントが Agent Space に関連付けられていること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>検証テストで社内システムにアクセスする場合、対象の VPC、サブネット、セキュリティグループに到達できるプライベート接続を用意できること</span></div>
+
+    <h3>🧭 手順の流れ</h3>
+    <div class="step-flow">
+      <div class="step-chip">1. リポジトリ接続<small>Agent Space</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">2. 機能を有効化<small>レビュー / 検証テスト</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">3. 設定ファイル<small>.aws-code-review.yaml</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip opt">4. VPC 環境<small>オプション</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">5. レビュー依頼<small>結果を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip good">6. 必須チェック<small>マージをブロック</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>Agent Space でリポジトリを接続する</h4>
+        <p>AWS Ops Agent コンソールで Agent Space を開き、<span class="ui">Capabilities</span> タブから GitHub または GitLab の接続を追加します。接続後、エージェントがコードをインデックス化してリポジトリ間の依存関係のナレッジグラフを構築します。</p>
+        <div class="chip-row"><span class="chip star">⏳ 初回のインデックス化: 約 1 から 2 時間</span></div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>コードレビューと自動テストの機能を有効化する</h4>
+        <p>パイプラインプロバイダーの統合設定にある <span class="ui">Code Review and Automated Testing</span> セクションで、リポジトリごとに以下の 2 つの機能を個別に有効化します。GitHub の場合、リポジトリ接続時に両方の機能がデフォルトで有効になります。</p>
+        <div class="grid-2" style="margin: 10px 0;">
+          <div class="card teal">
+            <h4>🔀 Auto trigger change review</h4>
+            <p>プルリクエストやマージリクエストの作成時と更新時に、コード変更リスク分析を自動実行します。</p>
+          </div>
+          <div class="card purple">
+            <h4>🧪 Automatic verification testing</h4>
+            <p>レビュー時に、マネージドな検証環境で変更のビルド、実行、テストを行います。</p>
+          </div>
+        </div>
+        <p>自動レビューの対象を絞り込む場合は、接続フローの <span class="ui">Advanced settings</span> でトリガーフィルターを設定します。</p>
+        <div class="step-flow" style="margin: 10px 0;">
+          <div class="step-chip proc">🎯 ターゲットブランチ<small><code class="inline">main</code> / <code class="inline">release/.*</code></small></div>
+          <span class="step-op">AND</span>
+          <div class="step-chip proc">📣 トリガーイベント<small>ready for review</small></div>
+          <span class="step-arrow">→</span>
+          <div class="step-chip good">✅ レビュー対象<small>準備完了かつ main または release/ 配下</small></div>
+        </div>
+        <p>この例では、レビュー準備が整った変更のうち <code class="inline">main</code> または <code class="inline">release/</code> 配下を対象とするものだけがレビューされます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>レビュー深度の設定ファイルを追加する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">設定ファイルを作成して main にコミット</span>
+          </div>
+          <pre><code class="language-bash"># レビュー深度を定義する設定ファイルをリポジトリのルートに作成する
+cat &gt; .aws-code-review.yaml &lt;&lt;'EOF'
+version: 1
+reviews:
+  default:
+    review_depth: static-analysis
+  overrides:
+    - when:
+        target_branch:
+          - main
+          - "release/**"
+      review_depth: verification-testing
+EOF
+
+# ターゲットブランチとなる main に設定ファイルをコミットしてプッシュする
+git checkout main
+git add .aws-code-review.yaml
+git commit -m "Add AWS Ops Agent review depth configuration"
+git push origin main</code></pre>
+        </div>
+        <p>このコマンドは、<code class="inline">main</code> と <code class="inline">release/</code> 配下のブランチを対象とするプルリクエストでは検証テストを実行し、それ以外では静的コード分析を実行する設定ファイルを作成して、<code class="inline">main</code> ブランチにコミットします。</p>
+        <div class="warn-box"><strong>⚠️ 設定ファイルはターゲットブランチから読み込まれる</strong>: <code class="inline">develop</code> など他のブランチをターゲットにする場合は、そのブランチにも同じファイルを配置する必要があります。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num opt">4</div>
+      <div class="step-body">
+        <h4>プライベート VPC アクセス用の Release Management 環境を作成する (オプション)</h4>
+        <p>検証テストのビルドで社内のコンテナイメージリポジトリやアーティファクトストアなどにアクセスする必要がある場合は、以下の手順で Release Management 環境を作成します。</p>
+        <ol>
+          <li>社内のビルドサービスが配置されている VPC に到達できるプライベート接続を作成します</li>
+          <li>Agent Space の <span class="ui">Environments</span> タブで <span class="ui">Add environment</span> を選択し、環境名とプライベート接続を指定します</li>
+          <li>ランタイムロールを設定します。既存のロールまたは手動で作成したロールを使用する場合、AWS Ops Agent を信頼し、AWS マネージドポリシー <code class="inline">AIDevOpsReleaseManagementVPCPolicy</code> がアタッチされている必要があります</li>
+          <li>GitHub または GitLab の接続設定で <span class="ui">Automatic verification testing</span> を有効化し、<span class="ui">Advanced settings</span> の <span class="ui">Verification environment</span> で作成した環境を選択します</li>
+        </ol>
+        <div class="info-box"><strong>💡 ENI と環境数</strong>: 検証環境は、プライベート接続に関連付けられた VPC 内に Elastic Network Interface (ENI) を作成して管理します。各リポジトリまたはプロジェクトに関連付けられる環境は 1 つです。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>レビューを依頼して結果を確認する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Text</span>
+            <span class="code-title">AWS Ops Agent チャットのプロンプト例</span>
+          </div>
+          <pre><code class="language-plaintext">Review branch feature/payments on repo payment-service for release risks
+Run a quick static review of branch feature/payments on repo payment-service
+Review branch feature/payments on repo payment-service with verification testing
+Why did the review flag the IAM change in line 42?</code></pre>
+        </div>
+        <p>AWS Ops Agent のチャットでは、上記のようなプロンプトでレビューの依頼、深度の指定、所見に関する追加の質問ができます。レビュー結果は Ops Agent Web アプリの <span class="ui">Changes</span> ページで確認でき、検証テストの結果がある場合は <span class="ui">Tests</span> タブに実行したテストと合否が表示されます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">6</div>
+      <div class="step-body">
+        <h4>必須ステータスチェックを設定する</h4>
+        <p>マージをブロックしたい場合は、GitHub のブランチ保護などで <code class="inline">aws-devops-agent/code-change-risk-analysis</code> を必須ステータスチェックとして設定します。</p>
+        <div class="rename">
+          <div class="rename-box old"><small>2026 年 11 月 17 日より前のレビュー</small><code>aws-devops-agent/release-readiness-review</code></div>
+          <span class="rename-arrow">→</span>
+          <div class="rename-box new"><small>現在の名称</small><code>aws-devops-agent/code-change-risk-analysis</code></div>
+        </div>
+        <div class="warn-box"><strong>⚠️ 旧名称を必須チェックにしている場合</strong>: 2026 年 11 月 17 日より前のレビューは旧名称でステータスを投稿していたため、新しい名称に更新する必要があります。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>🚑 本番障害の未然防止</strong>IAM ポリシーやアラーム設定との不整合、データフローの破損など、本番環境に依存するリスクをデプロイ前に検出できる</div>
+        <div class="merit-item"><strong>⚖️ コストと品質のバランス調整</strong>日常的な変更は低コストな静的コード分析、本番ブランチへのマージは精度の高い検証テストというように、ブランチの重要度に応じて投資を最適化できる</div>
+        <div class="merit-item"><strong>🤖 AI コーディングエージェントの安全な活用</strong>Kiro や Claude Code が生成したコードを、コミット前とプルリクエスト時の 2 段階でレビューできるため、生成コードを本番に取り込む際のリスクを低減できる</div>
+        <div class="merit-item"><strong>🆓 導入コストの抑制</strong>2027 年 2 月 2 日までは追加費用なしで利用できるため、本格導入前に効果を評価できる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>📈 本番環境を考慮したレビュー</strong>静的なコード解析だけでは把握できない、実環境のメトリクス、アラーム、ポリシー、トポロジーを踏まえた評価を受けられる</div>
+        <div class="merit-item"><strong>🕸️ リポジトリ横断の影響分析</strong>ナレッジグラフにより、API 契約や共有リソースを介したリポジトリ間の破壊的変更を特定できる</div>
+        <div class="merit-item"><strong>🔗 既存ワークフローへの自然な統合</strong>インラインコメント、コミットステータス、チャット、MCP、Webhook など、既存の開発フローに合わせた形で結果を受け取れる</div>
+        <div class="merit-item"><strong>🔒 データ保護とネットワーク制御</strong>検証環境は AWS KMS の顧客管理キーによる暗号化に対応し、VPC 接続によって外部通信をお客様のルーティングとファイアウォールルールで制御できる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-grid">
+      <div class="limit-group">
+        <h4>🌍 対象範囲</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>本機能は商用リージョンで提供され、AWS GovCloud (US-West) は対象外</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>プルリクエストとマージリクエストの自動レビューはプライベートリポジトリのみが対象。パブリックリポジトリでは、チャットまたはコーディングエージェント連携からレビューを依頼する必要がある</span></div>
+      </div>
+      <div class="limit-group">
+        <h4>📄 設定ファイル</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">.aws-code-review.yaml</code> のブランチパターンでは <code class="inline">!</code> による否定がサポートされていない</span></div>
+      </div>
+      <div class="limit-group">
+        <h4>🧪 検証環境</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>各リポジトリまたはプロジェクトに関連付けられる Release Management 環境は 1 つ</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>外部通信は許可リストのドメインに限定される。許可リスト外のドメインが必要な場合は VPC 接続が必要</span></div>
+      </div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🔚 リリーステストの提供終了</h4>
+        <p>プレビューのお客様向けには、リリースレディネスレビューがコード変更リスク分析に移行し、リリーステスト (Release Testing) は 2026 年 12 月 2 日をもって提供終了となりました。動作検証が必要な場合は、コード変更リスク分析の自動検証テストの利用を検討してください。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🚦 コミットステータスが失敗になるのは BLOCK のみ</h4>
+        <div class="status-map">
+          <div class="sm-fail"><strong>❌ 失敗</strong>推奨アクションが BLOCK</div>
+          <div class="sm-pass"><strong>✅ 成功</strong>レビューの失敗、タイムアウト、キャンセル (手動レビューを促すコメントを投稿)</div>
+        </div>
+        <p>必須ステータスチェックだけに依存せず、人によるレビューとの併用を設計に含めることが推奨されます。</p>
+      </div>
+      <div class="consider-card danger">
+        <h4>☣️ 悪意のある指示への注意</h4>
+        <p>検証テストでは、README ファイルや AGENTS.md ファイルで参照されているリポジトリがダウンロードされます。リポジトリのコンテンツには、エージェントに影響を与えようとする悪意のある指示が含まれる可能性があるため、信頼できるリポジトリのみを接続し、必要に応じて VPC 接続で外部通信を制限してください。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🎯 静的コード分析の誤検知</h4>
+        <p>静的コード分析は誤検知が多くなる傾向があるため、重要なブランチでは検証テストとの併用を検討してください。</p>
+      </div>
+      <div class="consider-card full" style="grid-column: 1 / -1;">
+        <h4>💰 無料期間終了後のコスト</h4>
+        <p>無料期間終了後は静的コード分析と検証テストが別の料金項目として課金されるため、レビュー回数と深度の設定によるコストへの影響を事前に見積もることが推奨されます。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🌿 ユースケース 1: ブランチ戦略に応じたレビュー深度の使い分け</h4>
+      <p><span class="label">シナリオ:</span> AI コーディングエージェントが大量の変更を生成する開発チームで、作業中のブランチには高速で低コストなレビューを、本番リリースにつながるブランチには精度の高いレビューを適用したいケース。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">YAML</span>
+          <span class="code-title">実装例: .aws-code-review.yaml</span>
+        </div>
+        <pre><code class="language-yaml">version: 1
+reviews:
+  default:
+    review_depth: static-analysis
+  overrides:
+    - when:
+        target_branch:
+          - main
+          - "release/**"
+      review_depth: verification-testing
+    - when:
+        source_branch: "wip/**"
+      review_depth: static-analysis</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: 日常的なプルリクエストは約 5 分の静的コード分析で迅速にフィードバックを受け、<code class="inline">main</code> や <code class="inline">release/</code> 配下へのマージ時のみ検証テストで所見を確認することで、レビューのコストと精度を両立できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🔐 ユースケース 2: IAM ポリシーやリソースポリシー変更の事前検証</h4>
+      <p><span class="label">シナリオ:</span> Infrastructure as Code (IaC) リポジトリで IAM ロールやリソースポリシーを変更する際に、本番環境の既存ポリシーやアラーム設定との不整合によって、アプリケーションが期待どおりに動作しなくなるリスクを事前に把握したいケース。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例: チャットのプロンプト</span>
+        </div>
+        <pre><code class="language-plaintext">Review commit abc123 on repo infrastructure for production risks
+Why did the review flag the IAM change in line 42?
+What repositories depend on the API endpoint I modified?</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: 本番環境の IAM ポリシー、リソースポリシー、CloudWatch のメトリクスとアラーム、トポロジーを踏まえて変更を評価できるため、デプロイ後に権限不足やアラームの破損が発覚する事態を防げます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🏦 ユースケース 3: 規制業界における統制されたリリースプロセス</h4>
+      <p><span class="label">シナリオ:</span> 金融機関などで、すべての変更がレビューされた証跡を残しつつ、社内のアーティファクトリポジトリを利用したビルドと検証を、暗号化とネットワーク制御を適用した環境で行いたいケース。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例: 構成手順</span>
+        </div>
+        <pre><code class="language-plaintext">1. GitHub の main ブランチ保護で
+   aws-devops-agent/code-change-risk-analysis を必須ステータスチェックに設定
+2. Release Management 環境を作成し、社内 VPC へのプライベート接続と
+   AIDevOpsReleaseManagementVPCPolicy をアタッチしたランタイムロールを指定
+3. 検証環境を AWS KMS の顧客管理キーで暗号化
+4. AGENTS.md でテストコマンドや合格条件を定義
+5. 実行ジャーナルをレビューの判断根拠として保管</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: BLOCK と判定された変更のマージを防ぎつつ、エージェントの評価手順を実行ジャーナルで追跡できるため、ガバナンスや監査の要件に沿ったリリースプロセスを構築しやすくなります。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="free-banner">
+      <div class="fb-icon">🎁</div>
+      <div>
+        <div class="fb-main"><span class="fb-big">無料</span> 2027 年 2 月 2 日まで</div>
+        <div class="fb-sub">AWS Ops Agent はエージェントが実際に作業した時間に対して秒単位で課金され、アイドル中や待機中は課金されません。無料期間終了後は、静的コード分析と検証テストが別の料金項目として課金されます。</div>
+      </div>
+    </div>
+
+    <div class="price-compare">
+      <div class="pc-box static">
+        <h4>🔍 Code Change Risk Analysis (Code Reviews)</h4>
+        <span class="pc-free">2027 年 2 月 2 日まで無料</span>
+        <div class="pc-price">$0.0036 <small>/ エージェント秒 (無料期間終了後)</small></div>
+      </div>
+      <div class="pc-box verify">
+        <h4>🧪 Code Change Risk Analysis With Verification Testing</h4>
+        <span class="pc-free">2027 年 2 月 2 日まで無料</span>
+        <div class="pc-price">$0.0042 <small>/ エージェント秒 (無料期間終了後)</small></div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>料金項目</th><th>2027 年 2 月 2 日まで</th><th>無料期間終了後</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Code Change Risk Analysis (Code Reviews)</td><td>無料</td><td>エージェント秒あたり $0.0036</td></tr>
+          <tr><td>Code Change Risk Analysis With Verification Testing</td><td>無料</td><td>エージェント秒あたり $0.0042</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧮 料金例</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th>月額料金 (概算、無料期間終了後)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Kiro からのコードレビューのみ 1 回 (2 分)</td><td>$0.43 (料金ページの例)</td></tr>
+          <tr><td><code class="inline">main</code> へのプルリクエストで検証テスト付きレビュー 1 回 (9 分 23 秒)</td><td>$2.36 (料金ページの例)</td></tr>
+          <tr><td>静的コード分析を月 100 回 (1 回あたり 5 分と仮定)</td><td>約 $108.00</td></tr>
+          <tr><td>検証テスト付きレビューを月 20 回 (1 回あたり 11 分と仮定)</td><td>約 $55.44</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small-text">下 2 行は、ドキュメントに記載された一般的な所要時間をエージェントの作業時間とみなした試算です。実際の料金はエージェントの作業時間によって異なるため、最新の料金は<a href="https://aws.amazon.com/devops-agent/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a>で確認してください。</p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-box">
+      <div class="region-icon">📍</div>
+      <div>
+        <div class="region-main">AWS Ops Agent がサポートするすべての商用リージョン (アジアパシフィック (東京) を含む)</div>
+        <div class="region-sub">AWS Ops Agent 自体は AWS GovCloud (US-West) でも利用できますが、コード変更リスク分析の対象は商用リージョンです。</div>
+      </div>
+    </div>
+    <div class="region-grid">
+      <div class="region-area">
+        <h4>🌎 北米</h4>
+        <div class="chip-row">
+          <span class="chip">米国東部 (バージニア北部) <code>us-east-1</code></span>
+          <span class="chip">米国東部 (オハイオ) <code>us-east-2</code></span>
+          <span class="chip">米国西部 (オレゴン) <code>us-west-2</code></span>
+          <span class="chip">カナダ (中部) <code>ca-central-1</code></span>
+        </div>
+      </div>
+      <div class="region-area">
+        <h4>🌎 南米</h4>
+        <div class="chip-row">
+          <span class="chip">南米 (サンパウロ) <code>sa-east-1</code></span>
+        </div>
+      </div>
+      <div class="region-area">
+        <h4>🌏 アジアパシフィック</h4>
+        <div class="chip-row">
+          <span class="chip">ムンバイ <code>ap-south-1</code></span>
+          <span class="chip">シンガポール <code>ap-southeast-1</code></span>
+          <span class="chip">シドニー <code>ap-southeast-2</code></span>
+          <span class="chip star">🗼 東京 <code>ap-northeast-1</code></span>
+          <span class="chip">ソウル <code>ap-northeast-2</code></span>
+        </div>
+      </div>
+      <div class="region-area">
+        <h4>🌍 欧州</h4>
+        <div class="chip-row">
+          <span class="chip">フランクフルト <code>eu-central-1</code></span>
+          <span class="chip">アイルランド <code>eu-west-1</code></span>
+          <span class="chip">ロンドン <code>eu-west-2</code></span>
+          <span class="chip">パリ <code>eu-west-3</code></span>
+          <span class="chip">ストックホルム <code>eu-north-1</code></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🤖 AWS Ops Agent</strong>本機能のベースとなる AI エージェント。インシデント調査や評価などの運用タスクに加えて、コードレビューによるデリバリー支援を担う</div>
+      <div class="related-card"><strong>👻 Kiro</strong>DevOps Agent Kiro Power をインストールすると、大きなコード変更の後やプルリクエスト作成前にコード変更リスク分析を依頼し、IDE 上で所見を修正できる</div>
+      <div class="related-card"><strong>💻 Claude Code</strong>DevOps Agent Claude Code プラグインにより、開発中の変更をコミット前にレビューできる</div>
+      <div class="related-card"><strong>🔄 AWS Transform custom</strong>AWS Transform custom samples リポジトリのスキルを導入すると、Transform が生成または変更したコードのレビューを依頼できる</div>
+      <div class="related-card"><strong>🔑 AWS KMS</strong>検証環境の暗号化に顧客管理キーを利用できる</div>
+      <div class="related-card"><strong>📈 Amazon CloudWatch / AWS IAM</strong>本番環境のメトリクス、アラーム、ポリシーの情報がリスク評価のコンテキストとして使用される</div>
+      <div class="related-card"><strong>🛡️ AWS Continuum</strong>AWS Blog では、AWS Ops Agent によるリリース準備状況のレビューと、AWS Continuum に統合された AWS Security Agent によるセキュリティレビューを組み合わせたパイプラインが紹介されている</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      AWS Ops Agent のコード変更リスク分析の GA により、<span class="highlight">本番環境のメトリクス、アラーム、ポリシー、データフローを踏まえたコードレビュー</span>を、<span class="highlight">IDE からプルリクエストまで一貫して</span>利用できるようになりました。2027 年 2 月 2 日までは追加費用なしで利用できるため、まずは小さく始めて効果を評価することが推奨されます。
+    </p>
+    <p>導入時は、以下の進め方が推奨されます。</p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🔗 リポジトリを接続</strong>
+        プライベートリポジトリを Agent Space に接続する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>⚖️ 深度を設計</strong>
+        <code class="inline">.aws-code-review.yaml</code> でブランチごとのレビュー深度を設計する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🆓 無料期間で評価</strong>
+        2027 年 2 月 2 日までの無料期間に効果を評価する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">プレビュー利用者</span>
+        <strong>🏷️ チェック名を更新</strong>
+        必須ステータスチェック名を <code class="inline">aws-devops-agent/code-change-risk-analysis</code> に更新する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">プレビュー利用者</span>
+        <strong>🔚 プロセスを見直す</strong>
+        提供終了したリリーステストに依存するプロセスを見直す
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/ops-agent-code-change-analysis/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/06/aws-devops-agent-release-management/" target="_blank" rel="noopener noreferrer" class="aws-link">プレビュー時の公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/devops/a-governed-ai-driven-development-lifecycle-for-financial-services-with-kiro-and-aws-frontier-agents/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: A governed AI-driven development lifecycle for financial services with Kiro and AWS Frontier Agents</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/devopsagent/latest/userguide/working-with-devops-agent-code-change-risk-analysis-index.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Code Change Risk Analysis</a></li>
+      <li><a href="https://docs.aws.amazon.com/devopsagent/latest/userguide/code-change-risk-analysis-reviewing-code-changes.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Reviewing code changes</a></li>
+      <li><a href="https://docs.aws.amazon.com/devopsagent/latest/userguide/about-aws-devops-agent-supported-regions.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Supported Regions</a></li>
+      <li><a href="https://aws.amazon.com/devops-agent/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+    </ul>
+    <h4>AWS API Changes</h4>
+    <ul>
+      <li><a href="https://awsapichanges.com/archive/changes/bc7c24-aidevops.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: aidevops</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
