@@ -1,0 +1,1662 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BigQuery: インタラクティブ SQL トランスレータによるクエリ最適化の提案 (Preview)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --gc-blue: #4285F4;
+  --gc-red: #EA4335;
+  --gc-yellow: #FBBC04;
+  --gc-green: #34A853;
+  --gc-blue-900: #174EA6;
+  --gc-blue-800: #185ABC;
+  --gc-blue-700: #1967D2;
+  --gc-blue-600: #1A73E8;
+  --gc-blue-500: #4285F4;
+  --gc-blue-300: #669DF6;
+  --gc-blue-200: #8AB4F8;
+  --gc-blue-100: #AECBFA;
+  --gc-blue-50: #E8F0FE;
+  --gc-on-surface: #202124;
+  --gc-on-surface-variant: #5F6368;
+  --gc-outline: #80868B;
+  --gc-surface: #FFFFFF;
+  --gc-surface-container-lowest: #F8F9FA;
+  --gc-surface-container-low: #F1F3F4;
+  --gc-surface-container: #E8EAED;
+  --gc-outline-variant: #DADCE0;
+  --gc-blue-tint: #E8F0FE;
+  --gc-green-tint: #E6F4EA;
+  --gc-red-tint: #FCE8E6;
+  --gc-yellow-tint: #FEF7E0;
+  --gc-purple-tint: #F3E8FD;
+  --gc-teal-tint: #E0F7FA;
+  --gc-purple: #A142F4;
+  --gc-teal: #00BCD4;
+  --gc-orange: #FF6D00;
+  --gc-analytics: #34A853;
+}
+
+body {
+  background-color: var(--gc-surface);
+  font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--gc-on-surface-variant);
+  font-size: 16px;
+  line-height: 1.7;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-bottom: 32px;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 16px;
+  border-bottom: 3px solid var(--gc-blue-600);
+}
+
+h1, .title {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--gc-on-surface);
+  margin: 0;
+  line-height: 1.4;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--gc-on-surface);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--gc-blue-600);
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--gc-on-surface);
+  margin: 20px 0 8px 0;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--gc-outline);
+}
+
+.section {
+  background: var(--gc-surface-container-low);
+  border-radius: 12px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid var(--gc-outline-variant);
+}
+
+.highlight {
+  background-color: var(--gc-blue-50);
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--gc-blue-800);
+  border-bottom: 2px solid var(--gc-blue-600);
+}
+
+.card {
+  background: var(--gc-surface);
+  border-radius: 12px;
+  padding: 20px;
+  margin: 12px 0;
+  border-left: 4px solid var(--gc-blue-600);
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+}
+
+.card h3 {
+  margin-top: 0;
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  margin: 12px 0;
+}
+
+.card-grid .card {
+  margin: 0;
+}
+
+.gc-link {
+  color: var(--gc-blue-600);
+  text-decoration: none;
+}
+
+.gc-link:hover {
+  color: var(--gc-blue-800);
+  text-decoration: underline;
+}
+
+.badge,
+.badge-ga,
+.badge-preview,
+.badge-deprecated {
+  display: inline-block;
+  color: #FFFFFF;
+  padding: 4px 12px;
+  border-radius: 16px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.25px;
+  margin: 4px 8px 4px 0;
+}
+
+.badge {
+  background: var(--gc-blue-600);
+}
+
+.badge-ga {
+  background: var(--gc-green);
+  color: #FFFFFF;
+}
+
+.badge-preview {
+  background: var(--gc-orange);
+  color: #FFFFFF;
+}
+
+.badge-deprecated {
+  background: var(--gc-red);
+  color: #FFFFFF;
+}
+
+.badge.analytics { background: #188038; }
+.badge.teal { background: #00796B; }
+
+/* Before/After 比較 */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+@media (max-width: 760px) {
+  .before-after {
+    grid-template-columns: 1fr;
+  }
+}
+
+.before-box, .after-box {
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.before-box {
+  background: var(--gc-red-tint);
+  border: 1px solid rgba(234, 67, 53, 0.35);
+}
+
+.after-box {
+  background: var(--gc-green-tint);
+  border: 1px solid rgba(52, 168, 83, 0.35);
+}
+
+.before-box h3, .after-box h3 {
+  margin-top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.before-box h3 { color: #C5221F; }
+.after-box h3 { color: #188038; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.before-box li, .after-box li {
+  margin: 8px 0;
+  font-size: 14px;
+}
+
+/* 最適化パターン */
+.pattern-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.pattern {
+  background: var(--gc-surface);
+  border: 1px solid var(--gc-outline-variant);
+  border-radius: 12px;
+  padding: 18px;
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pattern-title {
+  font-weight: 700;
+  color: var(--gc-on-surface);
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pattern-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--gc-blue-600);
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.pattern-from, .pattern-to {
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--gc-on-surface);
+}
+
+.pattern-from {
+  background: var(--gc-red-tint);
+  border: 1px dashed rgba(234, 67, 53, 0.5);
+}
+
+.pattern-to {
+  background: var(--gc-green-tint);
+  border: 1px solid rgba(52, 168, 83, 0.5);
+}
+
+.pattern-arrow {
+  text-align: center;
+  color: var(--gc-blue-600);
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.pattern-effect {
+  font-size: 13px;
+  color: var(--gc-blue-900);
+  background: var(--gc-blue-50);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.check-icon {
+  color: var(--gc-green);
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.cross-icon {
+  color: var(--gc-red);
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.warn-icon {
+  color: #B06000;
+  font-size: 18px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 24px 0;
+}
+
+.flow-step {
+  background: var(--gc-surface);
+  border: 2px solid var(--gc-blue-600);
+  border-radius: 12px;
+  padding: 12px 18px;
+  text-align: center;
+  min-width: 100px;
+  max-width: 210px;
+  color: var(--gc-on-surface);
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+  font-size: 14px;
+}
+
+.flow-step small {
+  display: block;
+  color: var(--gc-on-surface-variant);
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.flow-step.log {
+  border-color: var(--gc-yellow);
+  background: var(--gc-yellow-tint);
+}
+
+.flow-step.catalog {
+  border-color: var(--gc-teal);
+  background: var(--gc-teal-tint);
+}
+
+.flow-step.result {
+  border-color: var(--gc-green);
+  background: var(--gc-green-tint);
+}
+
+.flow-step.warn {
+  border-color: var(--gc-red);
+  background: var(--gc-red-tint);
+}
+
+.flow-arrow {
+  color: var(--gc-blue-600);
+  font-size: 24px;
+  font-weight: bold;
+}
+
+/* UI モック */
+.ui-mock {
+  background: var(--gc-surface);
+  border: 1px solid var(--gc-outline-variant);
+  border-radius: 10px;
+  overflow: hidden;
+  margin: 16px 0;
+  box-shadow: 0 2px 6px rgba(60, 64, 67, 0.15);
+}
+
+.ui-titlebar {
+  background: var(--gc-surface-container);
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gc-on-surface);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ui-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.ui-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid var(--gc-outline-variant);
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+
+.ui-tab {
+  padding: 8px 16px;
+  color: var(--gc-on-surface-variant);
+}
+
+.ui-tab.active {
+  color: var(--gc-blue-600);
+  font-weight: 600;
+  border-bottom: 3px solid var(--gc-blue-600);
+}
+
+.ui-mock table {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.ui-button {
+  display: inline-block;
+  background: var(--gc-blue-600);
+  color: #FFFFFF;
+  padding: 4px 14px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ui-button.outline {
+  background: var(--gc-surface);
+  color: var(--gc-blue-600);
+  border: 1px solid var(--gc-blue-600);
+}
+
+.ui-link {
+  color: var(--gc-blue-600);
+  font-weight: 600;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.dialog-body {
+  display: grid;
+  grid-template-columns: 220px 1fr 1fr;
+  gap: 0;
+}
+
+@media (max-width: 760px) {
+  .dialog-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dialog-pane {
+  padding: 14px;
+  border-right: 1px solid var(--gc-outline-variant);
+  font-size: 13px;
+}
+
+.dialog-pane:last-child {
+  border-right: none;
+}
+
+.dialog-pane .pane-title {
+  font-weight: 700;
+  color: var(--gc-on-surface);
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.dialog-pane.proposed {
+  background: var(--gc-green-tint);
+}
+
+.rule-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 0;
+  word-break: break-all;
+}
+
+.rule-box {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--gc-blue-600);
+  border-radius: 3px;
+  flex-shrink: 0;
+  margin-top: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #FFFFFF;
+}
+
+.rule-box.on {
+  background: var(--gc-blue-600);
+}
+
+.mock-sql {
+  font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  background: var(--gc-surface-container-lowest);
+  border: 1px solid var(--gc-outline-variant);
+  border-radius: 6px;
+  padding: 10px;
+  color: var(--gc-on-surface);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.mock-sql .add {
+  background: rgba(52, 168, 83, 0.2);
+  display: block;
+}
+
+.mock-sql .del {
+  background: rgba(234, 67, 53, 0.15);
+  display: block;
+}
+
+.dialog-footer {
+  border-top: 1px solid var(--gc-outline-variant);
+  padding: 10px 14px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  background: var(--gc-surface-container-lowest);
+}
+
+.mock-caption {
+  font-size: 12px;
+  color: var(--gc-outline);
+  margin: -8px 0 16px 0;
+  text-align: right;
+}
+
+/* ステップ */
+.step-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 24px 0 8px 0;
+}
+
+.step-num {
+  background: var(--gc-blue-600);
+  color: #FFFFFF;
+  font-weight: 700;
+  border-radius: 16px;
+  padding: 2px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.step-head h3 {
+  margin: 0;
+}
+
+ol.ui-steps {
+  margin: 8px 0;
+  padding-left: 24px;
+}
+
+ol.ui-steps li {
+  margin: 6px 0;
+}
+
+/* コードブロック */
+.code-block,
+pre:not(.mermaid) {
+  background: #1E1E1E;
+  border-radius: 8px;
+  font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-x: auto;
+  color: #E8E8E8;
+  margin: 16px 0;
+}
+
+.code-block {
+  overflow: hidden;
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+}
+
+.code-header {
+  background: #2D2D2D;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang {
+  color: #9CDCFE;
+  font-weight: bold;
+  font-family: 'Roboto Mono', monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.code-title {
+  color: #AAAAAA;
+  text-align: right;
+}
+
+.code-block code {
+  font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+  font-size: 14px;
+  line-height: 1.6;
+  padding: 16px !important;
+  display: block;
+}
+
+pre code {
+  background: none;
+  border: none;
+}
+
+/* インラインコード */
+code:not(pre code) {
+  background: var(--gc-surface-container-low);
+  border: 1px solid var(--gc-outline-variant);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+  font-size: 0.9em;
+  color: var(--gc-blue-900);
+  word-break: break-word;
+}
+
+.section code:not(pre code) {
+  background: var(--gc-surface);
+}
+
+/* テーブル */
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--gc-outline-variant);
+  background: var(--gc-surface);
+}
+
+th {
+  background: var(--gc-blue-50);
+  color: var(--gc-blue-900);
+  padding: 12px 16px;
+  text-align: left;
+  font-weight: 600;
+  font-size: 14px;
+  border-bottom: 2px solid var(--gc-blue-200);
+}
+
+td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--gc-outline-variant);
+  font-size: 14px;
+  vertical-align: top;
+}
+
+tr:nth-child(even) {
+  background: var(--gc-surface-container-lowest);
+}
+
+tr:hover {
+  background: var(--gc-blue-50);
+}
+
+.tag-ddl {
+  display: inline-block;
+  background: var(--gc-red-tint);
+  color: #C5221F;
+  border: 1px solid rgba(234, 67, 53, 0.4);
+  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 4px;
+  white-space: nowrap;
+}
+
+.tag-query {
+  display: inline-block;
+  background: var(--gc-blue-50);
+  color: var(--gc-blue-800);
+  border: 1px solid var(--gc-blue-100);
+  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 4px;
+  white-space: nowrap;
+}
+
+/* ボックス */
+.note-box {
+  background: var(--gc-blue-tint);
+  border-left: 4px solid var(--gc-blue-600);
+  padding: 16px 20px;
+  border-radius: 0 12px 12px 0;
+  margin: 16px 0;
+}
+
+.warning-box {
+  background: var(--gc-yellow-tint);
+  border-left: 4px solid var(--gc-yellow);
+  padding: 16px 20px;
+  border-radius: 0 12px 12px 0;
+  margin: 16px 0;
+}
+
+.error-box {
+  background: var(--gc-red-tint);
+  border-left: 4px solid var(--gc-red);
+  padding: 16px 20px;
+  border-radius: 0 12px 12px 0;
+  margin: 16px 0;
+}
+
+.success-box {
+  background: var(--gc-green-tint);
+  border-left: 4px solid var(--gc-green);
+  padding: 16px 20px;
+  border-radius: 0 12px 12px 0;
+  margin: 16px 0;
+}
+
+/* 統計カード */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+  color: var(--gc-surface);
+  border-radius: 12px;
+  padding: 22px 18px;
+  text-align: center;
+}
+
+.stat-card.green { background: linear-gradient(135deg, #34A853, #188038); }
+.stat-card.purple { background: linear-gradient(135deg, #A142F4, #7627BB); }
+.stat-card.teal { background: linear-gradient(135deg, #12A4AF, #00796B); }
+.stat-card.orange { background: linear-gradient(135deg, #F57C00, #C25100); }
+
+.stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.stat-label {
+  font-size: 14px;
+  opacity: 0.95;
+}
+
+.stat-card code:not(pre code) {
+  background: transparent;
+  border: none;
+  color: #FFFFFF;
+  padding: 0;
+}
+
+/* ユースケース */
+.usecase {
+  background: var(--gc-blue-tint);
+  border-radius: 12px;
+  padding: 20px;
+  margin: 12px 0;
+  border: 1px solid var(--gc-blue-100);
+}
+
+.usecase h3 {
+  margin-top: 0;
+  color: var(--gc-blue-900);
+}
+
+.usecase .label {
+  font-weight: 600;
+  color: var(--gc-on-surface);
+}
+
+.usecase code:not(pre code) {
+  background: var(--gc-surface);
+}
+
+/* CTE ビジュアル */
+.cte-visual {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 14px;
+  align-items: center;
+  margin: 16px 0;
+}
+
+@media (max-width: 760px) {
+  .cte-visual {
+    grid-template-columns: 1fr;
+  }
+  .cte-visual .flow-arrow {
+    transform: rotate(90deg);
+    text-align: center;
+  }
+}
+
+.cte-box {
+  background: var(--gc-surface);
+  border-radius: 12px;
+  padding: 14px;
+  border: 2px solid var(--gc-outline-variant);
+  font-size: 13px;
+}
+
+.cte-box.before { border-color: rgba(234, 67, 53, 0.5); }
+.cte-box.after { border-color: rgba(52, 168, 83, 0.6); }
+
+.cte-box .cte-title {
+  font-weight: 700;
+  color: var(--gc-on-surface);
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+.cte-refs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+
+.cte-chip {
+  background: var(--gc-red-tint);
+  color: #C5221F;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cte-chip.ok {
+  background: var(--gc-green-tint);
+  color: #188038;
+}
+
+.cte-chip.ref {
+  background: var(--gc-blue-50);
+  color: var(--gc-blue-800);
+}
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-item {
+  background: var(--gc-surface);
+  border-radius: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--gc-outline-variant);
+  font-size: 14px;
+}
+
+.related-item strong {
+  display: block;
+  color: var(--gc-on-surface);
+  margin-bottom: 4px;
+  font-size: 15px;
+}
+
+/* Mermaid コンテナ */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(66, 133, 244, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--gc-outline-variant);
+  font-size: 12px;
+  color: var(--gc-outline);
+}
+
+footer a {
+  word-break: break-all;
+}
+
+ul.compact {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+ul.compact li {
+  margin: 6px 0;
+}
+
+@media (max-width: 600px) {
+  h1, .title { font-size: 26px; }
+  h2, .section-title { font-size: 20px; }
+  .section { padding: 18px; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div>
+      <div style="margin-bottom: 8px;">
+        <span class="badge">BigQuery</span>
+        <span class="badge analytics">BigQuery Migration Service</span>
+        <span class="badge badge-preview">Preview</span>
+        <span class="badge teal">コスト最適化</span>
+      </div>
+      <h1>🚀 BigQuery: インタラクティブ SQL トランスレータによるクエリ最適化の提案 (Preview)</h1>
+      <div class="subtitle">GoogleSQL クエリを「翻訳」するだけで、スロット消費量とスキャンバイト数を減らす書き換え候補をコンソールで比較・適用</div>
+    </div>
+    <div class="subtitle">📅 リリース日: 2026-12-03</div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      BigQuery Migration Service の<strong>インタラクティブ SQL トランスレータ</strong>が、Google Cloud コンソールで
+      <span class="highlight">クエリ最適化の提案</span>を表示するようになりました。
+      <strong>スロット消費量とスキャンされるバイト数を減らす</strong>ための機能で、Preview として提供されています。
+    </p>
+    <p>
+      対象は BigQuery 上の既存の <strong>GoogleSQL クエリ</strong>です。コンソールでソース言語に GoogleSQL を選んでインタラクティブ翻訳を実行すると、
+      トランスレータが<strong>任意で適用できる決定論的な SQL 変換</strong>を提案します。ドキュメントでは、次のような最適化が例として挙げられています。
+    </p>
+
+    <h3>🧩 ドキュメントで例示されている 3 つの最適化パターン</h3>
+    <div class="pattern-grid">
+      <div class="pattern">
+        <div class="pattern-title"><span class="pattern-num">1</span>CTE のマテリアライズ</div>
+        <div class="pattern-from">🔁 繰り返し参照される共通テーブル式 (CTE)</div>
+        <div class="pattern-arrow">↓</div>
+        <div class="pattern-to">🗃️ 一時テーブルとしてマテリアライズ</div>
+        <div class="pattern-effect">例: <code>REWRITE_CTE_TO_TEMP_TABLE</code></div>
+      </div>
+      <div class="pattern">
+        <div class="pattern-title"><span class="pattern-num">2</span>DECLARE 変数への切り出し</div>
+        <div class="pattern-from">🧮 独立したスカラーサブクエリ / 複雑な定数</div>
+        <div class="pattern-arrow">↓</div>
+        <div class="pattern-to">📌 <code>DECLARE</code> 変数に切り出す</div>
+        <div class="pattern-effect">パーティションとクラスタのプルーニングを効きやすくする</div>
+      </div>
+      <div class="pattern">
+        <div class="pattern-title"><span class="pattern-num">3</span>日付フィルタの範囲化</div>
+        <div class="pattern-from">📅 関数でラップされた日付 / タイムスタンプのフィルタ</div>
+        <div class="pattern-arrow">↓</div>
+        <div class="pattern-to">📏 連続した範囲フィルタに書き換え</div>
+        <div class="pattern-effect">パーティションプルーニングを効かせる</div>
+      </div>
+    </div>
+
+    <p>
+      提案は翻訳結果の <strong>「Log messages」タブ</strong>に表示されます。専用のダイアログで<strong>現在のクエリと最適化後のクエリを並べて比較</strong>し、適用するルールを選べます。
+    </p>
+    <div class="note-box">
+      <strong>💡 誰に重要?</strong> BigQuery のクエリコストやスロット使用量を見直したい<strong>データエンジニア、データアナリスト</strong>、
+      他のデータウェアハウスから移行したクエリを BigQuery 向けに調整したい<strong>移行担当者</strong>が対象です。
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>😣 Before: アップデート前の課題</h3>
+        <ul>
+          <li>インタラクティブ SQL トランスレータは、<strong>他の SQL 言語から GoogleSQL へクエリを翻訳する</strong>ためのツールとして提供されていた</li>
+          <li>翻訳時に最適化 (optimizer) の変換を適用するには、<strong>構成 YAML ファイル (<code>type: optimizer</code>) に変換ルールを記述</strong>し、翻訳ジョブに渡す必要があった</li>
+          <li>パーティションプルーニングを効かせるためにパーティション分割列を関数から切り離すといったクエリの書き換えは、ドキュメントのベストプラクティスを参照しながら<strong>手作業</strong>で行う必要があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>😀 After: アップデート後の改善</h3>
+        <ul>
+          <li>コンソールでソース言語に GoogleSQL を選んで翻訳するだけで、適用できる最適化ルールが<strong>「Log messages」タブに提案として表示</strong>される</li>
+          <li>「Query optimization suggestions」ダイアログで、翻訳されたクエリ (<strong>Current</strong>) と最適化後のクエリ (<strong>Proposed</strong>) を並べて比較し、適用するルールを選べる</li>
+          <li>翻訳メタデータの ZIP ファイルを構成していなくても、<strong>BigQuery カタログからメタデータが自動で読み込まれ</strong>、スキーマに依存する最適化も検出される</li>
+          <li>最適化したクエリをエディタに反映し、<strong>そのまま実行して効果を確認</strong>できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 数字で見る -->
+  <div class="section">
+    <h2>📊 数字で見るクエリ最適化の提案</h2>
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-value">2 つの指標</div>
+        <div class="stat-label">削減の対象: スロット消費量とスキャンバイト数</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-value">4 ステップ</div>
+        <div class="stat-label">翻訳 → Log messages → 比較 → Apply / Run</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-value">7 ルール</div>
+        <div class="stat-label">構成 YAML で定義されている optimizer ルール (コンソールの提案はこのうち一部)</div>
+      </div>
+      <div class="stat-card teal">
+        <div class="stat-value">無料</div>
+        <div class="stat-label">インタラクティブ SQL トランスレータと Migration API の利用料</div>
+      </div>
+      <div class="stat-card orange">
+        <div class="stat-value">24 時間</div>
+        <div class="stat-label">削除しない一時テーブルがストレージ料金の対象になる期間 (構成 YAML の説明)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    User(["👤 データエンジニア / アナリスト"])
+    Editor["📝 BigQuery クエリエディタ&lt;br/&gt;Tools &gt; Enable SQL translation&lt;br/&gt;Translating from: GoogleSQL"]
+    Translator["⚙️ インタラクティブ SQL トランスレータ&lt;br/&gt;(BigQuery Migration Service)"]
+    Catalog[("🗂️ BigQuery カタログ&lt;br/&gt;テーブル / ルーティンのメタデータ")]
+    Log["📋 Log messages タブ&lt;br/&gt;Category: OptimizationTransform&lt;br/&gt;Potential optimization available"]
+    Dialog["🔍 Query optimization suggestions&lt;br/&gt;Current と Proposed を比較&lt;br/&gt;ルールを選択 / 編集"]
+    Decide{"✅ 適用する?"}
+    Run["▶️ Apply して Run&lt;br/&gt;最適化したクエリを実行"]
+    Plan["📊 クエリプランとタイムライン&lt;br/&gt;スロット使用量を比較"]
+
+    User --&gt; Editor
+    Editor --&gt;|Translate| Translator
+    Catalog --&gt;|メタデータを自動で読み込み&lt;br/&gt;bigquery.tables.get / routines.get| Translator
+    Translator --&gt; Log
+    Log --&gt;|View optimization| Dialog
+    Dialog --&gt; Decide
+    Decide --&gt;|はい| Run
+    Decide --&gt;|いいえ| Editor
+    Run --&gt; Plan
+      </pre>
+    </div>
+    <p>
+      GoogleSQL クエリを翻訳すると、トランスレータは <strong>BigQuery カタログのメタデータ</strong>を使って適用できる最適化ルールを検出し、「Log messages」タブに表示します。
+      「View optimization」から開くダイアログで変更内容を比較して適用し、<strong>クエリプランとタイムライン</strong>で元のクエリとのスロット使用量を比べる、という流れです。
+    </p>
+
+    <h3>🔀 提案から効果確認までの流れ</h3>
+    <div class="flow-diagram">
+      <div class="flow-step">📝 GoogleSQL で翻訳<small>Translating from: GoogleSQL</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step log">📋 Log messages<small><code>OptimizationTransform</code></small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔍 Current と Proposed を比較<small>ルールを選択 / 編集</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step result">📊 Apply して Run<small>クエリプランで効果を確認</small></div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+    <div class="card-grid">
+      <div class="card">
+        <h3>⚙️ 1. GoogleSQL クエリに対する決定論的な最適化提案</h3>
+        <div class="check-item"><span class="check-icon">✓</span><span>ソース言語に GoogleSQL を選んでインタラクティブ翻訳を実行すると、<strong>任意で適用できる決定論的な SQL 変換</strong>が提案される</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>目的は、<strong>スロット消費量とスキャンされるバイト数を減らす</strong>こと</span></div>
+        <div class="check-item"><span class="warn-icon">!</span><span>各変換の効果はデータの分布やワークロードによって異なる。本番環境にデプロイする前に、提案された SQL を元のクエリと比較して評価するよう推奨されている</span></div>
+      </div>
+      <div class="card" style="border-left-color: var(--gc-yellow);">
+        <h3>📋 2. Log messages タブでの最適化候補の表示</h3>
+        <div class="check-item"><span class="check-icon">✓</span><span>Category 列が <code>OptimizationTransform</code>、メッセージが <code>Potential optimization available: RULE_NAME</code> で始まり、Action 列に「View optimization」がある行として表示される</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><code>RULE_NAME</code> は最適化の名前で、たとえば <code>REWRITE_CTE_TO_TEMP_TABLE</code> のように表示される</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>該当する行がない場合は、適用できる最適化がない。トランスレータに<strong>カタログメタデータへのアクセス権</strong>を与えると、最適化の機会が増える</span></div>
+      </div>
+      <div class="card" style="border-left-color: var(--gc-green);">
+        <h3>🔍 3. Query optimization suggestions ダイアログでの比較と適用</h3>
+        <div class="check-item"><span class="check-icon">✓</span><span>「View optimization」をクリックすると、該当ルールが選択された状態でダイアログが開き、検出されたほかのルールも「Available Optimizations」ペインに一覧表示される</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>ルールの選択を変えると、「Translated query (Current)」と「Optimized query (Proposed)」の比較表示が<strong>自動で更新</strong>される</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>各ルールの説明は、ルール横の「Show optimization description」にポインタを合わせると表示される</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>「Apply」をクリックする前に、「Optimized query (Proposed)」ペインのクエリを<strong>直接編集</strong>できる</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>「Apply」をクリックすると、エディタの翻訳済みクエリが最適化後の GoogleSQL クエリに置き換わる</span></div>
+      </div>
+      <div class="card" style="border-left-color: var(--gc-teal);">
+        <h3>🗂️ 4. BigQuery カタログメタデータの自動読み込み</h3>
+        <div class="check-item"><span class="check-icon">✓</span><span>翻訳メタデータの ZIP ファイルを構成していない場合、トランスレータは <strong>BigQuery からカタログメタデータを自動で読み込む</strong></span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>自動読み込みには、参照先のデータセット、テーブル、ルーティンに対する <code>bigquery.tables.get</code> 権限と <code>bigquery.routines.get</code> 権限が必要</span></div>
+      </div>
+    </div>
+
+    <h3>🖥️ Log messages タブの表示イメージ</h3>
+    <div class="ui-mock">
+      <div class="ui-titlebar">
+        <span class="ui-dot" style="background: #EA4335;"></span>
+        <span class="ui-dot" style="background: #FBBC04;"></span>
+        <span class="ui-dot" style="background: #34A853;"></span>
+        Translation results
+      </div>
+      <div class="ui-tabs">
+        <span class="ui-tab">Translated query</span>
+        <span class="ui-tab active">Log messages</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <tr><th style="width: 24%;">Category</th><th>Message</th><th style="width: 20%;">Action</th></tr>
+          <tr>
+            <td><code>OptimizationTransform</code></td>
+            <td><code>Potential optimization available: REWRITE_CTE_TO_TEMP_TABLE</code> ...</td>
+            <td><span class="ui-link">View optimization</span></td>
+          </tr>
+          <tr>
+            <td><code>OptimizationTransform</code></td>
+            <td><code>Potential optimization available: RULE_NAME</code> ...</td>
+            <td><span class="ui-link">View optimization</span></td>
+          </tr>
+        </table>
+      </div>
+    </div>
+    <div class="mock-caption">※ 画面構成のイメージです。実際の表示はコンソールで確認してください。</div>
+
+    <h3>🪟 Query optimization suggestions ダイアログの構成イメージ</h3>
+    <div class="ui-mock">
+      <div class="ui-titlebar">🔍 Query optimization suggestions</div>
+      <div class="dialog-body">
+        <div class="dialog-pane">
+          <div class="pane-title">Available Optimizations</div>
+          <div class="rule-item"><span class="rule-box on">✓</span><span><code>REWRITE_CTE_TO_TEMP_TABLE</code> ⓘ</span></div>
+          <div class="rule-item"><span class="rule-box"></span><span>検出されたほかのルール ⓘ</span></div>
+          <div style="font-size: 12px; color: var(--gc-outline); margin-top: 10px;">ⓘ = Show optimization description (ポインタを合わせると説明を表示)</div>
+        </div>
+        <div class="dialog-pane">
+          <div class="pane-title">Translated query (Current)</div>
+          <div class="mock-sql"><span class="del">WITH agg AS (...)</span>SELECT ...
+FROM agg ...
+JOIN agg ...</div>
+        </div>
+        <div class="dialog-pane proposed">
+          <div class="pane-title">Optimized query (Proposed) ✏️ 編集可</div>
+          <div class="mock-sql"><span class="add">CREATE TEMP TABLE agg AS ...;</span>SELECT ...
+FROM agg ...
+JOIN agg ...</div>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <span class="ui-button outline">Cancel</span>
+        <span class="ui-button">Apply</span>
+      </div>
+    </div>
+    <div class="mock-caption">※ ルール選択と比較表示の関係を示すイメージです。実際に提案される SQL は「Optimized query (Proposed)」で確認してください。</div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3>📋 機能の概要</h3>
+    <div class="table-wrap">
+      <table>
+        <tr><th style="width: 28%;">項目</th><th>詳細</th></tr>
+        <tr><td><strong>提供形態</strong></td><td>Google Cloud コンソールの BigQuery クエリエディタ (インタラクティブ SQL トランスレータ)</td></tr>
+        <tr><td><strong>ステータス</strong></td><td><span class="badge badge-preview" style="margin: 0;">Preview</span> (Pre-GA Offerings Terms が適用される)</td></tr>
+        <tr><td><strong>対象クエリ</strong></td><td>ソース言語として GoogleSQL を選択したクエリ</td></tr>
+        <tr><td><strong>最適化の目的</strong></td><td>スロット消費量とスキャンされるバイト数の削減</td></tr>
+        <tr><td><strong>変換の性質</strong></td><td>任意で適用できる決定論的な SQL 変換</td></tr>
+        <tr><td><strong>提案の表示場所</strong></td><td>翻訳結果ペインの「Log messages」タブ (Category: <code>OptimizationTransform</code>)</td></tr>
+        <tr><td><strong>メタデータの取得元</strong></td><td>BigQuery カタログ (Cloud Storage 上の翻訳メタデータは使わない)</td></tr>
+        <tr><td><strong>自動読み込みに必要な権限</strong></td><td><code>bigquery.tables.get</code>、<code>bigquery.routines.get</code> (BigQuery メタデータ閲覧者ロールに含まれる)</td></tr>
+        <tr><td><strong>サポート / フィードバック窓口</strong></td><td><code>bq-edw-migration-support@google.com</code></td></tr>
+      </table>
+    </div>
+
+    <h3>🔑 必要な IAM ロール</h3>
+    <div class="table-wrap">
+      <table>
+        <tr><th style="width: 34%;">用途</th><th>ロール</th></tr>
+        <tr><td>👀 移行ジョブの表示とモニタリング</td><td>MigrationWorkflow 閲覧者 (<code>roles/bigquerymigration.viewer</code>)</td></tr>
+        <tr><td>📤 移行ジョブ (翻訳ジョブ) の送信</td><td>MigrationWorkflow 編集者 (<code>roles/bigquerymigration.editor</code>)</td></tr>
+        <tr><td>🗂️ カタログメタデータの自動読み込み</td><td>BigQuery メタデータ閲覧者 (<code>roles/bigquery.metadataViewer</code>) を参照先のデータセット、テーブル、ルーティンに付与</td></tr>
+      </table>
+    </div>
+
+    <h3>📚 参考: 構成 YAML で指定できる optimizer ルール</h3>
+    <p>
+      コンソールの最適化提案とは別に、翻訳時の構成 YAML ファイルでは以下の optimizer ルールが定義されています。
+      コンソールの提案は、このうち<strong>クエリレベルの一部の変換に限られ</strong>、DDL の変換 (<code>REWRITE_ZERO_SCALE_NUMERIC_AS_INTEGER</code>、<code>APPROXIMATE_RANGE_PARTITIONS</code> など) は含まれません。
+    </p>
+    <div class="table-wrap">
+      <table>
+        <tr><th style="width: 32%;">ルール</th><th style="width: 22%;">オプションパラメータ</th><th>説明</th></tr>
+        <tr>
+          <td><code>PRECOMPUTE_INDEPENDENT_SUBSELECTS</code></td>
+          <td><code>scope: [PREDICATE, PROJECTION]</code></td>
+          <td>述語や射影の式を、<code>DECLARE</code> で事前計算した変数に置き換える。既定の scope は <code>[PREDICATE]</code> (WHERE 句と JOIN ON 句)</td>
+        </tr>
+        <tr>
+          <td><code>REWRITE_CTE_TO_TEMP_TABLE</code></td>
+          <td><code>threshold: N</code></td>
+          <td>同じ CTE が N 回以上参照される場合に一時テーブルに書き換える。N の既定値は 4</td>
+        </tr>
+        <tr>
+          <td><code>REWRITE_ZERO_SCALE_NUMERIC_AS_INTEGER</code><br/><span class="tag-ddl">DDL 変換 / コンソール対象外</span></td>
+          <td><code>bigint: N</code></td>
+          <td>スケール 0 の NUMERIC / BIGNUMERIC を、精度が N 以内なら INT64 に書き換える</td>
+        </tr>
+        <tr>
+          <td><code>DROP_TEMP_TABLE</code></td>
+          <td>なし</td>
+          <td>スクリプト内で作成され、最後まで削除されない一時テーブルに <code>DROP TABLE</code> 文を追加する</td>
+        </tr>
+        <tr>
+          <td><code>REGEXP_CONTAINS_TO_LIKE</code></td>
+          <td>なし</td>
+          <td>一部の <code>REGEXP_CONTAINS</code> のパターンを <code>LIKE</code> 式に書き換える</td>
+        </tr>
+        <tr>
+          <td><code>ADD_DISTINCT_TO_SUBQUERY_IN_SET_COMPARISON</code></td>
+          <td>なし</td>
+          <td><code>[NOT] IN</code> 演算子の値集合として使うサブクエリに <code>DISTINCT</code> を追加する</td>
+        </tr>
+        <tr>
+          <td><code>APPROXIMATE_RANGE_PARTITIONS</code><br/><span class="tag-ddl">DDL 変換 / コンソール対象外</span></td>
+          <td>なし</td>
+          <td>不連続または不規則な整数パーティション方式を、連続した等サイズのパーティション範囲に近似する</td>
+        </tr>
+      </table>
+    </div>
+    <p>構成 YAML での指定例は以下のとおりです。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">YAML</span>
+        <span class="code-title">*.config.yaml での optimizer ルールの指定例</span>
+      </div>
+      <pre><code class="language-yaml">type: optimizer
+transformations:
+  - name: PRECOMPUTE_INDEPENDENT_SUBSELECTS
+  - name: REWRITE_CTE_TO_TEMP_TABLE
+    parameters:
+      threshold: 1</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>📋 前提条件</h3>
+    <div class="check-item"><span class="check-icon">1️⃣</span><span><strong>SQL 翻訳が有効</strong>になっていること。2022 年 2 月 15 日より前に作成されたプロジェクトでは、BigQuery Migration API を有効にする必要がある (それ以降に作成されたプロジェクトでは自動で有効)</span></div>
+    <div class="check-item"><span class="check-icon">2️⃣</span><span>翻訳ジョブを作成するための IAM ロール (<code>roles/bigquerymigration.viewer</code>、<code>roles/bigquerymigration.editor</code> など) が付与されていること</span></div>
+    <div class="check-item"><span class="check-icon">3️⃣</span><span>カタログメタデータを自動で読み込ませるために、参照先のデータセット、テーブル、ルーティンに対して <code>bigquery.tables.get</code> 権限と <code>bigquery.routines.get</code> 権限を持っていること</span></div>
+
+    <div class="flow-diagram">
+      <div class="flow-step">🔑 1. IAM ロール付与</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">📝 2. GoogleSQL で翻訳</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step log">📋 3. 提案を確認</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step result">✅ 4. 適用して効果確認</div>
+    </div>
+
+    <div class="step-head"><span class="step-num">ステップ 1</span><h3>必要な IAM ロールを付与する</h3></div>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">Bash</span>
+        <span class="code-title">翻訳ジョブを送信するためのロールをプロジェクトに付与</span>
+      </div>
+      <pre><code class="language-bash"># 翻訳ジョブを送信するためのロールをプロジェクトに付与
+gcloud projects add-iam-policy-binding PROJECT_ID \
+  --member="user:USER_EMAIL" \
+  --role="roles/bigquerymigration.editor"</code></pre>
+    </div>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">SQL</span>
+        <span class="code-title">参照先のデータセットにメタデータ閲覧者ロールを付与</span>
+      </div>
+      <pre><code class="language-sql">-- 参照先のデータセットに BigQuery メタデータ閲覧者ロールを付与
+GRANT `roles/bigquery.metadataViewer`
+ON SCHEMA `PROJECT_ID.DATASET_ID`
+TO "user:USER_EMAIL";</code></pre>
+    </div>
+    <p>
+      <code>PROJECT_ID</code>、<code>DATASET_ID</code>、<code>USER_EMAIL</code> は実際の値に置き換えてください。
+      メタデータ閲覧者ロールを付与すると、トランスレータが BigQuery カタログからテーブルとルーティンのメタデータを読み込めるようになり、<strong>最適化の機会が増えます</strong>。
+    </p>
+
+    <div class="step-head"><span class="step-num">ステップ 2</span><h3>GoogleSQL を選んでクエリを翻訳する</h3></div>
+    <ol class="ui-steps">
+      <li>Google Cloud コンソールで BigQuery ページを開く</li>
+      <li>SQL 翻訳が有効になっていない場合は、エディタペインで <strong>Tools &gt; Enable SQL translation</strong> をクリックする</li>
+      <li><strong>Translating from</strong> リストで <strong>GoogleSQL</strong> を選択する</li>
+      <li>左ペインに最適化したい GoogleSQL クエリを入力し、<strong>Translate</strong> をクリックする</li>
+    </ol>
+
+    <div class="step-head"><span class="step-num">ステップ 3</span><h3>最適化の提案を確認する</h3></div>
+    <ol class="ui-steps">
+      <li><strong>Translation results</strong> ペインで <strong>Log messages</strong> タブをクリックする</li>
+      <li>Category 列が <code>OptimizationTransform</code>、メッセージが <code>Potential optimization available: RULE_NAME</code> で始まる行を探す</li>
+      <li>その行の Action 列で <strong>View optimization</strong> をクリックする</li>
+    </ol>
+
+    <div class="step-head"><span class="step-num">ステップ 4</span><h3>ルールを選んで適用し、効果を確認する</h3></div>
+    <ol class="ui-steps">
+      <li><strong>Query optimization suggestions</strong> ダイアログの <strong>Available Optimizations</strong> ペインで、適用するルールを選択または解除する</li>
+      <li><strong>Translated query (Current)</strong> と <strong>Optimized query (Proposed)</strong> の差分を確認する。必要に応じて Proposed 側のクエリを直接編集する</li>
+      <li><strong>Apply</strong> をクリックして、エディタのクエリを最適化後のクエリに置き換える</li>
+      <li>必要に応じて <strong>Run</strong> をクリックしてクエリを実行し、<a href="https://docs.cloud.google.com/bigquery/docs/query-plan-explanation" target="_blank" rel="noopener noreferrer" class="gc-link">クエリプランとタイムライン</a>で元のクエリとスロット使用量を比較する</li>
+    </ol>
+    <div class="warning-box">
+      <strong>⚠️ 注意:</strong> 同じ翻訳でダイアログを再度開いた場合、<strong>一度適用したルールは選択されたままになり、解除できません</strong>。追加のルールを選んで適用することはできます。
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>✨ メリット</h2>
+    <div class="before-after" style="margin-top: 0;">
+      <div class="card" style="margin: 0;">
+        <h3>💼 ビジネス面</h3>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>クエリコストとスロット使用量の削減を後押し</strong>: スキャンされるバイト数とスロット消費量を減らすための書き換えが提案されるため、オンデマンド料金のスキャン量やキャパシティ料金のスロット使用量を見直すきっかけになる</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>最適化のノウハウを属人化させない</strong>: CTE のマテリアライズやパーティションプルーニング向けのフィルタ書き換えといったパターンをツールが検出するため、チューニングの知識が少ないメンバーでも改善点を見つけやすくなる</span></div>
+      </div>
+      <div class="card" style="margin: 0; border-left-color: var(--gc-green);">
+        <h3>🔧 技術面</h3>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>決定論的な変換</strong>: 提案は決定論的な SQL 変換で、同じ入力に対して同じ書き換えが提示される</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>差分を見ながら選択的に適用できる</strong>: ルールごとに選択と解除ができ、Current と Proposed を並べて比較できる。適用前に Proposed 側のクエリを直接編集することもできる</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong>BigQuery カタログのメタデータを自動で活用</strong>: メタデータ ZIP ファイルを用意しなくても、BigQuery カタログからテーブルとルーティンのメタデータが読み込まれ、スキーマに依存する最適化も検出される</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+    <h3>🚧 制限事項</h3>
+    <div class="error-box">
+      <div class="check-item"><span class="cross-icon">✗</span><span><strong>Preview 機能</strong>で、Pre-GA Offerings Terms が適用される</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>最適化の提案の対象は、<strong>ソース言語として GoogleSQL を選択したクエリ</strong></span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>「Query optimization suggestions」ダイアログは <strong>BigQuery カタログからのみ</strong>メタデータを読み込み、Cloud Storage で構成した翻訳メタデータは使わない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>他のソース言語では、参照先のテーブルが BigQuery に存在しないと、スキーマに依存するルールが適用されないことがある。また、列の型が不明だと出力の品質が下がることがある</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>提案されるのは<strong>クエリレベルの一部の変換のみ</strong>で、<code>REWRITE_ZERO_SCALE_NUMERIC_AS_INTEGER</code> や <code>APPROXIMATE_RANGE_PARTITIONS</code> などの DDL 変換は含まれない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><strong>カスタムパラメータは指定できず</strong>、常に既定のパラメータ値で実行される</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>他のソース言語、DDL 変換、カスタムパラメータを含むすべての最適化機能を使う場合は、翻訳時に<strong>構成 YAML ファイルの optimizer ルール</strong>を使う</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>インタラクティブ SQL トランスレータを利用できるのは、<strong>一部の処理ロケーションに限られる</strong></span></div>
+    </div>
+
+    <h3>🧭 コンソールの提案と構成 YAML の使い分け</h3>
+    <div class="table-wrap">
+      <table>
+        <tr><th style="width: 26%;">観点</th><th>コンソールの最適化提案</th><th>構成 YAML の optimizer ルール</th></tr>
+        <tr><td><strong>ソース言語</strong></td><td>GoogleSQL を選択したクエリ</td><td>他のソース言語にも対応</td></tr>
+        <tr><td><strong>対象の変換</strong></td><td>クエリレベルの一部の変換</td><td>DDL 変換を含むすべての optimizer ルール</td></tr>
+        <tr><td><strong>パラメータ</strong></td><td>既定値で実行 (カスタム不可)</td><td><code>threshold</code>、<code>scope</code>、<code>bigint</code> などを指定可能</td></tr>
+        <tr><td><strong>メタデータ</strong></td><td>BigQuery カタログから自動で読み込み</td><td>翻訳時の構成に従う</td></tr>
+        <tr><td><strong>適用方法</strong></td><td>ダイアログで差分を見ながらルールを選択</td><td>翻訳ジョブに構成ファイルを渡す</td></tr>
+      </table>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="warning-box">
+      <div class="check-item"><span class="warn-icon">!</span><span>各変換の効果は<strong>データの分布やワークロードに依存</strong>する。本番環境に反映する前に、提案された SQL を元のクエリと比較して評価する</span></div>
+      <div class="check-item"><span class="warn-icon">!</span><span>構成 YAML のルール説明によると、CTE を一時テーブルに書き換えるとオーバーヘッドが生じ、<strong>複雑さやカーディナリティが低い CTE では、何度か実行するよりもかえってコストが大きくなる</strong>場合がある</span></div>
+      <div class="check-item"><span class="warn-icon">!</span><span>構成 YAML のルール説明によると、<code>PRECOMPUTE_INDEPENDENT_SUBSELECTS</code> と <code>REWRITE_CTE_TO_TEMP_TABLE</code> は新しい SQL 文 (<code>DECLARE</code> 文や一時テーブルの作成) を追加する変換。最適化後のクエリを組み込む先 (アプリケーション、スケジュールされたクエリ、BI ツールなど) が、<strong>複数の文からなるクエリをそのまま実行できるか</strong>確認する</span></div>
+      <div class="check-item"><span class="warn-icon">!</span><span>構成 YAML の <code>DROP_TEMP_TABLE</code> の説明によると、スクリプト内で作成された一時テーブルは削除しない限り <strong>24 時間分のストレージ料金</strong>の対象になる</span></div>
+      <div class="check-item"><span class="warn-icon">!</span><span>一度適用したルールは、同じ翻訳のダイアログを開き直しても解除できない。<strong>元のクエリは別に保存しておく</strong>と比較しやすい</span></div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h3>📅 ユースケース 1: パーティション分割テーブルのフィルタを見直す</h3>
+      <p><span class="label">シナリオ:</span> タイムスタンプ列 <code>ts</code> でパーティション分割されたテーブルに対して、パーティション分割列を関数でラップしたフィルタを書いており、パーティションプルーニングが効かずにスキャン量が大きくなっている。</p>
+      <div class="flow-diagram" style="margin: 16px 0;">
+        <div class="flow-step warn">❌ <code>FORMAT_DATE(..., ts) = ...</code><small>全パーティションをスキャン</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">⚙️ 範囲フィルタへの書き換え<small>パーティション分割列を切り離す</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step result">✅ <code>ts &gt;= ... AND ts &lt; ...</code><small>パーティションをプルーニング</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">パーティション分割テーブルのドキュメントが示す書き換えパターン</span>
+        </div>
+        <pre><code class="language-sql">-- 書き換え前: 未対応の関数でパーティション分割列をラップしているため、パーティションがプルーニングされない
+SELECT COUNT(*)
+FROM `PROJECT_ID.DATASET_ID.events`
+WHERE FORMAT_DATE('%Y-%m-%d %H', ts) = '2025-03-28 20';
+
+-- パーティション分割テーブルのドキュメントが示す書き換えパターン: パーティション分割列を切り離した範囲フィルタ
+SELECT COUNT(*)
+FROM `PROJECT_ID.DATASET_ID.events`
+WHERE ts &gt;= '2025-03-28 20:00:00' AND ts &lt; '2025-03-28 21:00:00';</code></pre>
+      </div>
+      <p style="margin-bottom: 0;">
+        <span class="label">効果:</span> インタラクティブ SQL トランスレータは、関数でラップされた日付やタイムスタンプのフィルタを連続した範囲フィルタに書き換える最適化を提案します。
+        上記は BigQuery のパーティション分割テーブルのドキュメントに記載されている手動の書き換え例で、<strong>実際に提案される SQL はダイアログの「Optimized query (Proposed)」で確認</strong>してください。
+        プルーニングされたパーティションはスキャンバイト数の計算に含まれないため、<strong>クエリコストの削減</strong>につながります。
+      </p>
+    </div>
+
+    <div class="usecase">
+      <h3>🗃️ ユースケース 2: 何度も参照される CTE を一時テーブルにマテリアライズする</h3>
+      <p><span class="label">シナリオ:</span> レポート用のクエリで、集計コストの高い CTE を複数の箇所から参照しており、スロット消費量が大きくなっている。</p>
+      <div class="cte-visual">
+        <div class="cte-box before">
+          <div class="cte-title">😣 書き換え前: CTE を複数箇所から参照</div>
+          <div>🔁 <code>WITH heavy_agg AS (...)</code></div>
+          <div class="cte-refs">
+            <span class="cte-chip">参照 1</span>
+            <span class="cte-chip">参照 2</span>
+            <span class="cte-chip">参照 3</span>
+            <span class="cte-chip">参照 ...</span>
+          </div>
+          <div style="font-size: 12px;">集計コストの高い CTE がスロット消費量を押し上げる</div>
+        </div>
+        <span class="flow-arrow">→</span>
+        <div class="cte-box after">
+          <div class="cte-title">😀 書き換え後: 一時テーブルにマテリアライズ</div>
+          <div>🗃️ 一時テーブルを作成 <span class="cte-chip ok">1 回だけ実行</span></div>
+          <div class="cte-refs">
+            <span class="cte-chip ref">参照 1</span>
+            <span class="cte-chip ref">参照 2</span>
+            <span class="cte-chip ref">参照 3</span>
+            <span class="cte-chip ref">参照 ...</span>
+          </div>
+          <div style="font-size: 12px;">各参照は一時テーブルを読むだけになる</div>
+        </div>
+      </div>
+      <p style="margin-bottom: 0;">
+        <span class="label">効果:</span> 繰り返し参照される CTE を一時テーブルにマテリアライズする変換 (例: <code>REWRITE_CTE_TO_TEMP_TABLE</code>) が提案されます。
+        構成 YAML のルール説明では、この書き換えで<strong>クエリの複雑さが下がり、CTE が 1 回だけ実行されるようになる</strong>と説明されています。
+        ダイアログで差分を確認して適用し、クエリプランとタイムラインで元のクエリとスロット使用量を比較します。
+      </p>
+    </div>
+
+    <div class="usecase">
+      <h3>📌 ユースケース 3: 動的な述語を DECLARE 変数に切り出してプルーニングを効かせる</h3>
+      <p><span class="label">シナリオ:</span> <code>WHERE</code> 句で、別テーブルの最大日付を取得するスカラーサブクエリを使ってパーティションを絞り込んでいる。</p>
+      <div class="flow-diagram" style="margin: 16px 0;">
+        <div class="flow-step warn">🧮 <code>WHERE</code> 句のスカラーサブクエリ<small>別テーブルの最大日付で絞り込み (動的な述語)</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">📌 <code>DECLARE</code> 変数に切り出し<small>事前に値を計算</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step result">✅ 静的な述語<small>読み込むデータ量を減らせる場合がある</small></div>
+      </div>
+      <p style="margin-bottom: 0;">
+        <span class="label">効果:</span> 独立したスカラーサブクエリや複雑な定数を <code>DECLARE</code> 変数に切り出す変換が提案されます。
+        構成 YAML のルール説明では、スカラーサブクエリを <code>DECLARE</code> 文に切り出すと<strong>元の述語が静的になり、読み込むデータ量を減らせる場合がある</strong>と説明されています。
+      </p>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="card-grid">
+      <div class="card" style="border-left-color: var(--gc-green);">
+        <h3>🆓 インタラクティブ SQL トランスレータ</h3>
+        <p style="margin: 0;">利用は<strong>無料</strong>。ただし、入力ファイルと出力ファイルの保存に使うストレージには通常の料金がかかる</p>
+      </div>
+      <div class="card" style="border-left-color: var(--gc-green);">
+        <h3>🆓 BigQuery Migration API</h3>
+        <p style="margin: 0;">利用は<strong>無料</strong></p>
+      </div>
+      <div class="card">
+        <h3>🖥️ 最適化したクエリの実行</h3>
+        <p style="margin: 0;">通常の BigQuery のコンピューティング料金 (<strong>オンデマンド料金</strong>または<strong>キャパシティ料金</strong>) がかかる</p>
+      </div>
+    </div>
+    <div class="success-box">
+      <strong>💡 コストのポイント:</strong> 提案の確認と適用そのものに追加費用はかからず、効果が現れるのは最適化したクエリを実行するときです。
+      オンデマンド料金ではスキャンバイト数、キャパシティ料金ではスロット使用量の削減として、元のクエリと比較して確認します。
+    </div>
+    <p style="margin-bottom: 0;">
+      詳細は <a href="https://cloud.google.com/bigquery/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">BigQuery の料金</a> を確認してください。
+    </p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="note-box" style="margin: 0;">
+      <strong>📍 対応ロケーション:</strong> インタラクティブ SQL トランスレータは、<strong>一部の処理ロケーションでのみ</strong>利用できます。
+      対応ロケーションは <a href="https://docs.cloud.google.com/bigquery/docs/enable-sql-translations#locations" target="_blank" rel="noopener noreferrer" class="gc-link">SQL 翻訳のロケーション</a> を確認してください。
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-item">
+        <strong>🚚 BigQuery Migration Service</strong>
+        データウェアハウスを BigQuery へ移行するためのサービス群。評価、SQL 翻訳 (バッチ SQL トランスレータ、インタラクティブ SQL トランスレータ、翻訳 API、MCP サーバー)、データ転送、データ検証などを提供する
+      </div>
+      <div class="related-item">
+        <strong>📄 構成 YAML による翻訳のカスタマイズ</strong>
+        <code>*.config.yaml</code> の optimizer ルールを使うと、他のソース言語、DDL 変換、カスタムパラメータを含む最適化を翻訳時に適用できる
+      </div>
+      <div class="related-item">
+        <strong>🤖 BigQuery Migration Service MCP サーバー / gcloud CLI</strong>
+        コンソール以外からインタラクティブ翻訳を実行する手段。AI アプリケーションやエージェントからの翻訳、<code>gcloud alpha bq migration translate</code> コマンドによる翻訳に対応している
+      </div>
+      <div class="related-item">
+        <strong>🧱 パーティション分割テーブルとクラスタ化テーブル</strong>
+        最適化提案の多くは、パーティションプルーニングとクラスタプルーニングを効かせてスキャン量を減らすことを目的としている
+      </div>
+      <div class="related-item">
+        <strong>📊 クエリプランとタイムライン</strong>
+        最適化前後のクエリのスロット使用量を比較するときに使う
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <div class="success-box">
+      <p style="margin-top: 0;">
+        今回のアップデートで、BigQuery Migration Service のインタラクティブ SQL トランスレータを使って、
+        <strong>既存の GoogleSQL クエリに対するスロット消費量とスキャンバイト数の削減策をコンソール上で確認・適用</strong>できるようになりました。
+      </p>
+      <p style="margin: 0;">
+        まずは<strong>スキャン量やスロット使用量の多いクエリ</strong>をソース言語 GoogleSQL で翻訳し、参照先に BigQuery メタデータ閲覧者ロールを付与したうえで提案を確認してみることをおすすめします。
+        Preview 機能で効果はワークロードに依存するため、適用したクエリは<strong>クエリプランとタイムラインで元のクエリと比較し、検証してから本番環境に反映</strong>してください。
+      </p>
+    </div>
+    <h3>✅ 導入チェックリスト</h3>
+    <div class="check-item"><span class="check-icon">☐</span><span>SQL 翻訳が有効か確認 (2022 年 2 月 15 日より前に作成したプロジェクトは BigQuery Migration API を有効化)</span></div>
+    <div class="check-item"><span class="check-icon">☐</span><span>翻訳ジョブ用のロール (<code>roles/bigquerymigration.viewer</code> / <code>roles/bigquerymigration.editor</code>) を付与</span></div>
+    <div class="check-item"><span class="check-icon">☐</span><span>参照先のデータセット、テーブル、ルーティンに <code>roles/bigquery.metadataViewer</code> を付与</span></div>
+    <div class="check-item"><span class="check-icon">☐</span><span>スキャン量やスロット使用量の多いクエリを選び、元のクエリを別に保存しておく</span></div>
+    <div class="check-item"><span class="check-icon">☐</span><span>Current と Proposed を比較し、複数の文からなるクエリを組み込み先で実行できるか確認</span></div>
+    <div class="check-item"><span class="check-icon">☐</span><span>クエリプランとタイムラインでスロット使用量を比較してから本番環境に反映</span></div>
+    <div style="margin-top: 16px;">
+      <span class="badge">BigQuery</span>
+      <span class="badge analytics">BigQueryMigrationService</span>
+      <span class="badge">インタラクティブSQLトランスレータ</span>
+      <span class="badge">SQL翻訳</span>
+      <span class="badge">GoogleSQL</span>
+      <span class="badge teal">クエリ最適化</span>
+      <span class="badge teal">スロット消費</span>
+      <span class="badge teal">スキャンバイト数</span>
+      <span class="badge teal">パーティションプルーニング</span>
+      <span class="badge">CTE</span>
+      <span class="badge teal">コスト最適化</span>
+      <span class="badge badge-preview">Preview</span>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p><strong>📎 出典 / 参考リンク</strong></p>
+    <ul style="margin: 8px 0; padding-left: 20px;">
+      <li>公式リリースノート: <a href="https://docs.cloud.google.com/release-notes#December_03_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#December_03_2026</a></li>
+      <li>Optimize a GoogleSQL query (インタラクティブ SQL トランスレータ): <a href="https://docs.cloud.google.com/bigquery/docs/interactive-sql-translator#optimize-translated-queries" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigquery/docs/interactive-sql-translator#optimize-translated-queries</a></li>
+      <li>Translate queries with the interactive SQL translator: <a href="https://docs.cloud.google.com/bigquery/docs/interactive-sql-translator" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigquery/docs/interactive-sql-translator</a></li>
+      <li>Optimize and improve the performance of translated SQL (構成 YAML): <a href="https://docs.cloud.google.com/bigquery/docs/config-yaml-translation#optimize_and_improve_the_performance_of_translated_sql" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigquery/docs/config-yaml-translation#optimize_and_improve_the_performance_of_translated_sql</a></li>
+      <li>Enable SQL translations for BigQuery migrations: <a href="https://docs.cloud.google.com/bigquery/docs/enable-sql-translations" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigquery/docs/enable-sql-translations</a></li>
+      <li>Query partitioned tables: <a href="https://docs.cloud.google.com/bigquery/docs/querying-partitioned-tables" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigquery/docs/querying-partitioned-tables</a></li>
+      <li>Query plan and timeline: <a href="https://docs.cloud.google.com/bigquery/docs/query-plan-explanation" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigquery/docs/query-plan-explanation</a></li>
+      <li>Introduction to BigQuery migration: <a href="https://docs.cloud.google.com/bigquery/docs/migration-intro" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigquery/docs/migration-intro</a></li>
+      <li>料金ページ (BigQuery): <a href="https://cloud.google.com/bigquery/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/bigquery/pricing</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#4285F4',
+            primaryTextColor: '#202124',
+            primaryBorderColor: '#4285F4',
+            lineColor: '#4285F4',
+            secondaryColor: '#F1F3F4',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#E8F0FE',
+            nodeBorder: '#4285F4',
+            clusterBkg: '#E8F0FE',
+            clusterBorder: '#4285F4',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#202124'
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
