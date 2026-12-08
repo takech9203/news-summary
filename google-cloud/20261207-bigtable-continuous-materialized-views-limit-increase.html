@@ -1,0 +1,1668 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bigtable: テーブルあたりの継続的マテリアライズドビュー上限を 5 から 25 に引き上げ</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  /* Google Brand Colors */
+  --gc-blue: #4285F4;
+  --gc-red: #EA4335;
+  --gc-yellow: #FBBC04;
+  --gc-green: #34A853;
+
+  /* Google Cloud UI Blue Scale */
+  --gc-blue-900: #174EA6;
+  --gc-blue-800: #185ABC;
+  --gc-blue-700: #1967D2;
+  --gc-blue-600: #1A73E8;
+  --gc-blue-500: #4285F4;
+  --gc-blue-300: #669DF6;
+  --gc-blue-200: #8AB4F8;
+  --gc-blue-100: #AECBFA;
+  --gc-blue-50: #E8F0FE;
+
+  /* Text Colors */
+  --gc-on-surface: #202124;
+  --gc-on-surface-variant: #5F6368;
+  --gc-outline: #80868B;
+
+  /* Surface Colors */
+  --gc-surface: #FFFFFF;
+  --gc-surface-container-lowest: #F8F9FA;
+  --gc-surface-container-low: #F1F3F4;
+  --gc-surface-container: #E8EAED;
+  --gc-outline-variant: #DADCE0;
+
+  /* Semantic Tints */
+  --gc-blue-tint: #E8F0FE;
+  --gc-green-tint: #E6F4EA;
+  --gc-red-tint: #FCE8E6;
+  --gc-yellow-tint: #FEF7E0;
+  --gc-purple-tint: #F3E8FD;
+  --gc-teal-tint: #E0F7FA;
+  --gc-orange-tint: #FFF0E5;
+
+  /* Extended Colors */
+  --gc-purple: #A142F4;
+  --gc-teal: #00BCD4;
+  --gc-orange: #FF6D00;
+  --gc-red-dark: #C5221F;
+  --gc-green-dark: #188038;
+  --gc-yellow-dark: #B06000;
+  --gc-teal-dark: #007B83;
+  --gc-database: #F4B400;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--gc-surface);
+  font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--gc-on-surface-variant);
+  font-size: 16px;
+  line-height: 1.7;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* ヘッダー */
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 28px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  border-bottom: 3px solid var(--gc-blue-600);
+}
+
+.header-main { flex: 1 1 620px; }
+
+h1, .title {
+  font-size: 34px;
+  font-weight: 700;
+  color: var(--gc-on-surface);
+  margin: 8px 0 6px;
+  line-height: 1.35;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--gc-outline);
+}
+
+.header-meta {
+  text-align: right;
+  font-size: 14px;
+  color: var(--gc-outline);
+  line-height: 1.8;
+}
+
+.header-meta strong { color: var(--gc-on-surface); }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--gc-on-surface);
+  margin: 0 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--gc-blue-600);
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--gc-on-surface);
+  margin: 20px 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+h4 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--gc-on-surface);
+  margin: 0 0 6px;
+}
+
+p { margin: 8px 0; }
+
+ul { margin: 8px 0; padding-left: 22px; }
+li { margin: 4px 0; }
+
+.section {
+  background: var(--gc-surface-container-low);
+  border-radius: 12px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid var(--gc-outline-variant);
+}
+
+.highlight {
+  background-color: var(--gc-blue-50);
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--gc-blue-800);
+  border-bottom: 2px solid var(--gc-blue-600);
+}
+
+.gc-link {
+  color: var(--gc-blue-600);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.gc-link:hover {
+  color: var(--gc-blue-800);
+  text-decoration: underline;
+}
+
+/* バッジ */
+.badge,
+.badge-ga,
+.badge-preview,
+.badge-deprecated,
+.badge-db,
+.badge-feature {
+  display: inline-block;
+  color: #FFFFFF;
+  padding: 4px 12px;
+  border-radius: 16px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.25px;
+  margin: 4px 8px 4px 0;
+}
+
+.badge { background: var(--gc-blue-600); }
+.badge-ga { background: var(--gc-green); color: #FFFFFF; }
+.badge-preview { background: var(--gc-orange); color: #FFFFFF; }
+.badge-deprecated { background: var(--gc-red); color: #FFFFFF; }
+.badge-db { background: var(--gc-yellow-dark); color: #FFFFFF; }
+.badge-feature { background: var(--gc-green-dark); color: #FFFFFF; }
+
+/* ヒーロー */
+.hero {
+  background: linear-gradient(135deg, var(--gc-blue-50) 0%, #FFFFFF 55%, var(--gc-yellow-tint) 100%);
+  border: 1px solid var(--gc-blue-100);
+  border-radius: 16px;
+  padding: 28px;
+  margin-bottom: 24px;
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 24px;
+  align-items: center;
+}
+
+.hero-text p { font-size: 16px; }
+
+.hero-number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.num-bubble {
+  width: 130px;
+  height: 130px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(60, 64, 67, 0.18);
+}
+
+.num-bubble .big { font-size: 52px; line-height: 1; }
+.num-bubble .small { font-size: 12px; font-weight: 500; margin-top: 6px; }
+
+.num-bubble.before {
+  background: var(--gc-red-tint);
+  color: var(--gc-red-dark);
+  border: 3px dashed var(--gc-red);
+  width: 104px;
+  height: 104px;
+}
+
+.num-bubble.before .big { font-size: 40px; }
+
+.num-bubble.after {
+  background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+  color: #FFFFFF;
+  width: 150px;
+  height: 150px;
+}
+
+.num-bubble.after .big { font-size: 62px; }
+
+.hero-arrow {
+  font-size: 40px;
+  color: var(--gc-blue-600);
+  font-weight: 700;
+}
+
+.hero-caption {
+  text-align: center;
+  font-size: 13px;
+  color: var(--gc-outline);
+  margin-top: 10px;
+}
+
+/* 統計カード */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+  color: var(--gc-surface);
+  border-radius: 12px;
+  padding: 20px 14px;
+  text-align: center;
+}
+
+.stat-card.alt { background: linear-gradient(135deg, #5F6368, #3C4043); }
+.stat-card.green { background: linear-gradient(135deg, var(--gc-green), var(--gc-green-dark)); }
+
+.stat-value {
+  font-size: 34px;
+  font-weight: 700;
+  margin-bottom: 4px;
+  line-height: 1.2;
+}
+
+.stat-value small { font-size: 16px; font-weight: 500; }
+
+.stat-label {
+  font-size: 13px;
+  opacity: 0.95;
+  line-height: 1.5;
+}
+
+/* Before / After */
+.ba-grid {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 14px;
+  align-items: stretch;
+  margin-top: 16px;
+}
+
+.ba-card {
+  border-radius: 12px;
+  padding: 18px 20px;
+  background: var(--gc-surface);
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+}
+
+.ba-card.before { border-top: 5px solid var(--gc-red); background: var(--gc-red-tint); }
+.ba-card.after { border-top: 5px solid var(--gc-green); background: var(--gc-green-tint); }
+
+.ba-title {
+  font-weight: 700;
+  font-size: 17px;
+  margin-bottom: 8px;
+}
+
+.ba-card.before .ba-title { color: var(--gc-red-dark); }
+.ba-card.after .ba-title { color: var(--gc-green-dark); }
+
+.ba-card ul { padding-left: 20px; margin: 0; }
+.ba-card li { font-size: 15px; color: var(--gc-on-surface); }
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  font-size: 34px;
+  color: var(--gc-blue-600);
+  font-weight: 700;
+}
+
+/* スロットメーター */
+.meter-block {
+  background: var(--gc-surface);
+  border-radius: 12px;
+  padding: 18px 20px;
+  margin: 14px 0;
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+}
+
+.meter-row {
+  display: grid;
+  grid-template-columns: 190px 1fr 92px;
+  gap: 12px;
+  align-items: center;
+  margin: 10px 0;
+}
+
+.meter-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--gc-on-surface);
+  line-height: 1.4;
+}
+
+.meter-label small {
+  display: block;
+  font-weight: 400;
+  color: var(--gc-outline);
+  font-size: 12px;
+}
+
+.meter {
+  position: relative;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--gc-surface-container);
+  overflow: hidden;
+  display: flex;
+}
+
+.meter-fill { height: 100%; }
+.meter-fill.red { background: var(--gc-red); }
+.meter-fill.blue { background: var(--gc-blue-600); }
+.meter-fill.blue2 { background: var(--gc-blue-300); }
+.meter-fill.yellow { background: var(--gc-yellow); }
+
+.meter.seg25::after,
+.meter.seg50::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.meter.seg25::after {
+  background: repeating-linear-gradient(to right, transparent 0, transparent calc(4% - 2px), #FFFFFF calc(4% - 2px), #FFFFFF 4%);
+}
+
+.meter.seg50::after {
+  background: repeating-linear-gradient(to right, transparent 0, transparent calc(2% - 1px), #FFFFFF calc(2% - 1px), #FFFFFF 2%);
+}
+
+.meter-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--gc-on-surface);
+  text-align: right;
+}
+
+.meter-legend {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--gc-on-surface-variant);
+  margin-top: 8px;
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(66, 133, 244, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+  background: #FFFFFF;
+  margin: 0;
+}
+
+.diagram-caption {
+  font-size: 14px;
+  color: var(--gc-on-surface-variant);
+  background: var(--gc-surface);
+  border-radius: 8px;
+  padding: 12px 16px;
+  border-left: 4px solid var(--gc-blue-300);
+}
+
+/* 機能カード */
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.card {
+  background: var(--gc-surface);
+  border-radius: 12px;
+  padding: 20px;
+  margin: 0;
+  border-left: 4px solid var(--gc-blue-600);
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+}
+
+.card.green { border-left-color: var(--gc-green); }
+.card.yellow { border-left-color: var(--gc-yellow); }
+.card.red { border-left-color: var(--gc-red); }
+.card.purple { border-left-color: var(--gc-purple); }
+.card.teal { border-left-color: var(--gc-teal); }
+
+.card-icon {
+  font-size: 30px;
+  line-height: 1;
+  margin-bottom: 8px;
+}
+
+.card-title {
+  font-weight: 700;
+  font-size: 17px;
+  color: var(--gc-on-surface);
+  margin-bottom: 8px;
+}
+
+.card ul { padding-left: 18px; margin: 0; }
+.card li { font-size: 14.5px; }
+
+/* 用途カード */
+.purpose-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.purpose {
+  background: var(--gc-surface);
+  border: 2px solid var(--gc-blue-100);
+  border-radius: 12px;
+  padding: 16px;
+  text-align: center;
+}
+
+.purpose .p-icon { font-size: 32px; }
+.purpose .p-title { font-weight: 700; color: var(--gc-blue-900); margin: 6px 0; }
+.purpose .p-desc { font-size: 14px; text-align: left; }
+
+/* ビュー種別 */
+.vtype-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.vtype {
+  border-radius: 12px;
+  padding: 16px 18px;
+  background: var(--gc-surface);
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+}
+
+.vtype.agg { border-top: 4px solid var(--gc-blue-600); }
+.vtype.idx { border-top: 4px solid var(--gc-purple); }
+
+.vtype .v-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--gc-on-surface);
+  margin-bottom: 6px;
+}
+
+/* テーブル */
+.table-wrap { overflow-x: auto; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0 16px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--gc-outline-variant);
+  background: var(--gc-surface);
+}
+
+th {
+  background: var(--gc-blue-50);
+  color: var(--gc-blue-900);
+  padding: 12px 16px;
+  text-align: left;
+  font-weight: 600;
+  font-size: 14px;
+  border-bottom: 2px solid var(--gc-blue-200);
+}
+
+td {
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--gc-outline-variant);
+  font-size: 14px;
+  color: var(--gc-on-surface);
+  vertical-align: top;
+}
+
+tr:nth-child(even) { background: var(--gc-surface-container-lowest); }
+tr:hover { background: var(--gc-blue-50); }
+
+tr.row-new td { background: var(--gc-green-tint); }
+
+.new-tag {
+  display: inline-block;
+  background: var(--gc-green);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 1px 8px;
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+.same-tag {
+  display: inline-block;
+  background: #5F6368;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 1px 8px;
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+.strike {
+  text-decoration: line-through;
+  color: var(--gc-red-dark);
+}
+
+/* ボックス */
+.note-box,
+.warning-box,
+.error-box,
+.success-box,
+.ai-box {
+  padding: 14px 20px;
+  border-radius: 0 12px 12px 0;
+  margin: 16px 0;
+  color: var(--gc-on-surface);
+}
+
+.note-box { background: var(--gc-blue-tint); border-left: 4px solid var(--gc-blue-600); }
+.warning-box { background: var(--gc-yellow-tint); border-left: 4px solid var(--gc-yellow); }
+.error-box { background: var(--gc-red-tint); border-left: 4px solid var(--gc-red); }
+.success-box { background: var(--gc-green-tint); border-left: 4px solid var(--gc-green); }
+.ai-box { background: var(--gc-purple-tint); border-left: 4px solid var(--gc-purple); }
+
+.box-title { font-weight: 700; }
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+
+.flow-step {
+  background: var(--gc-surface);
+  border: 2px solid var(--gc-blue-600);
+  border-radius: 12px;
+  padding: 12px 16px;
+  text-align: center;
+  min-width: 150px;
+  max-width: 200px;
+  color: var(--gc-on-surface);
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.flow-step .fs-num {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gc-blue-600);
+  letter-spacing: 0.5px;
+}
+
+.flow-step.pre { border-color: var(--gc-outline); border-style: dashed; }
+.flow-step.pre .fs-num { color: var(--gc-outline); }
+
+.flow-arrow {
+  color: var(--gc-blue-600);
+  font-size: 24px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+}
+
+/* 前提条件 */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 0;
+  color: var(--gc-on-surface);
+}
+
+.check-icon { color: var(--gc-green); font-size: 18px; line-height: 1.5; }
+.cross-icon { color: var(--gc-red); font-size: 18px; line-height: 1.5; }
+
+/* ステップ */
+.step {
+  background: var(--gc-surface);
+  border-radius: 12px;
+  padding: 18px 20px;
+  margin: 16px 0;
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+}
+
+.step-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.step-num {
+  background: var(--gc-blue-600);
+  color: #FFFFFF;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.step-title {
+  font-weight: 700;
+  font-size: 17px;
+  color: var(--gc-on-surface);
+}
+
+.step p { font-size: 15px; }
+
+/* コードブロック */
+.code-block {
+  background: #1E1E1E;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 14px 0;
+}
+
+.code-header {
+  background: #2D2D2D;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang {
+  color: #9CDCFE;
+  font-weight: bold;
+  font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.code-title { color: #AAAAAA; }
+
+pre:not(.mermaid) {
+  background: #1E1E1E;
+  border-radius: 8px;
+  padding: 16px;
+  font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+  font-size: 15px;
+  line-height: 1.6;
+  overflow-x: auto;
+  color: #E8E8E8;
+  margin: 16px 0;
+}
+
+.code-block pre:not(.mermaid) {
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  overflow-x: auto;
+}
+
+.code-block code {
+  font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+  font-size: 15px;
+  line-height: 1.6;
+  padding: 16px !important;
+  display: block;
+  background: #1E1E1E !important;
+  color: #E8E8E8;
+}
+
+code:not(pre code) {
+  background: var(--gc-surface);
+  border: 1px solid var(--gc-outline-variant);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+  font-size: 0.88em;
+  color: var(--gc-blue-900);
+  word-break: break-word;
+}
+
+/* メリット/デメリット */
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.merit-card {
+  background: var(--gc-surface);
+  border-radius: 12px;
+  padding: 18px 20px;
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+  border-top: 4px solid var(--gc-green);
+}
+
+.merit-card.tech { border-top-color: var(--gc-blue-600); }
+
+.merit-item {
+  display: flex;
+  gap: 10px;
+  margin: 10px 0;
+  font-size: 15px;
+  color: var(--gc-on-surface);
+}
+
+.merit-item .mi-icon { font-size: 20px; line-height: 1.4; flex-shrink: 0; }
+.merit-item strong { color: var(--gc-on-surface); }
+.merit-item span.desc { color: var(--gc-on-surface-variant); }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.consider {
+  background: var(--gc-surface);
+  border-radius: 12px;
+  padding: 16px 18px;
+  border-left: 4px solid var(--gc-yellow);
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+  font-size: 14.5px;
+}
+
+.consider.wide { grid-column: 1 / -1; }
+
+.consider .c-title {
+  font-weight: 700;
+  color: var(--gc-on-surface);
+  margin-bottom: 4px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* ユースケース */
+.usecase {
+  background: var(--gc-blue-tint);
+  border-radius: 12px;
+  padding: 20px 22px;
+  margin: 16px 0;
+  border: 1px solid var(--gc-blue-100);
+}
+
+.usecase-title {
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--gc-blue-900);
+  margin-bottom: 10px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.uc-label {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #FFFFFF;
+  background: var(--gc-blue-600);
+  border-radius: 10px;
+  padding: 1px 10px;
+  margin-right: 6px;
+}
+
+.uc-label.effect { background: var(--gc-green-dark); }
+.uc-label.impl { background: #5F6368; }
+
+.usecase p { color: var(--gc-on-surface); font-size: 15px; }
+
+.rowkey-demo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 10px 0;
+  font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+  font-size: 14px;
+}
+
+.rk {
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.rk.a { background: var(--gc-blue-600); }
+.rk.b { background: var(--gc-green-dark); }
+.rk.c { background: var(--gc-yellow-dark); }
+.rk-sep { color: var(--gc-outline); font-weight: 700; }
+
+.view-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  background: var(--gc-surface);
+  border: 1px solid var(--gc-blue-200);
+  border-radius: 16px;
+  padding: 3px 12px;
+  font-size: 13px;
+  color: var(--gc-blue-900);
+}
+
+.chip.idx { border-color: #D7AEFB; color: #681DA8; }
+
+/* 料金 */
+.price-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.price-card {
+  background: var(--gc-surface);
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+  text-align: center;
+}
+
+.price-card .pc-icon { font-size: 30px; }
+.price-card .pc-title { font-weight: 700; color: var(--gc-on-surface); margin: 4px 0; }
+.price-card .pc-desc { font-size: 14px; text-align: left; }
+.price-card.free { border-top: 4px solid var(--gc-green); }
+.price-card.cost { border-top: 4px solid var(--gc-yellow); }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.related {
+  background: var(--gc-surface);
+  border-radius: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--gc-outline-variant);
+  font-size: 14px;
+}
+
+.related .r-title {
+  font-weight: 700;
+  color: var(--gc-on-surface);
+  margin-bottom: 4px;
+}
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-900));
+  color: #FFFFFF;
+  border-radius: 16px;
+  padding: 24px 28px;
+  margin-bottom: 24px;
+}
+
+.summary h2 {
+  color: #FFFFFF;
+  border-bottom-color: rgba(255, 255, 255, 0.5);
+}
+
+.summary p { color: #FFFFFF; }
+
+.summary-points {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.summary-point {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.summary-point strong {
+  display: block;
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+
+.summary code:not(pre code) {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+/* タグ */
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tag {
+  background: var(--gc-surface);
+  border: 1px solid var(--gc-blue-200);
+  color: var(--gc-blue-800);
+  border-radius: 16px;
+  padding: 3px 12px;
+  font-size: 13px;
+}
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--gc-outline-variant);
+  font-size: 12px;
+  color: var(--gc-outline);
+}
+
+footer ul { padding-left: 18px; }
+footer li { word-break: break-all; }
+
+/* レスポンシブ */
+@media (max-width: 860px) {
+  .hero { grid-template-columns: 1fr; }
+  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .feature-grid,
+  .purpose-grid,
+  .price-grid,
+  .related-grid,
+  .summary-points { grid-template-columns: 1fr; }
+  .two-col,
+  .vtype-grid,
+  .consider-grid { grid-template-columns: 1fr; }
+  .ba-grid { grid-template-columns: 1fr; }
+  .ba-arrow { justify-content: center; transform: rotate(90deg); }
+  .meter-row { grid-template-columns: 1fr; gap: 4px; }
+  .meter-value { text-align: left; }
+  .header-meta { text-align: left; }
+  h1, .title { font-size: 26px; }
+}
+
+@media (max-width: 480px) {
+  body { padding: 12px; }
+  .section { padding: 18px; }
+  .stat-grid { grid-template-columns: 1fr; }
+  .num-bubble.after { width: 120px; height: 120px; }
+  .num-bubble.after .big { font-size: 48px; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- ===== タイトルエリア ===== -->
+  <header class="header">
+    <div class="header-main">
+      <div>
+        <span class="badge-db">🗄️ Bigtable</span>
+        <span class="badge-feature">✨ Feature</span>
+        <span class="badge">📈 上限値の引き上げ</span>
+      </div>
+      <h1>Bigtable: テーブルあたりの継続的マテリアライズドビュー上限を 5 から 25 に引き上げ</h1>
+      <div class="subtitle">Continuous Materialized Views の per-table 上限が 5 倍に拡大。Customer Care への依頼なしで最大 25 個まで作成可能</div>
+    </div>
+    <div class="header-meta">
+      📅 リリース日: <strong>2026-12-07</strong><br>
+      🧩 サービス: <strong>Bigtable</strong><br>
+      🏷️ ステータス: <strong>Feature</strong>
+    </div>
+  </header>
+
+  <!-- ===== ヒーロー ===== -->
+  <section class="hero">
+    <div class="hero-text">
+      <p>📌 Bigtable では、1 つのテーブルに作成できる<span class="highlight">継続的マテリアライズドビュー (continuous materialized view)</span> の数が<strong>最大 25 個</strong>になりました。これまでの上限は 5 個でした。</p>
+      <p>📝 公式ドキュメントの「Limitations」と「Quotas and limits」の両方が <strong>2026-12-07</strong> 付けで更新され、テーブルあたりの上限は 25 と記載されています。</p>
+    </div>
+    <div>
+      <div class="hero-number">
+        <div class="num-bubble before"><span class="big">5</span><span class="small">従来</span></div>
+        <span class="hero-arrow">➜</span>
+        <div class="num-bubble after"><span class="big">25</span><span class="small">テーブルあたり</span></div>
+      </div>
+      <div class="hero-caption">1 テーブルあたりの継続的マテリアライズドビュー (CMV) 上限</div>
+    </div>
+  </section>
+
+  <!-- ===== 概要 ===== -->
+  <section class="section">
+    <h2>🔍 概要</h2>
+    <p>継続的マテリアライズドビューは、ユーザーが指定した <strong>SQL クエリに基づいて事前計算テーブルを作成</strong>し、ソーステーブルが変わるたびに<span class="highlight">バックグラウンドで増分更新</span>するフルマネージドの仕組みです。ダッシュボード向けの事前集計、ラムダ/カッパアーキテクチャの自動化、非同期セカンダリインデックスといった別のアクセスパターンの作成に使われます。</p>
+    <p>ビューの元にできるのは<strong>ソーステーブルだけ</strong>で、別のビューを元にしたビューは作れません。このため、1 つのテーブルに多くの集計軸や検索パターンが必要なワークロードでは、テーブルあたりの上限が設計上の制約になっていました。</p>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-value"><span class="strike" style="color:#FFD7D2;">5</span> → 25</div>
+        <div class="stat-label">テーブルあたりの<br>継続的マテリアライズドビュー</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-value">5<small> 倍</small></div>
+        <div class="stat-label">従来比の上限拡大<br>(Customer Care 依頼不要)</div>
+      </div>
+      <div class="stat-card alt">
+        <div class="stat-value">50</div>
+        <div class="stat-label">インスタンスあたりの CMV<br>(据え置き)</div>
+      </div>
+      <div class="stat-card alt">
+        <div class="stat-value">1,000</div>
+        <div class="stat-label">インスタンスあたりのテーブル<br>(CMV を含む / 据え置き)</div>
+      </div>
+    </div>
+
+    <div class="note-box">
+      <span class="box-title">🎯 主な対象:</span> 1 つの大規模なソーステーブルに複数の集計ビューやセカンダリインデックスを用意したいアプリケーション開発者やデータエンジニア。具体的には <strong>IoT</strong>、<strong>広告配信</strong>、<strong>ユーザー行動ログ</strong>などのワークロードが該当します。
+    </div>
+
+    <div class="ba-grid">
+      <div class="ba-card before">
+        <div class="ba-title">❌ アップデート前の課題</div>
+        <ul>
+          <li>1 つのテーブルに作成できる継続的マテリアライズドビューは 5 個までだった</li>
+          <li>5 個を超えて作成するには、Cloud Customer Care に上限の引き上げを依頼する必要があった</li>
+          <li>ビューを元にしたビューは作れないため、集計の粒度やルックアップパターンを増やすたびに、ソーステーブル上のビューが 1 つずつ増えた。このため 5 個の上限にすぐ達しやすかった</li>
+          <li>上限内に収めるため、複数の用途を 1 つのビューにまとめるか、Dataflow や Spark などの外部パイプラインで集計する必要があった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➜</div>
+      <div class="ba-card after">
+        <div class="ba-title">✅ アップデート後の改善</div>
+        <ul>
+          <li>1 つのテーブルに最大 25 個の継続的マテリアライズドビューを、Customer Care への依頼なしで作成できるようになった</li>
+          <li>集計ビュー (<code>GROUP BY</code>) と非同期セカンダリインデックス (<code>ORDER BY</code>) を、用途ごとに別のビューとして同じソーステーブルに作成しやすくなった</li>
+          <li>25 個を超える場合も、ドキュメント上は引き続き Cloud Customer Care に上限の引き上げを依頼できる</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== アーキテクチャ図 ===== -->
+  <section class="section">
+    <h2>🗺️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    App(["👤 アプリケーション"]) -->|書き込み| Src[("📋 ソーステーブル")]
+
+    subgraph Before["⏮️ Before: テーブルあたり最大 5"]
+        B1[("📈 継続的マテリアライズドビュー x 5<br/>(上限到達)")]
+        B2["🎫 6 個目以降は<br/>Cloud Customer Care に依頼"]
+        B1 -.-> B2
+    end
+
+    subgraph After["⏭️ After: テーブルあたり最大 25"]
+        A1[("📊 集計ビュー群<br/>(GROUP BY)")]
+        A2[("🔍 非同期セカンダリインデックス群<br/>(ORDER BY)")]
+        A3["🏢 インスタンス上限は据え置き<br/>CMV 50 / テーブル 1,000 (CMV を含む)"]
+    end
+
+    Src -.->|従来| B1
+    Src -->|バックグラウンドで増分更新| A1
+    Src -->|バックグラウンドで増分更新| A2
+    A1 --- A3
+    A2 --- A3
+      </pre>
+    </div>
+    <p class="diagram-caption">1 つのソーステーブルに作成できるビューの数が 5 から 25 に増えました。集計ビューとセカンダリインデックスを用途別のビューに分けて作りやすくなっています。インスタンス単位の上限 (継続的マテリアライズドビュー 50 個、テーブル 1,000 個) は変わっていません。</p>
+
+    <h3>📊 上限の枠で見る変化</h3>
+    <div class="meter-block">
+      <div class="meter-row">
+        <div class="meter-label">⏮️ Before<small>テーブルあたり最大 5</small></div>
+        <div class="meter seg25"><div class="meter-fill red" style="width:20%"></div></div>
+        <div class="meter-value">5 / 25</div>
+      </div>
+      <div class="meter-row">
+        <div class="meter-label">⏭️ After<small>テーブルあたり最大 25</small></div>
+        <div class="meter seg25"><div class="meter-fill blue" style="width:100%"></div></div>
+        <div class="meter-value">25 / 25</div>
+      </div>
+      <div class="meter-row">
+        <div class="meter-label">🏢 インスタンス上限<small>CMV 50 個 (据え置き)</small></div>
+        <div class="meter seg50">
+          <div class="meter-fill blue" style="width:50%"></div>
+          <div class="meter-fill blue2" style="width:50%"></div>
+        </div>
+        <div class="meter-value">50 / 50</div>
+      </div>
+      <div class="meter-legend">
+        <span><span class="legend-dot" style="background:var(--gc-red);"></span>従来の上限 (5)</span>
+        <span><span class="legend-dot" style="background:var(--gc-blue-600);"></span>テーブル A: 25 個</span>
+        <span><span class="legend-dot" style="background:var(--gc-blue-300);"></span>テーブル B: 25 個</span>
+        <span>1 マス = 1 ビュー</span>
+      </div>
+    </div>
+    <div class="warning-box">
+      <span class="box-title">⚠️ ポイント:</span> 単純に計算すると、上限の 25 個まで使うテーブルが <strong>2 つ</strong>あれば、インスタンスの上限 50 個に達します。ビューを増やす前にインスタンス全体のビュー数を確認しましょう。
+    </div>
+  </section>
+
+  <!-- ===== 主要機能 ===== -->
+  <section class="section">
+    <h2>⚙️ サービスアップデートの詳細: 主要機能</h2>
+    <div class="feature-grid">
+      <div class="card">
+        <div class="card-icon">📈</div>
+        <div class="card-title">1. テーブルあたりの上限を 25 に引き上げ</div>
+        <ul>
+          <li>1 つのテーブルに作成できる継続的マテリアライズドビューが 5 個から 25 個に増えた</li>
+          <li>「Continuous materialized views」の Limitations と「Quotas and limits」の両方に反映されている</li>
+          <li>Limitations には、必要に応じて Cloud Customer Care に上限の引き上げを依頼できると引き続き記載されている</li>
+        </ul>
+      </div>
+      <div class="card yellow">
+        <div class="card-icon">🏢</div>
+        <div class="card-title">2. インスタンス単位の上限は変更なし</div>
+        <ul>
+          <li>インスタンスあたりの継続的マテリアライズドビューは引き続き最大 50 個</li>
+          <li>継続的マテリアライズドビューは、インスタンスあたり 1,000 テーブルの上限に含まれる</li>
+          <li>上限の 25 個まで使うテーブルが 2 つあればインスタンスの上限 50 個に達する</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <div class="card-icon">🧭</div>
+        <div class="card-title">3. 継続的マテリアライズドビューの主な用途</div>
+        <ul>
+          <li>データの事前集計</li>
+          <li>ラムダ/カッパアーキテクチャの自動化</li>
+          <li>セカンダリアクセスパターン (非同期セカンダリインデックス)</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>🧭 継続的マテリアライズドビューの 3 つの用途</h3>
+    <div class="purpose-grid">
+      <div class="purpose">
+        <div class="p-icon">📊</div>
+        <div class="p-title">データの事前集計</div>
+        <div class="p-desc">取り込み時に行をまたいで集計し、ダッシュボード用のメトリクスなどをすばやく取得する</div>
+      </div>
+      <div class="purpose">
+        <div class="p-icon">🔄</div>
+        <div class="p-title">ラムダ/カッパの自動化</div>
+        <div class="p-desc">ストリーム処理ツールやカスタム ETL ジョブを追加せずに、リアルタイムデータと履歴データを統合したビューを作る</div>
+      </div>
+      <div class="purpose">
+        <div class="p-icon">🔍</div>
+        <div class="p-title">セカンダリアクセスパターン</div>
+        <div class="p-desc">ソーステーブルとは異なる行キーでデータを再構成し、非同期セカンダリインデックスとして使う</div>
+      </div>
+    </div>
+
+    <h3>🧱 用途ごとにビューを分ける: 2 種類のビュー</h3>
+    <div class="vtype-grid">
+      <div class="vtype agg">
+        <div class="v-head">📊 集計ビュー <code>GROUP BY</code></div>
+        <p style="font-size:14.5px;">広告主別、リージョン別など、集計の粒度ごとに専用のビューを作成。範囲スキャンして都度集計する処理が不要になる。</p>
+      </div>
+      <div class="vtype idx">
+        <div class="v-head">🔍 非同期セカンダリインデックス <code>ORDER BY</code></div>
+        <p style="font-size:14.5px;">電話番号用、ユーザー ID 用など、検索パターンごとに行キーを再構成したビューを作成。行キー以外の属性でもフルテーブルスキャンを避けられる。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 技術仕様 ===== -->
+  <section class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3>📏 継続的マテリアライズドビューの上限</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>上限</th></tr>
+        </thead>
+        <tbody>
+          <tr class="row-new"><td><strong>テーブルあたり</strong>の継続的マテリアライズドビュー<span class="new-tag">UPDATED</span></td><td><strong>25</strong> (従来は <span class="strike">5</span>)。必要に応じて Cloud Customer Care に引き上げを依頼できる</td></tr>
+          <tr><td>インスタンスあたりの継続的マテリアライズドビュー<span class="same-tag">変更なし</span></td><td>50</td></tr>
+          <tr><td>インスタンスあたりのテーブル数<span class="same-tag">変更なし</span></td><td>1,000 (継続的マテリアライズドビューを含む)</td></tr>
+          <tr><td>ビュー ID の長さ</td><td>1〜128 文字</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚧 継続的マテリアライズドビューの主な制約 (変更なし)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>✏️ クエリの変更</td><td>ビューを定義する SQL は変更できない。変更するにはビューを削除して作り直す</td></tr>
+          <tr><td>🪆 ネスト</td><td>別の継続的マテリアライズドビューや論理ビューを元にしたビューは作成できない</td></tr>
+          <tr><td>⭐ <code>SELECT *</code></td><td>ビューを定義するクエリでは使えない</td></tr>
+          <tr><td>🗑️ GC ポリシー</td><td>ビュー個別には設定できず、ソーステーブルの GC ポリシーがそのまま適用される</td></tr>
+          <tr><td>⏱️ タイムスタンプ粒度</td><td>タイムスタンプ粒度がマイクロ秒のテーブルにはビューを作成できない</td></tr>
+          <tr><td>🔁 一貫性</td><td>結果整合性 (バックグラウンドで計算されるため、反映が遅れることがある)</td></tr>
+          <tr><td>📍 作成先</td><td>ソーステーブルと同じインスタンス</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔐 必要な IAM 権限</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>操作</th><th>権限</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>作成</td><td><code>bigtable.materializedViews.create</code></td></tr>
+          <tr><td>更新</td><td><code>bigtable.materializedViews.update</code></td></tr>
+          <tr><td>削除</td><td><code>bigtable.materializedViews.delete</code></td></tr>
+          <tr><td>一覧取得</td><td><code>bigtable.materializedViews.list</code></td></tr>
+          <tr><td>ソーステーブルの読み取り (作成時)</td><td><code>bigtable.tables.readRows</code> 以上</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note-box">
+      <span class="box-title">💡 補足:</span> これらはインスタンスレベルの権限です。Bigtable Admin (<code>roles/bigtable.admin</code>) ロールにはすべて含まれています。
+    </div>
+
+    <h3>📉 監視用のメトリクス</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>メトリクス</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>materialized_view/max_delay</code></td><td>ビューの処理遅延の上限</td></tr>
+          <tr><td><code>materialized_view/storage</code></td><td>ビューのストレージ使用量 (バイト)</td></tr>
+          <tr><td><code>materialized_view/intermediate_storage</code></td><td>ビューの中間処理に使われるデータ量 (バイト)</td></tr>
+          <tr class="row-new"><td><code>table/materialized_view_intermediate_storage</code></td><td>そのテーブルに定義されたビュー全体の中間ストレージ使用量</td></tr>
+          <tr><td><code>materialized_view/user_errors</code></td><td>ユーザーデータに起因するエラー数</td></tr>
+          <tr><td><code>materialized_view/system_errors</code></td><td>システムに起因するエラー数</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="success-box">
+      <span class="box-title">✅ ヒント:</span> 1 つのテーブルに多くのビューを作る場合は、テーブル単位の <code>table/materialized_view_intermediate_storage</code> で中間ストレージの合計を把握できます。
+    </div>
+  </section>
+
+  <!-- ===== 設定方法 ===== -->
+  <section class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <div class="flow-diagram">
+      <div class="flow-step pre"><span class="fs-num">PRE</span>✅ 前提条件<br>CLI / 権限 / オートスケーリング</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="fs-num">STEP 1</span>📊 用途別の<br>集計ビューを作成</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="fs-num">STEP 2</span>🔍 非同期セカンダリ<br>インデックスを追加</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="fs-num">STEP 3</span>📋 ビューの<br>一覧を確認</div>
+    </div>
+
+    <h3>📋 前提条件</h3>
+    <div class="check-item"><span class="check-icon">✓</span><span>Google Cloud CLI がインストールされ、最新版に更新されていること (<code>gcloud components update</code>)</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>インスタンスで継続的マテリアライズドビューを作成する権限 (Bigtable Admin ロールなど) と、ソーステーブルの読み取り権限があること</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>ビューの処理と追加のストレージに対応できるよう、クラスタで<strong>オートスケーリングを有効</strong>にしておくこと (ベストプラクティス)</span></div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">1</span><span class="step-title">同じソーステーブルに用途別の集計ビューを作成する</span></div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">広告主単位の集計ビュー (GROUP BY)</span>
+        </div>
+        <pre><code class="language-bash"># 広告主単位の集計ビュー
+QUERY_BY_ADVERTISER=$(cat &lt;&lt;'EOF'
+SELECT
+  SPLIT(_key, "#")[SAFE_OFFSET(0)] AS advertiser_id,
+  count(*) AS count,
+  sum(cast(cast(data['spend_usd'] as string) as int64)) AS sum_spend
+FROM `ad_spend`
+GROUP BY advertiser_id
+EOF
+)
+
+gcloud bigtable materialized-views create spend_by_advertiser \
+  --instance=INSTANCE \
+  --query="$QUERY_BY_ADVERTISER"</code></pre>
+      </div>
+      <p><code>VIEW</code> (この例では <code>spend_by_advertiser</code>) はビューの一意の識別子で、ビューをクエリするときにテーブル ID として使います。<code>--instance</code> にはソーステーブルと同じインスタンスを指定します。必要に応じて <code>--deletion-protection=true</code> で削除保護を有効にできます。</p>
+      <p>リージョン単位など別の集計軸が必要な場合も、同じソーステーブルに別のビューとして追加できます。今回のアップデートで、追加できる数は<span class="highlight">テーブルあたり 25 個まで</span>になりました。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">2</span><span class="step-title">非同期セカンダリインデックスを追加する</span></div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">電話番号で検索するインデックス (ORDER BY)</span>
+        </div>
+        <pre><code class="language-bash">QUERY_INDEX=$(cat &lt;&lt;'EOF'
+SELECT
+  user['phone'] AS phone,
+  CAST(user['id'] AS INT64) AS user_id,
+  _key AS email,
+  activity AS interactions
+FROM CLICKS_TABLE
+ORDER BY 1, 2, 3
+EOF
+)
+
+gcloud bigtable materialized-views create clicks_by_phone \
+  --instance=INSTANCE \
+  --query="$QUERY_INDEX"</code></pre>
+      </div>
+      <p><code>ORDER BY</code> 句を使うクエリは非同期セカンダリインデックスになります。<code>ORDER BY</code> 句には、<strong>ソーステーブルの行キーを加工せずに含める</strong>必要があります。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="step-num">3</span><span class="step-title">ビューの一覧を確認する</span></div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">インスタンス内のビュー一覧</span>
+        </div>
+        <pre><code class="language-bash">gcloud bigtable materialized-views list --instance=INSTANCE</code></pre>
+      </div>
+      <p>インスタンス内の継続的マテリアライズドビューを一覧表示します。<strong>テーブルあたり 25 個</strong>、<strong>インスタンスあたり 50 個</strong>の上限に対する使用状況の確認に使えます。</p>
+    </div>
+  </section>
+
+  <!-- ===== メリット ===== -->
+  <section class="section">
+    <h2>💡 メリット</h2>
+    <div class="two-col">
+      <div class="merit-card">
+        <h4>💼 ビジネス面</h4>
+        <div class="merit-item"><span class="mi-icon">🔧</span><div><strong>外部パイプラインの削減</strong><br><span class="desc">集計処理を Bigtable 内のビューとして多く持てるため、Dataflow や Spark などで集計結果を Bigtable に書き戻すパイプラインを減らせる可能性がある</span></div></div>
+        <div class="merit-item"><span class="mi-icon">🎫</span><div><strong>サポート依頼の削減</strong><br><span class="desc">テーブルあたり 6〜25 個のビューが必要なワークロードでは、Cloud Customer Care への上限引き上げ依頼が不要になった</span></div></div>
+      </div>
+      <div class="merit-card tech">
+        <h4>🧑‍💻 技術面</h4>
+        <div class="merit-item"><span class="mi-icon">🧩</span><div><strong>用途ごとにビューを分けられる</strong><br><span class="desc">集計の粒度やルックアップパターンごとに専用のビューを作れる。1 つのビューに複数の用途を詰め込む必要が減る</span></div></div>
+        <div class="merit-item"><span class="mi-icon">🔍</span><div><strong>アクセスパターンを増やしやすい</strong><br><span class="desc">1 つのソーステーブルに複数の非同期セカンダリインデックス (例: 電話番号用、ユーザー ID 用) を作成しやすくなる</span></div></div>
+        <div class="merit-item"><span class="mi-icon">🤖</span><div><strong>運用作業がほぼ不要</strong><br><span class="desc">ソーステーブルの更新や削除は、バックグラウンドで各ビューに自動的に反映される。ビューを増やしてもアプリケーションはソーステーブルに書き込むだけでよい</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== デメリット・制約事項 ===== -->
+  <section class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚫 制限事項</h3>
+    <div class="error-box">
+      <div class="check-item"><span class="cross-icon">✕</span><span>インスタンスあたりの上限 (継続的マテリアライズドビュー 50 個) は変わっていない。上限まで使うテーブルが 2 つあれば、インスタンスの上限に達する</span></div>
+      <div class="check-item"><span class="cross-icon">✕</span><span>継続的マテリアライズドビューは、インスタンスあたり 1,000 テーブルの上限に含まれる</span></div>
+      <div class="check-item"><span class="cross-icon">✕</span><span>ビューの SQL は変更できない。定義を変えるには削除して作り直す必要がある</span></div>
+      <div class="check-item"><span class="cross-icon">✕</span><span>別のビューや論理ビューを元にしたビューは作れない。すべてのビューはソーステーブルを元に作成する</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider">
+        <div class="c-title">💾 ストレージの増加</div>
+        ビューごとに、ビュー本体のデータと中間ストレージが保存される。中間ストレージの量は、ビューの SQL がソーステーブルからスキャンするデータ量とほぼ同じになる。たとえばテーブル全体を集計するクエリでは、テーブル全体に相当するデータが中間ストレージに保持される。ビューを増やす場合は、<strong>行キーの範囲や列を絞ったクエリ</strong>を検討する
+      </div>
+      <div class="consider">
+        <div class="c-title">⚡ コンピュートの増加</div>
+        各ビューの継続的な同期には CPU 処理が必要で、バックグラウンド処理のためにノードの追加が必要になることがある。<strong>オートスケーリングの有効化</strong>が推奨されている
+      </div>
+      <div class="consider">
+        <div class="c-title">🌐 レプリケーション構成での処理</div>
+        レプリケーションを使うインスタンスでは、各クラスタが自分のソーステーブルのコピーを使ってビューを個別に処理する。そのため、ビューを増やすと全クラスタで処理とストレージが増える。単一クラスタに限定する場合は <code>CLUSTER_ATTRIBUTE()</code> フィルタを使える
+      </div>
+      <div class="consider">
+        <div class="c-title">⏳ 初回の生成時間</div>
+        既存テーブルにビューを作成すると、既存データでビューを埋める初回生成 (initial population) が低優先度のバックグラウンドジョブとして実行される。ドキュメントの例では、<strong>1 TB のデータに約 3 時間 (175 ノードのクラスタ)</strong> かかる。大規模テーブルに多くのビューを追加する場合は、一時的なノード追加を検討する
+      </div>
+      <div class="consider wide" style="border-left-color: var(--gc-red);">
+        <div class="c-title">🔒 機密情報の扱い</div>
+        ビューの定義に使う行キー、列修飾子、列の値はサービスデータとして扱われる。<strong>機密情報を含む値をビューの定義に使わない</strong>こと
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ユースケース ===== -->
+  <section class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <div class="usecase-title">📢 ユースケース 1: 1 つの広告配信ログテーブルで複数軸の集計ビューを持つ</div>
+      <p><span class="uc-label">シナリオ</span>行キーが <code>advertiser_id#region#ad_id</code> 形式の広告費テーブルがある。ダッシュボード向けに、広告主別、リージョン別、広告主とリージョンの組み合わせ別など、複数の粒度で事前集計したい。</p>
+      <div class="rowkey-demo">
+        <span style="font-family: inherit; color: var(--gc-on-surface); font-weight:600;">行キー:</span>
+        <span class="rk a">advertiser_id</span><span class="rk-sep">#</span>
+        <span class="rk b">region</span><span class="rk-sep">#</span>
+        <span class="rk c">ad_id</span>
+      </div>
+      <div class="view-chips">
+        <span class="chip">📊 広告主別ビュー (OFFSET 0)</span>
+        <span class="chip">📊 リージョン別ビュー (OFFSET 1)</span>
+        <span class="chip">📊 広告主 x リージョン別ビュー</span>
+        <span class="chip">➕ さらに集計軸を追加 (最大 25)</span>
+      </div>
+      <p><span class="uc-label impl">実装例</span></p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">リージョン単位の集計ビュー (広告主単位のビューとは別に作成)</span>
+        </div>
+        <pre><code class="language-sql">-- リージョン単位の集計ビュー (広告主単位のビューとは別に作成)
+SELECT
+  SPLIT(_key, "#")[SAFE_OFFSET(1)] AS region,
+  count(*) AS count,
+  sum(cast(cast(data['spend_usd'] as string) as int64)) AS sum_spend
+FROM `ad_spend`
+GROUP BY region</code></pre>
+      </div>
+      <p><span class="uc-label effect">効果</span>集計の粒度ごとに専用のビューを作れるため、それぞれのクエリで範囲スキャンして都度集計する処理が不要になる。従来はテーブルあたり 5 個だった上限が 25 個になり、集計軸を増やしやすくなった。</p>
+    </div>
+
+    <div class="usecase">
+      <div class="usecase-title">👥 ユースケース 2: ユーザーテーブルに複数の非同期セカンダリインデックスを作る</div>
+      <p><span class="uc-label">シナリオ</span>メールアドレスを行キーにしたユーザー行動テーブルを、電話番号やユーザー ID など複数の属性でも高速に検索したい。さらに、同じテーブルに集計ビューも必要である。</p>
+      <div class="flow-diagram" style="margin: 12px 0;">
+        <div class="flow-step">📋 ソーステーブル<br><small>行キー: email</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step" style="border-color: var(--gc-purple);">🔍 clicks_by_phone<br><small>ORDER BY phone</small></div>
+        <div class="flow-step" style="border-color: var(--gc-purple);">🔍 ユーザー ID 用<br><small>ORDER BY user_id</small></div>
+        <div class="flow-step">📊 集計ビュー<br><small>GROUP BY</small></div>
+      </div>
+      <p><span class="uc-label effect">効果</span>検索パターンごとに <code>ORDER BY</code> 句で行キーを再構成したビュー (非同期セカンダリインデックス) を作成できる。行キー以外の属性で検索してもフルテーブルスキャンを避けられる。集計ビューとあわせても上限 25 個の範囲で作りやすくなった。検索に必要な列をすべて含めた<strong>カバリングインデックス</strong>にすると、ソーステーブルへのアクセスを減らせる。</p>
+    </div>
+  </section>
+
+  <!-- ===== 料金 ===== -->
+  <section class="section">
+    <h2>💰 料金</h2>
+    <p>継続的マテリアライズドビューには、<strong>リソース単位の料金はありません</strong>。ただし、ビューの作成と同期には処理とストレージが必要で、標準料金で課金されます。</p>
+    <div class="price-grid">
+      <div class="price-card free">
+        <div class="pc-icon">🆓</div>
+        <div class="pc-title">ビュー自体</div>
+        <div class="pc-desc">リソース単位の料金なし</div>
+      </div>
+      <div class="price-card cost">
+        <div class="pc-icon">💾</div>
+        <div class="pc-title">ストレージ</div>
+        <div class="pc-desc">ビューのデータと中間ストレージの保存に対して課金される</div>
+      </div>
+      <div class="price-card cost">
+        <div class="pc-icon">⚡</div>
+        <div class="pc-title">コンピュート</div>
+        <div class="pc-desc">ソーステーブルとビューの継続的な同期に CPU 処理が必要で、バックグラウンド処理のためにノードの追加が必要になることがある</div>
+      </div>
+    </div>
+    <div class="note-box">
+      <span class="box-title">⚖️ トレードオフ:</span> 範囲スキャンによる繰り返しの計算や外部パイプラインでの集計が不要になれば、ソーステーブル側の処理が減ることもあります。今回の上限引き上げでビューを増やせるようになりましたが、<strong>ビューが増えるほどストレージとコンピュートの使用量も増えます</strong>。料金の詳細は <a class="gc-link" href="https://cloud.google.com/bigtable/pricing" target="_blank" rel="noopener noreferrer">Bigtable の料金ページ</a> を参照してください。
+    </div>
+  </section>
+
+  <!-- ===== 利用可能リージョン ===== -->
+  <section class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p>Bigtable の利用可能なロケーションは <a class="gc-link" href="https://docs.cloud.google.com/bigtable/docs/locations" target="_blank" rel="noopener noreferrer">Bigtable locations</a> を参照してください。</p>
+  </section>
+
+  <!-- ===== 関連サービス・機能 ===== -->
+  <section class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <div class="r-title">🔍 非同期セカンダリインデックス</div>
+        <code>ORDER BY</code> 句で定義する継続的マテリアライズドビュー。ソーステーブルとは異なる行キーで同じデータを検索できる
+      </div>
+      <div class="related">
+        <div class="r-title">🌐 <code>CLUSTER_ATTRIBUTE()</code> フィルタ</div>
+        レプリケーション構成のインスタンスで、ビューの処理とストレージを特定のクラスタに限定できる。ビューが増えたときのリソース消費の抑制に使える
+      </div>
+      <div class="related">
+        <div class="r-title">🔢 集計セル (aggregate cells / カウンタ)</div>
+        書き込んだクラスタからすぐ読み取れるカウンタ。行をまたがない、フィルタ不要の集計に適しており、継続的マテリアライズドビューと組み合わせて使うこともできる
+      </div>
+      <div class="related">
+        <div class="r-title">📈 オートスケーリング</div>
+        ビューの処理負荷とストレージの需要に応じてノード数を自動で調整する。ビューを含むインスタンスでは有効化が推奨されている
+      </div>
+      <div class="related">
+        <div class="r-title">🖥️ Bigtable Studio / GoogleSQL for Bigtable</div>
+        ビューを定義・クエリするための SQL とコンソール上のクエリエディタ
+      </div>
+      <div class="related">
+        <div class="r-title">📉 Cloud Logging / Cloud Monitoring</div>
+        <code>materialized_view/*</code> 系のメトリクスで、ビューの遅延、ストレージ、エラーを監視できる
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== まとめ ===== -->
+  <section class="summary">
+    <h2>📝 まとめ</h2>
+    <p>Bigtable で 1 つのテーブルに作成できる継続的マテリアライズドビューが 5 個から 25 個に増えました。1 つのソーステーブルに複数の集計ビューや非同期セカンダリインデックスを持つ設計が、Customer Care への依頼なしで可能になっています。</p>
+    <div class="summary-points">
+      <div class="summary-point"><strong>📈 5 → 25</strong>テーブルあたりの上限が 5 倍に。用途別にビューを分けた設計がしやすくなった</div>
+      <div class="summary-point"><strong>🏢 インスタンス上限 50 は据え置き</strong>ビューごとにストレージ (中間ストレージを含む) とコンピュートが増える点に注意</div>
+      <div class="summary-point"><strong>✅ 次のアクション</strong>ビューを増やす前に、インスタンス全体のビュー数と、オートスケーリングを含むノードの容量を確認する</div>
+    </div>
+  </section>
+
+  <!-- ===== タグ ===== -->
+  <section class="section">
+    <h2>🏷️ タグ</h2>
+    <div class="tags">
+      <span class="tag">#Bigtable</span>
+      <span class="tag">#継続的マテリアライズドビュー</span>
+      <span class="tag">#ContinuousMaterializedViews</span>
+      <span class="tag">#非同期セカンダリインデックス</span>
+      <span class="tag">#クォータ</span>
+      <span class="tag">#上限引き上げ</span>
+      <span class="tag">#GoogleSQL</span>
+      <span class="tag">#NoSQL</span>
+    </div>
+  </section>
+
+  <!-- ===== フッター ===== -->
+  <footer>
+    <p><strong>📎 出典 / 参考リンク</strong></p>
+    <ul>
+      <li>公式リリースノート: <a href="https://docs.cloud.google.com/release-notes#December_07_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#December_07_2026</a></li>
+      <li>Continuous materialized views - Limitations: <a href="https://docs.cloud.google.com/bigtable/docs/continuous-materialized-views#limitations" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigtable/docs/continuous-materialized-views#limitations</a></li>
+      <li>Quotas and limits - Continuous materialized views limits: <a href="https://docs.cloud.google.com/bigtable/quotas#limits-materialized-views" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigtable/quotas#limits-materialized-views</a></li>
+      <li>Create and manage continuous materialized views: <a href="https://docs.cloud.google.com/bigtable/docs/manage-continuous-materialized-views" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigtable/docs/manage-continuous-materialized-views</a></li>
+      <li>Continuous materialized view queries: <a href="https://docs.cloud.google.com/bigtable/docs/continuous-materialized-view-queries" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigtable/docs/continuous-materialized-view-queries</a></li>
+      <li>Create an asynchronous secondary index: <a href="https://docs.cloud.google.com/bigtable/docs/asynchronous-secondary-index" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigtable/docs/asynchronous-secondary-index</a></li>
+      <li>Bigtable locations: <a href="https://docs.cloud.google.com/bigtable/docs/locations" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/bigtable/docs/locations</a></li>
+      <li>Bigtable 料金ページ: <a href="https://cloud.google.com/bigtable/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/bigtable/pricing</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#4285F4',
+            primaryTextColor: '#202124',
+            primaryBorderColor: '#4285F4',
+            lineColor: '#4285F4',
+            secondaryColor: '#F1F3F4',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#E8F0FE',
+            nodeBorder: '#4285F4',
+            clusterBkg: '#E8F0FE',
+            clusterBorder: '#4285F4',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#202124',
+            fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
