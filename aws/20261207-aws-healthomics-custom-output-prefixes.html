@@ -1,0 +1,1585 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS HealthOmics - 実行出力のカスタム S3 プレフィックスに対応</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.new {
+  background: rgba(29, 129, 2, 0.3);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+.tagline {
+  margin-top: 14px;
+  background: linear-gradient(90deg, rgba(255, 153, 0, 0.18), rgba(0, 161, 201, 0.08));
+  border-left: 4px solid var(--aws-orange);
+  border-radius: 4px;
+  padding: 10px 16px;
+  color: var(--aws-white);
+  font-weight: 600;
+  font-size: 17px;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 出力パスの可視化 */
+.path-viz {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 14px 0;
+}
+
+.path-row { margin: 6px 0 18px 0; }
+.path-row:last-of-type { margin-bottom: 6px; }
+
+.path-mode {
+  display: inline-block;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 14px;
+  padding: 2px 12px;
+  border-radius: 12px;
+  margin-bottom: 8px;
+}
+
+.path-mode.def { background: rgba(255, 255, 255, 0.1); color: var(--aws-white); border: 1px solid rgba(255, 255, 255, 0.35); }
+.path-mode.cus { background: rgba(255, 153, 0, 0.2); color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+
+.path-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: stretch;
+}
+
+.seg {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  word-break: break-all;
+}
+
+.seg small {
+  font-family: 'Noto Sans JP', sans-serif;
+  font-weight: 500;
+  font-size: 11px;
+  margin-top: 3px;
+  color: var(--aws-light-gray);
+}
+
+.seg.base { background: rgba(0, 161, 201, 0.15); border: 1px solid rgba(0, 161, 201, 0.6); color: #9EE3F5; }
+.seg.run { background: rgba(209, 50, 18, 0.15); border: 1px dashed #FF6B4A; color: #FF8F75; }
+.seg.wf { background: rgba(29, 129, 2, 0.18); border: 1px solid #4CAF50; color: #A5E3A7; }
+.seg.cut { background: transparent; border: 1px dashed rgba(255, 255, 255, 0.25); color: rgba(255, 255, 255, 0.45); font-family: 'Noto Sans JP', sans-serif; font-size: 12px; font-weight: 600; }
+
+.path-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.15);
+}
+
+.path-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+.path-legend .lg-base::before { background: rgba(0, 161, 201, 0.5); }
+.path-legend .lg-run::before { background: rgba(209, 50, 18, 0.5); }
+.path-legend .lg-wf::before { background: rgba(29, 129, 2, 0.6); }
+
+/* 上書きの可視化 */
+.ow-box {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.ow-box h4 { margin: 0 0 12px 0; font-size: 16px; }
+.ow-box.bad { background: rgba(209, 50, 18, 0.08); border: 1px solid rgba(255, 107, 74, 0.5); }
+.ow-box.bad h4 { color: #FF8F75; }
+.ow-box.good { background: rgba(29, 129, 2, 0.1); border: 1px solid rgba(76, 175, 80, 0.6); }
+.ow-box.good h4 { color: #6FD173; }
+
+.ow-runs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ow-run {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 8px;
+  text-align: center;
+  color: var(--aws-white);
+  font-size: 13px;
+}
+
+.ow-run small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+
+.ow-arrow {
+  text-align: center;
+  color: var(--aws-orange);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  margin: 4px 0;
+}
+
+.ow-target {
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 8px;
+  text-align: center;
+  word-break: break-all;
+}
+
+.ow-box.bad .ow-target { background: rgba(209, 50, 18, 0.2); border: 2px solid #FF6B4A; color: #FFD0C4; }
+.ow-box.good .ow-target { background: rgba(29, 129, 2, 0.2); border: 1px solid #4CAF50; color: #C8F0CA; }
+
+.ow-targets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ow-result { margin: 10px 0 0 0; font-size: 13px; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.wide { grid-column: 1 / -1; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* コンソール表示のイメージ */
+.ui-mock {
+  margin-top: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.ui-mock-label { color: var(--aws-white); font-weight: 700; margin-bottom: 6px; }
+
+.ui-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.ui-opt {
+  border-radius: 14px;
+  padding: 2px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: var(--aws-light-gray);
+}
+
+.ui-opt.sel {
+  border-color: var(--aws-orange);
+  background: rgba(255, 153, 0, 0.2);
+  color: var(--aws-white);
+  font-weight: 700;
+}
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* ログのパス変更 */
+.log-move {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0;
+}
+
+.log-box {
+  border-radius: 8px;
+  padding: 10px 12px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.log-box .lb-mode { display: block; font-family: 'Courier New', monospace; font-weight: 700; font-size: 13px; margin-bottom: 4px; }
+.log-box .lb-path { display: block; font-family: 'Courier New', monospace; font-weight: 700; color: var(--aws-white); font-size: 14px; word-break: break-all; }
+.log-box.def { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.3); }
+.log-box.cus { background: rgba(255, 153, 0, 0.12); border: 2px solid var(--aws-orange); }
+.log-box.cus .lb-mode { color: var(--aws-smile-orange); }
+.log-arrow { color: var(--aws-orange); font-size: 24px; font-weight: 700; text-align: center; }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+.compare-table td:nth-child(3) { color: var(--aws-white); }
+.compare-table th:nth-child(3) { color: #6FD173; background: rgba(29, 129, 2, 0.18); }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.alt { border-color: var(--aws-teal); }
+.step-chip.deploy { border-color: #4CAF50; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-num.alt { background: var(--aws-teal); color: var(--aws-white); }
+.step-num.deploy { background: #4CAF50; color: var(--aws-white); }
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.limit-group h4 { margin: 0 0 8px 0; color: #FF8F75; font-size: 15px; }
+.limit-group .check-item { font-size: 14px; margin: 7px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* 料金 */
+.price-points {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.price-card {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+  text-align: center;
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+}
+
+.price-card .p-icon { font-size: 28px; display: block; }
+.price-card .p-name { color: var(--aws-white); font-weight: 700; font-size: 14px; display: block; margin: 4px 0; }
+.price-card .p-value { font-weight: 700; font-size: 16px; display: block; margin-bottom: 4px; color: #4FC3E8; }
+.price-card.free { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(76, 175, 80, 0.6); }
+.price-card.free .p-value { color: #6FD173; }
+.price-card.ext { background: rgba(140, 79, 255, 0.1); border: 1px dashed rgba(140, 79, 255, 0.7); }
+.price-card.ext .p-value { color: #D6C2FF; }
+
+/* リージョン */
+.region-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.region-card {
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.region-card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 15px; }
+.region-card ul { list-style: none; margin: 0; padding: 0; }
+.region-card li { margin: 5px 0; color: var(--aws-white); }
+.region-card li code {
+  display: inline-block;
+  font-family: 'Courier New', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #9EE3F5;
+  background: rgba(0, 161, 201, 0.15);
+  border-radius: 4px;
+  padding: 0 5px;
+  margin-left: 4px;
+}
+.region-card li.tokyo { color: var(--aws-smile-orange); font-weight: 700; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .price-points { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .log-move { grid-template-columns: 1fr; }
+  .log-arrow { transform: rotate(90deg); }
+  .card.wide { grid-column: auto; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS HealthOmics</span>
+      <span class="service-badge outline">Amazon S3</span>
+      <span class="service-badge outline">StartRun API</span>
+      <span class="service-badge new">🆕 新機能</span>
+    </div>
+    <h1>🧬 AWS HealthOmics - 実行出力のカスタム S3 プレフィックスに対応</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 7 日</span> | AWS HealthOmics | Custom output prefixes (実行出力先のデフォルトプレフィックスの省略)
+    </div>
+    <div class="tagline">📂 <code class="inline">outputUriPrefixMode</code> に <code class="inline">NONE_WITH_OVERWRITE</code> を指定すると、実行 ID のプレフィックスなしで、下流のツールが想定するパスに出力を直接書き込めます</div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS HealthOmics で、実行 (run) の出力を Amazon S3 のどこに書き込むかを制御できる<span class="highlight">カスタム出力プレフィックス</span>が利用可能になりました。これまで HealthOmics は、指定された出力 URI の下に実行 ID などのプレフィックスを自動で追加して出力を書き込んでいました。今回のアップデートにより、このデフォルトのプレフィックスを省略し、<strong>パイプラインや解析ツールが想定する場所に出力ファイルを直接書き込めます</strong>。
+    </p>
+    <p>
+      AWS HealthOmics は、ヘルスケアおよびライフサイエンス分野の組織にフルマネージドなバイオインフォマティクスワークフローを提供する HIPAA 対応サービスです。公式発表によると、本機能により出力を下流のシステムへ連携しやすくなり、実行完了後にファイルを移動する必要がなくなります。設定は <code class="inline">StartRun</code> API の新しいパラメータ <code class="inline">outputUriPrefixMode</code> で行い、Nextflow、WDL、CWL のワークフローで利用できます。
+    </p>
+    <p>
+      デフォルトの動作 (<code class="inline">SERVICE_DEFINED</code>) は変わらないため、既存の実行には影響しません。<code class="inline">NONE_WITH_OVERWRITE</code> を指定すると出力は出力 URI の直下に書き込まれ、同じオブジェクトキーが既に存在する場合は上書きされます。そのため、<strong>実行ごとに一意な出力パスを設計することはユーザーの責任</strong>になります。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🎛️</div>
+        <div class="stat-value">2 <small>つの値</small></div>
+        <div class="stat-label"><code class="inline">outputUriPrefixMode</code> に<br>指定できる値</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧬</div>
+        <div class="stat-value">3 <small>言語</small></div>
+        <div class="stat-label">Nextflow、WDL、CWL の<br>ワークフローで利用可能</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔌</div>
+        <div class="stat-value">2 <small>API</small></div>
+        <div class="stat-label"><code class="inline">StartRun</code> と <code class="inline">GetRun</code> を<br>更新</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🚚</div>
+        <div class="stat-value">移動 <small>不要</small></div>
+        <div class="stat-label">実行完了後の<br>出力ファイルのコピーや移動</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">♻️</div>
+        <div class="stat-value">後方 <small>互換</small></div>
+        <div class="stat-label">省略時は従来どおり<br><code class="inline">SERVICE_DEFINED</code></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌍</div>
+        <div class="stat-value">10 <small>リージョン</small></div>
+        <div class="stat-label">HealthOmics が利用可能な<br>すべてのリージョン</div>
+      </div>
+    </div>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>出力は常に <code class="inline">{outputUri}/{runId}/</code> の下 (WDL と CWL ではさらに <code class="inline">out/</code> の下) に書き込まれ、出力先のパスに実行 ID が必ず含まれていた</li>
+          <li>下流の解析ツールやパイプラインが固定のパス構造を前提としている場合、実行完了後に出力ファイルをコピーまたは移動する処理が必要だった</li>
+          <li>実行 ID は実行を開始するまで決まらないため、下流のシステムが出力の場所をあらかじめ把握できなかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li><code class="inline">outputUriPrefixMode</code> に <code class="inline">NONE_WITH_OVERWRITE</code> を指定すると、実行 ID と <code class="inline">out</code> のプレフィックスなしで出力 URI の直下に出力を書き込めるようになった</li>
+          <li>ワークフロー定義で指定したパス構造がそのまま S3 に反映されるため、実行後のファイル移動処理が不要になった</li>
+          <li>同じオブジェクトキーへの出力は上書きされるため、最新の結果で同じパスを更新する運用も可能になった</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>🔍 出力パスはこう変わる</h3>
+    <p style="font-size: 14px; margin: 4px 0;">出力先が <code class="inline">s3://amzn-s3-demo-bucket/results/</code> で、ワークフローが <code class="inline">SAMPLES/SAMPLE1/metrics.txt</code> を出力する場合の例です。</p>
+    <div class="path-viz">
+      <div class="path-row">
+        <span class="path-mode def">📁 SERVICE_DEFINED (デフォルト)</span>
+        <div class="path-line">
+          <div class="seg base">s3://amzn-s3-demo-bucket/results/<small>出力 URI</small></div>
+          <div class="seg run">1234567/<small>実行 ID</small></div>
+          <div class="seg run">out/<small>out プレフィックス</small></div>
+          <div class="seg wf">SAMPLES/SAMPLE1/metrics.txt<small>ワークフローが出力するパス</small></div>
+        </div>
+      </div>
+      <div class="path-row">
+        <span class="path-mode cus">📂 NONE_WITH_OVERWRITE</span>
+        <div class="path-line">
+          <div class="seg base">s3://amzn-s3-demo-bucket/results/<small>出力 URI</small></div>
+          <div class="seg cut">✂️ 実行 ID と out を省略</div>
+          <div class="seg wf">SAMPLES/SAMPLE1/metrics.txt<small>ワークフローが出力するパス</small></div>
+        </div>
+      </div>
+      <div class="path-legend">
+        <span class="lg-base">ユーザーが指定する出力先</span>
+        <span class="lg-run">HealthOmics が自動で追加するプレフィックス</span>
+        <span class="lg-wf">ワークフロー定義で決まるパス (どちらのモードでも同じ)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <div class="diagram-caption">🗺️ outputUriPrefixMode による出力先の切り替え</div>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    User(["👤 ユーザー"]) -->|StartRun| HO["🧬 AWS HealthOmics<br/>ワークフロー実行"]
+    HO --> Mode{"⚙️ outputUriPrefixMode"}
+
+    subgraph Default["📁 SERVICE_DEFINED デフォルト"]
+        direction LR
+        D1["WDL と CWL の出力<br/>outputUri/runId/out/"]
+        D2["Nextflow の出力<br/>outputUri/runId/"]
+        D3["実行ログ<br/>outputUri/runId/logs/"]
+        D1 ~~~ D2 ~~~ D3
+    end
+
+    subgraph Custom["📂 NONE_WITH_OVERWRITE"]
+        direction LR
+        C1["全言語の出力<br/>outputUri/"]
+        C2["実行ログ<br/>outputUri/logs/runId/"]
+        C1 ~~~ C2
+    end
+
+    Mode -->|省略時| Default
+    Mode -->|指定時| Custom
+    Default -.->|ファイルの移動が必要| Down["🔬 下流の解析ツール<br/>パイプライン"]
+    Custom -->|そのまま参照| Down
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class User user
+    class HO process
+    class Mode decision
+    class Default container
+    class Custom warning
+    class D1,D2,D3,C1,C2 storage
+    class Down input
+      </pre>
+    </div>
+    <div class="diagram-note">
+      <code class="inline">outputUriPrefixMode</code> を省略すると、従来どおり実行 ID のプレフィックスの下に出力が書き込まれます。<code class="inline">NONE_WITH_OVERWRITE</code> を指定すると出力 URI の直下に書き込まれ、<strong>下流のツールがファイルを移動せずに参照できます</strong>。なお、実行ログはどちらのモードでも実行 ID を含むパスに書き込まれます。
+    </div>
+
+    <div class="diagram-caption">🔁 同じ出力 URI を複数の実行で共有する場合 (NONE_WITH_OVERWRITE)</div>
+    <div class="grid-2">
+      <div class="ow-box bad">
+        <h4>❌ 実行ごとに同じパスへ出力</h4>
+        <div class="ow-runs">
+          <div class="ow-run">🧬 実行 A<small>先に完了</small></div>
+          <div class="ow-run">🧬 実行 B<small>後から完了</small></div>
+        </div>
+        <div class="ow-arrow">↘ ↙</div>
+        <div class="ow-target">results/SAMPLES/SAMPLE1/metrics.txt</div>
+        <p class="ow-result">同じオブジェクトキーに書き込まれ、<strong>後から完了した実行 B の出力で置き換えられます</strong>。S3 バージョニングを有効にしていない場合、上書きされたオブジェクトは復元できません。</p>
+      </div>
+      <div class="ow-box good">
+        <h4>✅ 実行ごとに一意なパスへ出力</h4>
+        <div class="ow-runs">
+          <div class="ow-run">🧬 実行 A<small>run-uuid-A</small></div>
+          <div class="ow-run">🧬 実行 B<small>run-uuid-B</small></div>
+        </div>
+        <div class="ow-arrow">↓ &nbsp; ↓</div>
+        <div class="ow-targets">
+          <div class="ow-target">results/SAMPLES/SAMPLE1/{run-uuid-A}/metrics.txt</div>
+          <div class="ow-target">results/SAMPLES/SAMPLE1/{run-uuid-B}/metrics.txt</div>
+        </div>
+        <p class="ow-result">サンプル ID、バッチ ID、タイムスタンプ、<code class="inline">AWS_WORKFLOW_RUN_UUID</code> などを出力パスに含めると、<strong>実行間の上書きを防げます</strong>。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⭐ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>🎛️ 出力 URI プレフィックスモードの指定</h4>
+        <ul>
+          <li><code class="inline">StartRun</code> API のオプションパラメータ <code class="inline">outputUriPrefixMode</code> で、出力先のレイアウトを選択できる</li>
+          <li>指定できる値は <code class="inline">SERVICE_DEFINED</code> (デフォルト) と <code class="inline">NONE_WITH_OVERWRITE</code> の 2 つ</li>
+          <li>パラメータを省略した場合は <code class="inline">SERVICE_DEFINED</code> が適用され、従来と同じ動作になる</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">2</span>📂 出力 URI 直下への書き込み (NONE_WITH_OVERWRITE)</h4>
+        <ul>
+          <li>実行 ID と <code class="inline">out</code> のプレフィックスを追加せず、ワークフロー定義で指定したパスで出力を書き込む</li>
+          <li>プレフィックスより下のディレクトリ構造は、どちらのモードでも同じ</li>
+          <li>出力先に同じオブジェクトキーのオブジェクトが既に存在する場合は上書きされる</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">3</span>📄 出力サマリーファイルへの反映</h4>
+        <ul>
+          <li>WDL と CWL の実行で生成される出力サマリーファイル <code class="inline">outputs.json</code> には、プレフィックスを含まない出力パスが記録される</li>
+          <li><code class="inline">outputs.json</code> 自体は <code class="inline">{outputUri}/logs/{runId}/outputs.json</code> に書き込まれる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">4</span>🔎 GetRun による設定値と出力先の確認</h4>
+        <ul>
+          <li><code class="inline">GetRun</code> のレスポンスに <code class="inline">outputUriPrefixMode</code> フィールドが追加され、実行で使用されたモードを確認できる</li>
+          <li><code class="inline">runOutputUri</code> フィールドで、HealthOmics が出力を書き込んだ場所を確認できる</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip code">outputUriPrefixMode</span>
+          <span class="chip code">runOutputUri</span>
+        </div>
+      </div>
+      <div class="card wide">
+        <h4><span class="card-num">5</span>🖥️ コンソールからの設定</h4>
+        <ul>
+          <li>HealthOmics コンソールの実行開始画面で、<code class="inline">[Output URI prefix mode]</code> に <code class="inline">[None, with overwrite]</code> を選択して設定できる</li>
+          <li>デフォルトのレイアウトを使う場合は <code class="inline">[Service defined]</code> のままにする</li>
+        </ul>
+        <div class="ui-mock">
+          <div class="ui-mock-label">Output URI prefix mode</div>
+          <div class="ui-opts">
+            <span class="ui-opt">Service defined (デフォルトのレイアウト)</span>
+            <span class="ui-opt sel">None, with overwrite (プレフィックスを省略)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>⚙️ 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🎛️ outputUriPrefixMode の値</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>値</th><th>動作</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">SERVICE_DEFINED</code> (デフォルト)</td><td>実行 ID のプレフィックスの下に出力を書き込む。WDL と CWL では、さらに <code class="inline">out</code> プレフィックスの下に書き込む</td></tr>
+          <tr class="focus"><td><code class="inline">NONE_WITH_OVERWRITE</code></td><td>実行 ID と <code class="inline">out</code> のプレフィックスなしで、出力 URI の直下に出力を書き込む。同じオブジェクトキーが存在する場合は上書きする</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🗂️ モード別の書き込み先</h3>
+    <p style="font-size: 14px; margin: 4px 0;">ドキュメントに記載されている、各モードでの書き込み先は以下のとおりです。<code class="inline">{outputUri}</code> は実行の開始時に指定する出力先です。</p>
+    <div class="table-wrap">
+      <table class="compare-table">
+        <thead><tr><th>項目</th><th>📁 SERVICE_DEFINED (デフォルト)</th><th>📂 NONE_WITH_OVERWRITE</th></tr></thead>
+        <tbody>
+          <tr><td>WDL の出力</td><td><code class="inline">{outputUri}/{runId}/out/</code></td><td><code class="inline">{outputUri}/</code></td></tr>
+          <tr><td>CWL の出力</td><td><code class="inline">{outputUri}/{runId}/out/</code></td><td><code class="inline">{outputUri}/</code></td></tr>
+          <tr><td>Nextflow の出力</td><td><code class="inline">{outputUri}/{runId}/</code></td><td><code class="inline">{outputUri}/</code></td></tr>
+          <tr><td>実行ログ (全言語)</td><td><code class="inline">{outputUri}/{runId}/logs/</code></td><td><code class="inline">{outputUri}/logs/{runId}/</code></td></tr>
+          <tr><td>出力サマリーファイル (WDL と CWL)</td><td><code class="inline">{outputUri}/{runId}/logs/outputs.json</code></td><td><code class="inline">{outputUri}/logs/{runId}/outputs.json</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="diagram-caption">📝 実行ログの場所も変わる</div>
+    <div class="log-move">
+      <div class="log-box def">
+        <span class="lb-mode">SERVICE_DEFINED</span>
+        <span class="lb-path">{outputUri}/{runId}/logs/</span>
+      </div>
+      <div class="log-arrow">→</div>
+      <div class="log-box cus">
+        <span class="lb-mode">NONE_WITH_OVERWRITE</span>
+        <span class="lb-path">{outputUri}/logs/{runId}/</span>
+      </div>
+    </div>
+    <p style="font-size: 14px; margin: 4px 0;">実行ログと <code class="inline">outputs.json</code> は、どちらのモードでも実行 ID を含むパスに書き込まれます。ログのパスを参照する既存の処理がある場合は、見直しが必要です。</p>
+
+    <h3>📌 出力例</h3>
+    <p style="font-size: 14px; margin: 4px 0;">出力先が <code class="inline">s3://amzn-s3-demo-bucket/results/</code> で、ワークフローが <code class="inline">SAMPLES/SAMPLE1/metrics.txt</code> を出力する場合の例は以下のとおりです。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">S3 パス</span>
+        <span class="code-title">モード別の出力先</span>
+      </div>
+      <pre><code class="language-plaintext">SERVICE_DEFINED:      s3://amzn-s3-demo-bucket/results/1234567/out/SAMPLES/SAMPLE1/metrics.txt
+NONE_WITH_OVERWRITE:  s3://amzn-s3-demo-bucket/results/SAMPLES/SAMPLE1/metrics.txt</code></pre>
+    </div>
+
+    <h3>📜 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>日付</th><th>サービス</th><th>変更内容</th></tr></thead>
+        <tbody>
+          <tr class="focus"><td>2026/10/30</td><td><a href="https://awsapichanges.com/archive/changes/c2b1d5-omics.html" target="_blank" rel="noopener noreferrer" class="aws-link">omics</a></td><td>2 updated api methods - <code class="inline">StartRun</code> のリクエストにオプションパラメータ <code class="inline">outputUriPrefixMode</code> (<code class="inline">SERVICE_DEFINED</code> または <code class="inline">NONE_WITH_OVERWRITE</code>) を追加し、<code class="inline">GetRun</code> のレスポンスで <code class="inline">outputUriPrefixMode</code> を返すように更新</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📄 出力サマリーファイルの例 (WDL)</h3>
+    <p style="font-size: 14px; margin: 4px 0;"><code class="inline">NONE_WITH_OVERWRITE</code> で出力先を <code class="inline">s3://omics-outputs/project-a/</code> とした場合、<code class="inline">outputs.json</code> には以下のように実行 ID を含まないパスが記録されます (ドキュメントの例から一部を抜粋)。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">{outputUri}/logs/{runId}/outputs.json</span>
+      </div>
+      <pre><code class="language-json">{
+  "BWAMappingWorkflow.mapping_stats": "s3://omics-outputs/project-a/mapping_stats/genome_mapping_final_stats.txt",
+  "BWAMappingWorkflow.merged_bam": "s3://omics-outputs/project-a/merged_bam/genome_mapping.merged.bam",
+  "BWAMappingWorkflow.sorted_bams": [
+    "s3://omics-outputs/project-a/sorted_bams/0/pbmc8k_S1_L007_R1_001.sorted.bam",
+    "s3://omics-outputs/project-a/sorted_bams/1/pbmc8k_S1_L008_R1_001.sorted.bam"
+  ]
+}</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📝 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>AWS HealthOmics のワークフローと、実行用のサービスロールが作成済みであること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>出力先となる Amazon S3 バケットがあり、サービスロールに書き込み権限が付与されていること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span><code class="inline">outputUriPrefixMode</code> に対応したバージョンの AWS CLI または AWS SDK を利用していること</span></div>
+
+    <h3>🧭 全体の流れ</h3>
+    <div class="step-flow">
+      <div class="step-chip">STEP 1<br>🪣 S3 バージョニング<small>上書きに備える</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip alt">STEP 2<br>🧩 一意な出力パス<small>ワークフローに組み込む</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">STEP 3<br>🚀 StartRun<small>NONE_WITH_OVERWRITE</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip deploy">STEP 4<br>🔎 GetRun<small>モードと出力先を確認</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>🪣 出力バケットで S3 バージョニングを有効にする</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">S3 バージョニングの有効化</span>
+          </div>
+          <pre><code class="language-bash">aws s3api put-bucket-versioning \
+  --bucket amzn-s3-demo-bucket \
+  --versioning-configuration Status=Enabled</code></pre>
+        </div>
+        <p>出力バケットで S3 バージョニングを有効にします。<code class="inline">NONE_WITH_OVERWRITE</code> では同じオブジェクトキーへの出力が上書きされるため、ドキュメントではバージョニングの有効化が推奨されています。<strong>バージョニングを有効にしていない場合、上書きされたオブジェクトは復元できません</strong>。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num alt">2</div>
+      <div class="step-body">
+        <h4>🧩 実行ごとに一意な出力パスをワークフローに組み込む</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Nextflow</span>
+            <span class="code-title">output {} ブロックの例</span>
+          </div>
+          <pre><code class="language-plaintext">output {
+  metrics {
+    path "SAMPLES/${params.sample_id}/${System.getenv('AWS_WORKFLOW_RUN_UUID')}"
+  }
+}</code></pre>
+        </div>
+        <p>Nextflow の <code class="inline">output {}</code> ブロックで、実行パラメータ <code class="inline">sample_id</code> と、実行ごとに一意な環境変数 <code class="inline">AWS_WORKFLOW_RUN_UUID</code> を組み合わせて出力パスを構成する例です。この例では <code class="inline">s3://amzn-s3-demo-bucket/results/SAMPLES/SAMPLE1/{run-uuid}/metrics.txt</code> に出力されます。結果を意図的に上書きする場合を除き、サンプル ID、バッチ ID、タイムスタンプなど、実行ごとに異なる値を出力パスに含めます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>🚀 outputUriPrefixMode を指定して実行を開始する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">プレフィックスを省略して実行を開始</span>
+          </div>
+          <pre><code class="language-bash">aws omics start-run \
+  --workflow-id 1234567 \
+  --role-arn arn:aws:iam::111122223333:role/OmicsWorkflowRole \
+  --output-uri s3://amzn-s3-demo-bucket/results/ \
+  --output-uri-prefix-mode NONE_WITH_OVERWRITE \
+  --parameters file://parameters.json</code></pre>
+        </div>
+        <p><code class="inline">--output-uri-prefix-mode NONE_WITH_OVERWRITE</code> を指定して実行を開始します。これにより、出力は実行 ID のプレフィックスなしで <code class="inline">s3://amzn-s3-demo-bucket/results/</code> の直下に書き込まれます。デフォルトのレイアウトを使う場合は、<code class="inline">--output-uri-prefix-mode</code> を省略するか <code class="inline">SERVICE_DEFINED</code> を指定します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num deploy">4</div>
+      <div class="step-body">
+        <h4>🔎 実行のモードと出力先を確認する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">GetRun で設定値と出力先を取得</span>
+          </div>
+          <pre><code class="language-bash">aws omics get-run --id 1234567 \
+  --query '{status:status,outputUriPrefixMode:outputUriPrefixMode,runOutputUri:runOutputUri}'</code></pre>
+        </div>
+        <p>実行のステータス、使用されたプレフィックスモード、出力の書き込み先を取得します。<code class="inline">runOutputUri</code> に HealthOmics が出力を書き込んだ場所、<code class="inline">outputUriPrefixMode</code> に実行で使用された値が返されます。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>👍 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>🔗 データ連携の効率化</strong>下流のシステムが想定するパスに出力を直接書き込めるため、解析結果の受け渡しにかかる時間と手間を削減できる</div>
+        <div class="merit-item"><strong>💰 運用コストの削減</strong>実行完了後にファイルをコピーまたは移動する処理を構築、運用する必要がなくなる</div>
+        <div class="merit-item"><strong>♻️ 既存の解析基盤の活用</strong>固定のパス構造を前提とする既存のパイプラインや解析ツールを、変更せずに HealthOmics と組み合わせられる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>📐 パス構造の制御</strong>ワークフロー定義で指定したディレクトリ構造がそのまま S3 に反映され、出力先を事前に把握できる</div>
+        <div class="merit-item"><strong>✂️ 後処理の簡素化</strong>ファイル移動用の AWS Lambda 関数や追加のステップが不要になり、パイプライン全体の構成がシンプルになる</div>
+        <div class="merit-item"><strong>🛡️ 後方互換性</strong>パラメータはオプションで、省略時は従来の <code class="inline">SERVICE_DEFINED</code> が適用されるため、既存の実行やワークフローに影響しない</div>
+        <div class="merit-item"><strong>🧾 追跡性の維持</strong>実行ログと <code class="inline">outputs.json</code> は引き続き実行 ID を含むパスに書き込まれるため、実行ごとの記録を確認できる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <div class="limit-group">
+      <h4>🚫 制限事項</h4>
+      <div class="check-item"><span class="cross-icon">✗</span><span>バッチ実行は <code class="inline">outputUriPrefixMode</code> に対応していない。<code class="inline">StartRunBatch</code> で開始した実行には <code class="inline">SERVICE_DEFINED</code> が適用される</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">NONE_WITH_OVERWRITE</code> では、出力先に同じオブジェクトキーのオブジェクトが存在する場合は上書きされる。S3 バージョニングを有効にしていない場合、上書きされたオブジェクトは復元できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>WDL で <code class="inline">SAMPLES/SAMPLE1/</code> のような独自のディレクトリ構造で出力するには <code class="inline">Directory</code> 出力を使う必要があり、<code class="inline">Directory</code> 型は WDL 1.0 および 1.1 では利用できない</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🧑‍💻 出力パスの一意性はユーザーの責任</h4>
+        <p><code class="inline">NONE_WITH_OVERWRITE</code> を使う場合、実行間で出力パスが重複しないようにする責任はユーザーにある。同じ出力先に同じオブジェクトキーで書き込むと、後から完了した実行の出力で置き換えられる</p>
+      </div>
+      <div class="consider-card">
+        <h4>🏷️ 一意な値を出力パスに含める</h4>
+        <p>同じ出力 URI を複数の実行で共有する場合は、サンプル ID、バッチ ID、タイムスタンプ、<code class="inline">AWS_WORKFLOW_RUN_UUID</code> などを出力パスに含めることがドキュメントで推奨されている</p>
+      </div>
+      <div class="consider-card">
+        <h4>📦 バージョニングによるストレージ増加</h4>
+        <p>S3 バージョニングを有効にすると、上書きされた以前のバージョンも保存されるため、ストレージ使用量が増加する。S3 ライフサイクルルールで以前のバージョンの保持期間を管理することを検討する</p>
+      </div>
+      <div class="consider-card">
+        <h4>📝 実行ログの場所の変更</h4>
+        <p>実行ログの場所が <code class="inline">{outputUri}/{runId}/logs/</code> から <code class="inline">{outputUri}/logs/{runId}/</code> に変わるため、ログのパスを参照する既存の処理がある場合は見直しが必要</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🔬 ユースケース 1: 下流の解析パイプラインへの直接連携</h4>
+      <p><span class="label">シナリオ:</span> ゲノム解析の結果を、所定のパス構造 (<code class="inline">results/SAMPLES/{サンプル ID}/</code>) を前提とした下流の解析ツールで処理したい。従来は出力に実行 ID のプレフィックスが含まれるため、実行完了後にファイルを所定の場所へ移動する処理が必要だった。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-bash">aws omics start-run \
+  --workflow-id 1234567 \
+  --role-arn arn:aws:iam::111122223333:role/OmicsWorkflowRole \
+  --output-uri s3://amzn-s3-demo-bucket/results/ \
+  --output-uri-prefix-mode NONE_WITH_OVERWRITE \
+  --parameters '{"sample_id": "SAMPLE1"}'</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: 出力が <code class="inline">s3://amzn-s3-demo-bucket/results/SAMPLES/SAMPLE1/</code> のように下流のツールが想定するパスに直接書き込まれ、ファイル移動の処理を省略できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🗂️ ユースケース 2: WDL の Directory 出力によるサンプル別のディレクトリ構成</h4>
+      <p><span class="label">シナリオ:</span> WDL ワークフローで、サンプルごとに整理されたディレクトリ構成で結果を保存し、研究者が S3 上で結果を探しやすくしたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">WDL</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-plaintext">task Analyze {
+  command &lt;&lt;&lt;
+    mkdir -p "~{sample_id}/$AWS_WORKFLOW_RUN_UUID"
+    echo "done" &gt; "~{sample_id}/$AWS_WORKFLOW_RUN_UUID/metrics.txt"
+  &gt;&gt;&gt;
+  output {
+    Directory sample_dir = "~{sample_id}"
+  }
+}
+
+workflow Example {
+  ...
+  output {
+    Directory SAMPLES = Analyze.sample_dir
+  }
+}</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: <code class="inline">NONE_WITH_OVERWRITE</code> で実行すると、<code class="inline">s3://amzn-s3-demo-bucket/results/SAMPLES/SAMPLE1/{run-uuid}/metrics.txt</code> に出力されます。サンプル単位のディレクトリ構成を保ちながら、<code class="inline">AWS_WORKFLOW_RUN_UUID</code> で実行間の上書きを防げます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🔁 ユースケース 3: 再解析時に最新の結果で同じパスを更新する</h4>
+      <p><span class="label">シナリオ:</span> リファレンスやツールのバージョンを更新してサンプルを再解析する際、下流のシステムが常に同じパスで最新の結果を参照できるようにしたい。同時に、以前の結果も必要に応じて復元できるようにしたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-bash"># 出力バケットでバージョニングを有効化
+aws s3api put-bucket-versioning \
+  --bucket amzn-s3-demo-bucket \
+  --versioning-configuration Status=Enabled
+
+# 同じ出力先で再解析を実行 (同じキーの出力は上書きされる)
+aws omics start-run \
+  --workflow-id 1234567 \
+  --role-arn arn:aws:iam::111122223333:role/OmicsWorkflowRole \
+  --output-uri s3://amzn-s3-demo-bucket/latest/ \
+  --output-uri-prefix-mode NONE_WITH_OVERWRITE \
+  --parameters file://parameters.json</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: 同じオブジェクトキーの出力が最新の結果で上書きされるため、下流のシステムは参照先を変更せずに最新の結果を利用できます。S3 バージョニングにより、上書き前の結果も以前のバージョンとして復元できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>公式発表では、本機能に関する追加料金の記載はありません。料金の考え方は以下のとおりです。</p>
+    <div class="price-points">
+      <div class="price-card free">
+        <span class="p-icon">🎛️</span>
+        <span class="p-name">カスタム出力プレフィックス</span>
+        <span class="p-value">追加料金の記載なし</span>
+        公式発表に、本機能に関する追加料金の記載はない
+      </div>
+      <div class="price-card">
+        <span class="p-icon">🧬</span>
+        <span class="p-name">ワークフロー実行</span>
+        <span class="p-value">HealthOmics の通常料金</span>
+        ワークフロー実行には AWS HealthOmics の通常の料金が適用される
+      </div>
+      <div class="price-card ext">
+        <span class="p-icon">🪣</span>
+        <span class="p-name">出力の保存</span>
+        <span class="p-value">Amazon S3 の標準料金</span>
+        S3 バージョニングを有効にした場合は、以前のバージョンのオブジェクトもストレージ料金の対象になる
+      </div>
+    </div>
+    <p style="font-size: 14px;">詳細は <a href="https://aws.amazon.com/healthomics/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS HealthOmics の料金ページ</a> を確認してください。</p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌎 利用可能リージョン</h2>
+    <p>AWS HealthOmics が利用可能なすべてのリージョンで利用できます。</p>
+    <div class="region-grid">
+      <div class="region-card">
+        <h4>🇺🇸 米国東部</h4>
+        <ul>
+          <li>バージニア北部<code>us-east-1</code></li>
+          <li>オハイオ<code>us-east-2</code></li>
+        </ul>
+      </div>
+      <div class="region-card">
+        <h4>🇺🇸 米国西部</h4>
+        <ul>
+          <li>オレゴン<code>us-west-2</code></li>
+        </ul>
+      </div>
+      <div class="region-card">
+        <h4>🇪🇺 欧州</h4>
+        <ul>
+          <li>フランクフルト<code>eu-central-1</code></li>
+          <li>アイルランド<code>eu-west-1</code></li>
+          <li>ロンドン<code>eu-west-2</code></li>
+        </ul>
+      </div>
+      <div class="region-card">
+        <h4>🇮🇱 イスラエル</h4>
+        <ul>
+          <li>テルアビブ<code>il-central-1</code></li>
+        </ul>
+      </div>
+      <div class="region-card">
+        <h4>🌏 アジアパシフィック</h4>
+        <ul>
+          <li>シンガポール<code>ap-southeast-1</code></li>
+          <li>ソウル<code>ap-northeast-2</code></li>
+          <li class="tokyo">東京<code>ap-northeast-1</code></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🪣 Amazon S3</strong>実行出力の書き込み先。<code class="inline">NONE_WITH_OVERWRITE</code> を使う場合は、S3 バージョニングで上書きされたオブジェクトを復元できるようにすることが推奨されている</div>
+      <div class="related-card"><strong>📦 HealthOmics バッチ実行 (StartRunBatch)</strong>多数の実行をまとめて開始する機能。現時点では <code class="inline">outputUriPrefixMode</code> に非対応で、<code class="inline">SERVICE_DEFINED</code> が適用される</div>
+      <div class="related-card"><strong>🏷️ HealthOmics の環境変数</strong>各タスクは <code class="inline">AWS_WORKFLOW_RUN_UUID</code> などの環境変数を参照でき、実行ごとに一意な出力パスの構成に利用できる</div>
+      <div class="related-card"><strong>📥 実行パラメータの参照指定 (parametersUri)</strong>同日に発表された、S3 上の JSON ファイルで実行パラメータを指定する機能。サンプル ID などのパラメータを出力パスに組み込む際に組み合わせて利用できる<br><a href="https://takech9203.github.io/news-summary/aws/20261207-aws-healthomics-run-parameters-by-reference.html" target="_blank" rel="noopener noreferrer" class="aws-link">📊 関連インフォグラフィック</a></div>
+      <div class="related-card"><strong>📄 出力サマリーファイル (outputs.json)</strong>WDL と CWL の実行で生成される出力の一覧。プレフィックスを省略した場合も実際の出力パスが記録されるため、下流のシステムで出力を特定する際に利用できる</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、AWS HealthOmics の実行出力を、実行 ID などのデフォルトのプレフィックスなしで<span class="highlight">出力 URI の直下</span>に書き込めるようになりました。実行完了後に出力ファイルを移動している既存のパイプラインがある場合は、<code class="inline">outputUriPrefixMode</code> に <code class="inline">NONE_WITH_OVERWRITE</code> を指定して後処理を省略できるかを検討することを推奨します。導入時は、上書きのリスクに備えて出力バケットで S3 バージョニングを有効にしてください。あわせて、サンプル ID や <code class="inline">AWS_WORKFLOW_RUN_UUID</code> を使った一意な出力パスを設計し、バッチ実行が非対応である点も考慮してください。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>🔍 後処理を棚卸しする</strong>
+        実行完了後に出力ファイルを移動している既存のパイプラインがないかを確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>🪣 S3 バージョニングを有効にする</strong>
+        上書きのリスクに備え、出力バケットでバージョニングを有効にする
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>🧩 一意な出力パスを設計する</strong>
+        サンプル ID や <code class="inline">AWS_WORKFLOW_RUN_UUID</code> を出力パスに含める
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 4</span>
+        <strong>📦 バッチ実行の扱いを確認する</strong>
+        <code class="inline">StartRunBatch</code> の実行には <code class="inline">SERVICE_DEFINED</code> が適用される点を考慮する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/aws-healthomics-custom-output-prefixes/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>AWS ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/omics/latest/dev/workflows-run-outputs.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: HealthOmics run outputs</a></li>
+      <li><a href="https://docs.aws.amazon.com/omics/latest/dev/starting-a-run.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Start a run in HealthOmics</a></li>
+      <li><a href="https://docs.aws.amazon.com/omics/latest/dev/ecr-env-vars.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Environment variables for HealthOmics workflows</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Retaining multiple versions of objects with S3 Versioning</a></li>
+      <li><a href="https://docs.aws.amazon.com/omics/latest/api/API_StartRun.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: StartRun</a></li>
+    </ul>
+    <h4>API 変更履歴</h4>
+    <ul>
+      <li><a href="https://awsapichanges.com/archive/changes/c2b1d5-omics.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: Amazon Omics (2026/10/30)</a></li>
+    </ul>
+    <h4>製品と料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/healthomics/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS HealthOmics 製品ページ</a></li>
+      <li><a href="https://aws.amazon.com/healthomics/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

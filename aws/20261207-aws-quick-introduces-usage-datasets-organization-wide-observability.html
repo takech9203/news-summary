@@ -1,0 +1,1779 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Quick - 組織全体のオブザーバビリティを実現する利用状況データセット</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.info {
+  background: rgba(0, 161, 201, 0.2);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+.service-badge.sec {
+  background: rgba(140, 79, 255, 0.2);
+  color: #D6C2FF;
+  border: 1px solid var(--aws-purple);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.ui {
+  color: var(--aws-white);
+  font-weight: 600;
+  background: rgba(0, 161, 201, 0.15);
+  border: 1px solid rgba(0, 161, 201, 0.5);
+  border-radius: 4px;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* 把握できること */
+.question-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.question {
+  background: rgba(255, 255, 255, 0.03);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  padding: 14px 12px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--aws-white);
+  position: relative;
+}
+
+.question .q-icon { font-size: 30px; display: block; }
+.question small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 6px; }
+.question.chat { border-color: rgba(0, 161, 201, 0.7); }
+.question.agent { border-color: rgba(255, 153, 0, 0.75); }
+.question.feedback { border-color: rgba(76, 175, 80, 0.75); }
+.question.index { border-color: rgba(140, 79, 255, 0.75); }
+
+.purpose-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 6px 0 18px 0;
+  font-size: 14px;
+}
+
+.purpose-row .down { color: var(--aws-orange); font-weight: 700; font-size: 20px; width: 100%; text-align: center; }
+
+/* フロー */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 16px;
+  text-align: center;
+  min-width: 130px;
+  max-width: 220px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.purple { border-color: var(--aws-purple); }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 構築作業の比較 */
+.build-compare {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 14px;
+  align-items: center;
+  margin: 16px 0;
+}
+
+.build-box {
+  border-radius: 10px;
+  padding: 14px 16px;
+  font-size: 13px;
+}
+
+.build-box.before { background: rgba(209, 50, 18, 0.08); border: 2px dashed rgba(255, 107, 74, 0.6); }
+.build-box.after { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.75); }
+.build-box h4 { margin: 0 0 10px 0; font-size: 15px; color: var(--aws-white); }
+.build-box.before h4 span { color: #FF8F75; }
+.build-box.after h4 span { color: #A5E3A7; }
+
+.build-item {
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 6px 0;
+  color: var(--aws-white);
+}
+
+.build-item small { color: var(--aws-light-gray); }
+
+.build-box.after .build-item.one {
+  border: 2px solid var(--aws-orange);
+  background: rgba(255, 153, 0, 0.12);
+  text-align: center;
+  padding: 14px 10px;
+}
+
+.build-box.after .covers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  justify-content: center;
+}
+
+.build-arrow { color: var(--aws-orange); font-size: 30px; font-weight: 700; text-align: center; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.gray { border-left-color: #9AA5B1; border-color: rgba(154, 165, 177, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .opt-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #D6C2FF;
+  border: 1px solid rgba(140, 79, 255, 0.7);
+  border-radius: 8px;
+  padding: 0 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .before-after > *, .build-compare > *, .action-grid > *, .question-grid > *, .script-row > *, .match-grid > * { min-width: 0; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.sec { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+
+/* スクリプト構成図 */
+.script-tree {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 18px 0;
+}
+
+.script-node {
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--aws-light-gray);
+  width: 100%;
+}
+
+.script-node code {
+  display: block;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--aws-white);
+  margin: 4px 0 6px 0;
+  word-break: break-all;
+}
+
+.script-node .s-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+}
+
+.script-node.base {
+  max-width: 560px;
+  background: rgba(255, 153, 0, 0.12);
+  border: 2px solid var(--aws-orange);
+}
+
+.script-node.base .s-tag { background: var(--aws-orange); color: var(--aws-squid-ink); }
+
+.script-node.kiro { background: rgba(0, 161, 201, 0.1); border: 2px dashed rgba(0, 161, 201, 0.8); }
+.script-node.org { background: rgba(140, 79, 255, 0.1); border: 2px dashed rgba(140, 79, 255, 0.8); }
+.script-node.kiro .s-tag { border: 1px solid var(--aws-teal); color: #9EE3F5; }
+.script-node.org .s-tag { border: 1px solid var(--aws-purple); color: #D6C2FF; }
+
+.tree-link {
+  color: var(--aws-orange);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  margin: 6px 0;
+}
+
+.tree-link .arrows { font-size: 22px; display: block; line-height: 1.1; letter-spacing: 80px; }
+
+.script-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  width: 100%;
+}
+
+/* 安全な実行フロー */
+.mini-flow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 4px 0;
+  font-size: 12px;
+}
+
+.mini-flow .mf {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(0, 161, 201, 0.6);
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: var(--aws-white);
+}
+
+.mini-flow .ma { color: var(--aws-orange); font-weight: 700; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+tr.kiro td:first-child { border-left: 3px solid var(--aws-teal); }
+tr.org td:first-child { border-left: 3px solid var(--aws-purple); }
+
+td.ok { color: #A5E3A7; font-weight: 700; text-align: center; }
+td.na { color: rgba(213, 219, 219, 0.4); text-align: center; }
+th.c { text-align: center; }
+td.c { text-align: center; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-orange); font-size: 16px; flex-shrink: 0; font-weight: 700; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 118px;
+}
+
+.step-chip.opt { border-style: dashed; border-color: var(--aws-purple); }
+.step-chip.end { border-color: #9AA5B1; }
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-num.opt { background: var(--aws-purple); color: var(--aws-white); }
+.step-num.end { background: #9AA5B1; }
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* 検証のタイムライン */
+.timeline {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+
+.tl {
+  flex: 1;
+  min-width: 140px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-top: 3px solid var(--aws-teal);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.tl strong { display: block; color: var(--aws-white); font-size: 13px; margin-bottom: 2px; }
+
+/* 照合 */
+.match-grid {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 14px 0;
+}
+
+.match-box {
+  border-radius: 10px;
+  padding: 12px 14px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.match-box.athena { background: rgba(0, 161, 201, 0.1); border: 2px solid rgba(0, 161, 201, 0.7); }
+.match-box.dash { background: rgba(255, 153, 0, 0.1); border: 2px solid rgba(255, 153, 0, 0.7); }
+.match-box h5 { margin: 0 0 8px 0; font-size: 14px; color: var(--aws-white); }
+
+.match-vals { display: flex; justify-content: center; gap: 18px; }
+.match-vals div { color: var(--aws-light-gray); font-size: 12px; }
+.match-vals b { display: block; color: var(--aws-white); font-size: 24px; line-height: 1.2; }
+
+.match-eq { color: #A5E3A7; font-size: 26px; font-weight: 700; text-align: center; }
+
+/* 削除順序 */
+.destroy-flow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+
+.destroy-flow .df {
+  background: rgba(209, 50, 18, 0.08);
+  border: 1px solid rgba(255, 107, 74, 0.6);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.destroy-flow .df small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.destroy-flow .da { color: #FF8F75; font-weight: 700; font-size: 18px; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* フィードバックの割合 */
+.ratio {
+  margin: 14px 0 6px 0;
+  font-size: 13px;
+}
+
+.ratio-head { display: flex; justify-content: space-between; gap: 10px; color: var(--aws-white); margin-bottom: 6px; flex-wrap: wrap; }
+.ratio-head b { color: #FFB3A3; }
+
+.ratio-bar {
+  position: relative;
+  height: 18px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+
+.ratio-bar .fill {
+  height: 100%;
+  width: 23.3%;
+  background: linear-gradient(90deg, rgba(255, 107, 74, 0.9), rgba(255, 153, 0, 0.9));
+}
+
+.ratio-foot { font-size: 12px; margin-top: 4px; color: var(--aws-light-gray); }
+
+/* データ量 */
+.vol-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.vol {
+  background: rgba(29, 129, 2, 0.1);
+  border: 1px solid rgba(76, 175, 80, 0.6);
+  border-radius: 8px;
+  padding: 14px 12px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.vol .v-icon { font-size: 24px; }
+.vol .v-val { font-size: 24px; font-weight: 700; color: var(--aws-white); line-height: 1.3; }
+.vol .v-val small { font-size: 14px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .action-grid, .script-row, .vol-row { grid-template-columns: 1fr; }
+  .stat-row, .question-grid { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 19px; }
+  .build-compare, .match-grid { grid-template-columns: 1fr; }
+  .build-arrow { transform: rotate(90deg); }
+  .flow-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .tree-link .arrows { letter-spacing: 40px; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS Quick</span>
+      <span class="service-badge outline">Usage datasets</span>
+      <span class="service-badge outline">オブザーバビリティ</span>
+      <span class="service-badge sec">Quick Enterprise / Professional</span>
+      <span class="service-badge info">AWS Quick が利用可能な全リージョン</span>
+    </div>
+    <h1>📊 AWS Quick - 組織全体のオブザーバビリティを実現する利用状況データセット</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 7 日</span> | AWS Quick | Usage datasets for organization-wide observability
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS Quick は、管理者が組織全体の導入状況とリソース消費を監視できる<span class="highlight">利用状況データセット (usage datasets)</span> の提供を開始しました。利用状況のレポート、リソース計画、社内のコスト配分に必要な可視性が得られます。
+    </p>
+    <p>
+      セットアップは<strong>オープンソースのガイド付きスクリプト</strong>で行います。スクリプトは Quick の利用ログをお客様の AWS アカウント内の Amazon S3 バケットに配信し、4 つの Quick データセットと、日次で更新されるスターターダッシュボード (任意) を作成します。管理者は、Quick チャットで利用状況について自然言語で質問したり、ダッシュボードで分析したりできます。データセットとダッシュボードは、承認されたユーザーやグループと共有するまで、データセットの所有者のみが閲覧できます。
+    </p>
+    <p>
+      さらに追加のスクリプトを使うと、<strong>Kiro のユーザー単位のアクティビティレポート</strong>と <strong>AWS IAM Identity Center の組織属性</strong>をデータセットに追加できます。Quick と Kiro の導入状況をまとめて確認したり、部門 (division)、部署 (department)、コストセンター単位で Quick の利用状況を分析したりできます。本機能は Quick Enterprise と Professional のサブスクリプションで利用できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🗄️</div>
+        <div class="stat-value">4 <small>データセット</small></div>
+        <div class="stat-label">チャット、エージェント時間、<br>フィードバック、インデックス使用量</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏰</div>
+        <div class="stat-value">02:00 <small>UTC</small></div>
+        <div class="stat-label">日次スケジュールでの<br>全件更新の時刻</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧩</div>
+        <div class="stat-value">3 <small>スクリプト</small></div>
+        <div class="stat-label">基本セットアップ +<br>Kiro と組織属性 (任意)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🪶</div>
+        <div class="stat-value">約 89 <small>KB</small></div>
+        <div class="stat-label">1 週間の利用ログのサイズ<br>(ブログの例)</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔍 管理者が把握できる 4 つの視点</p>
+    <div class="question-grid">
+      <div class="question chat"><span class="q-icon">👥</span>誰が Quick を使っているか<small>チャットアクティビティ</small></div>
+      <div class="question chat"><span class="q-icon">🖥️</span>デスクトップと Web で利用状況がどう異なるか<small>チャットアクティビティ</small></div>
+      <div class="question agent"><span class="q-icon">⏱️</span>エージェント時間がサービスごとにどう消費されているか<small>エージェント時間</small></div>
+      <div class="question feedback"><span class="q-icon">👍</span>ユーザーが回答をどう評価しているか<small>フィードバック</small></div>
+    </div>
+    <div class="purpose-row">
+      <span class="down">↓</span>
+      <span class="chip warn">📈 利用状況のレポート</span>
+      <span class="chip warn">🧭 リソース計画</span>
+      <span class="chip warn">💴 社内のコスト配分</span>
+    </div>
+
+    <p class="diagram-caption">🛠️ 構築作業の変化</p>
+    <div class="build-compare">
+      <div class="build-box before">
+        <h4><span>❌ Before</span> 個別に設計、構築</h4>
+        <div class="build-item">📨 ベンダーログの配信設定</div>
+        <div class="build-item">📋 AWS Glue テーブル</div>
+        <div class="build-item">⚙️ Amazon Athena</div>
+        <div class="build-item">🗄️ Quick データセット</div>
+        <div class="build-item">🔗 Kiro や組織属性との独自のデータ連携</div>
+      </div>
+      <div class="build-arrow">➡</div>
+      <div class="build-box after">
+        <h4><span>✅ After</span> ガイド付きスクリプトを実行</h4>
+        <div class="build-item one">▶️ <code class="inline">quick_usage_datasets_setup.py</code><br><small>ログ配信からデータセットとダッシュボードの作成までを構成</small></div>
+        <div class="covers">
+          <span class="chip ok">🪣 S3 バケット</span>
+          <span class="chip ok">📨 CloudWatch Logs の配信</span>
+          <span class="chip ok">📋 Glue と Athena</span>
+          <span class="chip ok">🔐 IAM ポリシー</span>
+          <span class="chip ok">🗄️ SPICE データセット</span>
+          <span class="chip ok">📊 ダッシュボード</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>「誰がどれだけ Quick を使っているか」「エージェント時間がどこで消費されているか」を、レコードに基づいて経営層に説明するための仕組みを自前で構築する必要があった</li>
+          <li>ベンダーログの配信設定、AWS Glue テーブル、Amazon Athena、Quick データセットの作成を個別に設計、構築する必要があった</li>
+          <li>Quick と Kiro の利用状況を同じ軸で比較したり、組織属性と組み合わせて部署別に分析したりするには、独自のデータ連携が必要だった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>ガイド付きスクリプトを実行するだけで、ログ配信から Quick データセットとダッシュボードの作成までを構成できるようになった</li>
+          <li>利用状況のデータを Quick チャットで自然言語で問い合わせられるようになった</li>
+          <li>Kiro の利用状況や IAM Identity Center の組織属性と組み合わせて、部署やコストセンター単位で利用状況とエージェント時間を分析できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption">☁️ ベンダーログから SPICE データセットとダッシュボードまでのデータフロー</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Account["☁️ お客様の AWS アカウント - リージョンごと"]
+        Quick["🤖 AWS Quick<br/>ベンダーログ"]
+        CWL["📨 CloudWatch Logs<br/>ログ配信"]
+        S3[("🪣 Amazon S3<br/>quick-usage-analytics/")]
+
+        subgraph Query["🔍 クエリレイヤー"]
+            direction LR
+            Glue["📋 AWS Glue<br/>テーブル"]
+            Athena["⚙️ Amazon Athena<br/>ワークグループ"]
+            Glue ~~~ Athena
+        end
+
+        subgraph Datasets["🗄️ SPICE データセット"]
+            direction LR
+            D1["💬 チャット<br/>アクティビティ"]
+            D2["⏱️ エージェント時間"]
+            D3["👍 フィードバック"]
+            D4["📚 インデックス使用量"]
+            D1 ~~~ D2 ~~~ D3 ~~~ D4
+        end
+
+        subgraph Optional["🧩 追加スクリプト - 任意"]
+            direction LR
+            Kiro[("🪣 Kiro ユーザー<br/>アクティビティレポート")]
+            IDC["🔐 IAM Identity Center<br/>組織属性"]
+            Kiro ~~~ IDC
+        end
+
+        Dash["📊 ダッシュボードと<br/>Quick チャット"]
+    end
+
+    Admin(["👤 管理者"])
+
+    Quick --> CWL
+    CWL --> S3
+    S3 --> Glue
+    Glue --> Athena
+    Athena --> Datasets
+    Kiro -.-> Athena
+    IDC -.-> Datasets
+    Datasets --> Dash
+    Admin -->|自然言語で質問| Dash
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class Account cloud
+    class Query,Datasets,Optional layer
+    class Quick,Dash process
+    class CWL,Glue,Athena internal
+    class S3,Kiro storage
+    class D1,D2,D3,D4 database
+    class IDC input
+    class Admin user
+      </pre>
+    </div>
+    <div class="diagram-note">
+      AWS Quick が発行するベンダーログを CloudWatch Logs の配信機能でお客様の S3 バケットに書き込み、AWS Glue テーブルと Amazon Athena を経由して <strong>4 つの SPICE データセット</strong>を作成します。追加スクリプトを実行すると、Kiro のレポートと IAM Identity Center のユーザー情報がデータセットとして結合され、追加のダッシュボードで利用できます。
+    </div>
+
+    <p class="diagram-caption">🧩 3 つのスクリプトの関係</p>
+    <div class="script-tree">
+      <div class="script-node base">
+        <span class="s-tag">基本セットアップ</span>
+        <code>quick_usage_datasets_setup.py</code>
+        ログ配信、4 つの <code class="inline">quick-usage-*</code> データセット、<span class="ui">AWS Quick usage</span> ダッシュボード
+      </div>
+      <div class="tree-link"><span class="arrows">↙↘</span>基本データセットを参照</div>
+      <div class="script-row">
+        <div class="script-node kiro">
+          <span class="s-tag">任意 - Kiro 統合</span>
+          <code>kiro_usage_datasets_setup.py</code>
+          <code class="inline">kiro-usage-*</code> データセット、<span class="ui">AWS Quick and Kiro usage</span> ダッシュボード
+        </div>
+        <div class="script-node org">
+          <span class="s-tag">任意 - 組織属性</span>
+          <code>quick_usage_org.py</code>
+          <code class="inline">-with-org</code> データセット、<span class="ui">AWS Quick usage by organization</span> ダッシュボード
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⭐ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>🗄️ 4 つの利用状況データセット</h4>
+        <ul>
+          <li>チャットアクティビティ、エージェント時間、フィードバック、インデックス使用量の 4 種類のデータセットを作成します</li>
+          <li>誰が Quick を使っているか、デスクトップと Web の利用比較、サービス別のエージェント時間、ユーザーによる回答評価を把握できます</li>
+          <li>日次スケジュールを有効にすると、各データセットは毎日 <strong style="color: var(--aws-white);">02:00 UTC</strong> に全件更新されます。<span class="ui">Refresh now</span> を選択すると、すぐに更新できます</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">2</span>🧰 ガイド付きのオープンソースセットアップスクリプト</h4>
+        <ul>
+          <li><code class="inline">quick_usage_datasets_setup.py</code> が S3 バケット、CloudWatch Logs の配信、Athena と AWS Glue のリソース、IAM ポリシー、Quick のリソースを作成します</li>
+          <li>各ステップで計画を表示し、<code class="inline">CREATE BUCKET</code> などの確認フレーズの入力を求めます</li>
+          <li>途中で停止しても再実行でき、完了済みのステップは検出されてスキップされます (GitHub のセットアップガイドによる)</li>
+        </ul>
+        <div class="mini-flow">
+          <span class="mf">🔍 <code class="inline">--dry-run</code> で事前確認</span>
+          <span class="ma">→</span>
+          <span class="mf">⌨️ 確認フレーズを入力</span>
+          <span class="ma">→</span>
+          <span class="mf">🔁 再実行時はスキップ</span>
+        </div>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">3</span>💬 自然言語での問い合わせとスターターダッシュボード</h4>
+        <ul>
+          <li>Quick チャットで利用状況について自然言語で質問できます。各列には説明が付与されており、Quick の自然言語機能がこの説明を利用します</li>
+          <li>スターターダッシュボード <span class="ui">AWS Quick usage</span> で、チャットの導入状況、フィードバック、エージェント時間などを確認できます</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">4</span>🔗 Kiro の利用状況の統合<span class="opt-tag">任意</span></h4>
+        <ul>
+          <li><code class="inline">kiro_usage_datasets_setup.py</code> が <code class="inline">kiro-usage-*</code> データセットと <span class="ui">AWS Quick and Kiro usage</span> ダッシュボードを作成します</li>
+          <li>Quick と Kiro のユーザーは、両製品が記録する IAM Identity Center のプリンシパル ID (<code class="inline">user_id</code>) で結合されます</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">5</span>🏢 組織属性による分析<span class="opt-tag">任意</span></h4>
+        <ul>
+          <li><code class="inline">quick_usage_org.py</code> が IAM Identity Center のユーザー情報を取り込み、各利用状況データセットに組織属性を結合した <code class="inline">-with-org</code> データセットを作成します</li>
+          <li><span class="ui">AWS Quick usage by organization</span> ダッシュボードでは、各シートに部門、部署、コストセンターのフィルターが追加されます</li>
+        </ul>
+      </div>
+      <div class="card gray">
+        <h4><span class="card-num">6</span>🔒 アクセス制御</h4>
+        <ul>
+          <li>データセットとダッシュボードは、共有するまでデータセットの所有者のみが閲覧できます</li>
+          <li>セットアップ時に、Quick アカウント全体のデフォルトアクセスポリシーを Deny に設定するかどうかを選択できます (任意)</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🗄️ 作成されるデータセット</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="width: 26%;">スクリプト</th><th style="width: 26%;">データセット</th><th>内容</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td><code class="inline">quick_usage_datasets_setup.py</code></td><td><code class="inline">quick-usage-*</code> (4 種類)</td><td>チャットアクティビティ、エージェント時間、フィードバック、インデックス使用量</td></tr>
+          <tr class="kiro"><td><code class="inline">kiro_usage_datasets_setup.py</code></td><td><code class="inline">kiro-usage-user_report</code></td><td>1 ユーザー、1 日、1 Kiro クライアント (IDE、CLI、プラグイン) ごとのクレジット使用量、超過分、メッセージ数、会話数、サブスクリプション階層、メールアドレス</td></tr>
+          <tr class="kiro"><td><code class="inline">kiro_usage_datasets_setup.py</code></td><td><code class="inline">kiro-usage-model_messages</code></td><td>ユーザー、日、クライアント、モデルごとのメッセージ数</td></tr>
+          <tr class="kiro"><td><code class="inline">kiro_usage_datasets_setup.py</code></td><td><code class="inline">kiro-usage-by_user_analytic</code></td><td>従来の Kiro レポート (チャット、インライン提案、コードレビュー、<code class="inline">/dev</code>、<code class="inline">/doc</code>、<code class="inline">/test</code>、<code class="inline">/transform</code> の利用状況)</td></tr>
+          <tr class="kiro"><td><code class="inline">kiro_usage_datasets_setup.py</code></td><td><code class="inline">kiro-usage-quick_kiro_by_user</code></td><td>ユーザーごとの Quick の利用 (メッセージ、エージェント時間) と Kiro の利用 (クレジット、メッセージ) を <code class="inline">user_id</code> で結合したデータ</td></tr>
+          <tr class="org"><td><code class="inline">quick_usage_org.py</code></td><td><code class="inline">quick-org-identity-center-users</code></td><td>IAM Identity Center のユーザーごとの全属性 (個人データ)</td></tr>
+          <tr class="org"><td><code class="inline">quick_usage_org.py</code></td><td><code class="inline">quick-usage-&lt;dataset&gt;-with-org</code></td><td>各利用状況レコードに <code class="inline">org_</code> 接頭辞付きの組織属性 (役職、コストセンター、部門、部署、マネージャーなど) を結合したデータ</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📜 関連する Quick のベンダーログタイプ</h3>
+    <p style="font-size: 14px; margin: 4px 0;">AWS Quick のドキュメントでは、CloudWatch Logs で配信できるログタイプが定義されています。4 つのデータセットのテーマに対応するログタイプは次のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="width: 24%;">ログタイプ</th><th style="width: 22%;">対応するテーマ</th><th>内容</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">CHAT_LOGS</code></td><td>💬 チャットアクティビティ</td><td>ユーザーのメッセージ、システムの応答、ステータスを含むチャットのやり取り</td></tr>
+          <tr><td><code class="inline">FEEDBACK_LOGS</code></td><td>👍 フィードバック</td><td>チャットの応答に対する有用性の評価や理由などのフィードバック</td></tr>
+          <tr><td><code class="inline">AGENT_HOURS_LOGS</code></td><td>⏱️ エージェント時間</td><td>エージェントごとのエージェント時間の使用量</td></tr>
+          <tr><td><code class="inline">INDEX_USAGE_LOGS</code></td><td>📚 インデックス使用量</td><td>ナレッジベースと Spaces のソースごとのインデックスストレージのメトリクス</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      <strong>ドキュメントによる補足</strong>: ベンダーログの配信は<strong>リージョン単位</strong>で、ログは配信を構成した後に発生したイベントのみが対象です (過去にさかのぼって取得されません)。
+    </div>
+
+    <h3>📊 作成されるダッシュボード</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="width: 30%;">ダッシュボード</th><th style="width: 28%;">作成するスクリプト</th><th>確認できる内容</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>AWS Quick usage</td><td><code class="inline">quick_usage_datasets_setup.py</code></td><td>スターターダッシュボード (任意)。チャットの導入状況、フィードバック、エージェント時間など</td></tr>
+          <tr class="kiro"><td>AWS Quick and Kiro usage</td><td><code class="inline">kiro_usage_datasets_setup.py</code></td><td>Overview、Quick + Kiro by user、Monthly report タブで Quick と Kiro の導入状況を確認</td></tr>
+          <tr class="org"><td>AWS Quick usage by organization</td><td><code class="inline">quick_usage_org.py</code></td><td>各シートに部門、部署、コストセンターのフィルターを追加</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 API 変更履歴</h3>
+    <div class="info-box">
+      本アップデートに直接対応する API 変更は、awsapichanges.com では確認できませんでした。ドキュメントによると、Quick のベンダーログ配信は<strong>既存の CloudWatch Logs API</strong> で構成します。
+      <div class="chip-row">
+        <span class="chip code">PutDeliverySource</span>
+        <span class="chip code">PutDeliveryDestination</span>
+        <span class="chip code">CreateDelivery</span>
+      </div>
+    </div>
+
+    <h3>🔐 IAM 権限</h3>
+    <p style="font-size: 14px; margin: 4px 0;">ドキュメントでは、Quick のベンダーログ配信を構成するための IAM ポリシー例として以下が示されています。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">ベンダーログ配信の IAM ポリシー例</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "QuicksightLogDeliveryPermissions",
+      "Effect": "Allow",
+      "Action": "quicksight:AllowVendedLogDeliveryForResource",
+      "Resource": "*"
+    }
+  ]
+}</code></pre>
+    </div>
+
+    <p style="font-size: 14px; margin: 14px 0 4px 0;">GitHub のセットアップガイドによると、各スクリプトは以下の AWS サービスを呼び出します。管理者権限を持つロールであれば、すべてをカバーできます。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>サービス</th><th class="c"><code class="inline">quick_usage_datasets_setup.py</code></th><th class="c"><code class="inline">kiro_usage_datasets_setup.py</code></th><th class="c"><code class="inline">quick_usage_org.py</code></th></tr>
+        </thead>
+        <tbody>
+          <tr><td>AWS Quick (<code class="inline">quicksight</code>)</td><td class="ok">✓</td><td class="ok">✓</td><td class="ok">✓</td></tr>
+          <tr><td>Amazon S3</td><td class="ok">✓</td><td class="ok">✓</td><td class="ok">✓</td></tr>
+          <tr><td>AWS Glue</td><td class="ok">✓</td><td class="ok">✓</td><td class="ok">✓</td></tr>
+          <tr><td>Amazon Athena</td><td class="ok">✓</td><td class="ok">✓</td><td class="ok">✓</td></tr>
+          <tr><td>AWS IAM</td><td class="ok">✓</td><td class="ok">✓</td><td class="ok">✓</td></tr>
+          <tr><td>AWS STS</td><td class="ok">✓</td><td class="ok">✓</td><td class="ok">✓</td></tr>
+          <tr><td>Amazon CloudWatch Logs</td><td class="ok">✓</td><td class="na">-</td><td class="ok">✓</td></tr>
+          <tr><td>IAM Identity Center (<code class="inline">sso-admin</code>、<code class="inline">identitystore</code>)</td><td class="na">-</td><td class="na">-</td><td class="ok">✓</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>⚙️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>レポート対象のリージョンで AWS Quick Enterprise または Professional のサブスクリプションを利用していること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>Admin または Admin Pro ロールを持つ Quick ユーザーがいること (このユーザーがデータセットの所有者になります)</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>同じアカウントで、S3 バケット、CloudWatch Logs の配信、Athena と AWS Glue のリソース、IAM ポリシー、Quick のリソースを作成できるロールを使用できること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span><a href="https://github.com/aws-samples/sample-amazon-quick-suite-knowledge-hub/tree/dbcf6a2eaa4bea70f497aaf721a125b0a0c2f3ab/infrastructure/quick-usage-analytics" target="_blank" rel="noopener noreferrer" class="aws-link">GitHub リポジトリ</a> からセットアップスクリプトを入手していること</span></div>
+
+    <h3>🗺️ 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">▶️ STEP 1<small>CloudShell でセットアップ</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔍 STEP 2<small>セットアップを検証</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">💬 STEP 3<small>自然言語で質問、Athena で照合</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip opt">🔗 STEP 4<small>Kiro を追加 (任意)</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip opt">🏢 STEP 5<small>組織属性を追加 (任意)</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip end">🧹 STEP 6<small>クリーンアップ</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>▶️ AWS CloudShell でセットアップスクリプトを実行</h4>
+        <p>Quick と同じリージョンで AWS CloudShell を開き、<span class="ui">Actions</span> から <span class="ui">Upload file</span> を選択して <code class="inline">quick_usage_datasets_setup.py</code> をアップロードします。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">事前確認とセットアップの実行</span>
+          </div>
+          <pre><code class="language-bash"># 作成されるリソースを事前に確認 (変更は行わない)
+python3 quick_usage_datasets_setup.py --dry-run
+
+# リージョンを指定してセットアップを実行
+python3 quick_usage_datasets_setup.py --region us-east-1</code></pre>
+        </div>
+        <p>1 つ目のコマンドは、実際にはリソースを作成せずに実行計画を表示します。2 つ目のコマンドで、指定したリージョンにセットアップを実行します。アカウント ID を確認した後、各ステップで表示される確認フレーズを入力します。</p>
+        <div class="chip-row">
+          <span class="chip code">CREATE BUCKET</span>
+          <span class="chip code">DENY DEFAULT ACCESS</span>
+          <span class="chip code">SKIP AND ACCEPT EXPOSURE</span>
+        </div>
+        <ul style="font-size: 14px; margin: 6px 0; padding-left: 20px;">
+          <li>新しいバケットのログ保持期間は確認プロンプトで指定でき、デフォルトは <strong style="color: var(--aws-white);">365 日</strong>です</li>
+          <li>既存のバケットを使用する場合は <code class="inline">--bucket</code> を指定します。この場合、スクリプトは <code class="inline">quick-usage-analytics/</code> 配下にのみファイルを追加します</li>
+          <li>デフォルトアクセスの設定では、<code class="inline">DENY DEFAULT ACCESS</code> または <code class="inline">SKIP AND ACCEPT EXPOSURE</code> を入力します</li>
+        </ul>
+        <div class="warn-box"><strong>リージョンごとに実行</strong>: レポート対象のリージョンごとに、このスクリプトを実行します。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>🔍 セットアップを検証</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">S3 バケットへのログ配信を確認</span>
+          </div>
+          <pre><code class="language-bash"># S3 バケットにログが配信されていることを確認
+aws s3 ls s3://&lt;BUCKET_NAME&gt;/quick-usage-analytics/ --recursive</code></pre>
+        </div>
+        <p>このコマンドは、バケット内の <code class="inline">quick-usage-analytics/</code> 配下のオブジェクトを再帰的に一覧表示します。各データセットのプレフィックス配下に <code class="inline">.log.gz</code> ファイルがあることを確認します。</p>
+        <div class="timeline">
+          <div class="tl"><strong>🏁 セットアップ完了</strong>ログの記録が開始される。データセットは最初は空</div>
+          <div class="tl"><strong>⏳ 10 ~ 15 分後</strong>各 <code class="inline">quick-usage-*</code> データセットで <span class="ui">Refresh now</span> を選択</div>
+          <div class="tl"><strong>📥 行の読み込み</strong>データセットに行が読み込まれることを確認</div>
+          <div class="tl"><strong>🔒 アクセス確認</strong>閲覧を想定したユーザーでダッシュボードを開き、共有していないユーザーがアクセスできないことを確認</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>💬 自然言語で質問し、Athena で照合</h4>
+        <p>Quick チャットで、指標と期間を明確にした質問を行います。ブログでは次の質問例が紹介されています。</p>
+        <div class="diagram-note">💬 「How many chat messages did distinct users send in the reporting period?」</div>
+        <p>回答を照合するには、ダッシュボードのフィルターと同じ期間で、Athena で同じレコードを集計します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">期間内のメッセージ数とユニークユーザー数</span>
+          </div>
+          <pre><code class="language-sql">-- 期間内のチャットメッセージ数と、ユニークユーザー数を集計
+SELECT count(*) AS messages, count(DISTINCT user_arn) AS users
+FROM quick_usage_chat
+WHERE from_unixtime(CAST(event_timestamp AS bigint) / 1000) &gt;= TIMESTAMP '&lt;START_DATE&gt; 00:00:00'
+  AND from_unixtime(CAST(event_timestamp AS bigint) / 1000) &lt; TIMESTAMP '&lt;DAY_AFTER_END_DATE&gt; 00:00:00';</code></pre>
+        </div>
+        <p>このクエリは、チャットのレコード数をメッセージ数として、<code class="inline">user_arn</code> のユニーク数をユーザー数として集計します。</p>
+        <p style="margin-top: 10px; color: var(--aws-white); font-weight: 600;">🧮 ブログの例での照合結果</p>
+        <div class="match-grid">
+          <div class="match-box athena">
+            <h5>⚙️ Amazon Athena の結果</h5>
+            <div class="match-vals">
+              <div><b>970</b>messages</div>
+              <div><b>8</b>users</div>
+            </div>
+          </div>
+          <div class="match-eq">=</div>
+          <div class="match-box dash">
+            <h5>📊 ダッシュボードのタイル</h5>
+            <div class="match-vals">
+              <div><b>970</b>Messages</div>
+              <div><b>8</b>Active users</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num opt">4</div>
+      <div class="step-body">
+        <h4>🔗 Kiro の利用状況を追加 (任意)</h4>
+        <p>同じアカウントに Kiro プロファイルがあり、Kiro の管理者権限を持っている場合、Kiro プロファイルのリージョンの CloudShell で以下を実行します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">Kiro の利用状況データセットを作成</span>
+          </div>
+          <pre><code class="language-bash"># Kiro の利用状況データセットと Quick + Kiro ダッシュボードを作成
+python3 kiro_usage_datasets_setup.py</code></pre>
+        </div>
+        <div class="mini-flow">
+          <span class="mf">🪣 レポートの出力先 S3 URI を確認<br><small>未設定の場合は <code class="inline">NEW</code> で新規バケット</small></span>
+          <span class="ma">→</span>
+          <span class="mf">🖱️ Kiro コンソールでレポートを有効化</span>
+          <span class="ma">→</span>
+          <span class="mf">🗄️ <code class="inline">kiro-usage-*</code> データセットと<br><span class="ui">AWS Quick and Kiro usage</span> を作成</span>
+        </div>
+        <div class="warn-box"><strong>最初のレポート</strong>: GitHub のセットアップガイドによると、Kiro は次の 02:00 UTC に最初のレポートを書き込み、以前の日付のデータは遡って作成されません。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num opt">5</div>
+      <div class="step-body">
+        <h4>🏢 組織属性を追加 (任意)</h4>
+        <p>Quick が IAM Identity Center で認証しており、ユーザーの組織属性 (コストセンター、部門、部署など) が入力されている場合、以下を実行します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">組織属性を利用状況データセットに結合</span>
+          </div>
+          <pre><code class="language-bash"># IAM Identity Center の組織属性を利用状況データセットに結合
+python3 quick_usage_org.py</code></pre>
+        </div>
+        <p>このスクリプトは、<code class="inline">quick-org-identity-center-users</code> データセット、各利用状況データセットの <code class="inline">-with-org</code> コピー、<span class="ui">AWS Quick usage by organization</span> ダッシュボードを作成します。</p>
+        <div class="warn-box"><strong>属性の更新</strong>: 組織属性は自動では更新されないため、属性を最新にするにはスクリプトを再実行します。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num end">6</div>
+      <div class="step-body">
+        <h4>🧹 クリーンアップ</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">追加スクリプトから順に削除</span>
+          </div>
+          <pre><code class="language-bash"># Kiro と組織のスクリプトを先に削除してから、基本セットアップを削除
+python3 kiro_usage_datasets_setup.py --destroy
+python3 quick_usage_org.py --destroy
+python3 quick_usage_datasets_setup.py --destroy</code></pre>
+        </div>
+        <div class="destroy-flow">
+          <span class="df">🔗 Kiro<small><code class="inline">--destroy</code></small></span>
+          <span class="da">→</span>
+          <span class="df">🏢 組織属性<small><code class="inline">--destroy</code></small></span>
+          <span class="da">→</span>
+          <span class="df">🗄️ 基本セットアップ<small><code class="inline">--destroy</code></small></span>
+        </div>
+        <p>Kiro と組織のスクリプトは基本データセットを参照するため、先に <code class="inline">--destroy</code> を実行します。基本セットアップの削除では、スターター分析とダッシュボード (カスタマイズを含む) と <code class="inline">quick-usage-analytics/</code> 配下のログファイルが削除されます。お客様が用意したバケット自体は保持され、バケットポリシーの配信用ステートメントも残ります。</p>
+        <div class="danger-box"><strong>注意</strong>: 削除した利用ログは復元できません。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4>💼 ビジネス面</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">社内のコスト配分</strong>: エージェント時間をチームやコストセンター単位で把握でき、社内のコスト配分の根拠として利用できます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">導入状況の可視化</strong>: 誰が、どの程度、どのサーフェス (デスクトップや Web) で Quick を使っているかをレコードに基づいて説明できます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">Quick と Kiro の統合的な把握</strong>: ビジネスユーザー向けの Quick と開発者向けの Kiro の導入状況を 1 つのダッシュボードで確認できます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">回答品質の把握</strong>: ユーザーによる回答の評価 (Not Useful の割合など) を確認し、改善の優先度付けに利用できます</span></div>
+      </div>
+      <div class="card teal">
+        <h4>🛠️ 技術面</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">データの所有</strong>: 利用ログはお客様のアカウント内の S3 バケットに保存され、Athena で直接クエリできます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">構築の自動化</strong>: ログ配信、AWS Glue テーブル、Athena ワークグループ、SPICE データセット、ダッシュボードをスクリプトでまとめて作成できます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">安全な実行</strong>: <code class="inline">--dry-run</code> による事前確認、ステップごとの確認フレーズ、再実行時の完了済みステップのスキップに対応しています</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">低いデータ量</strong>: ブログの例では、1 週間のログが約 89 KB、SPICE 容量が約 0.3 MB、日次更新の Athena スキャン量が約 77 KB でした</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">増分更新への対応</strong>: 各データセットには <code class="inline">event_datetime</code> 列が含まれており、Quick の増分更新 (incremental refresh) を任意で設定できます (GitHub のセットアップガイドによる)</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+    <div class="grid-2">
+      <div class="card red">
+        <h4>🚫 制限事項</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>Quick Enterprise と Professional のサブスクリプションのみが対象です</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>ベンダーログの配信はリージョン単位のため、レポート対象のリージョンごとにスクリプトを実行する必要があります</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>ログの記録はセットアップ完了後に開始され、過去のアクティビティはデータセットに含まれません</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>組織属性を使用するには、Quick が IAM Identity Center で認証している必要があります。組織属性は自動では更新されず、スクリプトの再実行が必要です</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>Kiro と異なるアイデンティティストアのユーザーは 2 行 (Quick と Kiro で 1 行ずつ) として表示され、<code class="inline">user_id</code> が空のレコードは結合できません</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>Kiro のユーザーアクティビティレポートは過去にさかのぼって作成されません</span></div>
+      </div>
+      <div class="card">
+        <h4>🧐 考慮すべき点</h4>
+        <div class="check-item"><span class="warn-icon">!</span><span><strong style="color: var(--aws-white);">個人データの取り扱い</strong>: 各 <code class="inline">user_arn</code> には Quick のユーザー名 (多くの場合はメールアドレス) が含まれます。<code class="inline">quick-org-identity-center-users</code> データセットも個人データを保持するため、共有は慎重に行います。共有されたユーザーは個人単位のアクティビティを閲覧できます</span></div>
+        <div class="check-item"><span class="warn-icon">!</span><span><strong style="color: var(--aws-white);">IAM と Quick の共有は別管理</strong>: バケットへの IAM アクセス権を持つユーザーは、Quick での共有設定とは関係なくレコードを読み取れます</span></div>
+        <div class="check-item"><span class="warn-icon">!</span><span><strong style="color: var(--aws-white);">デフォルトアクセスポリシーの影響</strong>: Deny への変更は Quick アカウント全体に適用されます。Allow にはいつでも戻せます</span></div>
+        <div class="check-item"><span class="warn-icon">!</span><span><strong style="color: var(--aws-white);">カスタマーマネージドキーの利用</strong>: Quick アカウントがカスタマーマネージドの AWS KMS キーを使用している場合、キーポリシーで <code class="inline">delivery.logs.amazonaws.com</code> サービスプリンシパルを許可する必要があります。許可がない場合、ログ配信はレコードを暗号化できず破棄します (ドキュメントによる)</span></div>
+        <div class="check-item"><span class="warn-icon">!</span><span><strong style="color: var(--aws-white);">サンプルスクリプトの位置付け</strong>: セットアップスクリプトは aws-samples の GitHub リポジトリで公開されているオープンソースのスクリプトのため、実行前に <code class="inline">--dry-run</code> で作成されるリソースを確認することが推奨されます</span></div>
+      </div>
+    </div>
+    <div class="danger-box">
+      <strong>🚪 デフォルトアクセスポリシーを Deny にした場合</strong>: IAM ポリシーが割り当てられていないユーザーとグループ (管理者を含む) は、現在使用している以下のデータにアクセスできなくなります。
+      <div class="chip-row">
+        <span class="chip ng">🪣 Amazon S3</span>
+        <span class="chip ng">⚙️ Amazon Athena</span>
+        <span class="chip ng">🏬 Amazon Redshift</span>
+        <span class="chip ng">🗃️ Amazon RDS</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">1</span>💴 部署やコストセンター単位でのエージェント時間の配分</h4>
+      <p><span class="uc-label">シナリオ</span>: 全社で Quick を導入している企業で、財務部門がエージェント時間の消費をコストセンターごとに把握し、社内配賦を行いたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-bash"># 基本セットアップの後に、組織属性を結合
+python3 quick_usage_datasets_setup.py --region us-east-1
+python3 quick_usage_org.py
+# [AWS Quick usage by organization] ダッシュボードで
+# コストセンターのフィルターを使ってエージェント時間を確認</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: IAM Identity Center のコストセンター属性に基づいてエージェント時間を集計でき、社内のコスト配分を根拠のある数値で行えます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">2</span>📈 Quick と Kiro の導入状況の経営層向けレポート</h4>
+      <p><span class="uc-label">シナリオ</span>: 経営層から「Quick と Kiro を誰がどれだけ使っているか」を毎月報告するよう求められている。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-bash"># Kiro プロファイルのリージョンの CloudShell で実行
+python3 kiro_usage_datasets_setup.py
+# [AWS Quick and Kiro usage] ダッシュボードの
+# Overview、Quick + Kiro by user、Monthly report タブで確認</code></pre>
+      </div>
+      <div class="chip-row">
+        <span class="chip info">📑 Overview</span>
+        <span class="chip info">👤 Quick + Kiro by user</span>
+        <span class="chip info">🗓️ Monthly report</span>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: Quick と Kiro の利用状況を <code class="inline">user_id</code> で結合したデータを使い、両製品の導入状況を 1 つのダッシュボードで報告できます。Kiro はユーザー、日、クライアントごとに 1 行を記録するため、月次報告では行数ではなくユニークユーザー数で集計します。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">3</span>👍 回答品質のモニタリング</h4>
+      <p><span class="uc-label">シナリオ</span>: Quick の展開を担当するチームが、ユーザーからの評価を定期的に確認し、ナレッジベースやエージェントの改善につなげたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">実装例</span>
+          <span class="code-title">Quick チャットでの質問例</span>
+        </div>
+        <pre><code class="language-plaintext">Quick チャットでの質問例:
+「レポート期間内に Not Useful と評価された回答の割合は?」
+フィードバックデータセットの Feedback シートで評価の内訳を確認</code></pre>
+      </div>
+      <div class="ratio">
+        <div class="ratio-head"><span>📊 ブログの例: Feedback シートの評価</span><span><b>Not Useful 23.3% (53 件)</b> / 全 227 件</span></div>
+        <div class="ratio-bar"><div class="fill"></div></div>
+        <div class="ratio-foot">Athena でも同じ件数が得られています</div>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: ブログの例では、227 件の評価のうち 23.3% (53 件) が Not Useful であることを Feedback シートで確認し、Athena でも同じ件数が得られています。評価の推移を継続的に確認することで、改善施策の効果を測定できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>利用状況データセット自体の追加料金に関する記載はありませんが、Amazon Athena、Amazon S3、Amazon CloudWatch Logs、SPICE 容量には<span class="highlight">標準料金</span>が適用されます。ブログによると、コストは以下から発生します。</p>
+    <div class="chip-row">
+      <span class="chip warn">⚙️ 更新ごとの Athena スキャン</span>
+      <span class="chip warn">🧠 SPICE 容量</span>
+      <span class="chip warn">🪣 S3 ストレージ</span>
+      <span class="chip warn">📨 CloudWatch Logs の配信</span>
+    </div>
+
+    <h3>🧮 料金例 (ブログで紹介されている 1 週間の利用例)</h3>
+    <div class="vol-row">
+      <div class="vol">
+        <div class="v-icon">📜</div>
+        <div class="v-val">約 89 <small>KB</small></div>
+        利用ログのサイズ
+      </div>
+      <div class="vol">
+        <div class="v-icon">🧠</div>
+        <div class="v-val">約 0.3 <small>MB</small></div>
+        SPICE 容量
+      </div>
+      <div class="vol">
+        <div class="v-icon">🔍</div>
+        <div class="v-val">約 77 <small>KB</small></div>
+        日次更新 1 回あたりの Athena スキャン量
+      </div>
+    </div>
+    <div class="info-box">実際の料金は利用量とリージョンによって異なるため、各サービスの料金ページで確認してください。</div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p>AWS Quick が利用可能な<strong>すべての AWS リージョン</strong>で利用できます。</p>
+    <div class="warn-box">
+      <strong>リージョン単位のセットアップ</strong>: ベンダーログの配信はリージョン単位のため、レポート対象のリージョンごとにセットアップスクリプトを実行します。
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <h4>📨 Amazon CloudWatch Logs</h4>
+        Quick のベンダーログを S3 バケットに配信する仕組みを提供します
+      </div>
+      <div class="related">
+        <h4>🪣 Amazon S3</h4>
+        利用ログと Kiro のユーザーアクティビティレポートの保存先となります
+      </div>
+      <div class="related">
+        <h4>📋 AWS Glue と ⚙️ Amazon Athena</h4>
+        S3 上のログをテーブルとして定義し、データセットの更新時にクエリします
+      </div>
+      <div class="related">
+        <h4>🧠 SPICE</h4>
+        Quick のインメモリエンジンで、利用状況データセットを格納します
+      </div>
+      <div class="related">
+        <h4>🤖 Kiro</h4>
+        ユーザー単位のアクティビティレポートを S3 に出力し、Quick の利用状況と結合できます
+      </div>
+      <div class="related">
+        <h4>🔐 AWS IAM Identity Center</h4>
+        部門、部署、コストセンターなどの組織属性を提供します
+      </div>
+      <div class="related">
+        <h4>💻 AWS CloudShell</h4>
+        セットアップスクリプトの実行環境として使用します
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>今回のアップデートにより、AWS Quick の<span class="highlight">導入状況、エージェント時間の消費、回答の評価</span>を、お客様のアカウント内のデータとして把握できるようになりました。Kiro や IAM Identity Center と組み合わせることで、部署やコストセンター単位での分析と社内のコスト配分にも対応できます。</p>
+    <p>Quick を組織全体に展開している管理者には、以下の流れでセットアップを進めることをお勧めします。</p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">CHECK 1</span>
+        <strong>🔍 作成されるリソースの確認</strong>
+        <code class="inline">--dry-run</code> で、スクリプトが作成するリソースを事前に確認
+      </div>
+      <div class="action">
+        <span class="a-num">CHECK 2</span>
+        <strong>🛡️ 個人データとアクセス設定の検討</strong>
+        個人データの取り扱いと、デフォルトアクセスポリシーを Deny にした場合の影響を検討
+      </div>
+      <div class="action">
+        <span class="a-num">ACTION</span>
+        <strong>🌏 リージョンごとのセットアップ</strong>
+        レポート対象のリージョンごとにセットアップスクリプトを実行
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表・ブログ</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/aws-quick-introduces-usage-datasets-organization-wide-observability/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/machine-learning/monitor-aws-quick-and-kiro-usage-and-adoption-across-your-organization/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Monitor AWS Quick and Kiro usage and adoption across your organization</a></li>
+      <li><a href="https://aws.amazon.com/blogs/machine-learning/build-an-enterprise-observability-solution-for-amazon-quick/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Build an enterprise observability solution for AWS Quick</a></li>
+    </ul>
+    <h4>セットアップガイド・ドキュメント</h4>
+    <ul>
+      <li><a href="https://github.com/aws-samples/sample-amazon-quick-suite-knowledge-hub/tree/dbcf6a2eaa4bea70f497aaf721a125b0a0c2f3ab/infrastructure/quick-usage-analytics" target="_blank" rel="noopener noreferrer" class="aws-link">セットアップガイド (GitHub)</a></li>
+      <li><a href="https://docs.aws.amazon.com/quick/latest/userguide/monitoring-cloudwatch-logs.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Monitoring AWS Quick using CloudWatch Logs</a></li>
+      <li><a href="https://docs.aws.amazon.com/quick/latest/userguide/index-usage-monitoring.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Monitor index storage usage</a></li>
+      <li><a href="https://docs.aws.amazon.com/quick/latest/userguide/spice.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: SPICE</a></li>
+      <li><a href="https://kiro.dev/docs/enterprise/monitor-and-track/user-activity/" target="_blank" rel="noopener noreferrer" class="aws-link">Kiro ドキュメント: User activity reports</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/quick/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: AWS Quick</a></li>
+      <li><a href="https://aws.amazon.com/athena/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon Athena</a></li>
+      <li><a href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon S3</a></li>
+      <li><a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon CloudWatch</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
