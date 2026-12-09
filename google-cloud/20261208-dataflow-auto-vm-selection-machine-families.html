@@ -1,0 +1,1873 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dataflow: Auto VM Selection でマシンファミリーの限定と優先順位指定が可能に</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+
+      --gc-purple: #A142F4;
+      --gc-teal: #00BCD4;
+      --gc-orange: #FF6D00;
+
+      --gc-green-dark: #137333;
+      --gc-red-dark: #A50E0E;
+      --gc-yellow-dark: #B06000;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ===== Header ===== */
+    .header {
+      margin-bottom: 32px;
+      padding-bottom: 16px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .header-title { flex: 1 1 600px; }
+
+    h1, .title {
+      font-size: 34px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 0 0 8px;
+      line-height: 1.35;
+    }
+
+    .subtitle {
+      font-size: 16px;
+      color: var(--gc-outline);
+      margin: 0;
+    }
+
+    .release-date {
+      text-align: right;
+      font-size: 13px;
+      color: var(--gc-outline);
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-100);
+      border-radius: 12px;
+      padding: 10px 16px;
+    }
+
+    .release-date strong {
+      display: block;
+      font-size: 20px;
+      color: var(--gc-blue-800);
+    }
+
+    .meta-row { margin-top: 14px; }
+
+    .meta-line {
+      margin: 4px 0;
+      font-size: 14px;
+    }
+
+    .meta-line strong { color: var(--gc-on-surface); }
+
+    /* ===== Typography ===== */
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 12px;
+    }
+
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 16px 0 8px;
+    }
+
+    p { margin: 0 0 12px; }
+
+    ul { margin: 8px 0; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    .gc-link {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .gc-link:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    /* ===== Badges ===== */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+
+    .badge { background: var(--gc-blue-600); }
+    .badge-ga { background: var(--gc-green); color: #FFFFFF; }
+    .badge-preview { background: var(--gc-orange); color: #FFFFFF; }
+    .badge-deprecated { background: var(--gc-red); color: #FFFFFF; }
+    .badge.badge-analytics { background: var(--gc-green-dark); }
+    .badge.badge-compute { background: var(--gc-blue-800); }
+    .badge.badge-dark { background: #3C4043; }
+
+    /* ===== Cards ===== */
+    .card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 12px 0;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+
+    .card.green { border-left-color: var(--gc-green); }
+    .card.orange { border-left-color: var(--gc-orange); }
+    .card.purple { border-left-color: var(--gc-purple); }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+
+    .card-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: var(--gc-blue-50);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      flex-shrink: 0;
+    }
+
+    .card.green .card-icon { background: var(--gc-green-tint); }
+    .card.orange .card-icon { background: #FFF0E0; }
+    .card.purple .card-icon { background: var(--gc-purple-tint); }
+
+    .card-num {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      color: var(--gc-blue-600);
+    }
+
+    .card.green .card-num { color: var(--gc-green-dark); }
+    .card.orange .card-num { color: #C25100; }
+    .card.purple .card-num { color: #7B1FA2; }
+
+    .card-head h3 { margin: 0; }
+    .card ul { margin-bottom: 0; }
+
+    /* ===== Stats ===== */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin: 20px 0;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px 14px;
+      text-align: center;
+    }
+
+    .stat-card.green { background: linear-gradient(135deg, #34A853, #137333); }
+    .stat-card.orange { background: linear-gradient(135deg, #F57C00, #C25100); }
+    .stat-card.purple { background: linear-gradient(135deg, #A142F4, #7B1FA2); }
+
+    .stat-value {
+      font-size: 32px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      line-height: 1.2;
+    }
+
+    .stat-value code {
+      background: rgba(255, 255, 255, 0.2);
+      border: none;
+      color: #FFFFFF;
+      font-size: 26px;
+      padding: 0 8px;
+    }
+
+    .stat-label {
+      font-size: 13px;
+      opacity: 0.95;
+      line-height: 1.5;
+    }
+
+    /* ===== Before / After ===== */
+    .before-after {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 12px;
+      align-items: stretch;
+      margin: 16px 0;
+    }
+
+    .before-col, .after-col {
+      border-radius: 12px;
+      padding: 18px 20px;
+      background: var(--gc-surface);
+    }
+
+    .before-col {
+      border: 2px solid #F6AEA9;
+      background: var(--gc-red-tint);
+    }
+
+    .after-col {
+      border: 2px solid #A8DAB5;
+      background: var(--gc-green-tint);
+    }
+
+    .before-col h3, .after-col h3 { margin-top: 0; font-size: 17px; }
+    .before-col h3 { color: var(--gc-red-dark); }
+    .after-col h3 { color: var(--gc-green-dark); }
+    .before-col ul, .after-col ul { margin-bottom: 0; }
+
+    .ba-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+    }
+
+    /* ===== Syntax anatomy ===== */
+    .anatomy {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0;
+    }
+
+    .anatomy-key {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 14px;
+      color: var(--gc-outline);
+      text-align: center;
+      margin-bottom: 8px;
+      word-break: break-all;
+    }
+
+    .token-row {
+      display: flex;
+      justify-content: center;
+      align-items: stretch;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .rank-group {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .rank-tokens {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 10px;
+    }
+
+    .rank-group.r1 .rank-tokens { background: #FEF7E0; border: 2px solid #F9AB00; }
+    .rank-group.r2 .rank-tokens { background: #F1F3F4; border: 2px solid #9AA0A6; }
+
+    .tok {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 22px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 6px;
+      line-height: 1.3;
+    }
+
+    .tok.fam { background: var(--gc-blue-600); color: #FFFFFF; }
+    .tok.pipe { color: #C25100; background: transparent; padding: 4px 2px; }
+    .tok.semi {
+      color: var(--gc-red-dark);
+      background: var(--gc-red-tint);
+      border: 2px dashed var(--gc-red);
+      align-self: center;
+    }
+
+    .rank-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      text-align: center;
+    }
+
+    .semi-group {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 6px;
+      padding-top: 10px;
+    }
+
+    .anatomy-legend {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 16px;
+      margin-top: 16px;
+      font-size: 13px;
+    }
+
+    .anatomy-legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* ===== Compare (default vs specified) ===== */
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .compare-box {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 18px;
+    }
+
+    .compare-box.new { border: 2px solid var(--gc-blue-600); }
+
+    .compare-tag {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 10px;
+      border-radius: 10px;
+      background: var(--gc-surface-container);
+      color: var(--gc-on-surface-variant);
+      margin-bottom: 6px;
+    }
+
+    .compare-box.new .compare-tag { background: var(--gc-blue-600); color: #FFFFFF; }
+
+    .compare-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin-bottom: 12px;
+    }
+
+    .vflow {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
+    }
+
+    .vnode {
+      border-radius: 10px;
+      padding: 8px 12px;
+      text-align: center;
+      font-size: 14px;
+      color: var(--gc-on-surface);
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-200);
+    }
+
+    .vnode.gen4 { background: #E8F0FE; border-color: var(--gc-blue-300); }
+    .vnode.gen2 { background: var(--gc-surface-container-low); border-color: var(--gc-outline-variant); }
+    .vnode.stop { background: var(--gc-red-tint); border: 1px dashed var(--gc-red); color: var(--gc-red-dark); }
+    .vnode.gold { background: #FEF7E0; border-color: #F9AB00; }
+
+    .varrow {
+      text-align: center;
+      color: var(--gc-blue-600);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .varrow.dashed { color: var(--gc-red-dark); }
+
+    /* ===== Mermaid ===== */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      background: #FFFFFF;
+      margin: 0;
+    }
+
+    .diagram-caption {
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+      background: var(--gc-surface);
+      border-radius: 8px;
+      padding: 12px 16px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    /* ===== Code ===== */
+    .code-block {
+      background: #1E1E1E;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 16px 0;
+    }
+
+    .code-header {
+      background: #2D2D2D;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 12px;
+    }
+
+    .code-lang {
+      color: #9CDCFE;
+      font-weight: bold;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .code-title { color: #AAAAAA; }
+
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      border-radius: 8px;
+      padding: 16px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      overflow-x: auto;
+      color: #E8E8E8;
+      margin: 16px 0;
+    }
+
+    .code-block pre:not(.mermaid) {
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+    }
+
+    .code-block code {
+      display: block;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 16px !important;
+      background: #1E1E1E !important;
+      color: #E8E8E8;
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    code {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 0.88em;
+      color: var(--gc-blue-900);
+      word-break: break-word;
+    }
+
+    pre code {
+      border: none;
+      border-radius: 0;
+      word-break: normal;
+    }
+
+    /* ===== Tables ===== */
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 16px 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 12px 16px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+    }
+
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      vertical-align: top;
+    }
+
+    td:first-child { font-weight: 600; color: var(--gc-on-surface); white-space: nowrap; }
+
+    tr:nth-child(even) { background: var(--gc-surface-container-lowest); }
+    tr:hover { background: var(--gc-blue-50); }
+
+    /* ===== Boxes ===== */
+    .note-box, .warning-box, .error-box, .success-box, .ai-box {
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .note-box { background: var(--gc-blue-tint); border-left: 4px solid var(--gc-blue-600); }
+    .warning-box { background: var(--gc-yellow-tint); border-left: 4px solid var(--gc-yellow); }
+    .error-box { background: var(--gc-red-tint); border-left: 4px solid var(--gc-red); }
+    .success-box { background: var(--gc-green-tint); border-left: 4px solid var(--gc-green); }
+    .ai-box { background: var(--gc-purple-tint); border-left: 4px solid var(--gc-purple); }
+
+    .note-box p:last-child, .warning-box p:last-child, .error-box p:last-child, .success-box p:last-child { margin-bottom: 0; }
+    .note-box ul, .warning-box ul, .error-box ul, .success-box ul { margin-bottom: 0; }
+
+    /* ===== Generation chips ===== */
+    .gen-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .gen-box {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 18px;
+      border: 2px solid var(--gc-blue-300);
+    }
+
+    .gen-box.g2 { border-color: #BDC1C6; }
+
+    .gen-title {
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin-bottom: 10px;
+    }
+
+    .gen-sub {
+      font-size: 13px;
+      color: var(--gc-outline);
+      margin-top: 10px;
+    }
+
+    .chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .chip {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-weight: 700;
+      font-size: 16px;
+      padding: 6px 14px;
+      border-radius: 18px;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+    }
+
+    .gen-box.g2 .chip { background: #5F6368; }
+
+    /* ===== Comma pitfall ===== */
+    .pitfall-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .pitfall {
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+
+    .pitfall.bad { background: var(--gc-red-tint); border: 2px solid #F6AEA9; }
+    .pitfall.good { background: var(--gc-green-tint); border: 2px solid #A8DAB5; }
+
+    .pitfall-title { font-weight: 700; margin-bottom: 8px; }
+    .pitfall.bad .pitfall-title { color: var(--gc-red-dark); }
+    .pitfall.good .pitfall-title { color: var(--gc-green-dark); }
+
+    .pitfall .val {
+      display: block;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      background: #1E1E1E;
+      color: #E8E8E8;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 14px;
+      word-break: break-all;
+      margin-bottom: 10px;
+    }
+
+    .pitfall .val .hl-bad { color: #F28B82; font-weight: 700; }
+    .pitfall .val .hl-good { color: #81C995; font-weight: 700; }
+
+    .pitfall .result { font-size: 14px; }
+
+    /* ===== Workload mode compare ===== */
+    .mode-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .mode-box {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px;
+      border-top: 4px solid var(--gc-green);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .mode-box.stream { border-top-color: var(--gc-teal); }
+
+    .mode-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin-bottom: 10px;
+    }
+
+    .mode-mix {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+      font-size: 14px;
+    }
+
+    .mini {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 12px;
+    }
+
+    .mini.g4 { background: var(--gc-blue-600); color: #FFFFFF; }
+    .mini.g2 { background: #5F6368; color: #FFFFFF; }
+    .mini.no { background: var(--gc-red-tint); color: var(--gc-red-dark); border: 1px solid #F6AEA9; }
+    .mini.ok { background: var(--gc-green-tint); color: var(--gc-green-dark); border: 1px solid #A8DAB5; }
+
+    .mode-box ul { margin-bottom: 0; font-size: 14px; }
+
+    /* ===== Prerequisites ===== */
+    .prereq-list {
+      counter-reset: prereq;
+      list-style: none;
+      padding: 0;
+      margin: 12px 0;
+    }
+
+    .prereq-list > li {
+      counter-increment: prereq;
+      position: relative;
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 12px 16px 12px 56px;
+      margin-bottom: 10px;
+    }
+
+    .prereq-list > li::before {
+      content: counter(prereq);
+      position: absolute;
+      left: 14px;
+      top: 12px;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+    }
+
+    .disable-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .disable-chip {
+      font-size: 13px;
+      background: var(--gc-red-tint);
+      color: var(--gc-red-dark);
+      border: 1px solid #F6AEA9;
+      border-radius: 14px;
+      padding: 2px 10px;
+    }
+
+    .step {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 16px 0;
+    }
+
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+
+    .step-num {
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      border-radius: 14px;
+      padding: 2px 12px;
+      white-space: nowrap;
+    }
+
+    .step-head h3 { margin: 0; font-size: 17px; }
+
+    /* ===== Flow diagram (HTML/CSS) ===== */
+    .flow-diagram {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin: 20px 0;
+    }
+
+    .flow-step {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 12px 18px;
+      text-align: center;
+      min-width: 120px;
+      color: var(--gc-on-surface);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14px;
+    }
+
+    .flow-step small { display: block; color: var(--gc-outline); font-size: 12px; }
+
+    .flow-arrow {
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: bold;
+    }
+
+    /* ===== Merits ===== */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .merit-box {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border-top: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .merit-box.biz { border-top-color: var(--gc-green); }
+
+    .merit-box h3 { margin-top: 0; }
+
+    .merit-item {
+      display: flex;
+      gap: 10px;
+      margin: 12px 0;
+    }
+
+    .merit-item .mi { font-size: 20px; flex-shrink: 0; }
+    .merit-item strong { color: var(--gc-on-surface); display: block; }
+    .merit-item span.desc { font-size: 14px; }
+
+    /* ===== Limitations ===== */
+    .limit-item {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin: 8px 0;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 15px;
+    }
+
+    .limit-item .li-icon { font-size: 18px; flex-shrink: 0; }
+
+    .trouble {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 18px;
+      margin: 16px 0;
+    }
+
+    .trouble-start {
+      display: inline-block;
+      background: var(--gc-yellow-tint);
+      border: 2px solid var(--gc-yellow);
+      border-radius: 12px;
+      padding: 8px 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+    }
+
+    .trouble-center { text-align: center; }
+
+    .trouble-arrows {
+      text-align: center;
+      font-size: 22px;
+      color: var(--gc-blue-600);
+      letter-spacing: 40px;
+      margin: 4px 0;
+    }
+
+    .trouble-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .trouble-opt {
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-200);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 14px;
+      text-align: center;
+      color: var(--gc-on-surface);
+    }
+
+    .trouble-opt .to-icon { font-size: 22px; display: block; }
+
+    /* ===== Use cases ===== */
+    .usecase {
+      background: var(--gc-blue-tint);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0;
+      border: 1px solid var(--gc-blue-100);
+    }
+
+    .usecase h3 { margin-top: 0; color: var(--gc-blue-900); }
+
+    .uc-label {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #FFFFFF;
+      background: var(--gc-blue-600);
+      border-radius: 10px;
+      padding: 1px 10px;
+      margin-right: 6px;
+    }
+
+    .uc-label.effect { background: var(--gc-green-dark); }
+
+    .uc-rank {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin: 10px 0;
+    }
+
+    .uc-rank .rk {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 6px 12px;
+      font-size: 14px;
+      border: 2px solid #F9AB00;
+      color: var(--gc-on-surface);
+    }
+
+    .uc-rank .rk.r2 { border-color: #9AA0A6; }
+    .uc-rank .rk-arrow { color: var(--gc-blue-600); font-weight: 700; }
+
+    /* ===== Pricing ===== */
+    .price-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .price-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 18px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .price-card .pc-title { font-weight: 600; color: var(--gc-on-surface); margin-bottom: 6px; }
+
+    /* ===== Related ===== */
+    .related-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .related-item {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+
+    .related-item strong {
+      display: block;
+      color: var(--gc-on-surface);
+      font-size: 15px;
+      margin-bottom: 4px;
+    }
+
+    .related-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .related-links a {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-blue-200);
+      border-radius: 18px;
+      padding: 6px 14px;
+      font-size: 14px;
+    }
+
+    .link-list { list-style: none; padding-left: 0; }
+    .link-list li {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 8px;
+    }
+
+    /* ===== Summary ===== */
+    .summary-box {
+      background: linear-gradient(135deg, #E8F0FE 0%, #E6F4EA 100%);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 2px solid var(--gc-blue-200);
+    }
+
+    .checklist {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 14px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .check-icon { color: var(--gc-green); font-size: 18px; font-weight: 700; flex-shrink: 0; }
+
+    /* ===== Footer ===== */
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    footer ul { padding-left: 18px; }
+    footer li { margin-bottom: 4px; word-break: break-all; }
+
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+    .tag {
+      background: var(--gc-surface-container-low);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 2px 10px;
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    @media (max-width: 760px) {
+      body { padding: 12px; }
+      h1, .title { font-size: 24px; }
+      h2, .section-title { font-size: 20px; }
+      .section { padding: 18px; }
+      .stats-grid { grid-template-columns: 1fr 1fr; }
+      .before-after { grid-template-columns: 1fr; }
+      .ba-arrow { transform: rotate(90deg); }
+      .compare-grid, .gen-grid, .pitfall-grid, .mode-grid, .grid-2, .price-grid, .related-grid, .checklist { grid-template-columns: 1fr; }
+      .trouble-grid { grid-template-columns: 1fr; }
+      .trouble-arrows { letter-spacing: 0; }
+      .flow-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+      .release-date { text-align: left; }
+      .tok { font-size: 18px; }
+      td:first-child { white-space: normal; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- タイトルエリア -->
+    <div class="header">
+      <div class="header-top">
+        <div class="header-title">
+          <h1>🌊 Dataflow: Auto VM Selection でマシンファミリーの限定と優先順位指定が可能に</h1>
+          <p class="subtitle">新しいサービスオプション <code>auto_vm_selection_machine_families</code> で、ワーカー VM に使う Compute Engine マシンファミリーと、その優先ランクを自分で決められるように</p>
+        </div>
+        <div class="release-date">
+          リリース日
+          <strong>2026-12-08</strong>
+        </div>
+      </div>
+      <div class="meta-row">
+        <span class="badge badge-analytics">Dataflow</span>
+        <span class="badge badge-compute">Compute Engine</span>
+        <span class="badge">Auto VM Selection</span>
+        <span class="badge badge-ga">提供開始 (Feature)</span>
+      </div>
+      <p class="meta-line"><strong>機能:</strong> Auto VM Selection のマシンファミリー指定 (<code>auto_vm_selection_machine_families</code> サービスオプション)</p>
+      <p class="meta-line"><strong>ステータス:</strong> 提供開始 (Feature)</p>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📌 概要</h2>
+      <p>Dataflow の <span class="highlight">Auto VM Selection</span> で、ワーカー VM に使う Compute Engine マシンファミリーを限定し、その優先順位を設定できるようになりました。設定には新しいサービスオプション <code>auto_vm_selection_machine_families</code> を使います。値は優先ランクを並べたリストで、ランクはセミコロン (<code>;</code>) で区切り、同じ優先度のファミリーは縦棒 (<code>|</code>) で区切ります。</p>
+      <p>Auto VM Selection は、<code>min_ram</code> や <code>cpu_count</code> のリソースヒント (Right Fitting) を設定すると自動で有効になる機能です。Compute Engine のインスタンスフレキシビリティを使い、互換性があって利用可能なマシンタイプのプールからワーカーを選びます。これまでは、候補になるマシンファミリーは Dataflow が定義済みのセットから選んでいました。今回のアップデートで、ユーザーが候補ファミリーとその優先順位を自分で決められるようになりました。</p>
+      <p>ストックアウト (在庫切れ) に強い Auto VM Selection の利点を保ったまま、パフォーマンス特性、コスト、社内の標準化方針に合ったマシンファミリーだけを使えます。対象は、Dataflow パイプラインを本番運用する<strong>データエンジニアとプラットフォームチーム</strong>です。</p>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value">8</div>
+          <div class="stat-label">指定できるマシンファミリー<br>(第 4 世代 4 + 第 2 世代 4)</div>
+        </div>
+        <div class="stat-card orange">
+          <div class="stat-value">3 つ以上</div>
+          <div class="stat-label">ランク 1 に含める同順位<br>ファミリー (強く推奨)</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-value">2 回</div>
+          <div class="stat-label">オプションの検証<br>(ジョブ送信時 / プール作成時)</div>
+        </div>
+        <div class="stat-card purple">
+          <div class="stat-value"><code>;</code> <code>|</code></div>
+          <div class="stat-label">ランク区切りと同順位区切り<br>(カンマは使用不可)</div>
+        </div>
+      </div>
+
+      <h3>🔤 値の読み方 (例: <code>c4|n4|n4d;c4d</code>)</h3>
+      <div class="anatomy">
+        <div class="anatomy-key">auto_vm_selection_machine_families=</div>
+        <div class="token-row">
+          <div class="rank-group r1">
+            <div class="rank-tokens">
+              <span class="tok fam">c4</span><span class="tok pipe">|</span><span class="tok fam">n4</span><span class="tok pipe">|</span><span class="tok fam">n4d</span>
+            </div>
+            <div class="rank-label">🥇 ランク 1 (同順位で最優先)</div>
+          </div>
+          <div class="semi-group">
+            <span class="tok semi">;</span>
+            <div class="rank-label">ランク区切り</div>
+          </div>
+          <div class="rank-group r2">
+            <div class="rank-tokens">
+              <span class="tok fam">c4d</span>
+            </div>
+            <div class="rank-label">🥈 ランク 2</div>
+          </div>
+        </div>
+        <div class="anatomy-legend">
+          <span><span class="tok pipe" style="font-size:16px;">|</span> 同じ優先度のファミリーを区切る</span>
+          <span><span class="tok semi" style="font-size:14px;padding:0 6px;">;</span> 優先ランクを区切る (高い順に並べる)</span>
+          <span>🚫 リスト外のファミリーは候補にならない</span>
+        </div>
+      </div>
+
+      <h3>🔄 アップデート前後の比較</h3>
+      <div class="before-after">
+        <div class="before-col">
+          <h3>❌ アップデート前の課題</h3>
+          <ul>
+            <li>Auto VM Selection は定義済みのマシンファミリーセットから候補を選んでいたため、ユーザーが候補ファミリーを限定することはできなかった</li>
+            <li>特定のマシンファミリーだけを使いたい場合は、<code>workerMachineType</code> などでマシンタイプを固定する必要があった。そうすると Auto VM Selection が無効になり、そのマシンタイプのストックアウト時にジョブの起動遅延や失敗が起きるリスクを抱えることになった</li>
+            <li>ファミリー間の優先順位は Dataflow のデフォルト動作 (第 4 世代を優先し、使えなければ第 2 世代にフォールバック) に従うしかなく、ユーザーは制御できなかった</li>
+          </ul>
+        </div>
+        <div class="ba-arrow">→</div>
+        <div class="after-col">
+          <h3>✅ アップデート後の改善</h3>
+          <ul>
+            <li><code>auto_vm_selection_machine_families</code> サービスオプションで、Auto VM Selection が使うマシンファミリーを指定したものだけに限定できるようになった</li>
+            <li>優先ランク (<code>;</code> 区切り) と同順位のファミリー (<code>|</code> 区切り) を組み合わせて、ファミリー間の優先順位を柔軟に表現できるようになった</li>
+            <li>マシンタイプを固定せずに、使うファミリーの範囲を管理できるようになった。Auto VM Selection による複数候補からの選択と、ファミリー選定の制御を両立できる</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>🧭 候補ファミリーの選ばれ方: デフォルトとオプション指定時</h3>
+      <div class="compare-grid">
+        <div class="compare-box">
+          <span class="compare-tag">オプションなし (Dataflow のデフォルト)</span>
+          <div class="compare-title">📦 Dataflow 定義済みのファミリーセット</div>
+          <div class="vflow">
+            <div class="vnode">🤖 Auto VM Selection が定義済みセットから選択</div>
+            <div class="varrow">↓ まず</div>
+            <div class="vnode gen4">⚡ 第 4 世代を優先</div>
+            <div class="varrow">↓ 使えなければ自動で</div>
+            <div class="vnode gen2">🔁 第 2 世代にフォールバック</div>
+          </div>
+          <p style="margin: 12px 0 0; font-size: 14px;">ファミリーの範囲も順位もユーザーは制御できない</p>
+        </div>
+        <div class="compare-box new">
+          <span class="compare-tag">✨ オプション指定時 (クローズドな候補リスト)</span>
+          <div class="compare-title">📋 ユーザーが書いたファミリーだけ</div>
+          <div class="vflow">
+            <div class="vnode gold">🥇 ランク 1 (例: c4 | n4 | n4d を同順位)</div>
+            <div class="varrow">↓ 在庫 / クォータ不足なら</div>
+            <div class="vnode gen2">🥈 ランク 2 (例: c4d)</div>
+            <div class="varrow dashed">⇣ それでも確保できなくても</div>
+            <div class="vnode stop">🚫 リスト外 / デフォルト候補にはフォールバックしない</div>
+          </div>
+          <p style="margin: 12px 0 0; font-size: 14px;">範囲と順位を自分で決められる代わりに、候補の幅は自分で確保する</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+
+      <h3>🚀 ジョブ送信からワーカー確保までの流れ</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    USER([👤 ユーザー]) -->|"cpu_count / min_ram リソースヒント<br/>+ auto_vm_selection_machine_families"| SUBMIT["🚀 ジョブ送信"]
+    SUBMIT --> VALIDATE{"🔍 オプション検証<br/>(送信時)"}
+    VALIDATE -->|"❌ 構文不正 / 要件違反"| FAIL1["⛔ ジョブ作成失敗"]
+    VALIDATE -->|"✅ OK"| POOL["🤖 Auto VM Selection<br/>ワーカープール作成"]
+    POOL --> RANK1["🥇 ランク 1<br/>c4 | n4 | n4d (同順位)"]
+    RANK1 -->|"在庫 / クォータ不足"| RANK2["🥈 ランク 2<br/>c4d"]
+    RANK1 -->|"確保成功"| RUN["⚙️ パイプライン実行"]
+    RANK2 -->|"確保成功"| RUN
+    RANK2 -.->|"リスト外のファミリーには<br/>フォールバックしない"| STOP["⏳ ワーカー起動遅延の可能性"]
+        </pre>
+      </div>
+      <p class="diagram-caption">この図は、値に <code>c4|n4|n4d;c4d</code> を指定した場合の動作イメージです。Auto VM Selection は指定されたファミリーだけを候補に使い、ランク 1 のファミリーを優先します。リストにないファミリーや、Dataflow のデフォルト候補 (自動的な第 2 世代フォールバックを含む) は使われません。</p>
+
+      <h3>🔍 2 段階のバリデーション (シーケンス)</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant U as 👤 ユーザー
+    participant DF as 🌊 Dataflow
+    participant CE as 🖥️ Compute Engine
+    U->>DF: ジョブ送信 (リソースヒント + マシンファミリー指定)
+    Note over DF: チェック 1 - ジョブ送信時<br/>構文と要件を検証
+    alt 構文不正 または 要件違反
+        DF-->>U: ⛔ ジョブ作成失敗
+    else 検証 OK
+        Note over DF: チェック 2 - ワーカープール作成時<br/>各ファミリーのシェイプとリージョン提供を検証
+        alt 適合するマシンタイプがない または リージョンで未提供
+            DF-->>U: ⛔ ワーカープール作成失敗 (エラー末尾に問題と修正方法)
+        else 検証 OK
+            DF->>CE: 指定ファミリーの中からワーカー VM を作成
+            CE-->>DF: ワーカー VM 起動
+            DF-->>U: ⚙️ パイプライン実行
+        end
+    end
+        </pre>
+      </div>
+      <p class="diagram-caption" style="margin-bottom: 0;">Dataflow はジョブ送信時とワーカープール作成時の 2 回オプションをチェックします。どちらで失敗したかによって、確認すべき点 (値の書き方か、ファミリーのリージョン提供状況か) が変わります。</p>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>⚙️ 主要機能</h2>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-icon">📋</div>
+          <div>
+            <div class="card-num">FEATURE 1</div>
+            <h3>マシンファミリーの限定 (クローズドな候補リスト)</h3>
+          </div>
+        </div>
+        <ul>
+          <li>Auto VM Selection は、リストに書いたマシンファミリーだけを候補にする</li>
+          <li>Dataflow のデフォルト候補と、第 2 世代への自動フォールバックは適用されない</li>
+        </ul>
+      </div>
+
+      <div class="card orange">
+        <div class="card-head">
+          <div class="card-icon">🏅</div>
+          <div>
+            <div class="card-num">FEATURE 2</div>
+            <h3>優先ランクによる順位付け</h3>
+          </div>
+        </div>
+        <ul>
+          <li>値は「優先度の高いランクから低いランクへ」の順序付きリストで指定する</li>
+          <li>ランクはセミコロン (<code>;</code>)、同順位のファミリーは縦棒 (<code>|</code>) で区切る</li>
+          <li>例: <code>FAMILY_A|FAMILY_B|FAMILY_C;FAMILY_D</code> は、<code>FAMILY_A</code>、<code>FAMILY_B</code>、<code>FAMILY_C</code> を同順位で扱い、これらを <code>FAMILY_D</code> より優先する</li>
+        </ul>
+      </div>
+
+      <div class="card green">
+        <div class="card-head">
+          <div class="card-icon">🔍</div>
+          <div>
+            <div class="card-num">FEATURE 3</div>
+            <h3>2 段階のバリデーションとトラブルシューティング</h3>
+          </div>
+        </div>
+        <ul>
+          <li>Dataflow は、ジョブ送信時とワーカープール作成時の 2 回、オプションをチェックする</li>
+          <li>送信時に、構文が不正な場合や要件に違反している場合は、ジョブ作成が失敗する</li>
+          <li>ワーカープール作成時に、リソースヒントに合うマシンタイプがないファミリーや、リージョン内で提供されていないファミリーが含まれていると、ワーカープールの作成が失敗する。エラーメッセージの末尾に、具体的な問題と修正方法が示される</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>📋 技術仕様</h2>
+
+      <h3>🖥️ サポートされるマシンファミリー</h3>
+      <div class="gen-grid">
+        <div class="gen-box">
+          <div class="gen-title">⚡ 第 4 世代</div>
+          <div class="chip-row">
+            <span class="chip">c4</span>
+            <span class="chip">c4d</span>
+            <span class="chip">n4</span>
+            <span class="chip">n4d</span>
+          </div>
+          <div class="gen-sub">💽 ブートディスクは Hyperdisk Balanced が必須</div>
+        </div>
+        <div class="gen-box g2">
+          <div class="gen-title">🔁 第 2 世代</div>
+          <div class="chip-row">
+            <span class="chip">e2</span>
+            <span class="chip">n2</span>
+            <span class="chip">n2d</span>
+            <span class="chip">t2d</span>
+          </div>
+          <div class="gen-sub">💽 ブートディスクは Persistent Disk</div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>世代</th><th>マシンファミリー</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>第 4 世代</td><td><code>c4</code>、<code>c4d</code>、<code>n4</code>、<code>n4d</code></td></tr>
+            <tr><td>第 2 世代</td><td><code>e2</code>、<code>n2</code>、<code>n2d</code>、<code>t2d</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>✍️ 構文ルール</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>詳細</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ランクの区切り</td><td>セミコロン (<code>;</code>)</td></tr>
+            <tr><td>同順位ファミリーの区切り</td><td>縦棒 (<code>|</code>)</td></tr>
+            <tr><td>重複</td><td>各マシンファミリーは 1 回だけ記述できる</td></tr>
+            <tr><td>カンマ (<code>,</code>)</td><td>使用不可。Apache Beam SDK と gcloud は値をカンマで分割するため、Dataflow には最初のファミリーしか渡らない</td></tr>
+            <tr><td>推奨構成</td><td>リソースの確保しやすさを高めるため、ランク 1 に同順位のファミリーを 3 つ以上含めることが強く推奨されている</td></tr>
+            <tr><td>シェルでの指定</td><td><code>;</code> や <code>|</code> をシェルに解釈させないよう、値を引用符で囲む</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>⚠️ よくある書き間違い: カンマ区切り</h4>
+      <div class="pitfall-grid">
+        <div class="pitfall bad">
+          <div class="pitfall-title">❌ カンマで区切る</div>
+          <span class="val">auto_vm_selection_machine_families=c4<span class="hl-bad">,</span>n4<span class="hl-bad">,</span>n4d</span>
+          <div class="result">Beam SDK / gcloud が値をカンマで分割するため、Dataflow に渡るのは <code>c4</code> だけ。意図した優先順位が反映されない</div>
+        </div>
+        <div class="pitfall good">
+          <div class="pitfall-title">✅ <code>|</code> と <code>;</code> を使い、引用符で囲む</div>
+          <span class="val">"auto_vm_selection_machine_families=c4<span class="hl-good">|</span>n4<span class="hl-good">|</span>n4d<span class="hl-good">;</span>c4d"</span>
+          <div class="result">ランク 1 に 3 ファミリー (同順位)、ランク 2 に <code>c4d</code>。引用符でシェルによる <code>;</code> と <code>|</code> の解釈を防ぐ</div>
+        </div>
+      </div>
+
+      <h3>🧩 要件と制限事項</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>詳細</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Auto VM Selection の有効化</td><td>必須。有効でない状態でこのオプションを設定すると、ジョブ作成が失敗する。<code>cpu_count</code> または <code>min_ram</code> リソースヒントを設定し、ワーカーマシンタイプは指定しない</td></tr>
+            <tr><td>Streaming Engine ジョブ</td><td><code>--experiments=enable_streaming_rightfitting</code> を設定し、水平自動スケーリングを有効のままにする</td></tr>
+            <tr><td>リージョンでのシェイプ提供</td><td>指定したすべてのファミリーが、利用可能なゾーンで、リソースヒントに合うマシンタイプを提供している必要がある</td></tr>
+            <tr><td>バッチジョブでの世代混在</td><td>第 4 世代と第 2 世代を混在させる場合は、<code>enable_cross_gen_auto_vm</code> サービスオプション (Cross-generation Auto VM Selection、Preview) も有効にする。同じランクのファミリーは、世代に関係なく同順位で扱われる</td></tr>
+            <tr><td>ストリーミングジョブ</td><td>指定できるのは 1 つの世代のファミリーだけ。第 4 世代と第 2 世代の混在はサポートされない</td></tr>
+            <tr><td>ワーカーディスクタイプ</td><td>第 4 世代は Hyperdisk Balanced ブートディスクが必須のため、リストに第 4 世代を含める場合は <code>pd-standard</code> や <code>pd-ssd</code> などのディスクタイプを指定しない</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>🔀 バッチとストリーミングでの世代の扱い</h4>
+      <div class="mode-grid">
+        <div class="mode-box">
+          <div class="mode-title">📦 バッチジョブ</div>
+          <div class="mode-mix">
+            <span class="mini g4">第 4 世代</span> + <span class="mini g2">第 2 世代</span> <span class="mini ok">混在可</span>
+          </div>
+          <ul>
+            <li>混在させる場合は <code>enable_cross_gen_auto_vm</code> (Cross-generation Auto VM Selection、Preview) を併用</li>
+            <li>同じランクのファミリーは世代に関係なく同順位</li>
+            <li>第 4 世代ワーカーは Hyperdisk Balanced、第 2 世代ワーカーは Persistent Disk を使う</li>
+          </ul>
+        </div>
+        <div class="mode-box stream">
+          <div class="mode-title">🌊 ストリーミングジョブ</div>
+          <div class="mode-mix">
+            <span class="mini g4">第 4 世代</span> または <span class="mini g2">第 2 世代</span> <span class="mini no">混在不可</span>
+          </div>
+          <ul>
+            <li>指定できるのは 1 つの世代のファミリーだけ</li>
+            <li>Streaming Engine ジョブでは <code>--experiments=enable_streaming_rightfitting</code> を設定</li>
+            <li>水平自動スケーリングを有効のままにする</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>🧾 サービスオプションの指定形式</h3>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">SDK / gcloud ごとの指定方法</span>
+        </div>
+        <pre><code class="language-bash"># Java
+--dataflowServiceOptions="auto_vm_selection_machine_families=MACHINE_FAMILIES"
+
+# Python / Go
+--dataflow_service_options="auto_vm_selection_machine_families=MACHINE_FAMILIES"
+
+# gcloud (クラシックテンプレート / Flex テンプレート)
+--additional-experiments="auto_vm_selection_machine_families=MACHINE_FAMILIES"</code></pre>
+      </div>
+      <p>REST API では、<code>RuntimeEnvironment</code> または <code>FlexTemplateRuntimeEnvironment</code> オブジェクトの <code>additionalExperiments</code> 配列にオプションを追加します。</p>
+      <div class="code-block" style="margin-bottom: 0;">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">REST API (RuntimeEnvironment / FlexTemplateRuntimeEnvironment)</span>
+        </div>
+        <pre><code class="language-json">{
+  "additionalExperiments": ["auto_vm_selection_machine_families=MACHINE_FAMILIES"]
+}</code></pre>
+      </div>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>🛠️ 設定方法</h2>
+
+      <h3>✅ 前提条件</h3>
+      <ol class="prereq-list">
+        <li>
+          ジョブが Auto VM Selection を使える構成であること。次の構成では Auto VM Selection が無効になる:
+          <div class="disable-chips">
+            <span class="disable-chip">Dataflow Prime</span>
+            <span class="disable-chip"><code>min_cpu_platform</code> の指定</span>
+            <span class="disable-chip">Hyperdisk Balanced またはカスタムの IOPS / スループット</span>
+            <span class="disable-chip">Confidential VM</span>
+            <span class="disable-chip">アクセラレータ (GPU / TPU)</span>
+            <span class="disable-chip">Dataflow Shuffle と Streaming Engine のどちらも使わないジョブ</span>
+          </div>
+        </li>
+        <li><code>cpu_count</code> または <code>min_ram</code> リソースヒントを設定し、ワーカーマシンタイプを指定していないこと</li>
+        <li>指定する各マシンファミリーについて、ジョブのリージョンで十分な CPU クォータがあること</li>
+      </ol>
+
+      <div class="flow-diagram">
+        <div class="flow-step">🎯 リソースヒント<small>cpu_count / min_ram</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">🤖 Auto VM Selection<small>自動で有効化</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">📋 ファミリー指定<small>auto_vm_selection_machine_families</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">📊 マシンタイプ確認<small>Cloud Monitoring</small></div>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">STEP 1</span>
+          <h3>マシンファミリーを指定してジョブを起動 (Python の例)</h3>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">c4 | n4 | n4d をランク 1、c4d をランク 2 に指定</span>
+          </div>
+          <pre><code class="language-bash">python my_pipeline.py \
+  --runner=DataflowRunner \
+  --project=PROJECT_ID \
+  --region=REGION \
+  --resource_hints=cpu_count=4 \
+  --resource_hints=min_ram=16GB \
+  --dataflow_service_options="auto_vm_selection_machine_families=c4|n4|n4d;c4d"</code></pre>
+        </div>
+        <p style="margin-bottom: 0;">この例では、第 4 世代の <code>c4</code>、<code>n4</code>、<code>n4d</code> をランク 1 (同順位) として優先し、ランク 2 に <code>c4d</code> を指定しています。区切り文字はカンマではなく <code>;</code> と <code>|</code> を使い、値全体を引用符で囲みます。</p>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">STEP 2</span>
+          <h3>選択されたマシンタイプを確認</h3>
+        </div>
+        <p>Auto VM Selection はワーカー VM の作成時にマシンタイプを選ぶため、<span class="highlight">1 つのジョブのワーカーが異なるマシンタイプを使うことがあります</span>。実際に使われたマシンタイプは、Cloud Monitoring API (<code>projects.timeSeries.list</code>) でワーカー VM の指標を照会して確認します。</p>
+        <ul>
+          <li>Cloud Monitoring は各ワーカー VM のマシンタイプを <code>machine_type</code> システムメタデータラベルに記録する</li>
+          <li>Dataflow は各ワーカー VM に <code>dataflow_job_id</code> ラベルを付ける</li>
+          <li>照会には Monitoring 閲覧者 (<code>roles/monitoring.viewer</code>) ロールが必要</li>
+        </ul>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Output</span>
+            <span class="code-title">ジョブ ID を指定したスクリプトの出力例</span>
+          </div>
+          <pre><code class="language-plaintext">MACHINE_TYPE          PEAK_INSTANCES
+c4-standard-2         1
+n4-standard-2         4</code></pre>
+        </div>
+        <p style="margin-bottom: 0;">公式ドキュメントに、ジョブ ID を指定して上記のような一覧を出力するスクリプトが掲載されています。<code>PEAK_INSTANCES</code> は、そのマシンタイプのワーカーが同時に稼働した最大数です。</p>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>✨ メリット</h2>
+      <div class="grid-2">
+        <div class="merit-box biz">
+          <h3>💼 ビジネス面</h3>
+          <div class="merit-item">
+            <span class="mi">🏛️</span>
+            <div>
+              <strong>ガバナンスと標準化</strong>
+              <span class="desc">組織で承認済みのマシンファミリーだけをワーカーに使わせられるため、インフラ標準や調達方針に沿った運用がしやすくなる</span>
+            </div>
+          </div>
+          <div class="merit-item">
+            <span class="mi">🛡️</span>
+            <div>
+              <strong>ジョブ起動の信頼性維持</strong>
+              <span class="desc">マシンタイプを固定する代わりに複数のファミリーを候補として残せるため、ストックアウトによるジョブ起動の遅延や失敗のリスクを抑えられる</span>
+            </div>
+          </div>
+        </div>
+        <div class="merit-box">
+          <h3>🔧 技術面</h3>
+          <div class="merit-item">
+            <span class="mi">🎛️</span>
+            <div>
+              <strong>パフォーマンス特性の制御</strong>
+              <span class="desc">ワークロードの特性に合うファミリーを優先し、合わないファミリーを除外できる</span>
+            </div>
+          </div>
+          <div class="merit-item">
+            <span class="mi">⚖️</span>
+            <div>
+              <strong>取得性と制御の両立</strong>
+              <span class="desc">マシンタイプを 1 つに固定せずに複数ファミリーを同順位で指定できるため、Auto VM Selection によるストックアウト耐性を保ったまま候補を管理できる</span>
+            </div>
+          </div>
+          <div class="merit-item">
+            <span class="mi">🔍</span>
+            <div>
+              <strong>明確な検証とエラー</strong>
+              <span class="desc">ジョブ送信時とワーカープール作成時に検証されるため、設定ミスを早く見つけられる</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+
+      <h3>🚧 制限事項</h3>
+      <div class="limit-item"><span class="li-icon">🔒</span><span>候補リストはクローズドで、Dataflow のデフォルト候補や第 2 世代への自動フォールバックは適用されない</span></div>
+      <div class="limit-item"><span class="li-icon">🌊</span><span>ストリーミングジョブでは、1 つの世代のファミリーしか指定できない</span></div>
+      <div class="limit-item"><span class="li-icon">🧪</span><span>バッチジョブで世代を混在させるには、Preview の Cross-generation Auto VM Selection (<code>enable_cross_gen_auto_vm</code>) を併用する必要がある</span></div>
+      <div class="limit-item"><span class="li-icon">💽</span><span>リストに第 4 世代を含める場合は、ワーカーディスクタイプ (<code>pd-standard</code>、<code>pd-ssd</code> など) を指定できない</span></div>
+      <div class="limit-item"><span class="li-icon">⛔</span><span>Auto VM Selection 自体の制限 (Dataflow Prime、Confidential VM、GPU / TPU、<code>min_cpu_platform</code> などとは併用不可) もそのまま適用される</span></div>
+
+      <h3>🤔 考慮すべき点</h3>
+      <div class="warning-box">
+        <p><strong>📉 指定するファミリーが少ないほど、ストックアウトやクォータ上限の影響を受けやすくなります。</strong> ワーカーの起動が遅い場合は、次の対処が案内されています。</p>
+      </div>
+      <div class="trouble">
+        <div class="trouble-center"><span class="trouble-start">⏳ ワーカーの起動が遅い</span></div>
+        <div class="trouble-arrows">↙ ↓ ↘</div>
+        <div class="trouble-grid">
+          <div class="trouble-opt"><span class="to-icon">➕</span>ランク 1 に同順位のファミリーを追加する</div>
+          <div class="trouble-opt"><span class="to-icon">📈</span>各ファミリーの CPU クォータを確認する</div>
+          <div class="trouble-opt"><span class="to-icon">↩️</span>オプション自体を外して Dataflow のデフォルト候補に戻す</div>
+        </div>
+      </div>
+      <div class="limit-item"><span class="li-icon">✂️</span><span>値をカンマで区切ると、最初のファミリーしか Dataflow に渡らず、意図した優先順位が反映されない。必ず <code>;</code> と <code>|</code> を使う</span></div>
+      <div class="limit-item"><span class="li-icon">🧾</span><span>バッチジョブで世代を混在させると、第 4 世代ワーカーは Hyperdisk Balanced、第 2 世代ワーカーは Persistent Disk のブートディスクを使う。同じジョブの課金データに両方のディスク SKU が含まれることがある</span></div>
+      <div class="limit-item"><span class="li-icon">🐢</span><span>Auto VM Selection は確保しやすさを優先して VM を選ぶため、高度にチューニングされたジョブではパフォーマンスが下がることがある。既存ジョブの一部で試してから段階的に展開することが推奨されている</span></div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>💡 ユースケース</h2>
+
+      <div class="usecase">
+        <h3>🌊 ユースケース 1: ストリーミングジョブを第 4 世代ファミリーに限定</h3>
+        <p><span class="uc-label">シナリオ</span>レイテンシ要件のある Streaming Engine ジョブで、ワーカーを第 4 世代マシンだけに揃えたい。ただし、特定のマシンタイプに固定してストックアウトのリスクを負うことは避けたい。</p>
+        <div class="uc-rank">
+          <span class="rk">🥇 ランク 1: n4 | c4 | n4d | c4d (第 4 世代のみ、同順位)</span>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">実装例: Streaming Engine + 第 4 世代 4 ファミリー</span>
+          </div>
+          <pre><code class="language-bash">python streaming_pipeline.py \
+  --runner=DataflowRunner \
+  --project=PROJECT_ID \
+  --region=REGION \
+  --streaming \
+  --enable_streaming_engine \
+  --experiments=enable_streaming_rightfitting \
+  --resource_hints=cpu_count=4 \
+  --dataflow_service_options="auto_vm_selection_machine_families=n4|c4|n4d|c4d"</code></pre>
+        </div>
+        <p style="margin-bottom: 0;"><span class="uc-label effect">効果</span>第 4 世代の 4 つのファミリーを同順位の候補にすることで、世代を揃えつつ、1 つのファミリーが在庫切れになっても他のファミリーで起動できる。ストリーミングジョブでは世代の混在がサポートされないため、同じ世代のファミリーだけを並べる。</p>
+      </div>
+
+      <div class="usecase">
+        <h3>🌙 ユースケース 2: バッチジョブで第 4 世代を優先し、第 2 世代を予備に指定</h3>
+        <p><span class="uc-label">シナリオ</span>夜間バッチ ETL で第 4 世代を優先したいが、確実に起動させるため、特定の第 2 世代ファミリーを予備として明示的に指定したい。</p>
+        <div class="uc-rank">
+          <span class="rk">🥇 ランク 1: c4 | n4 | n4d (第 4 世代)</span>
+          <span class="rk-arrow">→</span>
+          <span class="rk r2">🥈 ランク 2: n2 | n2d | e2 (第 2 世代)</span>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">実装例: 世代混在 + Cross-generation Auto VM Selection (Preview)</span>
+          </div>
+          <pre><code class="language-bash">python nightly_batch.py \
+  --runner=DataflowRunner \
+  --project=PROJECT_ID \
+  --region=REGION \
+  --resource_hints=cpu_count=8 \
+  --dataflow_service_options="auto_vm_selection_machine_families=c4|n4|n4d;n2|n2d|e2" \
+  --dataflow_service_options=enable_cross_gen_auto_vm</code></pre>
+        </div>
+        <p style="margin-bottom: 0;"><span class="uc-label effect">効果</span>ランク 1 の第 4 世代ファミリーを優先し、確保できない場合はランク 2 の第 2 世代ファミリーを使う。バッチジョブで世代を混在させるため、Cross-generation Auto VM Selection (Preview) の <code>enable_cross_gen_auto_vm</code> も併用している。</p>
+      </div>
+    </div>
+
+    <!-- 料金 -->
+    <div class="section">
+      <h2>💲 料金</h2>
+      <p><code>auto_vm_selection_machine_families</code> オプション自体の料金は、公式ドキュメントに記載がありません。Dataflow の課金は、ワーカーが使う vCPU、メモリ、ディスクなどのリソース量に基づきます。参考として、us-central1 (Iowa) のデフォルト料金は次のとおりです。</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>リソース</th><th>バッチ (USD)</th><th>ストリーミング (USD)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>vCPU</td><td>$0.056 / 時間</td><td>$0.069 / 時間</td></tr>
+            <tr><td>メモリ</td><td>$0.003557 / GiB 時間</td><td>$0.003557 / GiB 時間</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="price-grid">
+        <div class="price-card">
+          <div class="pc-title">⚡ 第 4 世代ワーカー</div>
+          ブートディスク: Hyperdisk Balanced
+        </div>
+        <div class="price-card">
+          <div class="pc-title">🔁 第 2 世代ワーカー</div>
+          ブートディスク: Persistent Disk
+        </div>
+      </div>
+      <div class="note-box">
+        <p>💡 バッチジョブで世代を混在させた場合は、ワーカーごとに実際のディスクタイプで課金されます。最新の料金は <a href="https://cloud.google.com/dataflow/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">Dataflow の料金</a> ページを確認してください。</p>
+      </div>
+    </div>
+
+    <!-- 関連サービス・機能 -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related-item">
+          <strong>🖥️ Compute Engine</strong>
+          Dataflow ワーカーの実体となる VM。第 4 世代 (C4、C4D、N4、N4D) と第 2 世代 (E2、N2、N2D、T2D) のファミリーを指定できる
+        </div>
+        <div class="related-item">
+          <strong>🎯 Right Fitting (リソースヒント)</strong>
+          <code>cpu_count</code> / <code>min_ram</code> ヒントで Auto VM Selection を有効にする仕組み。このオプションを使うための前提になる
+        </div>
+        <div class="related-item">
+          <strong>🧪 Cross-generation Auto VM Selection (Preview)</strong>
+          バッチジョブで同じワーカープールに第 4 世代と第 2 世代を混在させる機能 (<code>enable_cross_gen_auto_vm</code>、2026-11-19 発表)。世代をまたいでファミリーを指定する場合に併用する
+        </div>
+        <div class="related-item">
+          <strong>📊 Cloud Monitoring</strong>
+          ワーカー VM の <code>machine_type</code> ラベルから、実際に選ばれたマシンタイプを確認できる
+        </div>
+        <div class="related-item">
+          <strong>🌊 Streaming Engine / 水平自動スケーリング</strong>
+          ストリーミングジョブで Auto VM Selection を使うための前提機能
+        </div>
+      </div>
+      <div class="related-links">
+        <a href="https://takech9203.github.io/news-summary/google-cloud/20260407-dataflow-auto-vm-selection.html" target="_blank" rel="noopener noreferrer" class="gc-link">📊 関連: Auto VM Selection とリソースヒント (2026-04-07)</a>
+        <a href="https://takech9203.github.io/news-summary/google-cloud/20261015-dataflow-auto-vm-selection-gen4.html" target="_blank" rel="noopener noreferrer" class="gc-link">📊 関連: Auto VM Selection の第 4 世代対応 (2026-10-15)</a>
+      </div>
+    </div>
+
+    <!-- 参考リンク -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li>📰 <a href="https://docs.cloud.google.com/release-notes#December_08_2026" target="_blank" rel="noopener noreferrer" class="gc-link">公式リリースノート</a></li>
+        <li>🌊 <a href="https://docs.cloud.google.com/dataflow/docs/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">Dataflow リリースノート</a></li>
+        <li>📘 <a href="https://docs.cloud.google.com/dataflow/docs/guides/auto-vm-selection#machine-families" target="_blank" rel="noopener noreferrer" class="gc-link">ドキュメント: Auto VM Selection - Specify machine families</a></li>
+        <li>🔀 <a href="https://docs.cloud.google.com/dataflow/docs/guides/auto-vm-selection#cross-generation" target="_blank" rel="noopener noreferrer" class="gc-link">ドキュメント: Cross-generation Auto VM Selection</a></li>
+        <li>⚙️ <a href="https://docs.cloud.google.com/dataflow/docs/reference/service-options" target="_blank" rel="noopener noreferrer" class="gc-link">ドキュメント: サービスオプション</a></li>
+        <li>🎯 <a href="https://docs.cloud.google.com/dataflow/docs/guides/right-fitting" target="_blank" rel="noopener noreferrer" class="gc-link">ドキュメント: Right Fitting (リソースヒント)</a></li>
+        <li>💰 <a href="https://cloud.google.com/dataflow/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">料金ページ</a></li>
+      </ul>
+    </div>
+
+    <!-- まとめ -->
+    <div class="summary-box">
+      <h2>📝 まとめ</h2>
+      <p><code>auto_vm_selection_machine_families</code> サービスオプションにより、Dataflow の Auto VM Selection でマシンファミリーの限定と優先順位付けができるようになりました。<span class="highlight">ストックアウトへの強さを保ったまま、ワーカーに使うハードウェアを管理できます。</span>候補リストはクローズドで自動フォールバックがないため、導入時は次の点を確認してください。</p>
+      <div class="checklist">
+        <div class="check-item"><span class="check-icon">✓</span><span>ランク 1 に同順位のファミリーを 3 つ以上含める</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>各ファミリーの CPU クォータを事前に確認する</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>区切り文字は <code>;</code> と <code>|</code>。カンマは使わず、値を引用符で囲む</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><code>cpu_count</code> / <code>min_ram</code> を設定し、ワーカーマシンタイプは指定しない</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>ストリーミングは 1 世代のみ。バッチで混在させるなら <code>enable_cross_gen_auto_vm</code> を併用</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>既存ジョブの一部で試してから段階的に展開する</span></div>
+      </div>
+    </div>
+
+    <!-- フッター -->
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://docs.cloud.google.com/release-notes#December_08_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#December_08_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/dataflow/docs/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/dataflow/docs/release-notes</a></li>
+        <li><a href="https://docs.cloud.google.com/dataflow/docs/guides/auto-vm-selection#machine-families" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/dataflow/docs/guides/auto-vm-selection#machine-families</a></li>
+        <li><a href="https://docs.cloud.google.com/dataflow/docs/guides/auto-vm-selection#cross-generation" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/dataflow/docs/guides/auto-vm-selection#cross-generation</a></li>
+        <li><a href="https://docs.cloud.google.com/dataflow/docs/reference/service-options" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/dataflow/docs/reference/service-options</a></li>
+        <li><a href="https://docs.cloud.google.com/dataflow/docs/guides/right-fitting" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/dataflow/docs/guides/right-fitting</a></li>
+        <li><a href="https://cloud.google.com/dataflow/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/dataflow/pricing</a></li>
+      </ul>
+      <div class="tags">
+        <span class="tag">Dataflow</span>
+        <span class="tag">Compute Engine</span>
+        <span class="tag">Auto VM Selection</span>
+        <span class="tag">マシンファミリー</span>
+        <span class="tag">auto_vm_selection_machine_families</span>
+        <span class="tag">Right Fitting</span>
+        <span class="tag">リソースヒント</span>
+        <span class="tag">ストックアウト対策</span>
+        <span class="tag">第4世代マシンシリーズ</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124',
+        fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>
