@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS STS - AssumeRoleWithWebIdentity API での OIDC フェデレーション向け追加コントロール</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.free {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+.service-badge.info {
+  background: rgba(0, 161, 201, 0.2);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+.service-badge.sec {
+  background: rgba(140, 79, 255, 0.2);
+  color: #D6C2FF;
+  border: 1px solid var(--aws-purple);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* クレームカード */
+.claim-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0 0 0;
+}
+
+.claim {
+  border-radius: 10px;
+  padding: 14px 12px;
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  text-align: center;
+}
+
+.claim .c-icon { font-size: 30px; display: block; }
+.claim .c-name {
+  display: block;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--aws-white);
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 6px;
+  padding: 4px 6px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.claim .c-title { display: block; color: var(--aws-white); font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+.claim .c-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-top: 8px;
+}
+.claim.roles { background: rgba(255, 153, 0, 0.1); border: 2px solid var(--aws-orange); }
+.claim.roles .c-tag { background: rgba(255, 153, 0, 0.3); color: #FFD699; }
+.claim.name { background: rgba(0, 161, 201, 0.1); border: 2px solid rgba(0, 161, 201, 0.75); }
+.claim.name .c-tag { background: rgba(0, 161, 201, 0.3); color: #9EE3F5; }
+.claim.dur { background: rgba(29, 129, 2, 0.12); border: 2px solid rgba(76, 175, 80, 0.8); }
+.claim.dur .c-tag { background: rgba(76, 175, 80, 0.3); color: #A5E3A7; }
+
+.claim-link {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  text-align: center;
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 4px 0;
+}
+
+.ckey {
+  background: rgba(140, 79, 255, 0.12);
+  border: 2px solid rgba(140, 79, 255, 0.75);
+  border-radius: 10px;
+  padding: 12px 16px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.ckey .k-icon { font-size: 30px; flex-shrink: 0; }
+.ckey strong { color: var(--aws-white); }
+
+/* 対象 */
+.audience-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.audience {
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.5);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.audience .a-icon { font-size: 24px; display: block; }
+.audience small { display: block; color: var(--aws-light-gray); font-size: 12px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.gray { border-left-color: #9AA5B1; border-color: rgba(154, 165, 177, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+.card.wide { grid-column: 1 / -1; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .grid-3 > *, .before-after > *, .claim-grid > *, .outcome-row > *, .action-grid > *, .layer-stack > *, .audience-row > *, .partition-row > * { min-width: 0; }
+
+/* 評価結果 */
+.outcome-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.outcome {
+  border-radius: 10px;
+  padding: 14px 12px;
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.outcome .o-cond { color: var(--aws-white); font-weight: 700; font-size: 14px; }
+.outcome .o-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; text-align: center; line-height: 1; }
+.outcome .o-result {
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 14px;
+  text-align: center;
+  border-radius: 6px;
+  padding: 4px 6px;
+  background: rgba(0, 0, 0, 0.3);
+  overflow-wrap: anywhere;
+}
+.outcome.ok { background: rgba(29, 129, 2, 0.12); border: 2px solid rgba(76, 175, 80, 0.8); }
+.outcome.ok .o-result { color: #A5E3A7; }
+.outcome.ng { background: rgba(209, 50, 18, 0.12); border: 2px solid rgba(255, 107, 74, 0.75); }
+.outcome.ng .o-result { color: #FFB3A3; }
+.outcome.neutral { background: rgba(0, 161, 201, 0.1); border: 2px dashed rgba(0, 161, 201, 0.75); }
+.outcome.neutral .o-result { color: #9EE3F5; }
+
+/* セッション名マトリクス */
+.matrix th, .matrix td { text-align: center; vertical-align: middle; }
+.matrix td:first-child { text-align: left; }
+.matrix .cell-ok { background: rgba(29, 129, 2, 0.14); color: #A5E3A7; font-weight: 600; }
+.matrix .cell-ng { background: rgba(209, 50, 18, 0.14); color: #FFB3A3; font-weight: 600; }
+.matrix .cell-mix { background: rgba(255, 153, 0, 0.08); color: var(--aws-white); }
+.matrix .cell-mix span { display: block; font-size: 13px; }
+
+/* セッション期間の計算例 */
+.formula {
+  text-align: center;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--aws-white);
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px dashed rgba(255, 153, 0, 0.6);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 14px 0;
+}
+
+.formula code.inline { font-size: 0.85em; }
+
+.dur-row {
+  display: grid;
+  grid-template-columns: 70px 1fr 28px 1fr 28px 1.4fr;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.dur-case {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  text-align: center;
+  border-radius: 10px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.dur-in {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  padding: 6px 10px;
+  text-align: center;
+}
+
+.dur-in.claim-in { border-color: rgba(76, 175, 80, 0.7); background: rgba(29, 129, 2, 0.1); }
+.dur-in .lbl { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.dur-in .val { display: block; font-weight: 700; color: var(--aws-white); font-size: 15px; }
+.dur-op { text-align: center; color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+.dur-out {
+  background: rgba(255, 153, 0, 0.12);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.dur-out .val { font-weight: 700; color: var(--aws-white); font-size: 16px; }
+.dur-out small { display: block; font-size: 11px; }
+.bar { height: 8px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+.bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--aws-orange), var(--aws-smile-orange)); border-radius: 4px; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+  white-space: nowrap;
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.sec { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+.chip.new { border-color: var(--aws-orange); color: var(--aws-squid-ink); background: var(--aws-orange); font-weight: 700; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+td.nowrap { white-space: nowrap; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-orange); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 150px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.alt { border-style: dashed; border-color: rgba(140, 79, 255, 0.85); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+.step-body .who {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.who.idp { background: rgba(76, 175, 80, 0.3); color: #A5E3A7; }
+.who.iam { background: rgba(0, 161, 201, 0.3); color: #9EE3F5; }
+.who.app { background: rgba(255, 153, 0, 0.3); color: #FFD699; }
+.who.org { background: rgba(140, 79, 255, 0.3); color: #D6C2FF; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* 多層制御 */
+.layer-stack {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 10px;
+  align-items: center;
+  margin: 14px 0;
+}
+
+.layer {
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--aws-light-gray);
+  height: 100%;
+}
+
+.layer .l-icon { font-size: 26px; display: block; }
+.layer strong { display: block; color: var(--aws-white); font-size: 14px; margin: 4px 0; }
+.layer.l1 { background: rgba(29, 129, 2, 0.12); border: 2px solid rgba(76, 175, 80, 0.75); }
+.layer.l2 { background: rgba(0, 161, 201, 0.12); border: 2px solid rgba(0, 161, 201, 0.75); }
+.layer.l3 { background: rgba(140, 79, 255, 0.12); border: 2px solid rgba(140, 79, 255, 0.7); }
+.layer-op { color: var(--aws-orange); font-size: 26px; font-weight: 700; text-align: center; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* 料金・リージョン */
+.price-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(29, 129, 2, 0.12);
+  border: 2px solid rgba(76, 175, 80, 0.7);
+  margin: 12px 0;
+}
+
+.price-tag .p-value { font-size: 24px; font-weight: 700; color: #A5E3A7; display: block; }
+.price-tag small { font-size: 13px; }
+
+.partition-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.partition {
+  text-align: center;
+  padding: 12px 10px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.12);
+  border: 2px solid rgba(0, 161, 201, 0.7);
+  font-size: 13px;
+}
+
+.partition .p-name { display: block; color: var(--aws-white); font-weight: 700; font-size: 14px; }
+.partition .p-code { font-family: 'Courier New', monospace; color: #9EE3F5; font-weight: 700; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .action-grid, .claim-grid, .outcome-row, .audience-row { grid-template-columns: 1fr; }
+  .claim-link { display: none; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 19px; }
+  .layer-stack { grid-template-columns: 1fr; }
+  .layer-op { transform: rotate(90deg); }
+  .dur-row { grid-template-columns: 1fr 1fr; }
+  .dur-case { grid-column: 1 / -1; }
+  .dur-op { display: none; }
+  .dur-out { grid-column: 1 / -1; }
+  .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+  .chip { white-space: normal; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS STS</span>
+      <span class="service-badge sec">🔒 セキュリティ / ID</span>
+      <span class="service-badge outline">OIDC フェデレーション</span>
+      <span class="service-badge outline">AssumeRoleWithWebIdentity</span>
+      <span class="service-badge info">🌍 全商用リージョン + GovCloud (US) / 中国 / European Sovereign Cloud</span>
+    </div>
+    <h1>🎫 AWS STS - AssumeRoleWithWebIdentity API での OIDC フェデレーション向け追加コントロール</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 8 日</span> | AWS Security Token Service (AWS STS) | IdP による引き受け可能なロール、セッション名、最大セッション期間の制御
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS Security Token Service (AWS STS) は、AssumeRoleWithWebIdentity API を使用した OpenID Connect (OIDC) フェデレーションに対して、追加のコントロールをサポートしました。この機能により、<span class="highlight">ID プロバイダー (IdP) は、フェデレーションされたプリンシパルが引き受けられる IAM ロールを制御</span>できます。また、IdP は生成されるロールセッションの<strong>名前</strong>と<strong>最大有効期間</strong>も指定できます。
+    </p>
+    <p>
+      IdP は、発行する OIDC トークンに新しい AWS 名前空間のクレームを含めることで、これらのコントロールを適用します。AWS STS は AssumeRoleWithWebIdentity API の呼び出し時にこれらのクレームを評価し、要求された IAM ロールが IdP によって認可されていることを確認したうえで、IdP が指定したセッション名と最大有効期間をロールセッションに適用します。あわせて、IdP がロールを認可したかどうかを示す条件キー <code class="inline">sts:RoleAuthorizedByIdp</code> が追加されました。
+    </p>
+    <p>
+      これらのクレームは<strong>オプション</strong>であり、<strong>既存の統合は変更なしで引き続き動作</strong>します。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🧾</div>
+        <div class="stat-value">3 <small>つ</small></div>
+        <div class="stat-label">新しい AWS 名前空間の<br>クレーム</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔑</div>
+        <div class="stat-value">1 <small>つ</small></div>
+        <div class="stat-label">新しい条件キー<br>sts:RoleAuthorizedByIdp</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">900 - 43,200 <small>秒</small></div>
+        <div class="stat-label">session_duration クレームの<br>指定範囲 (15 分 - 12 時間)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌍</div>
+        <div class="stat-value">4 <small>パーティション</small></div>
+        <div class="stat-label">aws / aws-cn /<br>aws-us-gov / aws-eusc</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🧾 IdP が ID トークンに含める 3 つの新しいクレームと条件キー</p>
+    <div class="claim-grid">
+      <div class="claim roles">
+        <span class="c-icon">🎭</span>
+        <span class="c-title">引き受け可能なロール</span>
+        <span class="c-name">https://aws.amazon.com/roles</span>
+        引き受けを許可する IAM ロール ARN の一覧を指定
+        <br><span class="c-tag">一覧にないロールは拒否</span>
+      </div>
+      <div class="claim name">
+        <span class="c-icon">🏷️</span>
+        <span class="c-title">セッション名</span>
+        <span class="c-name">https://aws.amazon.com/role_session_name</span>
+        IdP がロールセッション名を決定
+        <br><span class="c-tag">RoleSessionName を省略可能</span>
+      </div>
+      <div class="claim dur">
+        <span class="c-icon">⏱️</span>
+        <span class="c-title">最大セッション期間</span>
+        <span class="c-name">https://aws.amazon.com/session_duration</span>
+        セッション期間の上限を指定
+        <br><span class="c-tag">短くできるが長くはできない</span>
+      </div>
+    </div>
+    <div class="claim-link"><span>↓</span><span></span><span></span></div>
+    <div class="ckey">
+      <span class="k-icon">🔑</span>
+      <div>
+        <strong>新しい条件キー <code class="inline">sts:RoleAuthorizedByIdp</code> (Boolean)</strong><br>
+        roles クレームで IdP がロールを認可したかどうかを示します。<strong>ロールの信頼ポリシー</strong>、<strong>リソースコントロールポリシー (RCP)</strong>、<strong>VPC エンドポイントポリシー</strong>で使用でき、IdP による認可を必須にできます。
+      </div>
+    </div>
+
+    <p class="diagram-caption">👥 このアップデートが有用なお客様</p>
+    <div class="audience-row">
+      <div class="audience"><span class="a-icon">🛡️</span>セキュリティ管理者<small>外部 IdP を起点として AWS へのアクセスを集中管理したい</small></div>
+      <div class="audience"><span class="a-icon">🏗️</span>プラットフォームチーム<small>マルチアカウント環境でフェデレーションを運用している</small></div>
+      <div class="audience"><span class="a-icon">💻</span>アプリケーション開発者<small>OIDC フェデレーションをアプリケーションに組み込んでいる</small></div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>roles クレームの仕組みがなかったため、引き受けるロールを制限できるのはロールの信頼ポリシーのみであり、IdP 側の認可判断をトークンで AWS に伝えることができなかった</li>
+          <li>セッション名は呼び出し側が <code class="inline">RoleSessionName</code> パラメータで指定する必要があり、IdP がセッション名を決定する手段がなかった</li>
+          <li>セッション期間は呼び出し側が <code class="inline">DurationSeconds</code> パラメータで指定する値 (ロールの最大セッション期間の範囲内) で決まり、IdP 側からセッション期間を短く制限することはできなかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>IdP が <code class="inline">https://aws.amazon.com/roles</code> クレームで引き受け可能なロール ARN の一覧を指定でき、一覧にないロールの引き受けは拒否されるようになった</li>
+          <li>IdP が <code class="inline">https://aws.amazon.com/role_session_name</code> クレームでセッション名を指定できるようになり、その場合は <code class="inline">RoleSessionName</code> パラメータを省略できるようになった</li>
+          <li>IdP が <code class="inline">https://aws.amazon.com/session_duration</code> クレームでセッション期間の上限を指定できるようになった</li>
+          <li>条件キー <code class="inline">sts:RoleAuthorizedByIdp</code> を使用して、IdP が明示的に認可したロールのみ引き受け可能にするポリシーを信頼ポリシーや RCP で強制できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">🔄 ロール引き受けのフロー</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 ユーザー
+    participant App as 📱 アプリケーション
+    participant IdP as 🔐 OIDC IdP
+    participant STS as 🎫 AWS STS
+    participant Role as 📋 IAM ロール信頼ポリシー
+
+    U->>App: サインイン
+    App->>IdP: 認証リクエスト
+    IdP-->>App: ID トークン発行<br/>AWS 名前空間クレームを含む
+    App->>STS: AssumeRoleWithWebIdentity<br/>RoleArn と WebIdentityToken
+    STS->>STS: ID トークンを検証
+    alt roles クレームあり かつ RoleArn を含まない
+        STS-->>App: InvalidIdentityToken エラー
+    else roles クレームあり かつ RoleArn を含む
+        STS->>Role: RoleAuthorizedByIdp を true として評価
+        Role-->>STS: 許可
+        STS-->>App: 一時的な認証情報<br/>IdP 指定のセッション名と期間を適用
+    else roles クレームなし
+        STS->>Role: RoleAuthorizedByIdp を false として評価
+        Role-->>STS: true を必須とする場合は拒否
+    end
+      </pre>
+    </div>
+    <div class="diagram-note">AWS STS は、ID トークンに含まれる roles クレームと要求された <code class="inline">RoleArn</code> を照合し、その結果を条件キー <code class="inline">sts:RoleAuthorizedByIdp</code> として信頼ポリシーなどの評価に渡します。</div>
+
+    <p class="diagram-caption">🔍 roles クレームと <code class="inline">sts:RoleAuthorizedByIdp</code> の評価結果</p>
+    <div class="outcome-row">
+      <div class="outcome ok">
+        <span class="o-cond">✅ roles クレームあり<br>かつ RoleArn を含む</span>
+        <span class="o-arrow">↓</span>
+        <span class="o-result">RoleAuthorizedByIdp = true</span>
+        信頼ポリシー、RCP、VPC エンドポイントポリシーで評価され、許可されると一時的な認証情報が発行される
+      </div>
+      <div class="outcome ng">
+        <span class="o-cond">❌ roles クレームあり<br>かつ RoleArn を含まない</span>
+        <span class="o-arrow">↓</span>
+        <span class="o-result">InvalidIdentityToken</span>
+        IdP が認可していないロールのため、引き受けは拒否される
+      </div>
+      <div class="outcome neutral">
+        <span class="o-cond">➖ roles クレームなし<br>(従来のトークン)</span>
+        <span class="o-arrow">↓</span>
+        <span class="o-result">RoleAuthorizedByIdp = false</span>
+        従来どおり信頼ポリシーのみで制限される。ポリシーで true を必須にしている場合は拒否される
+      </div>
+    </div>
+
+    <p class="diagram-caption">🧭 セッション名とセッション期間の決定ロジック</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Start(["📥 AssumeRoleWithWebIdentity リクエスト"])
+
+    subgraph Name["🏷️ セッション名の決定"]
+        N1{"role_session_name<br/>クレームあり?"}
+        N2{"RoleSessionName<br/>パラメータも指定?"}
+        N3{"大文字小文字を含め<br/>完全一致?"}
+        N4{"RoleSessionName<br/>パラメータあり?"}
+        NC["✅ クレーム値を<br/>セッション名に使用"]
+        NP["✅ パラメータ値を<br/>セッション名に使用"]
+        NE["❌ ValidationError"]
+    end
+
+    subgraph Duration["⏱️ セッション期間の決定"]
+        D1{"session_duration<br/>クレームあり?"}
+        DP["DurationSeconds を使用<br/>未指定時は 3600 秒"]
+        DM["クレーム値と要求値の<br/>小さい方を使用"]
+    end
+
+    Start --> N1
+    N1 -->|あり| N2
+    N2 -->|いいえ| NC
+    N2 -->|はい| N3
+    N3 -->|はい| NC
+    N3 -->|いいえ| NE
+    N1 -->|なし| N4
+    N4 -->|はい| NP
+    N4 -->|いいえ| NE
+
+    Start --> D1
+    D1 -->|なし| DP
+    D1 -->|あり| DM
+
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef critical fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+
+    class Name,Duration layer
+    class Start input
+    class N1,N2,N3,N4,D1 decision
+    class NC,NP,DP,DM process
+    class NE critical
+      </pre>
+    </div>
+    <div class="diagram-note">セッション名はクレームとパラメータの<strong>どちらか一方が必須</strong>で、両方を指定する場合は<strong>完全に一致</strong>する必要があります。session_duration クレームはセッションを<strong>短くすることはできますが、長くすることはできません</strong>。</div>
+
+    <p class="diagram-caption">🏷️ セッション名の決定マトリクス</p>
+    <div class="table-wrap">
+      <table class="matrix">
+        <thead>
+          <tr><th></th><th>RoleSessionName パラメータなし</th><th>RoleSessionName パラメータあり</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>role_session_name クレームあり</td>
+            <td class="cell-ok">✅ クレーム値がセッション名</td>
+            <td class="cell-mix"><span>完全一致 → ✅ その値がセッション名</span><span>不一致 → ❌ <code class="inline">ValidationError</code></span></td>
+          </tr>
+          <tr>
+            <td>role_session_name クレームなし</td>
+            <td class="cell-ng">❌ <code class="inline">ValidationError</code></td>
+            <td class="cell-ok">✅ パラメータ値がセッション名 (従来どおり)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="diagram-caption">⏱️ セッション期間の計算例</p>
+    <div class="formula">セッション期間 = min ( <code class="inline">session_duration</code> クレーム , 要求値 )<br><small style="font-weight: 400; font-size: 13px;">要求値は <code class="inline">DurationSeconds</code>。省略時はデフォルトの 3,600 秒</small></div>
+    <div class="dur-row">
+      <div class="dur-case">例 A</div>
+      <div class="dur-in"><span class="lbl">要求値 DurationSeconds</span><span class="val">3,600 秒</span></div>
+      <div class="dur-op">⚖️</div>
+      <div class="dur-in claim-in"><span class="lbl">session_duration クレーム</span><span class="val">1,800 秒</span></div>
+      <div class="dur-op">→</div>
+      <div class="dur-out"><span class="val">1,800 秒 (30 分)</span><small>クレームが上限として適用される</small><div class="bar"><span style="width: 50%;"></span></div></div>
+    </div>
+    <div class="dur-row">
+      <div class="dur-case">例 B</div>
+      <div class="dur-in"><span class="lbl">DurationSeconds 省略</span><span class="val">3,600 秒</span></div>
+      <div class="dur-op">⚖️</div>
+      <div class="dur-in claim-in"><span class="lbl">session_duration クレーム</span><span class="val">7,200 秒</span></div>
+      <div class="dur-op">→</div>
+      <div class="dur-out"><span class="val">3,600 秒 (1 時間)</span><small>3,600 を超えるクレーム値は効果なし</small><div class="bar"><span style="width: 100%;"></span></div></div>
+    </div>
+    <div class="dur-row">
+      <div class="dur-case">例 C</div>
+      <div class="dur-in"><span class="lbl">要求値 DurationSeconds</span><span class="val">3,600 秒</span></div>
+      <div class="dur-op">⚖️</div>
+      <div class="dur-in claim-in"><span class="lbl">session_duration クレーム</span><span class="val">900 秒</span></div>
+      <div class="dur-op">→</div>
+      <div class="dur-out"><span class="val">900 秒 (15 分)</span><small>指定できる最小値。特権ロールの短期化に</small><div class="bar"><span style="width: 25%;"></span></div></div>
+    </div>
+    <div class="info-box">バーは要求値 3,600 秒に対する割合です。<code class="inline">DurationSeconds</code> にロールの最大セッション期間を超える値を指定すると、リクエストは失敗します。</div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <span class="card-icon">🎭</span>
+        <h4><span class="card-num">1</span>IdP による引き受け可能なロールの制御</h4>
+        <p><code class="inline">https://aws.amazon.com/roles</code> クレーム</p>
+        <ul>
+          <li>IdP は、ID トークンが引き受けを許可される IAM ロール ARN の一覧を roles クレームに含めることができる</li>
+          <li>トークンが roles クレームを含む場合、クレームのロール ARN 一覧に <code class="inline">RoleArn</code> パラメータの値が含まれている必要があり、含まれない場合は <code class="inline">InvalidIdentityToken</code> エラーが返される</li>
+          <li>トークンが roles クレームを含まない場合は、従来どおりロールの信頼ポリシーのみで引き受け可能なロールが制限される</li>
+          <li>クレーム値の形式は、<strong>JSON 配列 (推奨)</strong> とセミコロン区切りの文字列の 2 種類がサポートされている</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">🏷️</span>
+        <h4><span class="card-num">2</span>IdP によるセッション名の指定</h4>
+        <p><code class="inline">https://aws.amazon.com/role_session_name</code> クレーム</p>
+        <ul>
+          <li>トークンが role_session_name クレームを含む場合、その値がロールセッション名になる。含まない場合は <code class="inline">RoleSessionName</code> パラメータの値がセッション名になる</li>
+          <li>クレームと <code class="inline">RoleSessionName</code> パラメータのどちらか一方を指定する必要があり、両方を指定する場合は大文字小文字を含めて完全に一致する必要がある</li>
+          <li>パラメータが省略され、トークンにもクレームがない場合、または両者が一致しない場合は <code class="inline">ValidationError</code> が返される</li>
+          <li>クレーム値は <code class="inline">RoleSessionName</code> パラメータと同じ長さと文字の制約を満たす必要があり、満たさない場合は <code class="inline">InvalidIdentityToken</code> が返される</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <span class="card-icon">⏱️</span>
+        <h4><span class="card-num">3</span>IdP による最大セッション期間の指定</h4>
+        <p><code class="inline">https://aws.amazon.com/session_duration</code> クレーム</p>
+        <ul>
+          <li>トークンが session_duration クレームを含む場合、AWS STS はクレーム値とリクエストで要求された期間のうち<strong>小さい方</strong>を使用する</li>
+          <li>クレームはセッションを短くすることはできるが、長くすることはできない</li>
+          <li>AssumeRoleWithWebIdentity のデフォルトのセッション期間は 1 時間のため、<code class="inline">DurationSeconds</code> パラメータを省略したリクエストでは、3600 を超えるクレーム値は効果がない</li>
+          <li>クレーム値は 900 秒 (15 分) から 43,200 秒 (12 時間) までの整数で、JSON の数値または数値文字列として指定する。範囲外または整数でない場合は <code class="inline">InvalidIdentityToken</code> が返される</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <span class="card-icon">🔑</span>
+        <h4><span class="card-num">4</span>新しい条件キー <code class="inline">sts:RoleAuthorizedByIdp</code></h4>
+        <ul>
+          <li>IdP が roles クレームで要求されたロールを明示的に認可したかどうかを検証するための Boolean 型の条件キー</li>
+          <li>トークンに roles クレームがあり、要求されたロール ARN がクレームの値に一致する場合は <code class="inline">true</code>、トークンに roles クレームがない場合は <code class="inline">false</code> になる</li>
+          <li>AssumeRoleWithWebIdentity リクエストには常に存在するため、<code class="inline">BoolIfExists</code> ではなく <code class="inline">Bool</code> 条件演算子を使用する</li>
+          <li>ロールの信頼ポリシー、リソースコントロールポリシー (RCP)、VPC エンドポイントポリシーで使用できる</li>
+        </ul>
+      </div>
+      <div class="card gray wide">
+        <h4>🔗 <span class="card-num">5</span>既存統合との互換性</h4>
+        <p>新しいクレームはすべてオプションであり、既存の統合は変更なしで引き続き動作します。必要なクレームのみを含めることもできます。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🧾 新しい AWS 名前空間クレーム</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>クレーム</th><th>値の形式</th><th>動作</th><th>エラー条件</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code class="inline">https://aws.amazon.com/roles</code></td>
+            <td>ロール ARN の JSON 配列 (推奨)、またはセミコロン区切りの文字列</td>
+            <td>RoleArn がクレームの一覧に含まれる必要がある</td>
+            <td>一覧に含まれない場合は <code class="inline">InvalidIdentityToken</code></td>
+          </tr>
+          <tr>
+            <td><code class="inline">https://aws.amazon.com/role_session_name</code></td>
+            <td>文字列 (RoleSessionName と同じ制約: 2 - 64 文字、英数字と <code class="inline">_+=,.@-</code>)</td>
+            <td>クレーム値がセッション名になる</td>
+            <td>制約違反は <code class="inline">InvalidIdentityToken</code>、パラメータと不一致の場合は <code class="inline">ValidationError</code></td>
+          </tr>
+          <tr>
+            <td><code class="inline">https://aws.amazon.com/session_duration</code></td>
+            <td>900 から 43,200 の整数 (JSON 数値または数値文字列)</td>
+            <td>クレーム値と要求値の小さい方がセッション期間になる</td>
+            <td>範囲外または整数以外は <code class="inline">InvalidIdentityToken</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔑 条件キー</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>キー名</td><td><code class="inline">sts:RoleAuthorizedByIdp</code></td></tr>
+          <tr><td>型</td><td>Boolean (Boolean 演算子で使用)</td></tr>
+          <tr><td>存在するリクエスト</td><td>AssumeRoleWithWebIdentity (常に存在)</td></tr>
+          <tr class="focus"><td>値</td><td>roles クレームがあり RoleArn が一致する場合は <code class="inline">true</code>、roles クレームがない場合は <code class="inline">false</code></td></tr>
+          <tr><td>使用できるポリシー</td><td>ロールの信頼ポリシー、リソースコントロールポリシー (RCP)、VPC エンドポイントポリシー</td></tr>
+          <tr><td>利用可能なパーティション</td><td>AWS リージョン (<code class="inline">aws</code>)、中国リージョン (<code class="inline">aws-cn</code>)、AWS GovCloud (US) リージョン (<code class="inline">aws-us-gov</code>)、AWS European Sovereign Cloud (<code class="inline">aws-eusc</code>)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">既存の条件キー <code class="inline">sts:RoleSessionName</code> は、AssumeRoleWithWebIdentity リクエストでは<strong>最終的に決定されたセッション名 (クレーム値またはパラメータ値)</strong> と比較されます。</div>
+
+    <h3>📨 AssumeRoleWithWebIdentity API の関連パラメータ</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>パラメータ</th><th>必須</th><th>本アップデートとの関係</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">RoleArn</code></td><td class="nowrap"><span class="chip ok">はい</span></td><td>roles クレームがある場合、クレームの一覧に含まれる必要がある</td></tr>
+          <tr class="focus"><td><code class="inline">RoleSessionName</code></td><td class="nowrap"><span class="chip info">いいえ</span></td><td>role_session_name クレームがない場合は指定が必要。両方指定する場合は完全一致が必要</td></tr>
+          <tr><td><code class="inline">DurationSeconds</code></td><td class="nowrap"><span class="chip info">いいえ</span></td><td>900 から 43,200 秒、デフォルトは 3,600 秒。ロールの最大セッション期間を超える値は失敗する。session_duration クレームがある場合は小さい方を使用</td></tr>
+          <tr><td><code class="inline">WebIdentityToken</code></td><td class="nowrap"><span class="chip ok">はい</span></td><td>新しいクレームを含む OIDC ID トークン (最大 20,000 文字)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📜 API 変更履歴</h3>
+    <p style="font-size: 14px;">AWS API Changes フィード (awsapichanges.com) では、2026 年 12 月 8 日付で本機能に対応する AWS STS の API 変更エントリは確認できませんでした。AssumeRoleWithWebIdentity の API リファレンスおよび AWS CLI リファレンスでは、<code class="inline">RoleSessionName</code> (<code class="inline">--role-session-name</code>) が必須ではないパラメータとして記載されています。参考として、AssumeRoleWithWebIdentity に関連する直近の STS API 変更を以下に示します。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="nowrap">2026/11/19</td>
+            <td><a href="https://awsapichanges.com/archive/changes/b8bc94-sts.html" target="_blank" rel="noopener noreferrer" class="aws-link">sts</a></td>
+            <td>1 new 3 updated api methods - <code class="inline">GetScopedCredentials</code> の追加、AssumeRoleWithWebIdentity などのレスポンスへの <code class="inline">TrustedIdentityPropagationContext</code> の追加 (本アップデートとは別の変更)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🪪 ID トークンのペイロード例</h3>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">AWS 名前空間クレームを含む ID トークン</span>
+      </div>
+      <pre><code class="language-json">{
+  "iss": "https://idp.example.com",
+  "sub": "a1b2c3d4-5678-90ab-cdef-EXAMPLE11111",
+  "aud": "my-app-id",
+  "iat": 1765180800,
+  "exp": 1765184400,
+  "https://aws.amazon.com/roles": [
+    "arn:aws:iam::111122223333:role/RoleA",
+    "arn:aws:iam::111122223333:role/RoleB"
+  ],
+  "https://aws.amazon.com/role_session_name": "emp-12345",
+  "https://aws.amazon.com/session_duration": 1800
+}</code></pre>
+    </div>
+    <p style="font-size: 14px;">この例では、IdP が RoleA と RoleB の引き受けのみを認可し、セッション名を <code class="inline">emp-12345</code>、セッション期間の上限を 1,800 秒 (30 分) に指定しています。roles クレームはセミコロン区切りの文字列 (<code class="inline">"arn:aws:iam::111122223333:role/RoleA;arn:aws:iam::111122223333:role/RoleB"</code>) で指定することもできます。</p>
+
+    <h3>📋 信頼ポリシーの例</h3>
+    <p style="font-size: 14px;">IAM ユーザーガイドに記載されている、IdP がトークンで要求ロールを認可した場合のみ AssumeRoleWithWebIdentity を許可する信頼ポリシーの例です。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">trust-policy.json</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::111122223333:oidc-provider/idp.example.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": { "idp.example.com:aud": "my-app-id" },
+        "Bool": { "sts:RoleAuthorizedByIdp": "true" }
+      }
+    }
+  ]
+}</code></pre>
+    </div>
+    <div class="warn-box">⚠️ <code class="inline">sts:RoleAuthorizedByIdp</code> は AssumeRoleWithWebIdentity リクエストに常に存在するため、<strong><code class="inline">BoolIfExists</code> ではなく <code class="inline">Bool</code></strong> を使用します。</div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>IAM で OIDC ID プロバイダーが作成され、ロールの信頼ポリシーでその ID プロバイダーが信頼されていること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>利用する IdP が、発行する ID トークンに <code class="inline">https://aws.amazon.com/</code> で始まるカスタムクレームを追加できること (追加方法は IdP ごとに異なるため、各 IdP のドキュメントを確認する)</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>IAM ロールの信頼ポリシーを更新する権限 (<code class="inline">iam:UpdateAssumeRolePolicy</code>) があること。RCP を使用する場合は AWS Organizations で RCP を作成およびアタッチする権限があること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">🔐 1. IdP でクレーム設定<small>AWS 名前空間クレーム</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📋 2. 信頼ポリシー更新<small>RoleAuthorizedByIdp = true</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🎫 3. API 呼び出し<small>AssumeRoleWithWebIdentity</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip alt">🏢 4. RCP で組織全体に強制<small>オプション</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>IdP で AWS 名前空間クレームを設定 <span class="who idp">IdP</span></h4>
+        <p>IdP のトークン発行設定で、ユーザーやグループの属性に応じて以下のクレームを ID トークンに追加します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">JSON</span>
+            <span class="code-title">ID トークンに追加するクレーム</span>
+          </div>
+          <pre><code class="language-json">{
+  "https://aws.amazon.com/roles": ["arn:aws:iam::111122223333:role/RoleA"],
+  "https://aws.amazon.com/role_session_name": "emp-12345",
+  "https://aws.amazon.com/session_duration": 1800
+}</code></pre>
+        </div>
+        <p>roles クレームには引き受けを許可するロール ARN を、role_session_name クレームには RoleSessionName と同じ制約を満たすセッション名を、session_duration クレームには 900 から 43,200 の整数を設定します。必要なクレームのみを含めることもできます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>信頼ポリシーで IdP による認可を必須にする <span class="who iam">IAM</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">信頼ポリシーの更新</span>
+          </div>
+          <pre><code class="language-bash"># 信頼ポリシーを更新し、sts:RoleAuthorizedByIdp が true の場合のみ引き受けを許可する
+aws iam update-assume-role-policy \
+  --role-name RoleA \
+  --policy-document file://trust-policy.json</code></pre>
+        </div>
+        <p><code class="inline">trust-policy.json</code> には、前述の「信頼ポリシーの例」の内容を保存します。このコマンドは RoleA の信頼ポリシーを置き換え、ID トークンに roles クレームがあり、そのクレームに RoleA の ARN が含まれる場合のみ AssumeRoleWithWebIdentity を許可します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>AssumeRoleWithWebIdentity を呼び出す <span class="who app">アプリケーション</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">--role-session-name を省略した呼び出し</span>
+          </div>
+          <pre><code class="language-bash"># role_session_name クレームを含むトークンを使用するため --role-session-name を省略する
+aws sts assume-role-with-web-identity \
+  --role-arn arn:aws:iam::111122223333:role/RoleA \
+  --web-identity-token "$(cat id_token.jwt)" \
+  --duration-seconds 3600</code></pre>
+        </div>
+        <p>このコマンドは、IdP から取得した ID トークン (<code class="inline">id_token.jwt</code>) を使用して RoleA を引き受け、一時的な認証情報を取得します。トークンに role_session_name クレームが含まれるため、<code class="inline">--role-session-name</code> は省略しています。<code class="inline">--role-session-name</code> を指定する場合は、クレーム値と完全に一致させる必要があります。</p>
+        <div class="info-box">⏱️ session_duration クレームが 1,800 の場合、要求値 3,600 秒との小さい方である <strong>1,800 秒</strong>がセッション期間になります。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>(オプション) RCP で組織全体に強制する <span class="who org">AWS Organizations</span></h4>
+        <p>特定の命名規則を持つロールに対して、IdP による認可を組織全体で必須にする RCP の例です。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">JSON</span>
+            <span class="code-title">rcp.json</span>
+          </div>
+          <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RequireIdpRoleAuthorization",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Resource": "arn:aws:iam::*:role/idp-governed-*",
+      "Condition": {
+        "Bool": { "sts:RoleAuthorizedByIdp": "false" }
+      }
+    }
+  ]
+}</code></pre>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">RCP の作成と OU へのアタッチ</span>
+          </div>
+          <pre><code class="language-bash"># RCP を作成し、対象の OU にアタッチする
+aws organizations create-policy \
+  --name RequireIdpRoleAuthorization \
+  --type RESOURCE_CONTROL_POLICY \
+  --description "Require IdP role authorization for OIDC federation" \
+  --content file://rcp.json
+
+aws organizations attach-policy \
+  --policy-id p-examplepolicyid \
+  --target-id ou-exampleouid</code></pre>
+        </div>
+        <p>1 つ目のコマンドは RCP を作成し、2 つ目のコマンドは作成したポリシーを OU にアタッチします。この RCP は、名前が <code class="inline">idp-governed-</code> で始まるロールについて、ID トークンに roles クレームがない場合の AssumeRoleWithWebIdentity を拒否します。</p>
+        <div class="warn-box">⚠️ RCP では <code class="inline">Effect</code> に <code class="inline">Deny</code>、<code class="inline">Principal</code> に <code class="inline">"*"</code> のみを指定できます。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+
+    <p class="diagram-caption" style="margin-top: 0;">🧱 IdP と AWS のポリシーを組み合わせた多層的なアクセス制御</p>
+    <div class="layer-stack">
+      <div class="layer l1"><span class="l-icon">🔐</span><strong>IdP による認可</strong>roles クレームで引き受け可能なロールを指定し、セッション名と期間も決定</div>
+      <div class="layer-op">+</div>
+      <div class="layer l2"><span class="l-icon">📋</span><strong>ロールの信頼ポリシー</strong>従来どおりの評価に加え、<code class="inline">sts:RoleAuthorizedByIdp</code> を条件に追加</div>
+      <div class="layer-op">+</div>
+      <div class="layer l3"><span class="l-icon">🏢</span><strong>RCP / VPC エンドポイントポリシー</strong>組織全体やネットワーク経路で IdP による認可を必須化</div>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <h3 style="margin-top: 0;">💼 ビジネス面</h3>
+        <div class="card" style="margin-bottom: 12px;">
+          <h4>🎯 アクセス管理の一元化</h4>
+          <p>IdP 側のユーザーやグループの情報に基づいて引き受け可能なロールを決定できるため、ID ライフサイクル管理とクラウドへのアクセス権限を IdP で一元的に管理しやすくなります</p>
+        </div>
+        <div class="card" style="margin-bottom: 12px;">
+          <h4>🔍 監査対応の強化</h4>
+          <p>IdP がセッション名を決定できるため、CloudTrail ログに記録されるセッション名の形式を組織全体で統一しやすくなります</p>
+        </div>
+        <div class="card">
+          <h4>🔗 既存環境への影響なし</h4>
+          <p>クレームはオプションのため、既存の統合を変更せずに、必要なロールから段階的に導入できます</p>
+        </div>
+      </div>
+      <div>
+        <h3 style="margin-top: 0;">⚙️ 技術面</h3>
+        <div class="card teal" style="margin-bottom: 12px;">
+          <h4>🧱 多層的なアクセス制御</h4>
+          <p>信頼ポリシーによる AWS 側の制御に加えて、IdP によるロール認可を組み合わせた制御が可能になります</p>
+        </div>
+        <div class="card teal" style="margin-bottom: 12px;">
+          <h4>📜 ポリシーによる強制</h4>
+          <p>条件キー <code class="inline">sts:RoleAuthorizedByIdp</code> を信頼ポリシー、RCP、VPC エンドポイントポリシーで使用し、IdP による認可を必須にできます</p>
+        </div>
+        <div class="card teal" style="margin-bottom: 12px;">
+          <h4>⏱️ セッション期間の短縮</h4>
+          <p>IdP がセッション期間の上限を指定できるため、ユーザーやワークロードの特性に応じて一時的な認証情報の有効期間を短く制限できます</p>
+        </div>
+        <div class="card teal">
+          <h4>🧩 クライアント実装の簡素化</h4>
+          <p>role_session_name クレームを使用する場合、呼び出し側で RoleSessionName を生成して指定する必要がなくなります</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚧 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>session_duration クレームはセッション期間を短くするためのもので、長くすることはできない。<code class="inline">DurationSeconds</code> を省略した場合はデフォルトの 3,600 秒が要求値となるため、3,600 を超えるクレーム値は効果がない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>session_duration クレームは 900 から 43,200 の整数である必要があり、それ以外の値の場合はリクエストが <code class="inline">InvalidIdentityToken</code> で失敗する</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>role_session_name クレームは RoleSessionName パラメータと同じ制約 (2 - 64 文字、英数字と <code class="inline">_+=,.@-</code>) を満たす必要がある</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>RoleSessionName パラメータと role_session_name クレームを両方指定する場合は、大文字小文字を含めて完全に一致する必要がある</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">sts:RoleAuthorizedByIdp</code> は AssumeRoleWithWebIdentity リクエストに常に存在するため、<code class="inline">BoolIfExists</code> ではなく <code class="inline">Bool</code> を使用する必要がある</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>What's New およびドキュメントで本機能の対象として記載されているのは AssumeRoleWithWebIdentity API (OIDC フェデレーション)</span></div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="grid-3">
+      <div class="card">
+        <h4>🔐 IdP の対応状況</h4>
+        <p>IdP が <code class="inline">https://aws.amazon.com/</code> 名前空間のカスタムクレームを ID トークンに追加できるかどうかは IdP によって異なるため、事前に確認が必要です</p>
+      </div>
+      <div class="card red">
+        <h4>🚫 広範囲な強制による拒否</h4>
+        <p>RCP などで <code class="inline">sts:RoleAuthorizedByIdp</code> を広範囲に必須にすると、roles クレームを発行しない IdP を利用している既存のフェデレーションが拒否されます。対象ロールを限定するなど、影響範囲を確認してから適用してください</p>
+      </div>
+      <div class="card teal">
+        <h4>📋 信頼ポリシーの評価は継続</h4>
+        <p>roles クレームはロールの引き受けを追加で制限するものであり、ロールの信頼ポリシーによる評価は引き続き行われます</p>
+      </div>
+      <div class="card purple">
+        <h4>📏 トークンサイズ</h4>
+        <p>WebIdentityToken の最大長は 20,000 文字です。roles クレームに多数のロール ARN を含める場合は、トークンサイズに注意してください</p>
+      </div>
+      <div class="card gray">
+        <h4>📜 セッション名の形式</h4>
+        <p>セッション名は CloudTrail ログで確認できる値です。IdP でセッション名に設定する値の形式を検討してください</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 1</span>👥 IdP のグループに基づくロール割り当ての一元管理</h4>
+      <p><span class="uc-label">シナリオ:</span> 複数の AWS アカウントを運用する組織で、社内 IdP のグループメンバーシップに基づいて、ユーザーが引き受けられる IAM ロールを IdP 側で決定したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">複数アカウントのロールを認可する roles クレーム</span>
+        </div>
+        <pre><code class="language-json">{
+  "https://aws.amazon.com/roles": [
+    "arn:aws:iam::111122223333:role/idp-governed-Developer",
+    "arn:aws:iam::444455556666:role/idp-governed-ReadOnly"
+  ]
+}</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> IdP が認可したロールのみ引き受け可能になり、信頼ポリシーまたは RCP で <code class="inline">sts:RoleAuthorizedByIdp</code> を必須にすることで、IdP の認可なしでのロール引き受けを防止できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 2</span>🔍 監査のためのセッション名の標準化</h4>
+      <p><span class="uc-label">シナリオ:</span> CloudTrail ログで誰が操作したかを追跡しやすくするため、セッション名を IdP が管理する識別子に統一したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">sts:RoleSessionName の形式を検証する信頼ポリシーのステートメント</span>
+        </div>
+        <pre><code class="language-json">{
+  "Effect": "Allow",
+  "Principal": {
+    "Federated": "arn:aws:iam::111122223333:oidc-provider/idp.example.com"
+  },
+  "Action": "sts:AssumeRoleWithWebIdentity",
+  "Condition": {
+    "StringEquals": { "idp.example.com:aud": "my-app-id" },
+    "StringLike": { "sts:RoleSessionName": "emp-*" }
+  }
+}</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> IdP が role_session_name クレームで <code class="inline">emp-12345</code> のような識別子をセッション名として設定し、信頼ポリシーで <code class="inline">sts:RoleSessionName</code> の形式を検証することで、セッション名の形式を統一できます。呼び出し側がセッション名を独自に決めることによるばらつきを抑えられます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 3</span>⏱️ ユーザーやワークロードに応じたセッション期間の制限</h4>
+      <p><span class="uc-label">シナリオ:</span> 特権度の高いロールを引き受けるユーザーや、短時間で完了するジョブについて、IdP 側の判断でセッション期間を短く制限したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">特権ロールのセッション期間を 900 秒に制限</span>
+        </div>
+        <pre><code class="language-json">{
+  "https://aws.amazon.com/roles": ["arn:aws:iam::111122223333:role/idp-governed-Admin"],
+  "https://aws.amazon.com/session_duration": 900
+}</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> 呼び出し側がより長い DurationSeconds を要求しても、セッション期間は 900 秒 (15 分) に制限されます。一時的な認証情報の有効期間を短くし、認証情報が漏えいした場合の影響を抑えられます。</div>
+    </div>
+  </div>
+
+  <!-- 料金とリージョン -->
+  <div class="grid-2" style="margin: 0 0 24px 0;">
+    <div class="section" style="margin-bottom: 0;">
+      <h2>💰 料金</h2>
+      <p style="font-size: 14px;">What's New およびドキュメントには、本機能に関する料金の記載はありません。なお、IAM のよくある質問 (FAQ) では「IAM は追加料金なしで提供されています」と記載されています。</p>
+      <div class="price-tag">
+        <span class="p-value">本機能の料金の記載なし</span>
+        <small>IAM は追加料金なしで提供 (IAM FAQ による)</small>
+      </div>
+    </div>
+    <div class="section" style="margin-bottom: 0;">
+      <h2>🌎 利用可能リージョン</h2>
+      <p style="font-size: 14px;">すべての AWS 商用リージョン、AWS GovCloud (US) リージョン、中国リージョン、AWS European Sovereign Cloud (ドイツ) リージョンで利用できます。</p>
+      <div class="partition-row">
+        <div class="partition"><span class="p-name">🌐 AWS 商用リージョン</span><span class="p-code">aws</span></div>
+        <div class="partition"><span class="p-name">🏛️ AWS GovCloud (US)</span><span class="p-code">aws-us-gov</span></div>
+        <div class="partition"><span class="p-name">🇨🇳 中国リージョン</span><span class="p-code">aws-cn</span></div>
+        <div class="partition"><span class="p-name">🇪🇺 European Sovereign Cloud</span><span class="p-code">aws-eusc</span> (ドイツ)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <h4>🪪 IAM OIDC ID プロバイダー</h4>
+        AssumeRoleWithWebIdentity で使用する ID トークンを発行する IdP を AWS に登録する仕組みであり、ロールの信頼ポリシーで信頼する ID プロバイダーとして指定する
+      </div>
+      <div class="related">
+        <h4>🏷️ セッションタグ</h4>
+        IdP は既存の <code class="inline">https://aws.amazon.com/tags</code> 名前空間のクレームで、ID トークンからセッションタグを渡すことができる。今回のクレームと同じ AWS 名前空間を使用する
+      </div>
+      <div class="related">
+        <h4>✅ IdP 固有クレームの検証</h4>
+        2026 年 2 月に、Google、GitHub、CircleCI、Oracle Cloud Infrastructure の IdP 固有のクレームを信頼ポリシーと RCP の条件キーとして参照できる機能が発表されている。<br>📊 <a href="https://takech9203.github.io/news-summary/aws/20260202-aws-sts-supports-validation-identity-provider-claims.html" target="_blank" rel="noopener noreferrer" class="aws-link">関連するインフォグラフィック</a>
+      </div>
+      <div class="related">
+        <h4>🏢 リソースコントロールポリシー (RCP)</h4>
+        AWS Organizations のポリシーであり、AWS STS (<code class="inline">sts</code>) をサポートしている。<code class="inline">sts:RoleAuthorizedByIdp</code> を使用して、組織全体で IdP による認可を必須にできる
+      </div>
+      <div class="related">
+        <h4>👤 sts:SourceIdentity</h4>
+        IdP は ID トークンのクレームでソースアイデンティティを設定でき、ロールで実行されたアクションをユーザーに関連付けて追跡できる
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>今回のアップデートにより、OIDC フェデレーションで <span class="highlight">IdP がトークンのクレームを通じて、引き受け可能な IAM ロール、セッション名、セッション期間の上限を制御</span>できるようになりました。条件キー <code class="inline">sts:RoleAuthorizedByIdp</code> と組み合わせることで、IdP による認可を信頼ポリシーや RCP で強制できます。OIDC フェデレーションを利用しているお客様には、以下の対応をお勧めします。</p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">CHECK 1</span>
+        <strong>🔐 IdP の対応確認</strong>
+        利用中の IdP が <code class="inline">https://aws.amazon.com/</code> 名前空間のカスタムクレームを発行できるか確認する
+      </div>
+      <div class="action">
+        <span class="a-num">ACTION 1</span>
+        <strong>📋 小さく始める</strong>
+        影響範囲の小さいロールから、信頼ポリシーへの <code class="inline">sts:RoleAuthorizedByIdp</code> の条件追加を検討する
+      </div>
+      <div class="action">
+        <span class="a-num">ACTION 2</span>
+        <strong>🏢 組織全体への展開</strong>
+        影響範囲を確認したうえで、命名規則などで対象ロールを限定した RCP による強制を検討する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/sts-oidc-federation-controls/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/01/aws-sts-supports-validation-identity-provider-claims/" target="_blank" rel="noopener noreferrer" class="aws-link">関連する What's New: AWS STS now supports validation of select identity provider specific claims from Google, GitHub, CircleCI and OCI</a></li>
+      <li><a href="https://aws.amazon.com/blogs/security/saas-tenant-isolation-with-abac-using-aws-sts-support-for-tags-in-jwt/" target="_blank" rel="noopener noreferrer" class="aws-link">関連する AWS Blog: SaaS tenant isolation with ABAC using AWS STS support for tags in JWT</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRoleWithWebIdentity.html" target="_blank" rel="noopener noreferrer" class="aws-link">AssumeRoleWithWebIdentity API リファレンス</a></li>
+      <li><a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#condition-keys-sts" target="_blank" rel="noopener noreferrer" class="aws-link">IAM ユーザーガイド: AWS STS で使用できるキー</a></li>
+      <li><a href="https://awscli.amazonaws.com/v2/documentation/api/latest/reference/sts/assume-role-with-web-identity.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS CLI リファレンス: assume-role-with-web-identity</a></li>
+      <li><a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_session-tags.html" target="_blank" rel="noopener noreferrer" class="aws-link">IAM ユーザーガイド: AWS STS でのセッションタグの受け渡し</a></li>
+      <li><a href="https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps_syntax.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Organizations ユーザーガイド: RCP の構文</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b8bc94-sts.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: AWS STS (2026/11/19)</a></li>
+    </ul>
+    <h4>料金と関連インフォグラフィック</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/iam/faqs/" target="_blank" rel="noopener noreferrer" class="aws-link">IAM のよくある質問</a></li>
+      <li><a href="https://takech9203.github.io/news-summary/aws/20260202-aws-sts-supports-validation-identity-provider-claims.html" target="_blank" rel="noopener noreferrer" class="aws-link">📊 インフォグラフィック: AWS STS - アイデンティティプロバイダー固有クレームの検証サポート</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

@@ -1,0 +1,1975 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon S3 Tables - テーブルレプリケーションの Amazon CloudWatch メトリクスに対応</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --deemph-gray: #8A97A6;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.free {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+.service-badge.info {
+  background: rgba(0, 161, 201, 0.2);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+.service-badge.data {
+  background: rgba(140, 79, 255, 0.2);
+  color: #D6C2FF;
+  border: 1px solid var(--aws-purple);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* 対象ワークロード */
+.audience-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.audience {
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.5);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.audience .a-icon { font-size: 24px; display: block; }
+.audience small { display: block; color: var(--aws-light-gray); font-size: 12px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* リージョン配置図 */
+.acct-box {
+  border: 2px dashed rgba(213, 219, 219, 0.45);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 16px 0 10px 0;
+}
+
+.acct-head {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tag-pill {
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(0, 161, 201, 0.25);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+  border-radius: 10px;
+  padding: 1px 10px;
+}
+
+.tag-pill.warn {
+  background: rgba(255, 152, 0, 0.18);
+  color: #FFCC80;
+  border-color: rgba(255, 152, 0, 0.8);
+}
+
+.region-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.region {
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.region.src { background: rgba(0, 161, 201, 0.08); border: 2px solid rgba(0, 161, 201, 0.75); }
+.region.dst { background: rgba(140, 79, 255, 0.08); border: 2px solid rgba(140, 79, 255, 0.75); }
+
+.region .r-title { color: var(--aws-white); font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+.region .r-sub { font-size: 12px; margin-bottom: 10px; }
+
+.metric-pill {
+  display: block;
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.metric-pill small {
+  display: block;
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+.alarm-pill {
+  display: block;
+  font-size: 13px;
+  color: #FFCC80;
+  background: rgba(255, 152, 0, 0.12);
+  border: 1px solid rgba(255, 152, 0, 0.7);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 10px 0 0 0;
+}
+
+.alarm-pill strong { color: var(--aws-white); }
+
+.acct-ghost {
+  border: 2px dashed rgba(138, 151, 166, 0.5);
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 14px;
+  color: var(--deemph-gray);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.acct-ghost strong { color: var(--aws-light-gray); }
+
+/* メトリクスの概念図 (タイムライン) */
+.tl-wrap {
+  overflow-x: auto;
+  margin: 14px 0;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.tl {
+  min-width: 620px;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr) 0.9fr;
+  gap: 8px 6px;
+}
+
+.tl-band {
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  border-radius: 6px;
+  padding: 3px 6px;
+  grid-row: 1;
+}
+
+.tl-band.done { grid-column: 1 / 4; background: rgba(29, 129, 2, 0.18); color: #A5E3A7; border: 1px solid rgba(76, 175, 80, 0.6); }
+.tl-band.pending { grid-column: 4 / 7; background: rgba(255, 153, 0, 0.15); color: #FFCC80; border: 1px solid rgba(255, 153, 0, 0.6); }
+
+.tl-commit {
+  grid-row: 2;
+  border-radius: 8px;
+  padding: 8px 4px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+.tl-commit strong { display: block; font-size: 15px; color: var(--aws-white); }
+.tl-commit.done { background: rgba(29, 129, 2, 0.12); border: 2px solid rgba(76, 175, 80, 0.7); }
+.tl-commit.pending { background: rgba(255, 153, 0, 0.08); border: 2px dashed var(--aws-orange); }
+.tl-commit.oldest { border-style: solid; background: rgba(255, 153, 0, 0.18); }
+
+.tl-now {
+  grid-row: 2;
+  grid-column: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-left: 3px solid var(--aws-teal);
+  color: #9EE3F5;
+  font-weight: 700;
+  font-size: 13px;
+  text-align: center;
+}
+
+.tl-now small { font-weight: 400; font-size: 11px; color: var(--aws-light-gray); }
+
+.tl-measure {
+  font-size: 12px;
+  text-align: center;
+  padding: 6px 6px 2px 6px;
+  border: 2px solid;
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+}
+
+.tl-measure code { font-family: 'Courier New', monospace; font-weight: 700; color: var(--aws-white); }
+.tl-measure.pending-count { grid-row: 3; grid-column: 4 / 7; border-color: var(--aws-orange); color: #FFCC80; }
+.tl-measure.latency { grid-row: 4; grid-column: 4 / 8; border-color: var(--aws-teal); color: #9EE3F5; }
+
+.tl-axis {
+  grid-row: 5;
+  grid-column: 1 / 8;
+  font-size: 12px;
+  color: var(--deemph-gray);
+  text-align: right;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  padding-top: 4px;
+}
+
+/* 集約レベル */
+.agg-layout {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.agg-box { border-radius: 10px; padding: 12px 14px; }
+.agg-box.bucket { border: 2px solid rgba(0, 161, 201, 0.75); background: rgba(0, 161, 201, 0.06); }
+.agg-box.ns { border: 2px solid rgba(140, 79, 255, 0.7); background: rgba(140, 79, 255, 0.07); margin-top: 10px; }
+.agg-box.tbl { border: 2px solid var(--aws-orange); background: rgba(255, 153, 0, 0.09); margin-top: 10px; }
+
+.agg-title {
+  font-weight: 700;
+  color: var(--aws-white);
+  font-size: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dim-set { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.dim {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 1px 8px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-light-gray);
+}
+
+.dim.all { background: rgba(0, 161, 201, 0.22); border-color: var(--aws-teal); color: #9EE3F5; }
+
+.stat-panel {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.stat-panel h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 15px; }
+
+.stat-line {
+  border-left: 3px solid var(--aws-orange);
+  padding: 6px 10px;
+  margin: 10px 0;
+  font-size: 13px;
+  background: rgba(255, 153, 0, 0.05);
+  border-radius: 0 6px 6px 0;
+}
+
+.stat-line code { font-family: 'Courier New', monospace; color: var(--aws-white); font-weight: 700; font-size: 12px; overflow-wrap: anywhere; }
+.stat-line .stat-fn {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 11px;
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-left: 4px;
+}
+
+/* 有効化の優先順位 */
+.prec {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin: 14px 0;
+}
+
+.prec-box {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.prec-box strong { display: block; color: var(--aws-white); font-size: 15px; margin-bottom: 4px; }
+.prec-box.bucket { background: rgba(0, 161, 201, 0.08); border: 2px solid rgba(0, 161, 201, 0.7); }
+.prec-box.table { background: rgba(255, 153, 0, 0.1); border: 2px solid var(--aws-orange); }
+
+.prec-vs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-weight: 700;
+  font-size: 13px;
+  text-align: center;
+}
+
+.prec-vs .big-arrow { font-size: 28px; line-height: 1; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .grid-3 > *, .before-after > *, .region-grid > *, .agg-layout > *, .prec > *, .action-grid > *, .audience-row > *, .equation > * { min-width: 0; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+  white-space: nowrap;
+}
+
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.sec { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.ok-box {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .ok-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.nowrap, th.nowrap { white-space: nowrap; }
+td.nowrap code.inline { white-space: nowrap; overflow-wrap: normal; }
+tr.grp-src td:first-child { border-left: 3px solid var(--aws-teal); }
+tr.grp-dst td:first-child { border-left: 3px solid var(--aws-purple); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 128px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; overflow-wrap: anywhere; }
+
+.step-flow.five {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr auto 1fr;
+  gap: 6px;
+  align-items: center;
+}
+
+.step-flow.five .step-chip { min-width: 0; padding: 8px 6px; height: 100%; display: flex; flex-direction: column; justify-content: center; }
+.step-flow.five .step-arrow { font-size: 18px; }
+.step-chip.alt { border-style: dashed; border-color: rgba(0, 161, 201, 0.9); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* 計算式 */
+.equation {
+  display: grid;
+  grid-template-columns: 1fr auto 1.5fr auto 1fr auto 1fr;
+  gap: 10px;
+  align-items: center;
+  margin: 16px 0;
+}
+
+.eq-term {
+  border-radius: 10px;
+  padding: 12px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  background: rgba(255, 255, 255, 0.04);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+}
+
+.eq-term .eq-icon { font-size: 26px; display: block; }
+.eq-term .eq-num { display: block; color: var(--aws-white); font-weight: 700; font-size: 18px; line-height: 1.3; margin: 4px 0 2px 0; }
+.eq-term.total { background: rgba(255, 153, 0, 0.12); border-color: var(--aws-orange); }
+.eq-op { color: var(--aws-orange); font-size: 26px; font-weight: 700; text-align: center; }
+
+/* 料金の棒グラフ */
+.viz {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 18px 20px 12px 20px;
+  margin: 16px 0;
+}
+
+.viz-caption { color: var(--aws-white); font-weight: 600; font-size: 15px; margin-bottom: 6px; }
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 10px;
+  align-items: center;
+  margin: 8px 0;
+  border-radius: 4px;
+  outline: none;
+}
+
+.bar-row:hover, .bar-row:focus { background: rgba(255, 255, 255, 0.05); }
+.bar-row:focus-visible { box-shadow: 0 0 0 2px var(--aws-teal); }
+
+.bar-row .bar-label { font-size: 13px; color: var(--aws-light-gray); text-align: right; }
+
+.bar-plot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  border-left: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.bar {
+  height: 18px;
+  border-radius: 0 4px 4px 0;
+  width: calc((100% - 190px) * var(--v));
+  min-width: 4px;
+  flex-shrink: 0;
+  background: var(--aws-orange);
+}
+
+.bar-value {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--aws-white);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-value small { font-weight: 400; color: var(--aws-light-gray); font-size: 12px; }
+
+.viz-foot { font-size: 12px; color: var(--aws-light-gray); margin-top: 8px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related-grid.three { grid-template-columns: repeat(3, 1fr); }
+.related-grid.three > * { min-width: 0; }
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* リージョン */
+.region-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.12);
+  border: 2px solid rgba(0, 161, 201, 0.7);
+  margin: 12px 0;
+}
+
+.region-tag .r-value { font-size: 22px; font-weight: 700; color: var(--aws-white); display: block; }
+.region-tag small { font-size: 13px; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .action-grid, .region-grid, .agg-layout, .audience-row { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .related-grid.three { grid-template-columns: 1fr; }
+  .stat-card .stat-value { font-size: 22px; }
+  .prec { grid-template-columns: 1fr; }
+  .equation { grid-template-columns: 1fr; }
+  .bar-row { grid-template-columns: 1fr; gap: 2px; }
+  .bar-row .bar-label { text-align: left; }
+  .bar { width: calc((100% - 150px) * var(--v)); }
+  .bar-value { white-space: normal; }
+  .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .step-flow.five { grid-template-columns: 1fr; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+  .chip { white-space: normal; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon S3 Tables</span>
+      <span class="service-badge outline">📊 Amazon CloudWatch</span>
+      <span class="service-badge data">🔁 テーブルレプリケーション</span>
+      <span class="service-badge free">CloudWatch の標準料金</span>
+      <span class="service-badge info">S3 Tables レプリケーションの全リージョン</span>
+    </div>
+    <h1>📊 Amazon S3 Tables - テーブルレプリケーションの Amazon CloudWatch メトリクスに対応</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 8 日</span> | Amazon S3 Tables | S3 Tables レプリケーションメトリクス (Amazon CloudWatch)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon S3 Tables のテーブルレプリケーションが <span class="highlight">Amazon CloudWatch メトリクス</span>に対応しました。各レプリカテーブルがソーステーブルにどれだけ追従しているかを、<strong>1 分ごと</strong>に更新されるメトリクスで確認できます。レプリケーションメトリクスでは、レプリケーションの遅延、レプリケーション待ちのテーブル更新数、テーブル更新のレプリケーションが成功したかどうかを追跡できます。
+    </p>
+    <p>
+      メトリクスは 1 つのテーブル単位で確認できるほか、名前空間単位やテーブルバケット単位で集約して確認することもできます。また、メトリクスがお客様の指定したしきい値を超えたときに通知する CloudWatch アラームを設定できます。ドキュメントでは、しきい値の例として<strong>目標復旧時点 (RPO)</strong> が挙げられています。
+    </p>
+    <p>
+      レプリケーションメトリクスは<strong>オプトイン方式</strong>で、レプリケーション設定の送信先ごとに有効化します。Amazon S3 コンソール、AWS SDK、S3 Tables API、AWS CLI のいずれからでも有効化でき、S3 Tables レプリケーションが利用可能なすべての AWS リージョンで利用できます。料金は CloudWatch の標準料金が適用されます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">1 <small>分</small></div>
+        <div class="stat-label">メトリクスの更新間隔<br>(<code class="inline">AWS/S3/Tables</code> 名前空間)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📊</div>
+        <div class="stat-value">3 <small>メトリクス</small></div>
+        <div class="stat-label">遅延、レプリケーション待ちの<br>更新数、失敗の有無</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧱</div>
+        <div class="stat-value">3 <small>レベル</small></div>
+        <div class="stat-label">テーブル、名前空間、<br>テーブルバケット (送信先ごと)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🏷️</div>
+        <div class="stat-value">7 <small>ディメンション</small></div>
+        <div class="stat-label">取得とアラームの作成では<br>すべて指定</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🎯 主な対象: テーブルをレプリケーションしているお客様</p>
+    <div class="audience-row">
+      <div class="audience"><span class="a-icon">🛡️</span>災害対策 (DR)<small>RPO を満たしているかを継続的に確認</small></div>
+      <div class="audience"><span class="a-icon">📜</span>コンプライアンス<small>レプリカの状態を時系列で把握</small></div>
+      <div class="audience"><span class="a-icon">📈</span>集中分析<small>中央リージョンのデータ鮮度を確認</small></div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>レプリケーションの状態を確認するには、<code class="inline">GetTableReplicationStatus</code> API や Amazon S3 コンソールの [管理] タブで、テーブルごとに COMPLETED / PENDING / FAILED のステータスや最後にレプリケーションされた更新を確認する必要があった</li>
+          <li>レプリカがソースからどれだけ遅れているかを、CloudWatch の時系列データとして継続的に把握する手段がなかった</li>
+          <li>多数のレプリケーション対象テーブルを名前空間やテーブルバケット単位でまとめて監視し、遅延や失敗をしきい値に基づいて通知する仕組みは、お客様側で用意する必要があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li><code class="inline">TableReplicationLatency</code>、<code class="inline">TableUpdatesPendingReplication</code>、<code class="inline">TableReplicationFailed</code> の 3 つのメトリクスが <code class="inline">AWS/S3/Tables</code> 名前空間に 1 分ごとに発行されるようになった</li>
+          <li>テーブル、名前空間、テーブルバケットの 3 つのレベルで、送信先ごとにメトリクスを確認できるようになった</li>
+          <li>CloudWatch アラームにより、レプリケーションの失敗や RPO を超える遅延を検知して通知できるようになった</li>
+          <li>有効化や無効化を行ってもレプリケーションは中断されず、追加の IAM 権限も不要</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">🔄 レプリケーションメトリクスとアラームの全体構成</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph SrcAcct["🏢 ソースアカウント"]
+        subgraph SrcRegion["🌐 ソースリージョン"]
+            direction LR
+            SrcBucket[("🪣 ソーステーブルバケット")]
+            CWSrc["📊 CloudWatch<br/>AWS/S3/Tables<br/>TableReplicationFailed"]
+            AlarmFail["🔔 失敗アラーム<br/>Sum > 0"]
+            SrcBucket ~~~ CWSrc ~~~ AlarmFail
+        end
+        subgraph DstRegionCW["🌐 送信先リージョン"]
+            direction LR
+            CWDst["📊 CloudWatch<br/>AWS/S3/Tables<br/>TableReplicationLatency<br/>TableUpdatesPendingReplication"]
+            AlarmRPO["🔔 RPO アラーム<br/>Maximum > RPO 秒"]
+            CWDst ~~~ AlarmRPO
+        end
+    end
+
+    Svc["⚙️ S3 Tables<br/>レプリケーション"]
+    DstBucket[("🪣 送信先テーブルバケット<br/>読み取り専用レプリカ<br/>同一アカウントまたは別アカウント")]
+    SNS["📨 Amazon SNS"]
+    Ops(["👤 運用担当者"])
+    Status["🔍 GetTableReplicationStatus<br/>失敗原因の確認"]
+
+    SrcBucket --> Svc
+    Svc -->|テーブル更新を同じ順序でコミット| DstBucket
+    Svc -.->|1 分ごとに発行| CWSrc
+    Svc -.->|1 分ごとに発行| CWDst
+    CWSrc --> AlarmFail
+    CWDst --> AlarmRPO
+    AlarmFail --> SNS
+    AlarmRPO --> SNS
+    SNS --> Ops
+    Ops --> Status
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warn fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#5D4037
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class SrcAcct cloud
+    class SrcRegion,DstRegionCW layer
+    class SrcBucket,DstBucket storage
+    class Svc internal
+    class CWSrc,CWDst,SNS,Status process
+    class AlarmFail,AlarmRPO warn
+    class Ops user
+      </pre>
+    </div>
+
+    <p class="diagram-caption">📍 メトリクスの発行先とアラームを作成するリージョン</p>
+    <div class="acct-box">
+      <div class="acct-head">
+        <span>🏢 ソースアカウント</span>
+        <span class="tag-pill">クロスアカウントレプリケーションの場合もここに発行</span>
+      </div>
+      <div class="region-grid">
+        <div class="region src">
+          <div class="r-title">🌐 ソーステーブルバケットのリージョン</div>
+          <div class="r-sub">例: us-east-1</div>
+          <span class="metric-pill">TableReplicationFailed<small>失敗時は 1、成功時は 0 (Count)</small></span>
+          <span class="alarm-pill">🔔 <strong>失敗アラーム</strong>: Sum &gt; 0 でソースリージョンに作成</span>
+        </div>
+        <div class="region dst">
+          <div class="r-title">🌐 送信先テーブルバケットのリージョン</div>
+          <div class="r-sub">例: us-west-2</div>
+          <span class="metric-pill">TableReplicationLatency<small>レプリカの遅れの最大秒数 (Seconds)</small></span>
+          <span class="metric-pill">TableUpdatesPendingReplication<small>レプリケーション待ちの更新数 (Count)</small></span>
+          <span class="alarm-pill">🔔 <strong>RPO アラーム</strong>: Maximum &gt; RPO 秒で送信先リージョンに作成</span>
+        </div>
+      </div>
+    </div>
+    <div class="acct-ghost">🏢 <strong>送信先アカウント (クロスアカウントの場合)</strong><span class="tag-pill warn">メトリクスは発行されない</span></div>
+    <div class="diagram-note">レプリケーションメトリクスは、クロスアカウントレプリケーションの場合も含めて<strong>ソースアカウント</strong>に発行されます。<code class="inline">TableReplicationLatency</code> と <code class="inline">TableUpdatesPendingReplication</code> は<strong>送信先テーブルバケットのリージョン</strong>、<code class="inline">TableReplicationFailed</code> は<strong>ソーステーブルバケットのリージョン</strong>に発行されるため、アラームはそれぞれのリージョンで作成します。</div>
+
+    <p class="diagram-caption">🚨 アラーム発生から復旧までの流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant Src as 🪣 ソーステーブル
+    participant Rep as ⚙️ S3 Tables レプリケーション
+    participant CW as 📊 CloudWatch
+    participant SNS as 📨 Amazon SNS
+    participant Ops as 👤 運用担当者
+
+    Src->>Rep: テーブル更新をコミット
+    Rep->>CW: メトリクスを 1 分ごとに発行
+    alt レプリケーション失敗
+        CW->>SNS: 失敗アラーム Sum が 0 超
+    else RPO 超過
+        CW->>SNS: RPO アラーム Maximum が RPO 秒超
+    end
+    SNS->>Ops: 通知
+    Ops->>Rep: GetTableReplicationStatus
+    Rep-->>Ops: ステータスと最後の更新
+    Note over Rep,Ops: FAILED の送信先には failureMessage が含まれる
+    Ops->>Ops: 根本原因を修正
+    Rep->>Rep: 自動的に再試行
+      </pre>
+    </div>
+    <div class="diagram-note">ドキュメントによると、失敗の主な原因には<strong>権限不足、送信先バケットが見つからない、KMS キーの問題</strong>などがあり、根本原因を修正するとサービスが自動的にレプリケーションを再試行します。</div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <span class="card-icon">📊</span>
+        <h4><span class="card-num">1</span>3 つのレプリケーションメトリクス</h4>
+        <ul>
+          <li><code class="inline">TableReplicationLatency</code>: レプリカテーブルがソーステーブルから遅れている最大秒数。まだレプリケーションされていないテーブル更新のうち、最も古いものの経過時間を表す</li>
+          <li><code class="inline">TableUpdatesPendingReplication</code>: レプリカテーブルにまだレプリケーションされていないソーステーブルの更新数</li>
+          <li><code class="inline">TableReplicationFailed</code>: テーブル更新が送信先にレプリケーションされたかどうか。失敗時は 1、成功時は 0</li>
+          <li>保留中の更新がない場合、メトリクスは 0 を報告する</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">🧱</span>
+        <h4><span class="card-num">2</span>テーブル、名前空間、テーブルバケットの 3 つの集約レベル</h4>
+        <ul>
+          <li>各メトリクスは、テーブル、名前空間、テーブルバケットの各レベルで、送信先ごとに個別に発行される</li>
+          <li>名前空間レベルとテーブルバケットレベルでは、目的に応じて統計を選択する</li>
+          <li>集約値には、レプリケーションメトリクスが有効なテーブルのみが含まれる</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <span class="card-icon">🎛️</span>
+        <h4><span class="card-num">3</span>送信先ごとのオプトイン設定</h4>
+        <ul>
+          <li>テーブルバケットのレプリケーション設定で有効化すると、その設定でレプリケーションされるすべてのテーブル (後から作成するテーブルを含む) がメトリクスを発行する</li>
+          <li>テーブルのレプリケーション設定で有効化すると、そのテーブルのみがメトリクスを発行する。この設定は、該当テーブルに対するテーブルバケットのレプリケーション設定よりも優先される</li>
+          <li>有効化や無効化を行ってもレプリケーションは中断されない。有効化後、メトリクスが CloudWatch に表示されるまで数分かかる場合がある</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <span class="card-icon">🔔</span>
+        <h4><span class="card-num">4</span>CloudWatch アラームによる通知</h4>
+        <ul>
+          <li>ドキュメントでは、レプリケーション失敗 (<code class="inline">TableReplicationFailed</code> の Sum が 0 より大きい) と、RPO 超過 (<code class="inline">TableReplicationLatency</code> の Maximum が RPO の秒数より大きい) の 2 種類のアラームが推奨されている</li>
+          <li>アラーム発生時は、該当テーブルに対して <code class="inline">GetTableReplicationStatus</code> を実行し、失敗メッセージと最後にレプリケーションされた更新を確認する</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>📐 メトリクスの考え方 (例による説明)</h3>
+    <p style="font-size: 14px;">メトリクスは<strong>テーブル更新</strong>に基づいて算出されます。テーブル更新とは、挿入、削除、スキーマ変更、コンパクションなど、ソーステーブルに対する Apache Iceberg のコミットを指します。以下は、6 件のコミットのうち 3 件がレプリケーション済みの状態を例に、メトリクスの定義を図示したものです。</p>
+    <div class="tl-wrap" role="figure" aria-label="例: ソーステーブルのコミット 1 から 3 はレプリケーション済み、4 から 6 は未レプリケーション。TableUpdatesPendingReplication は 3、TableReplicationLatency は最も古い未レプリケーションの更新であるコミット 4 からの経過秒数。">
+      <div class="tl">
+        <div class="tl-band done">✅ レプリカにコミット済み</div>
+        <div class="tl-band pending">⏳ まだレプリケーションされていない</div>
+
+        <div class="tl-commit done" style="grid-column: 1;"><strong>#1</strong>挿入</div>
+        <div class="tl-commit done" style="grid-column: 2;"><strong>#2</strong>挿入</div>
+        <div class="tl-commit done" style="grid-column: 3;"><strong>#3</strong>削除</div>
+        <div class="tl-commit pending oldest" style="grid-column: 4;"><strong>#4</strong>スキーマ変更<small style="display: block; font-size: 10.5px; color: #FFCC80;">最も古い<br>未レプリケーション</small></div>
+        <div class="tl-commit pending" style="grid-column: 5;"><strong>#5</strong>挿入</div>
+        <div class="tl-commit pending" style="grid-column: 6;"><strong>#6</strong>コンパクション</div>
+        <div class="tl-now">🕐 現在<small>メトリクスの<br>算出時点</small></div>
+
+        <div class="tl-measure pending-count"><code>TableUpdatesPendingReplication</code> = 3 (件)</div>
+        <div class="tl-measure latency"><code>TableReplicationLatency</code> = #4 のコミットからの経過秒数</div>
+        <div class="tl-axis">時間 →</div>
+      </div>
+    </div>
+    <div class="chip-row">
+      <span class="chip ok">✅ 保留中の更新がない場合は 0</span>
+      <span class="chip warn">❗ <code class="inline">TableReplicationFailed</code>: 失敗時は 1、成功時は 0</span>
+      <span class="chip info">🔁 レプリカには同じ順序でコミット</span>
+    </div>
+
+    <h3>🧱 集約レベルと推奨される統計</h3>
+    <div class="agg-layout">
+      <div>
+        <div class="agg-box bucket">
+          <div class="agg-title">
+            <span>🪣 テーブルバケットレベル</span>
+            <span class="dim-set"><span class="dim all">Namespace=ALL</span><span class="dim all">TableName=ALL</span></span>
+          </div>
+          <div class="agg-box ns">
+            <div class="agg-title">
+              <span>📁 名前空間レベル</span>
+              <span class="dim-set"><span class="dim">Namespace=名前空間名</span><span class="dim all">TableName=ALL</span></span>
+            </div>
+            <div class="agg-box tbl">
+              <div class="agg-title">
+                <span>📋 テーブルレベル</span>
+                <span class="dim-set"><span class="dim">Namespace=名前空間名</span><span class="dim">TableName=テーブル名</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="info-box" style="margin-top: 10px;">💡 各レベルとも<strong>送信先ごと</strong>に個別に発行されます。集約値には、レプリケーションメトリクスが有効なテーブルのみが含まれます。</div>
+      </div>
+      <div class="stat-panel">
+        <h4>📈 名前空間レベルとテーブルバケットレベルで使う統計</h4>
+        <div class="stat-line">🐢 最も遅れているレプリカの遅延<br><code>TableReplicationLatency</code><span class="stat-fn">Maximum</span></div>
+        <div class="stat-line">📦 レプリケーション待ちの更新の合計<br><code>TableUpdatesPendingReplication</code><span class="stat-fn">Sum</span></div>
+        <div class="stat-line">❌ レプリケーションに失敗したテーブル数<br><code>TableReplicationFailed</code><span class="stat-fn">Sum</span></div>
+      </div>
+    </div>
+
+    <h3>🎛️ 有効化の単位と優先順位</h3>
+    <div class="prec">
+      <div class="prec-box bucket">
+        <strong>🪣 テーブルバケットのレプリケーション設定</strong>
+        その設定でレプリケーションされる<strong style="display: inline; font-size: 14px;">すべてのテーブル</strong> (後から作成するテーブルを含む) がメトリクスを発行
+      </div>
+      <div class="prec-vs"><span class="big-arrow">⚖️</span>テーブル単位の<br>設定が優先</div>
+      <div class="prec-box table">
+        <strong>📋 テーブルのレプリケーション設定</strong>
+        <strong style="display: inline; font-size: 14px;">そのテーブルのみ</strong>がメトリクスを発行。該当テーブルに対するテーブルバケットのレプリケーション設定よりも優先される
+      </div>
+    </div>
+    <div class="chip-row">
+      <span class="chip sec">🎯 レプリケーション設定の送信先ごとにオプトイン</span>
+      <span class="chip ok">✅ 有効化や無効化でレプリケーションは中断されない</span>
+      <span class="chip ok">✅ 追加の IAM 権限は不要</span>
+      <span class="chip warn">⏱️ 表示まで数分かかる場合あり</span>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📊 メトリクス一覧</h3>
+    <p style="font-size: 14px;">メトリクスは <code class="inline">AWS/S3/Tables</code> 名前空間に 1 分ごとに発行されます。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>メトリクス名</th><th>説明</th><th class="nowrap">単位</th><th>発行先リージョン</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="nowrap"><code class="inline">TableReplicationLatency</code></td><td>レプリカテーブルがソーステーブルから遅れている最大秒数 (未レプリケーションの最も古いテーブル更新の経過時間)</td><td class="nowrap">Seconds</td><td>送信先テーブルバケットのリージョン</td></tr>
+          <tr><td class="nowrap"><code class="inline">TableUpdatesPendingReplication</code></td><td>レプリカテーブルにまだレプリケーションされていないソーステーブルの更新数</td><td class="nowrap">Count</td><td>送信先テーブルバケットのリージョン</td></tr>
+          <tr><td class="nowrap"><code class="inline">TableReplicationFailed</code></td><td>失敗時は 1、成功時は 0。失敗原因は <code class="inline">GetTableReplicationStatus</code> API で確認</td><td class="nowrap">Count</td><td>ソーステーブルバケットのリージョン</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🏷️ ディメンションと集約レベル</h3>
+    <p style="font-size: 14px;">すべてのレプリケーションメトリクスは同じ <strong>7 つのディメンション</strong>を持ちます。メトリクスの取得やアラームの作成では、7 つすべてのディメンションを指定します。</p>
+    <div class="grid-2" style="margin-top: 8px;">
+      <div class="table-wrap" style="margin: 0;">
+        <table>
+          <thead>
+            <tr><th>ディメンション</th><th>識別する対象</th></tr>
+          </thead>
+          <tbody>
+            <tr class="grp-src"><td><code class="inline">SourceRegion</code></td><td>ソーステーブル</td></tr>
+            <tr class="grp-src"><td><code class="inline">TableBucketName</code></td><td>ソーステーブル</td></tr>
+            <tr class="grp-src"><td><code class="inline">Namespace</code></td><td>ソーステーブル</td></tr>
+            <tr class="grp-src"><td><code class="inline">TableName</code></td><td>ソーステーブル</td></tr>
+            <tr class="grp-dst"><td><code class="inline">DestinationTableBucketName</code></td><td>送信先テーブルバケット</td></tr>
+            <tr class="grp-dst"><td><code class="inline">DestinationRegion</code></td><td>送信先テーブルバケット</td></tr>
+            <tr class="grp-dst"><td><code class="inline">DestinationAccount</code></td><td>送信先テーブルバケット</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <p style="font-size: 14px; margin-top: 0;">集約レベルは <code class="inline">Namespace</code> と <code class="inline">TableName</code> の値で選択します。</p>
+        <div class="table-wrap" style="margin: 0;">
+          <table>
+            <thead>
+              <tr><th>レベル</th><th><code class="inline">Namespace</code></th><th><code class="inline">TableName</code></th></tr>
+            </thead>
+            <tbody>
+              <tr><td>📋 テーブル</td><td>名前空間名</td><td>テーブル名</td></tr>
+              <tr><td>📁 名前空間</td><td>名前空間名</td><td><code class="inline">ALL</code></td></tr>
+              <tr><td>🪣 テーブルバケット</td><td><code class="inline">ALL</code></td><td><code class="inline">ALL</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="chip-row">
+          <span class="chip info">🟦 ソーステーブルを識別: 4 つ</span>
+          <span class="chip sec">🟪 送信先テーブルバケットを識別: 3 つ</span>
+        </div>
+      </div>
+    </div>
+
+    <h3>📋 仕様のまとめ</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>⏱️ 更新間隔</td><td>1 分ごと</td></tr>
+          <tr><td>🎯 有効化の単位</td><td>レプリケーション設定の送信先ごと (オプトイン)</td></tr>
+          <tr><td>🏢 発行先アカウント</td><td>ソースアカウント (クロスアカウントレプリケーションの場合も同様。送信先アカウントには発行されない)</td></tr>
+          <tr><td>📬 配信</td><td>ベストエフォート</td></tr>
+          <tr><td>🔐 必要な権限</td><td>レプリケーション設定と同じ権限で有効化可能 (追加権限は不要)。メトリクスの閲覧には <code class="inline">cloudwatch:GetMetricData</code> などの CloudWatch 読み取り権限が必要</td></tr>
+          <tr><td>🛠️ 設定方法</td><td>Amazon S3 コンソール、AWS SDK、S3 Tables API、AWS CLI</td></tr>
+          <tr><td>💰 料金</td><td>CloudWatch カスタムメトリクスと同じ料金</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📜 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th class="nowrap">日付</th><th class="nowrap">サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="nowrap">2026/12/08</td>
+            <td class="nowrap"><a href="https://awsapichanges.com/archive/changes/478021-s3tables.html" target="_blank" rel="noopener noreferrer" class="aws-link">s3tables</a></td>
+            <td>4 updated api methods - <code class="inline">PutTableBucketReplication</code> と <code class="inline">PutTableReplication</code> が送信先ごとのメトリクス設定に対応し、<code class="inline">GetTableBucketReplication</code> と <code class="inline">GetTableReplication</code> がその設定を返すように変更</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="chip-row">
+      <span class="chip info">✏️ PutTableBucketReplication</span>
+      <span class="chip info">✏️ PutTableReplication</span>
+      <span class="chip sec">🔍 GetTableBucketReplication</span>
+      <span class="chip sec">🔍 GetTableReplication</span>
+    </div>
+
+    <h3>🧩 レプリケーション設定の <code class="inline">metrics</code> 要素</h3>
+    <p style="font-size: 14px;">レプリケーション設定の各送信先 (<code class="inline">destinations</code>) に <code class="inline">metrics</code> 要素を追加し、<code class="inline">status</code> に <code class="inline">enabled</code> または <code class="inline">disabled</code> を指定します。以下は、1 つ目の送信先でメトリクスを有効化し、2 つ目の送信先で無効化する例です。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">送信先ごとのメトリクス設定</span>
+      </div>
+      <pre><code class="language-json">{
+  "role": "arn:aws:iam::111122223333:role/S3TablesReplicationRole",
+  "rules": [
+    {
+      "destinations": [
+        {
+          "destinationTableBucketARN": "arn:aws:s3tables:us-west-2:111122223333:bucket/amzn-s3-demo-table-bucket-dr",
+          "metrics": { "status": "enabled" }
+        },
+        {
+          "destinationTableBucketARN": "arn:aws:s3tables:eu-west-1:111122223333:bucket/amzn-s3-demo-table-bucket-eu",
+          "metrics": { "status": "disabled" }
+        }
+      ]
+    }
+  ]
+}</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>S3 Tables レプリケーションが利用可能な AWS リージョンで、テーブルバケットまたはテーブルのレプリケーションを設定済み、または設定予定であること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>レプリケーション設定に必要な IAM 権限 (テーブルバケット単位の場合は <code class="inline">s3tables:PutTableBucketReplication</code> と <code class="inline">s3tables:GetTableBucketReplication</code>、テーブル単位の場合は <code class="inline">s3tables:PutTableReplication</code> と <code class="inline">s3tables:GetTableReplication</code>) があること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>メトリクスを閲覧する場合は <code class="inline">cloudwatch:GetMetricData</code> などの CloudWatch 読み取り権限があること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow five">
+      <div class="step-chip">🔍 1. 設定を取得<small>get-table-bucket-replication</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🎛️ 2. メトリクスを有効化<small>put-table-bucket-replication</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📊 3. メトリクスを確認<small>get-metric-statistics</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔔 4. アラームを作成<small>put-metric-alarm</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip alt">🩺 5. 失敗原因を確認<small>get-table-replication-status</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>現在のレプリケーション設定を取得</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">レプリケーション設定の取得</span>
+          </div>
+          <pre><code class="language-bash">aws s3tables get-table-bucket-replication \
+    --table-bucket-arn arn:aws:s3tables:us-east-1:111122223333:bucket/amzn-s3-demo-table-bucket</code></pre>
+        </div>
+        <p>ソーステーブルバケットの現在のレプリケーション設定 (IAM ロール、ルール、送信先) を取得します。次のステップの設定リクエストはレプリケーション設定全体を置き換えるため、既存の送信先をすべて把握しておく必要があります。テーブル単位の設定の場合は <code class="inline">get-table-replication</code> コマンドを使用します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>送信先ごとにメトリクスを有効化</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">メトリクスを含むレプリケーション設定の更新</span>
+          </div>
+          <pre><code class="language-bash">aws s3tables put-table-bucket-replication \
+    --table-bucket-arn arn:aws:s3tables:us-east-1:111122223333:bucket/amzn-s3-demo-table-bucket \
+    --configuration file://bucket-replication-config.json</code></pre>
+        </div>
+        <p><code class="inline">bucket-replication-config.json</code> は、ステップ 1 で取得した設定の各送信先に <code class="inline">"metrics": { "status": "enabled" }</code> を追加したファイルです (技術仕様セクションの JSON 例を参照)。このコマンドはテーブルバケットのレプリケーション設定を更新し、指定した送信先についてメトリクスの発行を開始します。</p>
+        <div class="warn-box">⚠️ <strong>既存の送信先をすべて含めてください</strong>: 設定リクエストはレプリケーション設定全体を置き換えます。</div>
+        <div class="info-box">🖥️ <strong>コンソールの場合</strong>: [テーブルバケット] からソーステーブルバケットを選択し、[管理] タブでレプリケーション設定を作成または編集します。各送信先の [Replication metrics] で [Publish metrics] を選択して保存します。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>メトリクスを確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">テーブルバケット全体の遅延の最大値を取得 (送信先リージョン)</span>
+          </div>
+          <pre><code class="language-bash">aws cloudwatch get-metric-statistics \
+    --region us-west-2 \
+    --namespace AWS/S3/Tables \
+    --metric-name TableReplicationLatency \
+    --dimensions \
+        Name=SourceRegion,Value=us-east-1 \
+        Name=TableBucketName,Value=amzn-s3-demo-table-bucket \
+        Name=Namespace,Value=ALL \
+        Name=TableName,Value=ALL \
+        Name=DestinationTableBucketName,Value=amzn-s3-demo-table-bucket-dr \
+        Name=DestinationRegion,Value=us-west-2 \
+        Name=DestinationAccount,Value=111122223333 \
+    --start-time 2026-12-08T00:00:00Z \
+    --end-time 2026-12-08T01:00:00Z \
+    --period 60 \
+    --statistics Maximum</code></pre>
+        </div>
+        <p>テーブルバケット全体 (<code class="inline">Namespace</code> と <code class="inline">TableName</code> が <code class="inline">ALL</code>) について、1 つの送信先に対する <code class="inline">TableReplicationLatency</code> の最大値を 1 分間隔で取得します。<code class="inline">TableReplicationLatency</code> は送信先テーブルバケットのリージョンに発行されるため、<code class="inline">--region</code> には送信先リージョンを指定します。</p>
+        <div class="info-box">🖥️ <strong>コンソールの場合</strong>: ソーステーブルバケットの [メトリクス] タブにある [Replication metrics] セクションで [View in CloudWatch] を選択すると、その送信先の 3 つのメトリクスを表示するグラフが CloudWatch で開きます。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>レプリケーション失敗アラームを作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">失敗アラーム (ソースリージョン)</span>
+          </div>
+          <pre><code class="language-bash">aws cloudwatch put-metric-alarm \
+    --region us-east-1 \
+    --alarm-name s3tables-replication-failed \
+    --namespace AWS/S3/Tables \
+    --metric-name TableReplicationFailed \
+    --dimensions \
+        Name=SourceRegion,Value=us-east-1 \
+        Name=TableBucketName,Value=amzn-s3-demo-table-bucket \
+        Name=Namespace,Value=ALL \
+        Name=TableName,Value=ALL \
+        Name=DestinationTableBucketName,Value=amzn-s3-demo-table-bucket-dr \
+        Name=DestinationRegion,Value=us-west-2 \
+        Name=DestinationAccount,Value=111122223333 \
+    --statistic Sum \
+    --period 60 \
+    --evaluation-periods 1 \
+    --comparison-operator GreaterThanThreshold \
+    --threshold 0 \
+    --alarm-actions arn:aws:sns:us-east-1:111122223333:replication-alerts</code></pre>
+        </div>
+        <p>テーブルバケット内のいずれかのテーブルでレプリケーションが失敗したとき (<code class="inline">TableReplicationFailed</code> の Sum が 0 より大きいとき) に、Amazon SNS トピックへ通知するアラームを作成します。<code class="inline">TableReplicationFailed</code> はソーステーブルバケットのリージョンに発行されるため、アラームはソースリージョンに作成します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>失敗原因を確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">送信先ごとのレプリケーションステータスを取得</span>
+          </div>
+          <pre><code class="language-bash">aws s3tables get-table-replication-status \
+    --table-arn arn:aws:s3tables:us-east-1:111122223333:bucket/amzn-s3-demo-table-bucket/table/sales-data</code></pre>
+        </div>
+        <p>アラーム発生時に、該当テーブルのレプリケーションステータスを送信先ごとに取得します。ステータスが FAILED の送信先には <code class="inline">failureMessage</code> フィールドが含まれます。ドキュメントによると、主な原因には権限不足、送信先バケットが見つからない、KMS キーの問題などがあり、根本原因を修正するとサービスが自動的にレプリケーションを再試行します。</p>
+        <div class="chip-row">
+          <span class="chip warn">🔐 権限不足</span>
+          <span class="chip warn">🪣 送信先バケットが見つからない</span>
+          <span class="chip warn">🔑 KMS キーの問題</span>
+          <span class="chip ok">🔁 修正後は自動で再試行</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div>
+        <h3 style="margin-top: 0;">💼 ビジネス面</h3>
+        <div class="card" style="margin-bottom: 12px;">
+          <h4>🎯 RPO の継続的な確認</h4>
+          <p>レプリカの遅延を秒単位で把握し、RPO を超えた場合にアラームで通知を受けられるため、DR 要件を満たしているかを継続的に確認できる</p>
+        </div>
+        <div class="card" style="margin-bottom: 12px;">
+          <h4>🚨 障害の早期検知</h4>
+          <p>レプリケーションの失敗をアラームで検知できるため、レプリカが古いまま利用される期間を短縮できる</p>
+        </div>
+        <div class="card">
+          <h4>🧘 運用負荷の軽減</h4>
+          <p>テーブルごとのステータス確認に代えて、名前空間やテーブルバケット単位の集約メトリクスで多数のテーブルをまとめて監視できる</p>
+        </div>
+      </div>
+      <div>
+        <h3 style="margin-top: 0;">⚙️ 技術面</h3>
+        <div class="card teal" style="margin-bottom: 12px;">
+          <h4>📊 CloudWatch との標準的な統合</h4>
+          <p>既存の CloudWatch ダッシュボード、アラーム、通知の仕組みにレプリケーションの監視を組み込める</p>
+        </div>
+        <div class="card teal" style="margin-bottom: 12px;">
+          <h4>🔬 柔軟な粒度</h4>
+          <p>テーブル、名前空間、テーブルバケットの 3 つのレベルと送信先ごとのディメンションで、必要な粒度の監視ができる</p>
+        </div>
+        <div class="card teal">
+          <h4>🛡️ 非破壊的な有効化</h4>
+          <p>有効化や無効化を行ってもレプリケーションは中断されず、レプリケーション設定と同じ権限で設定できる</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚧 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>メトリクスはオプトイン方式であり、送信先ごとに有効化する必要がある</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>メトリクスの配信はベストエフォートである</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>メトリクスはソースアカウントにのみ発行され、クロスアカウントレプリケーションの送信先アカウントには発行されない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">TableReplicationLatency</code> と <code class="inline">TableUpdatesPendingReplication</code> は送信先リージョン、<code class="inline">TableReplicationFailed</code> はソースリージョンに発行されるため、監視やアラームの設定は複数のリージョンにまたがる</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>メトリクスの取得やアラームの作成では、7 つすべてのディメンションを指定する必要がある</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>名前空間レベルとテーブルバケットレベルの集約値には、レプリケーションメトリクスが有効なテーブルのみが含まれる</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>レプリカテーブル自体はレプリケーションメトリクスを持たない。また、テーブルの [メトリクス] タブにレプリケーションメトリクスが表示されるのは、そのテーブルが独自のテーブルレプリケーション設定を持つ場合のみ</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">TableReplicationFailed</code> は失敗の有無のみを示すため、原因の特定には <code class="inline">GetTableReplicationStatus</code> API を使用する</span></div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="grid-2">
+      <div class="card red">
+        <h4>📝 設定全体の置き換え</h4>
+        <p><code class="inline">PutTableBucketReplication</code> と <code class="inline">PutTableReplication</code> のリクエストはレプリケーション設定全体を置き換えるため、メトリクスを有効化する際は既存の送信先をすべて含める必要がある</p>
+      </div>
+      <div class="card purple">
+        <h4>💰 メトリクス数と料金</h4>
+        <p>メトリクスはテーブル、名前空間、テーブルバケットの各レベルで送信先ごとに発行されるため、テーブル数や送信先数が多い場合は CloudWatch の料金が増える点を考慮する</p>
+      </div>
+      <div class="card teal">
+        <h4>⏳ バックフィル時の遅延</h4>
+        <p>ドキュメントによると、レプリケーションの開始直後のバックフィルなど、更新のサイズによってはレプリケーションに時間がかかる場合がある。RPO アラームのしきい値や評価期間は、この点を考慮して設定することが推奨される</p>
+      </div>
+      <div class="card">
+        <h4>⏱️ 表示までの時間</h4>
+        <p>有効化後、メトリクスが CloudWatch に表示されるまで数分かかる場合がある</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 1</span>🛡️ クロスリージョン DR における RPO の監視</h4>
+      <p><span class="uc-label">シナリオ:</span> us-east-1 のテーブルバケットを us-west-2 の DR 用テーブルバケットにレプリケーションしており、RPO を 15 分 (900 秒) と定めている。RPO を超える遅延が発生した場合に運用チームへ通知したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">RPO アラーム (送信先リージョン、しきい値 900 秒)</span>
+        </div>
+        <pre><code class="language-bash"># 送信先リージョン (us-west-2) に、最も遅れているレプリカの遅延が 900 秒を超えたら通知するアラームを作成
+aws cloudwatch put-metric-alarm \
+    --region us-west-2 \
+    --alarm-name s3tables-replication-rpo \
+    --namespace AWS/S3/Tables \
+    --metric-name TableReplicationLatency \
+    --dimensions \
+        Name=SourceRegion,Value=us-east-1 \
+        Name=TableBucketName,Value=amzn-s3-demo-table-bucket \
+        Name=Namespace,Value=ALL \
+        Name=TableName,Value=ALL \
+        Name=DestinationTableBucketName,Value=amzn-s3-demo-table-bucket-dr \
+        Name=DestinationRegion,Value=us-west-2 \
+        Name=DestinationAccount,Value=111122223333 \
+    --statistic Maximum \
+    --period 60 \
+    --evaluation-periods 1 \
+    --comparison-operator GreaterThanThreshold \
+    --threshold 900 \
+    --alarm-actions arn:aws:sns:us-west-2:111122223333:replication-alerts</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> テーブルバケット内で最も遅れているレプリカの遅延が RPO を超えた時点で通知を受けられ、DR 要件の逸脱に迅速に対応できる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 2</span>📈 集中分析リージョンへのデータ鮮度の確認</h4>
+      <p><span class="uc-label">シナリオ:</span> 複数のリージョンのデータセットを分析用の中央リージョンにレプリケーションし、統合レポートを作成している。レポートの実行前に、レプリケーション待ちの更新が残っていないかを確認したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">名前空間 sales のレプリケーション待ちの更新数の合計</span>
+        </div>
+        <pre><code class="language-bash"># 中央リージョン (送信先) で、特定の名前空間のレプリケーション待ちの更新数の合計を取得
+aws cloudwatch get-metric-statistics \
+    --region us-east-1 \
+    --namespace AWS/S3/Tables \
+    --metric-name TableUpdatesPendingReplication \
+    --dimensions \
+        Name=SourceRegion,Value=eu-west-1 \
+        Name=TableBucketName,Value=amzn-s3-demo-table-bucket-eu \
+        Name=Namespace,Value=sales \
+        Name=TableName,Value=ALL \
+        Name=DestinationTableBucketName,Value=amzn-s3-demo-table-bucket-central \
+        Name=DestinationRegion,Value=us-east-1 \
+        Name=DestinationAccount,Value=111122223333 \
+    --start-time 2026-12-08T00:00:00Z \
+    --end-time 2026-12-08T00:10:00Z \
+    --period 60 \
+    --statistics Sum</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> 名前空間単位でレプリケーション待ちの更新数を確認でき、値が 0 であることを確認してからレポートを実行するといった運用ができる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 3</span>🏢 別アカウントへのテーブルレプリケーションの失敗検知</h4>
+      <p><span class="uc-label">シナリオ:</span> 本番アカウントの特定のテーブルを、テスト用やパートナー用の別アカウントのテーブルバケットにテーブル単位でレプリケーションしている。送信先アカウント側のバケットポリシーや KMS キーポリシーの変更によってレプリケーションが失敗した場合に、ソースアカウント側で検知したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">テーブル単位の設定で別アカウントの送信先のメトリクスを有効化</span>
+        </div>
+        <pre><code class="language-bash"># テーブル単位のレプリケーション設定で、別アカウントの送信先に対してメトリクスを有効化
+cat &gt; table-replication-config.json &lt;&lt;'EOF'
+{
+  "role": "arn:aws:iam::111122223333:role/S3TablesReplicationRole",
+  "rules": [
+    {
+      "destinations": [
+        {
+          "destinationTableBucketARN": "arn:aws:s3tables:eu-west-1:444455556666:bucket/amzn-s3-demo-table-bucket-partner",
+          "metrics": { "status": "enabled" }
+        }
+      ]
+    }
+  ]
+}
+EOF
+
+aws s3tables put-table-replication \
+    --table-arn arn:aws:s3tables:us-east-1:111122223333:bucket/amzn-s3-demo-table-bucket/table/sales-data \
+    --configuration file://table-replication-config.json</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> クロスアカウントレプリケーションでもメトリクスはソースアカウントに発行されるため、ソースアカウント側で <code class="inline">TableReplicationFailed</code> のアラームを設定して失敗を検知できる。失敗時は <code class="inline">GetTableReplicationStatus</code> の <code class="inline">failureMessage</code> で権限不足などの原因を確認できる。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p style="font-size: 14px;">レプリケーションメトリクスは、<strong>CloudWatch カスタムメトリクスと同じ料金</strong>で課金されます。CloudWatch の料金ページの例 (米国東部) では、カスタムメトリクスは最初の 10,000 メトリクスまで 1 メトリクスあたり月額 0.30 USD で、時間単位で按分されます。また、ディメンションの一意な組み合わせごとに 1 つのメトリクスとして課金されます。CloudWatch アラーム (標準解像度は 1 アラームメトリクスあたり月額 0.10 USD) やメトリクスの取得に使用する API リクエストは別途課金されます。</p>
+
+    <div class="grid-3">
+      <div class="card green">
+        <h4>📊 カスタムメトリクス</h4>
+        <p><strong style="color: var(--aws-white); font-size: 20px;">0.30 USD</strong> / メトリクス / 月</p>
+        <p>米国東部、最初の 10,000 メトリクスまで。時間単位で按分</p>
+      </div>
+      <div class="card teal">
+        <h4>🔔 CloudWatch アラーム</h4>
+        <p><strong style="color: var(--aws-white); font-size: 20px;">0.10 USD</strong> / アラームメトリクス / 月</p>
+        <p>標準解像度の場合。別途課金</p>
+      </div>
+      <div class="card purple">
+        <h4>🔌 API リクエスト</h4>
+        <p><strong style="color: var(--aws-white); font-size: 20px;">別途課金</strong></p>
+        <p>メトリクスの取得に使用する API リクエスト</p>
+      </div>
+    </div>
+
+    <div class="info-box">🔁 S3 Tables レプリケーション自体の料金 (送信先テーブルのストレージ、レプリケーションの PUT リクエスト、テーブル更新 (コミット)、オブジェクトモニタリング、クロスリージョンの場合のリージョン間データ転送) は従来どおり発生します。</div>
+
+    <h3>🧮 料金例</h3>
+    <p style="font-size: 14px;">以下は、メトリクスがテーブル、名前空間、テーブルバケットの各レベルで送信先ごとに発行されるというドキュメントの記載と、米国東部のカスタムメトリクス料金 (最初の 10,000 メトリクスまで月額 0.30 USD) に基づく試算です。実際の課金対象メトリクス数と料金は、CloudWatch の請求情報と料金ページで確認してください。</p>
+
+    <p class="diagram-caption">📐 試算の考え方 (1 送信先あたり)</p>
+    <div class="equation">
+      <div class="eq-term"><span class="eq-icon">📊</span><span class="eq-num">3</span>メトリクス</div>
+      <div class="eq-op">×</div>
+      <div class="eq-term"><span class="eq-icon">🧱</span><span class="eq-num">(テーブル数 + 名前空間数 + 1)</span>テーブル、名前空間、<br>テーブルバケットの各レベル</div>
+      <div class="eq-op">×</div>
+      <div class="eq-term"><span class="eq-icon">💵</span><span class="eq-num">0.30 USD</span>1 メトリクスあたり月額</div>
+      <div class="eq-op">=</div>
+      <div class="eq-term total"><span class="eq-icon">🏷️</span><span class="eq-num">月額料金</span>1 送信先あたりの概算</div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th>メトリクス数</th><th>月額料金 (概算)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1 テーブルバケット、1 名前空間、10 テーブル、1 送信先</td><td class="num">3 x (10 + 1 + 1) = 36</td><td class="num">約 10.80 USD</td></tr>
+          <tr><td>1 テーブルバケット、5 名前空間、100 テーブル、1 送信先</td><td class="num">3 x (100 + 5 + 1) = 318</td><td class="num">約 95.40 USD</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="viz" role="figure" aria-label="月額料金の試算。10 テーブルの構成で 36 メトリクス、約 10.80 USD。100 テーブルの構成で 318 メトリクス、約 95.40 USD。">
+      <div class="viz-caption">📊 月額料金の試算 (カスタムメトリクス分のみ)</div>
+      <div class="bar-row" tabindex="0" title="1 テーブルバケット、1 名前空間、10 テーブル、1 送信先: 36 メトリクス、約 10.80 USD">
+        <span class="bar-label">10 テーブル / 1 名前空間</span>
+        <div class="bar-plot"><div class="bar" style="--v: 0.113;"></div><span class="bar-value">約 10.80 USD <small>(36 メトリクス)</small></span></div>
+      </div>
+      <div class="bar-row" tabindex="0" title="1 テーブルバケット、5 名前空間、100 テーブル、1 送信先: 318 メトリクス、約 95.40 USD">
+        <span class="bar-label">100 テーブル / 5 名前空間</span>
+        <div class="bar-plot"><div class="bar" style="--v: 1;"></div><span class="bar-value">約 95.40 USD <small>(318 メトリクス)</small></span></div>
+      </div>
+      <div class="viz-foot">いずれも 1 テーブルバケット、1 送信先の場合です。アラームや API リクエストの料金は上記に含まれていません。</div>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌎 利用可能リージョン</h2>
+    <div class="region-tag">
+      <span class="r-value">🌐 S3 Tables レプリケーションが利用可能なすべての AWS リージョン</span>
+      <small>送信先ごとにオプトインで有効化</small>
+    </div>
+    <p style="font-size: 14px;">S3 Tables レプリケーションは、2025 年 12 月の提供開始時点で S3 Tables がサポートされているすべての AWS リージョンで利用可能と発表されています。S3 Tables の対応リージョンは <a href="https://docs.aws.amazon.com/general/latest/gr/s3.html#s3_region" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon S3 エンドポイント</a>を参照してください。</p>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid three">
+      <div class="related">
+        <h4>🔁 S3 Tables レプリケーション</h4>
+        Apache Iceberg テーブルの読み取り専用レプリカを、同一リージョン、別リージョン、同一アカウント、別アカウントのテーブルバケットに自動的に維持する機能。今回のメトリクスはこの機能の監視に使用する
+      </div>
+      <div class="related">
+        <h4>🔍 GetTableReplicationStatus API</h4>
+        送信先ごとのレプリケーションステータス (COMPLETED / PENDING / FAILED)、最後にレプリケーションされた更新、失敗メッセージを返す API。アラーム発生時の原因調査に使用する
+      </div>
+      <div class="related">
+        <h4>📊 Amazon CloudWatch</h4>
+        レプリケーションメトリクスの保存、可視化、アラームを提供するサービス
+      </div>
+      <div class="related">
+        <h4>📨 Amazon SNS</h4>
+        CloudWatch アラームの通知先として使用できるサービス
+      </div>
+      <div class="related">
+        <h4>🧾 AWS CloudTrail</h4>
+        S3 Tables レプリケーションの提供開始時の AWS Blog では、レプリケーションの監視に CloudTrail のイベントを利用できると説明されている
+      </div>
+      <div class="related">
+        <h4>🔑 AWS KMS</h4>
+        暗号化されたテーブルのレプリケーションで使用するキー管理サービス。KMS キーの問題はレプリケーション失敗の主な原因の 1 つとして挙げられている
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>Amazon S3 Tables のテーブルレプリケーションで、<span class="highlight">遅延、レプリケーション待ちの更新数、失敗の有無</span>を 1 分ごとに CloudWatch メトリクスとして確認できるようになり、RPO 超過やレプリケーション失敗をアラームで検知できるようになりました。DR やコンプライアンスの目的でテーブルをレプリケーションしているお客様には、以下の対応をお勧めします。</p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">ACTION 1</span>
+        <strong>🎛️ 重要な送信先から有効化</strong>
+        重要な送信先からレプリケーションメトリクスを有効化する
+      </div>
+      <div class="action">
+        <span class="a-num">ACTION 2</span>
+        <strong>🔔 ソースリージョンに失敗アラーム</strong>
+        <code class="inline">TableReplicationFailed</code> の Sum が 0 より大きいときに通知するアラームを設定する
+      </div>
+      <div class="action">
+        <span class="a-num">ACTION 3</span>
+        <strong>⏱️ 送信先リージョンに RPO アラーム</strong>
+        <code class="inline">TableReplicationLatency</code> の Maximum が RPO の秒数を超えたときに通知するアラームを設定する
+      </div>
+    </div>
+    <div class="warn-box">⚠️ <strong>有効化の際の注意</strong>: 設定リクエストはレプリケーション設定全体を置き換えるため、既存の送信先をすべて含めてください。</div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表と AWS Blog</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/s3-tables-cloudwatch-metrics/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/aws/announcing-replication-support-and-intelligent-tiering-for-amazon-s3-tables/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Announcing replication support and Intelligent-Tiering for Amazon S3 Tables (2025 年 12 月、レプリケーション機能の提供開始時の記事)</a></li>
+      <li><a href="https://aws.amazon.com/s3/features/tables/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon S3 Tables 製品ページ</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-replication-metrics.html" target="_blank" rel="noopener noreferrer" class="aws-link">Using S3 Tables replication metrics</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-replication-tables.html" target="_blank" rel="noopener noreferrer" class="aws-link">Replicating S3 tables</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-replication-setting-up.html" target="_blank" rel="noopener noreferrer" class="aws-link">Setting up S3 Tables replication</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-replication-managing.html" target="_blank" rel="noopener noreferrer" class="aws-link">Managing S3 Tables replication</a></li>
+      <li><a href="https://docs.aws.amazon.com/general/latest/gr/s3.html#s3_region" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon S3 エンドポイント</a></li>
+    </ul>
+    <h4>AWS CLI リファレンスと API 変更</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/cli/latest/reference/s3tables/put-table-bucket-replication.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS CLI リファレンス: put-table-bucket-replication</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/478021-s3tables.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: s3tables</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon CloudWatch の料金</a></li>
+      <li><a href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon S3 の料金</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        },
+        sequence: {
+            useMaxWidth: true,
+            actorMargin: 30,
+            width: 120,
+            boxMargin: 8,
+            messageMargin: 34
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

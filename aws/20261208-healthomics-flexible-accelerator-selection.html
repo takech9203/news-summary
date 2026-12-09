@@ -1,0 +1,1585 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS HealthOmics - 柔軟なアクセラレーター選択で複数の GPU タイプとサイズを同時に検索可能に</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.info {
+  background: rgba(0, 161, 201, 0.2);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+.service-badge.purple {
+  background: rgba(140, 79, 255, 0.2);
+  color: #CDB6FF;
+  border: 1px solid var(--aws-purple);
+}
+
+.service-badge.warn {
+  background: rgba(209, 50, 18, 0.18);
+  color: #FFB3A3;
+  border: 1px solid #FF6B4A;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 6px 0;
+}
+
+.note {
+  font-size: 13px;
+  color: #AAB7B8;
+  margin: 8px 0;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* 対象 */
+.audience-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.audience {
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.5);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.audience .a-icon { font-size: 24px; display: block; }
+.audience small { display: block; color: var(--aws-light-gray); font-size: 12px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 検索方法の比較 */
+.search-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.search-box {
+  border-radius: 10px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.search-box.seq { background: rgba(209, 50, 18, 0.08); border: 2px dashed rgba(255, 107, 74, 0.6); }
+.search-box.par { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.7); }
+
+.search-box h4 { margin: 0 0 4px 0; font-size: 16px; color: var(--aws-white); }
+.search-box .s-sub { display: block; font-size: 12px; color: #AAB7B8; margin-bottom: 10px; }
+.search-box p { margin: 10px 0 0 0; }
+
+.seq-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.seq-flow .fam {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.seq-flow .fam .t { font-size: 12px; color: #FFB3A3; white-space: nowrap; }
+.seq-flow .down { text-align: center; color: #FF6B4A; font-weight: 700; line-height: 1; }
+
+.par-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.par-grid .inst {
+  background: rgba(255, 153, 0, 0.15);
+  border: 1px solid rgba(255, 153, 0, 0.6);
+  border-radius: 6px;
+  padding: 6px 8px;
+  text-align: center;
+  font-size: 13px;
+  font-family: 'Courier New', monospace;
+  color: var(--aws-white);
+}
+
+.par-grid .inst small { display: block; font-family: 'Noto Sans JP', sans-serif; font-size: 11px; color: var(--aws-light-gray); }
+
+.par-label {
+  text-align: center;
+  margin-top: 8px;
+  font-size: 13px;
+  color: #A5E3A7;
+  font-weight: 600;
+}
+
+/* フロー */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 150px;
+  max-width: 250px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.flow-step code.inline { white-space: nowrap; overflow-wrap: normal; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.purple { border-color: var(--aws-purple); }
+.flow-step.gray { border-color: #9AA5B1; }
+
+.flow-step .tier {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 4px;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+}
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+.flow-arrow small { display: block; font-size: 11px; font-weight: 400; color: #AAB7B8; text-align: center; }
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+}
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.wide { grid-column: 1 / -1; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.gray { border-left-color: #9AA5B1; border-color: rgba(154, 165, 177, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.feature-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .grid-3 > *, .before-after > *, .feature-list > *, .search-compare > *, .stat-row > *, .audience-row > *, .size-grid > *, .timeout-bar > * { min-width: 0; }
+
+/* 待機タイムアウトのバー */
+.timeout-bar {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0 4px 0;
+  font-size: 12px;
+}
+
+.timeout-bar .end {
+  background: rgba(0, 161, 201, 0.18);
+  border: 1px solid rgba(0, 161, 201, 0.6);
+  border-radius: 6px;
+  padding: 4px 8px;
+  text-align: center;
+  color: var(--aws-white);
+  line-height: 1.35;
+}
+
+.timeout-bar .end small { display: block; color: #9EE3F5; font-size: 11px; }
+
+.timeout-bar .track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--aws-teal), var(--aws-orange));
+}
+
+/* ディスクの例 */
+.disk-example {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.disk-example .d {
+  border-radius: 6px;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--aws-white);
+  line-height: 1.35;
+}
+
+.disk-example .d small { display: block; color: #AAB7B8; font-size: 11px; }
+.disk-example .d.no { border-style: dashed; border-color: rgba(255, 107, 74, 0.7); }
+.disk-example .d.ok { border-color: rgba(76, 175, 80, 0.8); background: rgba(29, 129, 2, 0.15); }
+
+/* サイズのグリッド */
+.size-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.size {
+  border-radius: 8px;
+  padding: 8px 6px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.size .s-name { display: block; font-family: 'Courier New', monospace; font-weight: 700; color: var(--aws-white); font-size: 12px; overflow-wrap: anywhere; }
+.size .s-tag { display: inline-block; margin-top: 4px; font-size: 11px; font-weight: 700; border-radius: 8px; padding: 0 6px; }
+
+.size.ok { background: rgba(29, 129, 2, 0.18); border: 2px solid #4CAF50; }
+.size.ok .s-tag { background: #4CAF50; color: var(--aws-white); }
+.size.ng { background: rgba(255, 255, 255, 0.03); border: 2px dashed rgba(255, 107, 74, 0.6); opacity: 0.85; }
+.size.ng .s-tag { background: rgba(209, 50, 18, 0.35); color: #FFB3A3; }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th, td {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 9px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-white);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 600; white-space: nowrap; }
+tr:nth-child(even) td { background: rgba(255, 255, 255, 0.02); }
+tr.hl td { background: rgba(29, 129, 2, 0.14); }
+
+td.wrap { white-space: normal; }
+table.nowrap-code code.inline { white-space: nowrap; overflow-wrap: normal; }
+td.c, th.c { text-align: center; }
+
+.yes { color: #4CAF50; font-weight: 700; }
+.no { color: #FF6B4A; font-weight: 700; }
+
+/* 注意ボックス */
+.callout {
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 14px 0;
+  font-size: 14px;
+}
+
+.callout.info { background: rgba(0, 161, 201, 0.1); border: 1px solid rgba(0, 161, 201, 0.5); }
+.callout.warn { background: rgba(255, 153, 0, 0.1); border: 1px solid rgba(255, 153, 0, 0.55); }
+.callout.danger { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(255, 107, 74, 0.6); }
+.callout strong.c-title { color: var(--aws-white); display: block; margin-bottom: 4px; }
+.callout ul { margin: 4px 0 0 0; padding-left: 20px; }
+.callout li { margin: 4px 0; }
+
+/* 前提条件 */
+.check-list { list-style: none; padding: 0; margin: 12px 0; }
+.check-list li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 8px 0;
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+.check-list .c-icon { color: #4CAF50; font-weight: 700; flex-shrink: 0; }
+
+/* 手順 */
+.step-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin: 14px 0;
+}
+
+.step-card .step-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.step-card .step-badge {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 13px;
+  border-radius: 12px;
+  padding: 2px 10px;
+  white-space: nowrap;
+}
+
+.step-card .step-title { color: var(--aws-white); font-weight: 700; font-size: 16px; }
+.step-card p { margin: 6px 0; font-size: 14px; }
+.step-card ul { margin: 6px 0; padding-left: 22px; font-size: 14px; }
+.step-card li { margin: 5px 0; }
+
+/* メリット・制約 */
+.pro-list, .con-list { list-style: none; padding: 0; margin: 0; }
+.pro-list li, .con-list li {
+  position: relative;
+  padding-left: 22px;
+  margin: 8px 0;
+  font-size: 14px;
+}
+.pro-list li::before { content: "✓"; position: absolute; left: 0; color: #4CAF50; font-weight: 700; }
+.con-list li::before { content: "!"; position: absolute; left: 4px; color: #FF6B4A; font-weight: 700; }
+
+.pro-list strong, .con-list strong { color: var(--aws-white); }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h3 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase .uc-label {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-smile-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+}
+.usecase .uc-label.effect { background: #4CAF50; color: var(--aws-white); }
+.usecase p { margin: 8px 0; font-size: 14px; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 16px !important;
+  display: block;
+}
+
+/* リージョン */
+.region-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.region-chip {
+  background: rgba(0, 161, 201, 0.12);
+  border: 1px solid rgba(0, 161, 201, 0.5);
+  border-radius: 16px;
+  padding: 4px 12px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+/* 関連サービス */
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* まとめ */
+.summary { border: 1px solid rgba(255, 153, 0, 0.45); }
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0 4px 0;
+}
+
+.action-grid > * { min-width: 0; }
+
+.action {
+  background: rgba(29, 129, 2, 0.1);
+  border: 1px solid rgba(76, 175, 80, 0.55);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  background: #4CAF50;
+  color: var(--aws-white);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); font-size: 14px; margin-bottom: 4px; }
+
+.aws-link {
+  color: var(--aws-teal);
+  text-decoration: underline;
+  word-break: break-all;
+}
+
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 13px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); margin: 14px 0 4px 0; font-size: 14px; }
+footer ul { margin: 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 860px) {
+  .size-grid { grid-template-columns: repeat(4, 1fr); }
+  .action-grid, .grid-3 { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 680px) {
+  h1 { font-size: 24px; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .before-after, .grid-2, .grid-3, .feature-list, .search-compare, .action-grid, .audience-row { grid-template-columns: 1fr; }
+  .size-grid { grid-template-columns: repeat(2, 1fr); }
+  .section { padding: 18px; }
+  td:first-child { white-space: normal; }
+  .flow-step { max-width: 100%; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS HealthOmics</span>
+      <span class="service-badge outline">Flexible accelerator selection</span>
+      <span class="service-badge purple">プライベートワークフロー</span>
+      <span class="service-badge info">WDL / Nextflow</span>
+      <span class="service-badge warn">x86 のみ</span>
+    </div>
+    <h1>🧬 AWS HealthOmics - 柔軟なアクセラレーター選択で複数の GPU タイプとサイズを同時に検索可能に</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 8 日</span> | AWS HealthOmics | Flexible accelerator selection (柔軟なアクセラレーター選択)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS HealthOmics のプライベートワークフローで、<span class="highlight">柔軟なアクセラレーター選択 (Flexible accelerator selection)</span> が利用できるようになりました。タスクごとに 1 つのアクセラレータータイプとサイズを指定する代わりに、<strong>複数のアクセラレータータイプ</strong>と、<strong>vCPU およびメモリの範囲</strong>を指定できます。HealthOmics はより広い範囲のインスタンスタイプを検索できるため、タスクがインスタンスに配置されるまでの時間を短縮できます。
+    </p>
+    <p>
+      AWS HealthOmics は、ヘルスケアおよびライフサイエンス分野のお客様がフルマネージドなバイオインフォマティクスワークフローを実行できるようにする HIPAA 対応サービスです。今回の機能では、条件に一致するすべてのインスタンスタイプを<strong>同時に検索</strong>し、<strong>最初に起動できたインスタンス</strong>でタスクを実行します。これは、HealthOmics が提供する事前定義のアクセラレーターバンドルが、コストまたは世代に基づく順序でインスタンスファミリーを 1 つずつ検索する動作とは異なります。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">⚡</div>
+        <div class="stat-value">1 <small>回の検索</small></div>
+        <div class="stat-label">一致するすべてのタイプとサイズに<br>まとめてキャパシティを要求</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🎛️</div>
+        <div class="stat-value">4 <small>種類</small></div>
+        <div class="stat-label">対応アクセラレータータイプ<br>T4、A10G、L4、L40S</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧮</div>
+        <div class="stat-value">最大 40 <small>種類</small></div>
+        <div class="stat-label">1 タスクあたりの<br>一致インスタンスタイプ数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">20〜10,080 <small>分</small></div>
+        <div class="stat-label">待機タイムアウトの範囲<br>デフォルト 20 分、最大 7 日</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📜</div>
+        <div class="stat-value">WDL / Nextflow</div>
+        <div class="stat-label">対応ワークフロー言語<br>CWL は非対応</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🖥️</div>
+        <div class="stat-value">x86 <small>のみ</small></div>
+        <div class="stat-label">ARM64 ランタイムプラットフォームは<br>非対応</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">👥 主な対象: アクセラレーターを多用するパイプラインを実行する研究者やバイオインフォマティシャン</p>
+    <div class="audience-row">
+      <div class="audience"><span class="a-icon">🧪</span>バリアントコーリング<small>GPU を使う変異検出パイプライン</small></div>
+      <div class="audience"><span class="a-icon">🧫</span>タンパク質モデリング<small>GPU を多用する構造解析</small></div>
+      <div class="audience"><span class="a-icon">🧬</span>全ゲノムシーケンシング (WGS)<small>大規模なゲノム解析</small></div>
+    </div>
+    <p class="note">アクセラレーターのキャパシティ制約による実行の失敗の調査や再投入にかかる時間を減らし、本番ワークフローを継続して稼働させやすくなります。本機能は WDL と Nextflow のワークフローで利用できます。</p>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>タスクには 1 つのアクセラレータータイプとサイズを指定する必要があり、そのインスタンスタイプにキャパシティがない場合は配置を待つ必要があった</li>
+          <li>事前定義のアクセラレーターバンドル (<code class="inline">nvidia-l4-a10g</code> など) は複数のファミリーを対象にできるものの、ファミリーを 1 つずつ順番に検索するため、組み合わせは事前定義されたものに限られていた</li>
+          <li>GPU キャパシティ不足でタスクが <code class="inline">INSTANCE_RESERVATION_FAILED</code> で失敗すると、原因の調査と実行の再投入が必要になり、本番ワークフローが滞る原因になっていた</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li><code class="inline">acceleratorType</code> にカンマ区切りで複数のアクセラレータータイプやバンドルを指定し、<code class="inline">omicsMaxCpu</code> と <code class="inline">omicsMaxMemory</code> で vCPU とメモリの上限を指定できるようになった</li>
+          <li>条件に一致するすべてのインスタンスタイプに対して 1 回の検索でキャパシティを要求するため、より多くの候補からタスクを配置できるようになった</li>
+          <li><code class="inline">omicsResourceWaitTimeoutInMin</code> で、キャパシティを検索する時間を 20 分から 10,080 分 (7 日) の範囲で指定できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">🔍 柔軟なアクセラレーター選択によるタスク配置の流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Def(["📝 タスク定義<br/>acceleratorType: nvidia-l4,nvidia-tesla-a10g<br/>vCPU 8 から 16、メモリ 32 から 64 GiB"])
+
+    subgraph HO["🧬 AWS HealthOmics"]
+        Match["🔍 条件に一致するインスタンスタイプを抽出<br/>GPU 数、vCPU、メモリ、disks の最小値"]
+        subgraph Candidates["⚙️ 一致したインスタンスタイプ 最大 40 種類"]
+            direction LR
+            I1["omics.g6.2xlarge"]
+            I2["omics.g6.4xlarge"]
+            I3["omics.g5.2xlarge"]
+            I4["omics.g5.4xlarge"]
+            I1 ~~~ I2 ~~~ I3 ~~~ I4
+        end
+        Search["⚡ すべての候補に対して<br/>1 回の検索でキャパシティを要求"]
+        Launched{"インスタンスが<br/>起動したか"}
+        Timeout{"待機タイムアウトに<br/>達したか"}
+    end
+
+    Run["✅ 起動したインスタンスタイプでタスクを実行"]
+    Fail["❌ INSTANCE_RESERVATION_FAILED でタスクが失敗"]
+
+    Def --> Match
+    Match --> Candidates
+    Candidates --> Search
+    Search --> Launched
+    Launched -->|はい| Run
+    Launched -->|いいえ| Timeout
+    Timeout -.->|いいえ 検索を繰り返す| Search
+    Timeout -->|はい| Fail
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+
+    class HO,Candidates cloud
+    class Def input
+    class Match,Search internal
+    class I1,I2,I3,I4 compute
+    class Launched,Timeout decision
+    class Run process
+    class Fail error
+      </pre>
+    </div>
+    <p>柔軟なアクセラレーター選択では、指定したアクセラレータータイプ、GPU 数、vCPU とメモリの範囲に一致するインスタンスタイプをすべて抽出し、<span class="highlight">1 回の検索でまとめてキャパシティを要求</span>します。インスタンスが起動するか待機タイムアウトに達するまで検索を繰り返し、タイムアウトした場合はタスクが失敗します。</p>
+
+    <p class="diagram-caption">🔀 検索方法の比較: 事前定義バンドルと柔軟なアクセラレーター選択</p>
+    <div class="search-compare">
+      <div class="search-box seq">
+        <h4>🐢 事前定義のアクセラレーターバンドル</h4>
+        <span class="s-sub">例: <code class="inline">acceleratorType: "nvidia-l4-a10g"</code> (G5 と G6)</span>
+        <div class="seq-flow">
+          <div class="fam">🔍 ファミリー 1 を検索<span class="t">低コスト優先の順序</span></div>
+          <div class="down">↓</div>
+          <div class="fam">🔍 ファミリー 2 を検索<span class="t">1 つずつ順番に</span></div>
+        </div>
+        <p>インスタンスファミリーを 1 つずつ順番に検索します。組み合わせは事前定義されたバンドルに限られます。</p>
+      </div>
+      <div class="search-box par">
+        <h4>⚡ 柔軟なアクセラレーター選択</h4>
+        <span class="s-sub">例: <code class="inline">"nvidia-l4,nvidia-tesla-a10g"</code> + vCPU 8〜16、メモリ 32〜64 GiB</span>
+        <div class="par-grid">
+          <div class="inst">omics.g6.2xlarge<small>8 vCPU / 32 GiB</small></div>
+          <div class="inst">omics.g6.4xlarge<small>16 vCPU / 64 GiB</small></div>
+          <div class="inst">omics.g5.2xlarge<small>8 vCPU / 32 GiB</small></div>
+          <div class="inst">omics.g5.4xlarge<small>16 vCPU / 64 GiB</small></div>
+        </div>
+        <div class="par-label">▲ 4 つすべてに同時にキャパシティを要求</div>
+        <p>一致するすべてのタイプとサイズを同時に検索し、最初に起動したインスタンスでタスクを実行します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⭐ 主要機能</h2>
+    <div class="feature-list">
+      <div class="card">
+        <h4><span class="card-num">1</span>🎛️ 複数のアクセラレータータイプの同時検索</h4>
+        <ul>
+          <li><code class="inline">acceleratorType</code> に <code class="inline">"nvidia-l4,nvidia-tesla-a10g"</code> のようなカンマ区切りのリストを指定できる</li>
+          <li><code class="inline">nvidia-l4-a10g</code> などの事前定義バンドルを指定すると、そのバンドルに含まれる各アクセラレータータイプがリストに追加される</li>
+          <li>HealthOmics はリージョン内で一致するすべてのインスタンスタイプを同時に検索し、キャパシティのあるインスタンスタイプでタスクを実行する</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">2</span>📏 vCPU とメモリの範囲指定</h4>
+        <ul>
+          <li>従来どおり <code class="inline">cpu</code> (WDL) または <code class="inline">cpus</code> (Nextflow) と <code class="inline">memory</code> で最小値を指定し、新しい <code class="inline">omicsMaxCpu</code> と <code class="inline">omicsMaxMemory</code> で上限を指定する</li>
+          <li>アクセラレータータイプが 1 つだけでも、<code class="inline">omicsMaxCpu</code> または <code class="inline">omicsMaxMemory</code> を指定すると柔軟なアクセラレーター選択が適用され、範囲内のすべてのサイズが検索対象になる</li>
+          <li>複数のアクセラレータータイプを指定し、上限を両方とも省略した場合は、最小値以上のすべてのサイズが検索対象になる</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">3</span>⏱️ 待機タイムアウトの指定</h4>
+        <ul>
+          <li><code class="inline">omicsResourceWaitTimeoutInMin</code> で、タスクが失敗するまでキャパシティを検索する時間を分単位で指定する</li>
+          <li>指定できる範囲は 20 分から 10,080 分 (7 日) で、デフォルトは 20 分</li>
+          <li>20 分未満の値は 20 分に、10,080 分を超える値は 10,080 分に補正され、実行ログに警告が出力される</li>
+        </ul>
+        <div class="timeout-bar">
+          <div class="end">20 分<small>最小 / デフォルト</small></div>
+          <div class="track"></div>
+          <div class="end">10,080 分<small>最大 = 7 日</small></div>
+        </div>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">4</span>💾 ディスク要件を考慮した配置</h4>
+        <ul>
+          <li>GPU タスクはインスタンスのローカル NVMe ストレージをスクラッチデータに使用する</li>
+          <li><code class="inline">disks</code> (WDL) または <code class="inline">disk</code> (Nextflow) に必要な最小ストレージ容量 (GiB) を指定すると、ローカル NVMe ストレージがその容量以上のインスタンスタイプだけが候補になる</li>
+        </ul>
+        <p class="note">ドキュメントの例: <code class="inline">nvidia-l40s</code>、vCPU 8〜16 で <code class="inline">disks: "500 GiB"</code> を指定した場合</p>
+        <div class="disk-example">
+          <div class="d no">omics.g6e.2xlarge<small>NVMe 450 GB は不足</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="d ok">omics.g6e.4xlarge<small>NVMe 600 GB に配置</small></div>
+        </div>
+      </div>
+      <div class="card gray">
+        <h4><span class="card-num">5</span>🔁 リソースフォールバックとの組み合わせ</h4>
+        <ul>
+          <li><code class="inline">omicsResourceFallbackOrder</code> の各プロファイル内で柔軟なアクセラレーター選択を利用できる</li>
+          <li>HealthOmics はプロファイル内のすべてのアクセラレータータイプを同時に検索し、そのプロファイルの待機タイムアウトに達すると次のプロファイルに移る</li>
+          <li>最後に CPU のみのプロファイルを置くことで、GPU キャパシティがない場合に CPU で処理を継続する構成も可能</li>
+        </ul>
+      </div>
+      <div class="card red">
+        <h4><span class="card-num">6</span>🔎 実行されたインスタンスタイプの確認</h4>
+        <ul>
+          <li><code class="inline">GetRunTask</code> API (<code class="inline">aws omics get-run-task</code>) のレスポンスの <code class="inline">instanceType</code> で、タスクが実際に実行されたインスタンスタイプを確認できる</li>
+          <li>タスクコンテナ内では、環境変数 <code class="inline">AWS_HEALTHOMICS_RESOURCE_TYPE</code> に、タスクが実行されているインスタンスのアクセラレータータイプが格納される。コマンド内で GPU の種類に応じて処理を分岐できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>⚙️ 技術仕様</h2>
+
+    <h3>📑 フィールドリファレンス</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>フィールド</th><th>必須</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">acceleratorType</code></td><td>必須</td><td class="wrap">アクセラレータータイプのカンマ区切りリスト。例: <code class="inline">"nvidia-l4,nvidia-tesla-a10g"</code>。事前定義バンドルも指定可能</td></tr>
+          <tr><td><code class="inline">acceleratorCount</code></td><td>必須</td><td class="wrap">GPU 数。1 以上</td></tr>
+          <tr><td><code class="inline">cpu</code> (WDL) / <code class="inline">cpus</code> (Nextflow)</td><td>-</td><td class="wrap">vCPU の最小値</td></tr>
+          <tr><td><code class="inline">memory</code></td><td>-</td><td class="wrap">メモリの最小値</td></tr>
+          <tr class="hl"><td><code class="inline">omicsMaxCpu</code></td><td>任意</td><td class="wrap">vCPU の上限 (整数)。最小値以上である必要がある。デフォルトは上限なし</td></tr>
+          <tr class="hl"><td><code class="inline">omicsMaxMemory</code></td><td>任意</td><td class="wrap">メモリの上限。<code class="inline">memory</code> と同じ形式で指定し、最小値以上である必要がある。デフォルトは上限なし</td></tr>
+          <tr class="hl"><td><code class="inline">omicsResourceWaitTimeoutInMin</code></td><td>任意</td><td class="wrap">キャパシティを検索する時間 (分)。20 から 10,080 の範囲で、デフォルトは 20</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">緑の行は今回追加されたフィールドです。Nextflow では、アクセラレータータイプと GPU 数を <code class="inline">accelerator</code> ディレクティブ (例: <code class="inline">accelerator 1, type: 'nvidia-l4,nvidia-tesla-a10g'</code>) で指定し、<code class="inline">omicsMaxCpu</code>、<code class="inline">omicsMaxMemory</code>、<code class="inline">omicsResourceWaitTimeoutInMin</code> をプロセスディレクティブとして指定します。</p>
+
+    <h3>🎮 対応アクセラレータータイプ</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>アクセラレータータイプ</th><th>インスタンスファミリー</th><th>GPU メモリ (1 GPU あたり)</th><th>備考</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">nvidia-tesla-t4</code></td><td>G4 (omics.g4dn)</td><td>16 GiB</td><td class="wrap">イスラエル (テルアビブ) リージョンでは非対応</td></tr>
+          <tr><td><code class="inline">nvidia-tesla-a10g</code></td><td>G5 (omics.g5)</td><td>24 GiB</td><td class="wrap">アジアパシフィック (シンガポール) リージョンでは非対応</td></tr>
+          <tr><td><code class="inline">nvidia-l4</code></td><td>G6 (omics.g6)</td><td>24 GiB</td><td class="wrap">米国西部 (オレゴン)、米国東部 (バージニア北部、オハイオ)、アジアパシフィック (ソウル、東京) で対応</td></tr>
+          <tr><td><code class="inline">nvidia-l40s</code></td><td>G6e (omics.g6e)</td><td>48 GiB</td><td class="wrap">G6 と同じリージョンで対応</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">GPU メモリは、ドキュメントの Accelerated-computing instances に記載された 1 GPU のインスタンスサイズの値です。リージョンで提供されていないアクセラレータータイプをリストに含めた場合、そのタイプは検索対象から除外され、実行ログに警告が出力されます。リストに残るタイプが 1 つもない場合にのみ実行が失敗します。</p>
+
+    <h3>🧭 配置方法の比較</h3>
+    <div class="table-wrap">
+      <table class="nowrap-code">
+        <thead>
+          <tr><th>方法</th><th>タスクの設定</th><th>検索方法</th><th>選択されるインスタンスタイプ</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>単一のアクセラレータータイプ</td><td class="wrap"><code class="inline">acceleratorType: "nvidia-l4"</code></td><td class="wrap">1 つのアクセラレータータイプ</td><td class="wrap">要求に合う最小のサイズ</td></tr>
+          <tr><td>事前定義のアクセラレーターバンドル</td><td class="wrap"><code class="inline">acceleratorType: "nvidia-l4-a10g"</code></td><td class="wrap">インスタンスファミリーを 1 つずつ順番に検索</td><td class="wrap">最初に利用可能になった一致インスタンス</td></tr>
+          <tr class="hl"><td>柔軟なアクセラレーター選択</td><td class="wrap">カンマ区切りの <code class="inline">acceleratorType</code>、または <code class="inline">omicsMaxCpu</code> か <code class="inline">omicsMaxMemory</code></td><td class="wrap">一致するすべてのタイプとサイズを同時に検索</td><td class="wrap">最初に利用可能になった一致インスタンス</td></tr>
+          <tr><td>リソースフォールバック</td><td class="wrap"><code class="inline">omicsResourceFallbackOrder</code></td><td class="wrap">プロファイルを 1 つずつ、各プロファイルの待機タイムアウトまで検索</td><td class="wrap">指定した順序で最初にキャパシティを確保できたプロファイル</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="diagram-caption">📦 事前定義バンドルの検索順序</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>バンドル</th><th>対象ファミリー</th><th>検索方法</th><th>優先順位</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">nvidia-tesla-t4-a10g</code></td><td>G4 と G5</td><td>順番に検索</td><td>低コスト優先</td></tr>
+          <tr><td><code class="inline">nvidia-l4-a10g</code></td><td>G5 と G6</td><td>順番に検索</td><td>低コスト優先</td></tr>
+          <tr><td><code class="inline">nvidia-t4-a10g-l4</code></td><td>G4、G5、G6</td><td>順番に検索</td><td>最新世代優先</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧩 マッチングの例</h3>
+    <p class="note">ドキュメントの例では、<code class="inline">nvidia-l4,nvidia-tesla-a10g</code>、GPU 数 1、vCPU 8 から 16、メモリ 32 から 64 GiB を指定すると、以下の 4 つのインスタンスタイプが一致します。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>インスタンスタイプ</th><th class="c">vCPU 数</th><th class="c">メモリ</th><th class="c">GPU 数</th><th class="c">GPU メモリ</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>omics.g6.2xlarge</td><td class="c">8</td><td class="c">32 GiB</td><td class="c">1</td><td class="c">24 GiB</td></tr>
+          <tr><td>omics.g6.4xlarge</td><td class="c">16</td><td class="c">64 GiB</td><td class="c">1</td><td class="c">24 GiB</td></tr>
+          <tr><td>omics.g5.2xlarge</td><td class="c">8</td><td class="c">32 GiB</td><td class="c">1</td><td class="c">24 GiB</td></tr>
+          <tr><td>omics.g5.4xlarge</td><td class="c">16</td><td class="c">64 GiB</td><td class="c">1</td><td class="c">24 GiB</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="diagram-caption">📐 <code class="inline">nvidia-l4</code> のみ、GPU 数 1、vCPU 8 から 64 を指定した場合の G6 サイズ</p>
+    <div class="size-grid">
+      <div class="size ng"><span class="s-name">g6.xlarge</span>4 vCPU<br>16 GiB / GPU 1<br><span class="s-tag">最小値未満</span></div>
+      <div class="size ok"><span class="s-name">g6.2xlarge</span>8 vCPU<br>32 GiB / GPU 1<br><span class="s-tag">一致</span></div>
+      <div class="size ok"><span class="s-name">g6.4xlarge</span>16 vCPU<br>64 GiB / GPU 1<br><span class="s-tag">一致</span></div>
+      <div class="size ok"><span class="s-name">g6.8xlarge</span>32 vCPU<br>128 GiB / GPU 1<br><span class="s-tag">一致</span></div>
+      <div class="size ng"><span class="s-name">g6.12xlarge</span>48 vCPU<br>192 GiB / GPU 4<br><span class="s-tag">GPU 4 基</span></div>
+      <div class="size ok"><span class="s-name">g6.16xlarge</span>64 vCPU<br>256 GiB / GPU 1<br><span class="s-tag">一致</span></div>
+      <div class="size ng"><span class="s-name">g6.24xlarge</span>96 vCPU<br>384 GiB / GPU 4<br><span class="s-tag">GPU 4 基</span></div>
+    </div>
+    <p class="note">GPU 数が 1 の omics.g6.2xlarge、omics.g6.4xlarge、omics.g6.8xlarge、omics.g6.16xlarge が一致します。GPU 数が 4 の omics.g6.12xlarge と omics.g6.24xlarge は、GPU 数 1 の要求に一致しないため除外されます。要求した GPU 数と完全に一致するインスタンスタイプがない場合は、次に GPU 数が多いインスタンスタイプが使用されます。各サイズの vCPU 数、メモリ、GPU 数はドキュメントの Accelerated-computing instances の値です。</p>
+
+    <h3>📏 制限とクォータ</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>値</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>待機タイムアウトの範囲</td><td class="wrap">20 分から 10,080 分 (デフォルト 20 分)</td></tr>
+          <tr><td><code class="inline">acceleratorCount</code> の最小値</td><td class="wrap">1</td></tr>
+          <tr><td>1 タスクあたりの一致インスタンスタイプ数の上限</td><td class="wrap">40。超えるとタスク作成時に <code class="inline">INVALID_TASK_RESOURCE_VALUE</code> で拒否される</td></tr>
+          <tr><td>対応ワークフロー言語</td><td class="wrap">WDL、Nextflow (CWL は非対応)</td></tr>
+          <tr><td>対応プラットフォーム</td><td class="wrap">x86 のインスタンスタイプのみ (ARM64 ランタイムプラットフォームは <code class="inline">UNSUPPORTED_GPU_INSTANCE_TYPE</code> で失敗)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚨 主なエラーと対処</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>エラー</th><th>主な原因</th><th>対処</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">UNSUPPORTED_GPU_INSTANCE_TYPE</code></td><td class="wrap">リストのアクセラレータータイプがリージョンで利用できない、または ARM64 ランタイムプラットフォームを使用している</td><td class="wrap">メッセージに示されたリージョンで利用可能なタイプを追加する、必要なタイプを提供するリージョンで実行する、または x86 で実行する</td></tr>
+          <tr><td><code class="inline">INVALID_TASK_RESOURCE_VALUE</code></td><td class="wrap">範囲に一致するサイズがない、一致するタイプが 40 を超える、<code class="inline">acceleratorCount</code> がない、上限が最小値より小さい、タスクレベルの設定と <code class="inline">omicsResourceFallbackOrder</code> を併用している、など</td><td class="wrap">範囲を広げる、または狭める、アクセラレータータイプを追加する、または減らす、設定をプロファイル内に移す</td></tr>
+          <tr><td><code class="inline">INSTANCE_RESERVATION_FAILED</code></td><td class="wrap">待機タイムアウト内にキャパシティのあるインスタンスタイプが見つからない</td><td class="wrap">時間をおいて再実行する、<code class="inline">omicsResourceWaitTimeoutInMin</code> を延ばす、アクセラレータータイプやサイズを追加する、CPU プロファイルを最後に置いた <code class="inline">omicsResourceFallbackOrder</code> を使用する</td></tr>
+          <tr><td><code class="inline">WORKFLOW_RUN_FAILED</code> (Nextflow)</td><td class="wrap">不正な値があり、タスク開始時に実行が失敗した</td><td class="wrap">ワークフローのステータスメッセージとエンジンログ (<code class="inline">run/runId/engine</code>) を確認して値を修正する</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout info">
+      <strong class="c-title">💡 想定と異なる GPU でタスクが実行された場合</strong>
+      ドキュメントによると、HealthOmics は最新の GPU ではなく、最初に起動した一致インスタンスタイプを選択します。<code class="inline">GetRunTask</code> の <code class="inline">instanceType</code> と、実行ログに出力される除外されたアクセラレータータイプの警告を確認し、性能要件を満たさないタイプをリストから外すか、<code class="inline">omicsResourceFallbackOrder</code> で優先順位を指定します。
+    </div>
+
+    <h3>🔄 API 変更履歴</h3>
+    <p>本機能はワークフロー定義のタスクリソース設定で利用する機能です。awsapichanges.com の直近 30 日分のフィードでは、本機能に対応する Amazon Omics の API 変更は確認できませんでした。実行されたインスタンスタイプは、既存の <code class="inline">GetRunTask</code> API のレスポンスに含まれる <code class="inline">instanceType</code> フィールドで確認できます。</p>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>✅ 前提条件</h3>
+    <ul class="check-list">
+      <li><span class="c-icon">1</span><span>AWS HealthOmics のプライベートワークフロー (WDL または Nextflow) と、実行用のサービスロールが作成済みであること</span></li>
+      <li><span class="c-icon">2</span><span>タスクのコマンドが、指定する複数のアクセラレータータイプやインスタンスサイズで変更なしに動作すること</span></li>
+      <li><span class="c-icon">3</span><span>ワークフローを実行するリージョンで、指定するアクセラレータータイプが提供されていること</span></li>
+      <li><span class="c-icon">4</span><span>実行で ARM64 ランタイムプラットフォームを使用しないこと (柔軟なアクセラレーター選択は x86 のインスタンスタイプのみ対応)</span></li>
+    </ul>
+
+    <div class="flow-diagram">
+      <div class="flow-step">📝 ステップ 1<small>タスク定義に設定</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step teal">📦 ステップ 2<small>ワークフローを作成し検証結果を確認</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">▶️ ステップ 3<small>実行を開始</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">🔎 ステップ 4<small>インスタンスタイプを確認</small></div>
+    </div>
+
+    <div class="step-card">
+      <div class="step-head"><span class="step-badge">ステップ 1</span><span class="step-title">タスク定義に柔軟なアクセラレーター選択を設定する</span></div>
+      <p>WDL の場合は以下のように指定します。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">WDL</span><span class="code-title">task align の runtime</span></div>
+        <pre><code class="language-plaintext">task align {
+    runtime {
+        docker: "123456789012.dkr.ecr.us-east-1.amazonaws.com/my-gpu-tool:1.0"
+        acceleratorType: "nvidia-l4,nvidia-tesla-a10g"
+        acceleratorCount: 1
+        cpu: 8
+        memory: "32 GiB"
+        omicsMaxCpu: 16
+        omicsMaxMemory: "64 GiB"
+        omicsResourceWaitTimeoutInMin: 30
+    }
+    ...
+}</code></pre>
+      </div>
+      <p>Nextflow の場合は以下のように指定します。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Nextflow</span><span class="code-title">process ALIGN</span></div>
+        <pre><code class="language-groovy">process ALIGN {
+    container '123456789012.dkr.ecr.us-east-1.amazonaws.com/my-gpu-tool:1.0'
+    accelerator 1, type: 'nvidia-l4,nvidia-tesla-a10g'
+    cpus 8
+    memory '32 GB'
+    omicsMaxCpu 16
+    omicsMaxMemory '64 GB'
+    omicsResourceWaitTimeoutInMin 30
+    ...
+}</code></pre>
+      </div>
+      <p>いずれも、<code class="inline">nvidia-l4</code> または <code class="inline">nvidia-tesla-a10g</code> の GPU を 1 基持ち、vCPU 8 から 16、メモリ 32 から 64 GiB のインスタンスタイプを候補として、最大 30 分間キャパシティを検索する設定です。</p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-head"><span class="step-badge">ステップ 2</span><span class="step-title">ワークフローを作成し、検証結果を確認する</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">ワークフローの作成とステータスの確認</span></div>
+        <pre><code class="language-bash">aws omics create-workflow \
+  --name gpu-align \
+  --definition-zip fileb://workflow.zip
+
+aws omics get-workflow --id 1234567 \
+  --query '{status:status,statusMessage:statusMessage}'</code></pre>
+      </div>
+      <p>ワークフロー定義の ZIP ファイルからプライベートワークフローを作成し、ワークフローのステータスとステータスメッセージを取得します。</p>
+      <div class="grid-2">
+        <div class="card teal">
+          <h4>📜 WDL の検証</h4>
+          <p><code class="inline">CreateWorkflow</code> の時点で値が検証され、サポートされないアクセラレータータイプ、<code class="inline">acceleratorType</code> 内の空のエントリ (カンマの重複や末尾のカンマ)、最小値を下回る上限、負の待機タイムアウトがあるとワークフローの作成が失敗します。</p>
+        </div>
+        <div class="card purple">
+          <h4>📜 Nextflow の検証</h4>
+          <p>不正な値がステータスメッセージに出力されますが、ワークフローは ACTIVE になるため、<strong>ステータスメッセージを必ず確認</strong>します。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="step-card">
+      <div class="step-head"><span class="step-badge">ステップ 3</span><span class="step-title">実行を開始する</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">ワークフローの実行</span></div>
+        <pre><code class="language-bash">aws omics start-run \
+  --workflow-id 1234567 \
+  --role-arn arn:aws:iam::111122223333:role/OmicsRunRole \
+  --output-uri s3://amzn-s3-demo-bucket/output \
+  --parameters file://parameters.json</code></pre>
+      </div>
+      <p>作成したワークフローを、サービスロール、出力先、入力パラメータを指定して実行します。柔軟なアクセラレーター選択の設定はワークフロー定義に含まれているため、<code class="inline">StartRun</code> 側で追加の指定は必要ありません。</p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-head"><span class="step-badge">ステップ 4</span><span class="step-title">タスクが実行されたインスタンスタイプを確認する</span></div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">タスクの詳細と一覧の取得</span></div>
+        <pre><code class="language-bash">aws omics get-run-task --id 1234567 --task-id 7654321
+
+aws omics list-run-tasks --id 1234567 \
+  --query 'items[].{task: taskId, name: name, instance: instanceType, gpus: gpus}'</code></pre>
+      </div>
+      <p>1 つ目のコマンドは特定のタスクの詳細を取得し、2 つ目のコマンドは実行内のすべてのタスクについて、タスク ID、名前、インスタンスタイプ、GPU 数を一覧表示します。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">get-run-task のレスポンス例 (ドキュメントの抜粋)</span></div>
+        <pre><code class="language-json">{
+    "taskId": "7654321",
+    "name": "align",
+    "status": "RUNNING",
+    "cpus": 8,
+    "memory": 32,
+    "gpus": 1,
+    "instanceType": "omics.g5.2xlarge"
+}</code></pre>
+      </div>
+      <div class="callout warn">
+        <strong class="c-title">📌 レスポンスの読み方</strong>
+        <ul>
+          <li><code class="inline">instanceType</code> はタスクが実行されたインスタンスタイプで、課金対象のタイプです。タスクがインスタンスを確保するまでは空のままです</li>
+          <li><code class="inline">cpus</code>、<code class="inline">memory</code>、<code class="inline">gpus</code> はインスタンスのサイズではなく、要求した最小値を示します</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>💼 ビジネス面</h4>
+        <ul class="pro-list">
+          <li><strong>パイプラインの待ち時間の短縮</strong>: より多くのインスタンスタイプを同時に検索できるため、タスクがインスタンスに配置されるまでの時間を短縮できる</li>
+          <li><strong>運用負荷の軽減</strong>: アクセラレーターのキャパシティ制約による実行失敗の調査と再投入にかかる時間を減らし、本番ワークフローを継続して稼働させやすくなる</li>
+          <li><strong>研究のスループット向上</strong>: バリアントコーリング、タンパク質モデリング、WGS など GPU を多用する解析を、キャパシティ状況に左右されにくい形で実行できる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <ul class="pro-list">
+          <li><strong>組み合わせの自由度</strong>: 事前定義バンドルの組み合わせに縛られず、タスクの性能要件を満たすアクセラレータータイプを自由に組み合わせて指定できる</li>
+          <li><strong>サイズの柔軟性</strong>: vCPU とメモリの範囲を指定することで、同じアクセラレータータイプの複数のサイズを候補にできる</li>
+          <li><strong>既存機能との統合</strong>: <code class="inline">omicsResourceFallbackOrder</code> のプロファイル内で利用でき、優先順位付きのフォールバックと同時検索を組み合わせられる</li>
+          <li><strong>可観測性</strong>: <code class="inline">GetRunTask</code> の <code class="inline">instanceType</code>、実行ログの警告、コンテナ内の <code class="inline">AWS_HEALTHOMICS_RESOURCE_TYPE</code> で、どのリソースが選ばれたかを確認できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚫 制限事項</h3>
+    <div class="callout danger">
+      <ul class="con-list">
+        <li>WDL と Nextflow のみ対応し、CWL は非対応</li>
+        <li>x86 のインスタンスタイプのみ対応し、ARM64 ランタイムプラットフォームを使う実行は <code class="inline">UNSUPPORTED_GPU_INSTANCE_TYPE</code> で失敗する</li>
+        <li>リストに記載したアクセラレータータイプの順序は優先順位として扱われない。順序を指定する場合は <code class="inline">omicsResourceFallbackOrder</code> を使用する</li>
+        <li>タスクレベルの柔軟なアクセラレーター選択の設定と <code class="inline">omicsResourceFallbackOrder</code> は併用できない。併用する場合はプロファイル内に設定する</li>
+        <li><code class="inline">omicsMaxCpu</code> と <code class="inline">omicsMaxMemory</code> は <code class="inline">acceleratorType</code> を持つプロファイルにのみ設定でき、CPU のみのプロファイルには設定できない</li>
+        <li>1 タスクあたりの一致インスタンスタイプは最大 40 種類</li>
+      </ul>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="feature-list">
+      <div class="card red">
+        <h4>🏎️ GPU の性能差</h4>
+        <p>HealthOmics は最初に起動したインスタンスタイプでタスクを実行するため、リストの中で最も高速な GPU が選ばれるとは限りません。ドキュメントでは、T4 は L4 や A10G より GPU 処理が遅くなる場合があり、<code class="inline">nvidia-tesla-t4</code> を含めると開始は早まっても処理時間が長くなる可能性があると説明されています。<strong>性能要件を満たすタイプのみをリストに含めます。</strong></p>
+      </div>
+      <div class="card red">
+        <h4>🔁 リトライ時の上限</h4>
+        <p>WDL はメモリ不足のリトライ時にメモリを 2 倍にし、Nextflow でも試行ごとにメモリを増やす設定 (例: <code class="inline">memory { 32.GB * task.attempt }</code>) ができます。リトライで <code class="inline">omicsMaxMemory</code> や <code class="inline">omicsMaxCpu</code> を超える値を要求すると <code class="inline">INVALID_TASK_RESOURCE_VALUE</code> で実行が失敗するため、<strong>上限はすべての試行で要求しうる最大値に設定します。</strong></p>
+      </div>
+      <div class="card">
+        <h4>🎲 インスタンスタイプのばらつき</h4>
+        <p>リトライのたびに一致するすべてのインスタンスタイプが再検索されるため、前回とは異なるインスタンスタイプで実行される場合があります。scatter 内の各タスクも個別にキャパシティを検索するため、同じ scatter のタスクが異なるインスタンスタイプで実行される場合があります。</p>
+      </div>
+      <div class="card">
+        <h4>💰 コストへの影響</h4>
+        <p>課金は実際に実行されたインスタンスタイプに基づくため、vCPU とメモリの範囲を広く設定すると、最小値より大きいサイズのインスタンスで実行され、料金が高くなる可能性があります。<strong>上限は必要な範囲に設定します。</strong></p>
+      </div>
+      <div class="card gray wide">
+        <h4>📋 重複の扱い</h4>
+        <p>同じアクセラレータータイプを複数回指定した場合は 1 回だけ検索され、実行ログに警告が出力されます。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h3>🧪 ユースケース 1: GPU を使うアライメントやバリアントコーリングの配置待ち時間の短縮</h3>
+      <p><span class="uc-label">シナリオ</span>L4 と A10G のどちらの GPU でも同じコマンドで動作するアライメントのタスクがあり、特定のインスタンスタイプのキャパシティ不足による待ち時間や失敗を減らしたい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">WDL</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-plaintext">task align {
+    runtime {
+        docker: "123456789012.dkr.ecr.us-east-1.amazonaws.com/my-gpu-tool:1.0"
+        acceleratorType: "nvidia-l4,nvidia-tesla-a10g"
+        acceleratorCount: 1
+        cpu: 8
+        memory: "32 GiB"
+        omicsMaxCpu: 16
+        omicsMaxMemory: "64 GiB"
+        omicsResourceWaitTimeoutInMin: 30
+    }
+    ...
+}</code></pre>
+      </div>
+      <p><span class="uc-label effect">効果</span>omics.g6.2xlarge、omics.g6.4xlarge、omics.g5.2xlarge、omics.g5.4xlarge の 4 つのインスタンスタイプを同時に検索し、最初に起動したインスタンスでタスクを実行できます。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>📐 ユースケース 2: 1 つのアクセラレータータイプで複数サイズを候補にする</h3>
+      <p><span class="uc-label">シナリオ</span>バリアントコーリングのタスクを L4 GPU で実行したいが、vCPU の数は 8 以上であればよく、サイズにこだわらずに早く配置したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Nextflow</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-groovy">process CALL_VARIANTS {
+    accelerator 1, type: 'nvidia-l4'
+    cpus 8
+    memory '32 GB'
+    omicsMaxCpu 64
+    ...
+}</code></pre>
+      </div>
+      <p><span class="uc-label effect">効果</span>GPU 数 1 の omics.g6.2xlarge、omics.g6.4xlarge、omics.g6.8xlarge、omics.g6.16xlarge の 4 サイズを同時に検索できます。GPU 数 4 のサイズは要求に一致しないため対象外です (技術仕様の「マッチングの例」を参照)。</p>
+    </div>
+
+    <div class="usecase">
+      <h3>🪜 ユースケース 3: 優先 GPU、代替 GPU 群、CPU の 3 段階フォールバック</h3>
+      <p><span class="uc-label">シナリオ</span>L40S を最優先で使いたいが、確保できない場合は L4 または A10G で処理し、それも確保できない場合は CPU で処理を完了させたい。</p>
+      <div class="flow-diagram">
+        <div class="flow-step"><span class="tier">プロファイル 1</span><br>🥇 <code class="inline">nvidia-l40s</code><small>最大 45 分検索</small></div>
+        <span class="flow-arrow">→<small>タイムアウト</small></span>
+        <div class="flow-step teal"><span class="tier">プロファイル 2</span><br>⚡ <code class="inline">nvidia-l4</code> + <code class="inline">nvidia-tesla-a10g</code><small>同時検索、vCPU 8〜16、メモリ 32〜64 GiB</small></div>
+        <span class="flow-arrow">→<small>タイムアウト</small></span>
+        <div class="flow-step gray"><span class="tier">プロファイル 3</span><br>🖥️ CPU のみ<small>32 vCPU、128 GiB</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">WDL</span><span class="code-title">実装例</span></div>
+        <pre><code class="language-plaintext">runtime {
+    docker: "123456789012.dkr.ecr.us-east-1.amazonaws.com/my-gpu-tool:1.0"
+    omicsResourceFallbackOrder: [
+        {"acceleratorType": "nvidia-l40s", "acceleratorCount": 1,
+         "cpu": 8, "memory": "32 GiB",
+         "omicsResourceWaitTimeoutInMin": 45},
+        {"acceleratorType": "nvidia-l4,nvidia-tesla-a10g", "acceleratorCount": 1,
+         "cpu": 8, "memory": "32 GiB",
+         "omicsMaxCpu": 16, "omicsMaxMemory": "64 GiB"},
+        {"cpu": 32, "memory": "128 GiB"}
+    ]
+}</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Nextflow</span><span class="code-title">同じ構成の Nextflow 版 (ドキュメントの例)</span></div>
+        <pre><code class="language-groovy">process ALIGN {
+    container '123456789012.dkr.ecr.us-east-1.amazonaws.com/my-gpu-tool:1.0'
+    omicsResourceFallbackOrder([
+        [acceleratorType: 'nvidia-l40s', acceleratorCount: 1, cpus: 8, memory: '32 GB',
+         omicsResourceWaitTimeoutInMin: 45],
+        [acceleratorType: 'nvidia-l4,nvidia-tesla-a10g', acceleratorCount: 1, cpus: 8, memory: '32 GB',
+         omicsMaxCpu: 16, omicsMaxMemory: '64 GB'],
+        [cpus: 32, memory: '128 GB']
+    ])
+    ...
+}</code></pre>
+      </div>
+      <p><span class="uc-label effect">効果</span>最初に <code class="inline">nvidia-l40s</code> を最大 45 分検索し、次に <code class="inline">nvidia-l4</code> と <code class="inline">nvidia-tesla-a10g</code> を vCPU 8 から 16 の範囲で同時に検索し、最後に 32 vCPU、128 GiB の CPU のみのプロファイルにフォールバックします。CPU プロファイルを含める場合は、コンテナイメージが GPU と CPU の両方の処理に対応している必要があり、<code class="inline">AWS_HEALTHOMICS_RESOURCE_TYPE</code> でコマンドを分岐できます。</p>
+      <p class="note">ドキュメントによると、柔軟なアクセラレーター選択のプロファイルに一致するインスタンスタイプがない場合、HealthOmics はそのプロファイルをスキップし、実行ログに警告を出力して次のプロファイルを試します。</p>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💴 料金</h2>
+    <p>公式発表には、本機能の利用に関する追加料金の記載はありません。ドキュメントによると、<code class="inline">GetRunTask</code> の <code class="inline">instanceType</code> に表示されるインスタンスタイプ、つまり<span class="highlight">タスクが実際に実行されたインスタンスタイプが課金対象</span>になります。インスタンスタイプごとの料金は <a href="https://aws.amazon.com/healthomics/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS HealthOmics の料金ページ</a> を確認してください。</p>
+    <h3>💸 料金に影響する設定</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>設定</th><th>料金への影響</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">omicsMaxCpu</code> と <code class="inline">omicsMaxMemory</code> の範囲</td><td class="wrap">範囲を広げるほど、最小値より大きいサイズのインスタンスで実行される可能性がある</td></tr>
+          <tr><td><code class="inline">acceleratorType</code> に含めるタイプ</td><td class="wrap">複数のインスタンスファミリーが候補になり、実行時に選ばれたインスタンスタイプが課金対象になる</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p>AWS HealthOmics が利用可能なすべてのリージョンで、WDL と Nextflow のワークフローに対して利用できます。</p>
+    <div class="region-chips">
+      <span class="region-chip">🇺🇸 米国東部 (バージニア北部、オハイオ)</span>
+      <span class="region-chip">🇺🇸 米国西部 (オレゴン)</span>
+      <span class="region-chip">🇪🇺 欧州 (フランクフルト、アイルランド、ロンドン)</span>
+      <span class="region-chip">🇮🇱 イスラエル (テルアビブ)</span>
+      <span class="region-chip">🌏 アジアパシフィック (シンガポール、ソウル、東京)</span>
+    </div>
+    <p>なお、利用できるアクセラレータータイプはリージョンによって異なります。G6 と G6e は米国西部 (オレゴン)、米国東部 (バージニア北部、オハイオ)、アジアパシフィック (ソウル、東京) で対応しています。G4 はイスラエル (テルアビブ) では、G5 はアジアパシフィック (シンガポール) では非対応です。</p>
+
+    <p class="diagram-caption">🗺️ リージョン別のアクセラレータータイプ対応状況</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>リージョン</th><th class="c">G4<br>nvidia-tesla-t4</th><th class="c">G5<br>nvidia-tesla-a10g</th><th class="c">G6<br>nvidia-l4</th><th class="c">G6e<br>nvidia-l40s</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>米国東部 (バージニア北部)</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td>米国東部 (オハイオ)</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td>米国西部 (オレゴン)</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td>欧州 (フランクフルト)</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">✗</td><td class="c no">✗</td></tr>
+          <tr><td>欧州 (アイルランド)</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">✗</td><td class="c no">✗</td></tr>
+          <tr><td>欧州 (ロンドン)</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">✗</td><td class="c no">✗</td></tr>
+          <tr><td>イスラエル (テルアビブ)</td><td class="c no">✗</td><td class="c yes">✓</td><td class="c no">✗</td><td class="c no">✗</td></tr>
+          <tr><td>アジアパシフィック (シンガポール)</td><td class="c yes">✓</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td></tr>
+          <tr><td>アジアパシフィック (ソウル)</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td>アジアパシフィック (東京)</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">この表は、ドキュメントに記載された G6 と G6e の対応リージョン、および G4 と G5 の非対応リージョンを基に整理したものです。最新の対応状況はドキュメントの Accelerated-computing instances を確認してください。</p>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="grid-2">
+      <div class="related">
+        <h4>📦 事前定義のアクセラレーターバンドル</h4>
+        <code class="inline">nvidia-tesla-t4-a10g</code>、<code class="inline">nvidia-l4-a10g</code>、<code class="inline">nvidia-t4-a10g-l4</code> など、複数のファミリーを順番に検索する従来の仕組み。柔軟なアクセラレーター選択の <code class="inline">acceleratorType</code> にも指定できる
+      </div>
+      <div class="related">
+        <h4>🔁 リソースフォールバック (omicsResourceFallbackOrder)</h4>
+        リソースプロファイルを優先順位付きで定義し、キャパシティを確保できない場合に次のプロファイルへ移る機能。プロファイル内で柔軟なアクセラレーター選択を利用できる
+      </div>
+      <div class="related">
+        <h4>🎮 HealthOmics の高速コンピューティングインスタンス</h4>
+        omics.g4dn、omics.g5、omics.g6、omics.g6e の各インスタンスタイプ。柔軟なアクセラレーター選択の候補になる
+      </div>
+      <div class="related">
+        <h4>💾 HealthOmics の一時ストレージ</h4>
+        GPU タスクのスクラッチデータに使われるローカル NVMe ストレージ。<code class="inline">disks</code> または <code class="inline">disk</code> の値が候補のインスタンスタイプの絞り込みに使われる
+      </div>
+      <div class="related" style="grid-column: 1 / -1;">
+        <h4>📊 Amazon CloudWatch Logs</h4>
+        実行ログとエンジンログに、除外されたアクセラレータータイプの警告や、Nextflow の設定エラーが出力される
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>今回のアップデートにより、AWS HealthOmics のプライベートワークフローでは、<span class="highlight">複数のアクセラレータータイプと vCPU およびメモリの範囲</span>を指定し、一致するすべてのインスタンスタイプを同時に検索してタスクを配置できるようになりました。</p>
+    <p>GPU のキャパシティ不足による待ち時間や <code class="inline">INSTANCE_RESERVATION_FAILED</code> に悩んでいるお客様は、以下の点を確認したうえで、柔軟なアクセラレーター選択の導入を検討することを推奨します。</p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">CHECK 1</span>
+        <strong>🎮 性能要件を満たすタイプの洗い出し</strong>
+        タスクのコマンドが変更なしに動作し、性能要件を満たすアクセラレータータイプだけをリストに含める
+      </div>
+      <div class="action">
+        <span class="a-num">CHECK 2</span>
+        <strong>🥇 優先 GPU はフォールバックで指定</strong>
+        特定の GPU を優先したい場合は <code class="inline">omicsResourceFallbackOrder</code> と組み合わせる
+      </div>
+      <div class="action">
+        <span class="a-num">CHECK 3</span>
+        <strong>📏 リトライとコストを考慮した上限</strong>
+        リトライ時のリソース増加やコストへの影響を考慮して <code class="inline">omicsMaxCpu</code> と <code class="inline">omicsMaxMemory</code> を設定する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/healthomics-flexible-accelerator-selection/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): AWS HealthOmics now supports flexible accelerator selection</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/omics/latest/dev/flexible-accelerator-selection.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Flexible accelerator selection</a></li>
+      <li><a href="https://docs.aws.amazon.com/omics/latest/dev/task-accelerators.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Task accelerators in a HealthOmics workflow definition</a></li>
+      <li><a href="https://docs.aws.amazon.com/omics/latest/dev/advanced-resource-configuration.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Advanced resource configuration</a></li>
+      <li><a href="https://docs.aws.amazon.com/omics/latest/dev/memory-and-compute-tasks.html#workflow-task-accelerated-computing-instances" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Accelerated-computing instances</a></li>
+      <li><a href="https://docs.aws.amazon.com/omics/latest/dev/workflows-run-errors.html#workflows-mitigate-instance-reservation-failed" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Mitigating INSTANCE_RESERVATION_FAILED errors</a></li>
+    </ul>
+    <h4>API リファレンス</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/omics/latest/api/API_GetRunTask.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: GetRunTask</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/healthomics/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS HealthOmics の料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

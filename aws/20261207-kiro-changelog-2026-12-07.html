@@ -1,0 +1,1586 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kiro - バックグラウンドジョブと Agent Plugins のフック対応 (Kiro CLI 3.9.0)</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --aws-squid-ink: #232F3E;
+      --aws-dark-squid: #1A242F;
+      --aws-orange: #FF9900;
+      --aws-smile-orange: #FFAD33;
+      --aws-white: #FFFFFF;
+      --aws-light-gray: #D5DBDB;
+      --aws-teal: #00A1C9;
+      --aws-purple: #8C4FFF;
+      --aws-green: #1D8102;
+      --aws-red: #D13212;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--aws-squid-ink);
+      font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--aws-light-gray);
+      font-size: 16px;
+      line-height: 1.6;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .header { margin-bottom: 32px; }
+
+    .badge {
+      display: inline-block;
+      font-weight: 700;
+      font-size: 14px;
+      padding: 4px 14px;
+      border-radius: 999px;
+      margin: 0 6px 12px 0;
+    }
+    .badge-service { background: var(--aws-orange); color: var(--aws-squid-ink); }
+    .badge-new { background: var(--aws-purple); color: var(--aws-white); }
+    .badge-outline { border: 1px solid var(--aws-teal); color: var(--aws-teal); }
+
+    h1 {
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--aws-white);
+      margin: 0 0 8px 0;
+      line-height: 1.4;
+    }
+
+    h2 {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--aws-orange);
+      margin-top: 0;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--aws-white);
+      margin: 24px 0 10px 0;
+    }
+
+    h4 {
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--aws-smile-orange);
+      margin: 18px 0 8px 0;
+    }
+
+    .subtitle { font-size: 15px; color: var(--aws-light-gray); }
+
+    .section {
+      background: var(--aws-dark-squid);
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .section p { margin: 10px 0; }
+
+    .highlight {
+      background-color: rgba(255, 153, 0, 0.2);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--aws-orange);
+    }
+
+    code.inline {
+      background: rgba(0, 161, 201, 0.15);
+      color: #7FD8F0;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-family: 'Courier New', monospace;
+      font-size: 0.92em;
+      word-break: break-all;
+    }
+
+    kbd {
+      display: inline-block;
+      background: #2E3B4E;
+      border: 1px solid #5A6B80;
+      border-bottom-width: 3px;
+      border-radius: 5px;
+      padding: 0 7px;
+      font-family: 'Courier New', monospace;
+      font-size: 0.9em;
+      font-weight: 700;
+      color: var(--aws-white);
+      white-space: nowrap;
+    }
+
+    /* 統計カード */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px;
+      margin: 20px 0;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, rgba(255, 153, 0, 0.18), rgba(140, 79, 255, 0.18));
+      border: 1px solid rgba(255, 153, 0, 0.4);
+      border-radius: 8px;
+      padding: 18px 12px;
+      text-align: center;
+    }
+
+    .stat-value {
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--aws-orange);
+      line-height: 1.2;
+    }
+
+    .stat-unit { font-size: 15px; color: var(--aws-smile-orange); margin-left: 2px; }
+    .stat-label { font-size: 12.5px; color: var(--aws-light-gray); margin-top: 6px; }
+
+    /* 主要機能 2 件 */
+    .headline-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 18px 0;
+    }
+
+    .headline-card {
+      background: var(--aws-squid-ink);
+      border: 2px solid rgba(140, 79, 255, 0.6);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+
+    .headline-card .hl-icon { font-size: 34px; display: block; margin-bottom: 4px; }
+    .headline-card .hl-en { font-size: 12.5px; color: #BFC8C8; font-style: italic; }
+    .headline-card .hl-name { color: var(--aws-white); font-weight: 700; font-size: 17px; margin: 2px 0 6px 0; }
+    .headline-card .hl-desc { font-size: 14px; }
+
+    /* Before/After */
+    .before-after {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 20px 0;
+    }
+
+    .before-box, .after-box { border-radius: 8px; padding: 18px; }
+    .before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+    .after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.5); }
+    .before-title { color: #FF6B4A; font-weight: 700; margin-bottom: 4px; font-size: 16px; }
+    .after-title { color: #4CAF50; font-weight: 700; margin-bottom: 10px; font-size: 16px; }
+    .before-note { font-size: 12.5px; color: #C9B5B0; margin-bottom: 8px; }
+
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin: 8px 0;
+      font-size: 14px;
+    }
+
+    .check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+    .cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+    .warn-icon { color: var(--aws-smile-orange); font-size: 16px; flex-shrink: 0; }
+    .arrow-icon { color: var(--aws-orange); font-size: 16px; flex-shrink: 0; font-weight: 700; }
+
+    /* 対象ユーザー */
+    .audience-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 16px 0 4px 0;
+    }
+
+    .audience-card {
+      background: var(--aws-squid-ink);
+      border: 1px dashed rgba(0, 161, 201, 0.6);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 13.5px;
+      text-align: center;
+    }
+
+    .audience-icon { font-size: 26px; display: block; margin-bottom: 4px; }
+
+    /* フロー図 */
+    .flow-diagram {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 20px 0 8px 0;
+    }
+
+    .flow-step {
+      background: var(--aws-squid-ink);
+      border: 2px solid var(--aws-orange);
+      border-radius: 8px;
+      padding: 10px 14px;
+      text-align: center;
+      min-width: 110px;
+      font-size: 14px;
+      color: var(--aws-white);
+    }
+
+    .flow-step.check { border-color: var(--aws-purple); }
+    .flow-step.goal { border-color: #4CAF50; }
+    .flow-arrow { color: var(--aws-orange); font-size: 22px; font-weight: bold; }
+
+    /* 機能カード */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+
+    .feature-card {
+      background: var(--aws-squid-ink);
+      border-left: 4px solid var(--aws-orange);
+      border-radius: 0 8px 8px 0;
+      padding: 16px;
+      min-width: 0;
+    }
+
+    .feature-card.purple { border-left-color: var(--aws-purple); }
+
+    .feature-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 8px;
+      border-radius: 999px;
+      margin: 0 4px 6px 0;
+    }
+    .tag-ui { background: rgba(0, 161, 201, 0.2); color: #7FD8F0; }
+    .tag-security { background: rgba(209, 50, 18, 0.25); color: #FFB3A3; }
+    .tag-hook { background: rgba(140, 79, 255, 0.25); color: #D9C7FF; }
+    .tag-power { background: rgba(255, 153, 0, 0.22); color: #FFD08A; }
+    .tag-change { background: rgba(255, 173, 51, 0.9); color: var(--aws-squid-ink); }
+    .tag-v3 { background: rgba(29, 129, 2, 0.3); color: #A8E59A; }
+
+    .feature-title { font-weight: 700; color: var(--aws-white); margin-bottom: 6px; font-size: 16px; }
+    .feature-en { font-size: 12.5px; color: #BFC8C8; font-style: italic; margin-bottom: 6px; }
+    .feature-card ul { padding-left: 18px; margin: 6px 0 0 0; }
+    .feature-card li { font-size: 13.5px; margin: 4px 0; }
+    .feature-card li.doc { color: #BFC8C8; }
+    .feature-card p { font-size: 13.5px; margin: 6px 0; }
+
+    /* 改善カード */
+    .improve-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .improve-card {
+      background: var(--aws-squid-ink);
+      border: 1px solid rgba(255, 153, 0, 0.3);
+      border-top: 3px solid var(--aws-orange);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 13px;
+      min-width: 0;
+    }
+
+    .improve-card.security { border-top-color: var(--aws-red); }
+    .improve-card.hook { border-top-color: var(--aws-purple); }
+    .improve-card.ui { border-top-color: var(--aws-teal); }
+
+    .improve-num {
+      display: inline-flex;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: rgba(255, 153, 0, 0.25);
+      color: var(--aws-orange);
+      font-size: 12px;
+      font-weight: 700;
+      align-items: center;
+      justify-content: center;
+      margin-right: 6px;
+    }
+
+    .improve-title { color: var(--aws-white); font-weight: 700; font-size: 14px; margin: 4px 0; }
+    .improve-en { font-size: 11.5px; color: #BFC8C8; font-style: italic; margin-bottom: 4px; word-break: break-word; }
+    .improve-card p { margin: 4px 0; }
+
+    /* 修正グループ */
+    .fix-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .fix-group {
+      background: var(--aws-squid-ink);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 12px 14px;
+      min-width: 0;
+    }
+
+    .fix-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .fix-cat { color: var(--aws-white); font-weight: 700; font-size: 14.5px; }
+
+    .fix-count {
+      background: rgba(29, 129, 2, 0.3);
+      color: #A8E59A;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 1px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .fix-group ul { padding-left: 18px; margin: 4px 0 0 0; }
+    .fix-group li { font-size: 13px; margin: 4px 0; }
+
+    /* テーブル */
+    .table-wrap { overflow-x: auto; }
+
+    .spec-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      font-size: 14px;
+    }
+
+    .spec-table th {
+      background: rgba(255, 153, 0, 0.15);
+      color: var(--aws-orange);
+      text-align: left;
+      padding: 10px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    .spec-table td {
+      padding: 10px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: var(--aws-light-gray);
+      vertical-align: top;
+    }
+
+    .spec-table td.label-cell { color: var(--aws-white); font-weight: 600; width: 26%; }
+    .spec-table td.center { text-align: center; white-space: nowrap; }
+
+    tr.focus td { background: rgba(255, 153, 0, 0.08); }
+
+    .notice {
+      background: rgba(0, 161, 201, 0.1);
+      border: 1px solid rgba(0, 161, 201, 0.45);
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-size: 14px;
+      margin: 12px 0;
+    }
+
+    .warn-notice {
+      background: rgba(255, 153, 0, 0.1);
+      border: 1px solid rgba(255, 153, 0, 0.55);
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-size: 14px;
+      margin: 12px 0;
+    }
+
+    .warn-notice strong { color: var(--aws-smile-orange); }
+
+    /* コンパクションの理由 */
+    .reason-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 12px 0;
+    }
+
+    .reason-chip {
+      background: rgba(140, 79, 255, 0.18);
+      border: 1px solid rgba(140, 79, 255, 0.6);
+      color: #E4D9FF;
+      font-family: 'Courier New', monospace;
+      font-weight: 700;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+    }
+
+    /* バージョンの比較 */
+    .timeline {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 12px;
+      align-items: stretch;
+      margin: 14px 0;
+    }
+
+    .timeline-card {
+      background: var(--aws-squid-ink);
+      border: 1px solid rgba(140, 79, 255, 0.5);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 13.5px;
+    }
+
+    .timeline-card.now { border: 2px solid var(--aws-orange); }
+    .timeline-card .ver { font-weight: 700; color: var(--aws-white); font-size: 15px; margin-bottom: 4px; }
+    .timeline-arrow { display: flex; align-items: center; color: var(--aws-orange); font-size: 24px; font-weight: 700; }
+
+    /* 手順 */
+    .step {
+      display: flex;
+      gap: 12px;
+      margin: 18px 0;
+    }
+
+    .step-num {
+      flex-shrink: 0;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--aws-orange);
+      color: var(--aws-squid-ink);
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+    }
+
+    .step-body { font-size: 14px; flex: 1; min-width: 0; }
+    .step-title { font-weight: 700; color: var(--aws-white); font-size: 15px; margin-bottom: 4px; }
+    .step-body ol { padding-left: 20px; margin: 6px 0; }
+    .step-body li { margin: 3px 0; }
+    .step-body p { margin: 6px 0; }
+
+    /* コードブロック */
+    .code-block {
+      background: #1a1a2e;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 10px 0;
+      border: 1px solid rgba(255, 153, 0, 0.2);
+    }
+
+    .code-header {
+      background: #16213e;
+      padding: 6px 14px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      gap: 12px;
+    }
+
+    .code-lang { color: var(--aws-orange); font-weight: bold; }
+    .code-title { color: var(--aws-light-gray); }
+    .code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+    .code-block code {
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 14px !important;
+      display: block;
+    }
+
+    /* カード */
+    .card {
+      background: var(--aws-squid-ink);
+      border-radius: 8px;
+      padding: 16px;
+      margin: 12px 0;
+      border: 1px solid rgba(255, 153, 0, 0.3);
+    }
+
+    .card-title { color: var(--aws-white); font-weight: 700; margin-bottom: 6px; }
+
+    .pros-cons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .pros-cons .card { margin: 0; }
+
+    /* ユースケース */
+    .usecase-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+
+    .usecase {
+      background: rgba(255, 153, 0, 0.1);
+      border: 1px solid rgba(255, 153, 0, 0.35);
+      border-radius: 8px;
+      padding: 16px;
+      min-width: 0;
+    }
+
+    .usecase-title { font-weight: 700; color: var(--aws-smile-orange); margin-bottom: 8px; font-size: 15.5px; }
+    .usecase p { margin: 6px 0; font-size: 13.5px; }
+    .usecase .label { color: var(--aws-white); font-weight: 700; }
+
+    /* Mermaid コンテナ */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      border: 2px solid rgba(255, 153, 0, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid { display: flex; justify-content: center; }
+
+    .diagram-note { font-size: 13.5px; color: var(--aws-light-gray); margin-top: 8px; }
+
+    .aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+    .aws-link:hover { color: var(--aws-smile-orange); }
+
+    .link-list { padding-left: 20px; margin: 8px 0; font-size: 14px; }
+    .link-list li { margin: 5px 0; }
+
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.2);
+      font-size: 12px;
+      color: var(--aws-light-gray);
+      word-break: break-all;
+    }
+
+    footer ul { padding-left: 20px; margin: 8px 0; }
+    footer li { margin: 4px 0; }
+
+    @media (max-width: 860px) {
+      .improve-grid { grid-template-columns: 1fr 1fr; }
+    }
+
+    @media (max-width: 760px) {
+      h1 { font-size: 26px; }
+      .before-after, .pros-cons, .audience-grid, .headline-grid, .fix-grid, .improve-grid { grid-template-columns: 1fr; }
+      .timeline { grid-template-columns: 1fr; }
+      .timeline-arrow { justify-content: center; transform: rotate(90deg); }
+      .flow-arrow { transform: rotate(90deg); }
+      .flow-diagram { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- ヘッダー -->
+    <div class="header">
+      <div>
+        <span class="badge badge-service">Kiro</span><span class="badge badge-new">New Features</span><span class="badge badge-outline">Kiro CLI 3.9.0</span><span class="badge badge-outline">V3 セッション</span><span class="badge badge-outline">Agent Plugins 1.1</span>
+      </div>
+      <h1>📦 バックグラウンドジョブと<br>🪝 Agent Plugins のフック対応</h1>
+      <div class="subtitle">📅 リリース日: 2026 年 12 月 7 日 | サービス: Kiro | 機能: Background Jobs and Hooks in Agent Plugins (Kiro CLI 3.9.0)</div>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📝 概要</h2>
+      <p>
+        2026 年 12 月 7 日、AWS が提供する AI 搭載 IDE である <span class="highlight">Kiro</span> の Changelog に、Kiro CLI 3.9.0 のリリース「Background Jobs and Hooks in Agent Plugins」が掲載されました。このリリースに対応するブログ記事はありません。
+      </p>
+      <p>
+        主要な変更は 2 つです。1 つ目は、V3 セッションで<span class="highlight">長時間のシェルコマンドとほとんどのサブエージェントがバックグラウンドジョブとして実行</span>されるようになり、時間のかかるビルドやテストの実行中も会話を続けられるようになったことです。2 つ目は、Agent Plugins 1.1 で構築された Power が、<span class="highlight">独自のフック (Hooks) を <code class="inline">hooks.json</code> で同梱</span>できるようになったことです。
+      </p>
+
+      <div class="headline-grid">
+        <div class="headline-card">
+          <span class="hl-icon">📦</span>
+          <div class="hl-en">Keep working while long commands run</div>
+          <div class="hl-name">長時間のコマンドをバックグラウンドジョブとして実行</div>
+          <div class="hl-desc">遅いビルドやテストの実行が会話を止めなくなります。<kbd>Ctrl+B</kbd> で実行中のコマンドを移動し、<kbd>Ctrl+G</kbd> でジョブとサブエージェントを確認できます。</div>
+        </div>
+        <div class="headline-card">
+          <span class="hl-icon">🪝</span>
+          <div class="hl-en">Ship hooks with your powers</div>
+          <div class="hl-name">Power にフックを同梱</div>
+          <div class="hl-desc">セッションの開始、プロンプトの送信、ツールの実行、エージェントの停止のタイミングで、Power が同梱したコマンドを実行できます。</div>
+        </div>
+      </div>
+
+      <p>
+        このほか、<span class="highlight">9 件の改善 (Improvements)</span> が含まれています。主な内容は、<code class="inline">/model</code> ピッカーの再設計、ACP (Agent Client Protocol) クライアント向けのワークスペース信頼フラグ <code class="inline">--workspace-trust</code>、全画面の <code class="inline">!</code> コマンドにおける <kbd>Ctrl+Z</kbd> の動作改善、サンドボックスでの Kiro フォルダの保護、コンパクションフックの <code class="inline">matcher</code> 対応、Power の MCP サーバー向け Kiro オプション、Power のマニフェストの検証強化、MCP サーバーのブラウザサインインを特定の認可サーバーに限定する <code class="inline">oauth.issuer</code> です。さらに、入力の遅延、サインイン、ターミナル、セッションなどに関する <span class="highlight">20 件の修正 (Fixes)</span> が提供されています。
+      </p>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value">3.9.0</div>
+          <div class="stat-label">Kiro CLI の<br>バージョン</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">2 <span class="stat-unit">件</span></div>
+          <div class="stat-label">主要機能<br>(New Features)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">9 <span class="stat-unit">件</span></div>
+          <div class="stat-label">改善<br>(Improvements)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">20 <span class="stat-unit">件</span></div>
+          <div class="stat-label">修正<br>(Fixes)</div>
+        </div>
+      </div>
+
+      <h3>👥 確認しておきたいユーザー</h3>
+      <div class="audience-grid">
+        <div class="audience-card"><span class="audience-icon">🏗️</span>Kiro CLI で長時間のビルドやテストを実行する開発者</div>
+        <div class="audience-card"><span class="audience-icon">🔌</span>Power を作成して配布する開発者</div>
+        <div class="audience-card"><span class="audience-icon">🧩</span>エディタから ACP 経由で Kiro CLI を利用する開発者</div>
+      </div>
+
+      <div class="warn-notice">
+        ⚠️ <strong>動作が変わる点</strong>: 既存の <code class="inline">PreCompact</code> または <code class="inline">PostCompact</code> フックに <code class="inline">matcher</code> を設定している場合は、3.9.0 からその <code class="inline">matcher</code> が有効になり動作が変わるため、設定の確認が必要です。
+      </div>
+
+      <div class="before-after">
+        <div class="before-box">
+          <div class="before-title">❌ アップデート前の課題</div>
+          <div class="before-note">Changelog とドキュメントの記載 (no longer holds up、can now bring、Earlier versions ignored it、no longer quits など) から読み取れる以前の状態</div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>V3 セッションで時間のかかるビルドやテストを実行すると、その処理によって会話が止まっていた</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>Power に独自のフックを含めることはできなかった (<code class="inline">hooks.json</code> は Kiro CLI 3.9.0 以降でサポート)</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">PreCompact</code> と <code class="inline">PostCompact</code> フックに設定した <code class="inline">matcher</code> は無視されていた</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>ACP クライアントが Kiro にワークスペースを信頼するかどうかを伝える方法がなかった</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">!less</code>、<code class="inline">!top</code>、<code class="inline">/transcript</code> のページャーで <kbd>Ctrl+C</kbd> を押すと、Kiro CLI が終了していた</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>一時的なトークン更新の失敗によって、AWS Builder ID や AWS IAM Identity Center からサインアウトされることがあった</span></div>
+        </div>
+        <div class="after-box">
+          <div class="after-title">✅ アップデート後の改善</div>
+          <div class="check-item"><span class="check-icon">✓</span><span>長時間のシェルコマンドとほとんどのサブエージェントがバックグラウンドジョブとして実行され、<kbd>Ctrl+B</kbd> で実行中のコマンドを移動し、<kbd>Ctrl+G</kbd> でジョブとサブエージェントを確認できるようになった</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span>Agent Plugins 1.1 の Power が <code class="inline">hooks.json</code> でフックを同梱し、セッションの開始、プロンプトの送信、ツールの実行、エージェントの停止のタイミングでコマンドを実行できるようになった</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span>コンパクションフックの <code class="inline">matcher</code> で、コンパクションの理由 (<code class="inline">manual</code>、<code class="inline">auto</code>、<code class="inline">overflow</code>、<code class="inline">model_handoff</code>) を選択できるようになった</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><code class="inline">--workspace-trust=untrusted</code> で開いたワークスペースでは、フックが実行されず、ワークスペースのエージェントと MCP サーバーが読み込まれなくなった</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span>全画面の <code class="inline">!</code> コマンド内の <kbd>Ctrl+Z</kbd> と、<code class="inline">!less</code> や <code class="inline">!top</code> 内の <kbd>Ctrl+C</kbd> が、Kiro CLI ではなくそのプログラムだけに作用するようになった</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+
+      <h3>📦 バックグラウンドジョブの流れ</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    Cmd(["🤖 エージェントが<br/>シェルコマンドを開始"])
+    Sub(["🧩 サブエージェントの開始"])
+    Fg["🖥️ メインセッションで実行"]
+    Conv["💬 会話内で実行<br/>Spec の作業とコンテキスト収集"]
+    Bg["📦 バックグラウンドジョブ"]
+    Chat["💬 ユーザーは会話を継続"]
+    Key(["⌨️ Ctrl+G を押す"])
+    Which{"🔍 実行中なのは<br/>シェルジョブのみか"}
+    Jobs["📊 Jobs monitor"]
+    AgentMon["📊 エージェントまたは<br/>ワークフローのモニター"]
+
+    Cmd --> Fg
+    Fg -->|Auto background が一定時間後に移動| Bg
+    Fg -->|プロンプトが空の状態で Ctrl+B| Bg
+    Sub -->|ほとんどのサブエージェント| Bg
+    Sub -->|Spec の作業とコンテキスト収集| Conv
+    Bg -.-> Chat
+    Bg --> Key
+    Key --> Which
+    Which -->|はい| Jobs
+    Which -->|いいえ| AgentMon
+    Jobs -.->|Tab| AgentMon
+
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class Cmd,Sub input
+    class Fg,Conv,Jobs,AgentMon process
+    class Bg internal
+    class Which decision
+    class Chat,Key user
+        </pre>
+      </div>
+      <p class="diagram-note">V3 セッションでは、長時間のシェルコマンドが Auto background (既定で有効) によって一定時間後にバックグラウンドジョブへ移動します。ユーザーはプロンプトが空の状態で <kbd>Ctrl+B</kbd> を押して手動で移動することもできます。ほとんどのサブエージェントはバックグラウンドで開始されますが、Spec の作業とコンテキスト収集は会話内で実行されます。</p>
+
+      <h3>🪝 Power のフックの読み込みと実行</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    subgraph Power["🔌 Power のフォルダ"]
+        direction LR
+        PJ["📄 plugin.json<br/>schema 1.1.0"]
+        HJ["🪝 hooks.json<br/>schema 1.1.0"]
+        MJ["🧰 mcp.json<br/>schema 1.1.0"]
+        PJ ~~~ HJ ~~~ MJ
+    end
+
+    Check1{"📋 plugin.json の<br/>サポート対象フィールドは有効か"}
+    Check2{"🪝 hooks.json は有効か"}
+    Reject["🚫 Power を読み込まない<br/>フック、Skills、MCP サーバーを含む"]
+    Loaded["✅ Power を読み込む"]
+
+    subgraph Events["⚡ V3 セッションのイベント"]
+        direction LR
+        E1["SessionStart"]
+        E2["UserPromptSubmit"]
+        E3["PreToolUse"]
+        E4["PostToolUse"]
+        E5["Stop"]
+        E1 ~~~ E2 ~~~ E3 ~~~ E4 ~~~ E5
+    end
+
+    Handler["💻 ハンドラーのコマンドを<br/>ユーザーのマシンで実行"]
+    Out{"📤 出力スキーマに合う JSON 1 件<br/>または出力なしか"}
+    Ok["✅ 成功として処理"]
+    Fail["⚠️ 失敗として扱い<br/>出力がなかったものとして続行"]
+
+    Power --> Check1
+    Check1 -->|いいえ| Reject
+    Check1 -->|はい| Check2
+    Check2 -->|いいえ| Reject
+    Check2 -->|はい| Loaded
+    Loaded --> Events
+    Events --> Handler
+    Handler --> Out
+    Out -->|はい| Ok
+    Out -->|いいえ| Fail
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class Power,Events container
+    class PJ,HJ,MJ,E1,E2,E3,E4,E5 process
+    class Check1,Check2,Out decision
+    class Reject error
+    class Loaded,Ok input
+    class Handler internal
+    class Fail warning
+        </pre>
+      </div>
+      <p class="diagram-note">ドキュメントによると、<code class="inline">hooks.json</code> を使用する Power は <code class="inline">plugin.json</code> の <code class="inline">$schema</code> を 1.1.0 に設定し、<code class="inline">mcp.json</code> と <code class="inline">hooks.json</code> も同じバージョンにそろえる必要があります。存在するが無効な <code class="inline">hooks.json</code> があると、フック、Skills、MCP サーバーを含む Agent Plugin 全体が読み込まれません。ハンドラーの結果が条件に合わない場合は失敗として扱われ、Kiro はハンドラーが何も出力しなかったものとして処理を続けます。</p>
+
+      <h3>🔐 ACP クライアントのワークスペース信頼</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    Client(["🧩 エディタの ACP クライアント"])
+    Launch["⌨️ kiro-cli acp<br/>--agent-engine=v3<br/>--workspace-trust"]
+    Trust{"🔐 workspace-trust の値"}
+    Trusted["✅ trusted<br/>フラグを指定しない場合も同じ"]
+    Untrusted["🛡️ untrusted"]
+
+    subgraph Skip["🚫 untrusted のワークスペースで実行または読み込みされないもの"]
+        direction LR
+        H["🪝 フック<br/>グローバルのフックを含む"]
+        A["🤖 ワークスペースの<br/>エージェント"]
+        M["🧰 ワークスペースの<br/>MCP サーバー"]
+        P["🔌 フックを含む<br/>Agent Plugins"]
+        H ~~~ A ~~~ M ~~~ P
+    end
+
+    Client --> Launch
+    Launch --> Trust
+    Trust -->|trusted| Trusted
+    Trust -->|untrusted| Untrusted
+    Untrusted --> Skip
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+
+    class Client user
+    class Launch process
+    class Trust decision
+    class Trusted input
+    class Untrusted warning
+    class Skip container
+    class H,A,M,P error
+        </pre>
+      </div>
+      <p class="diagram-note">Kiro CLI 3.9.0 以降では、ACP クライアントが <code class="inline">kiro-cli acp --agent-engine=v3</code> の起動時に <code class="inline">--workspace-trust=trusted</code> または <code class="inline">--workspace-trust=untrusted</code> を指定できます。フラグを指定しない場合、ワークスペースは trusted として扱われます。</p>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>⭐ 主要機能</h2>
+      <div class="feature-grid">
+        <div class="feature-card">
+          <span class="feature-tag tag-v3">V3 セッション</span><span class="feature-tag tag-ui">ターミナル UI</span>
+          <div class="feature-title">📦 1. 長時間のコマンドをバックグラウンドジョブとして実行</div>
+          <div class="feature-en">Keep working while long commands run</div>
+          <ul>
+            <li>V3 セッションで、長時間のシェルコマンドとほとんどのサブエージェントがバックグラウンドジョブとして実行されるようになった。Changelog では、遅いビルドやテストの実行が会話を止めなくなると説明されている</li>
+            <li>Kiro が長時間のコマンドを自動でバックグラウンドに移動する。ドキュメントによると、この動作は Auto background (<code class="inline">chat.enableAutoBackground</code>) で制御され、既定で有効になっている</li>
+            <li>実行中のシェルコマンドは、プロンプトが空の状態で <kbd>Ctrl+B</kbd> を押すと手動でバックグラウンドに移動できる。ドキュメントによると、<kbd>Ctrl+B</kbd> でサブエージェントは移動できない</li>
+            <li><kbd>Ctrl+G</kbd> でジョブとサブエージェントを確認できる。ドキュメントによると、シェルジョブが実行中で、サブエージェントやワークフローが実行中でない場合は Jobs monitor が開き、それ以外の場合はエージェントまたはワークフローのモニターが開く</li>
+            <li class="doc">ドキュメントによると、Kiro はほとんどのサブエージェントをバックグラウンドで開始し、Spec の作業とコンテキスト収集は会話内で実行する</li>
+          </ul>
+          <div class="flow-diagram">
+            <div class="flow-step">🤖 長時間の<br>シェルコマンド</div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-step check">⏱️ Auto background<br>または <kbd>Ctrl+B</kbd></div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-step">📦 バックグラウンド<br>ジョブ</div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-step goal">📊 <kbd>Ctrl+G</kbd> で<br>モニターを開く</div>
+          </div>
+        </div>
+
+        <div class="feature-card purple">
+          <span class="feature-tag tag-v3">V3 セッション</span><span class="feature-tag tag-power">Agent Plugins 1.1</span><span class="feature-tag tag-hook">Hooks</span>
+          <div class="feature-title">🪝 2. Power にフックを同梱</div>
+          <div class="feature-en">Ship hooks with your powers</div>
+          <ul>
+            <li>V3 セッションで、Agent Plugins 1.1 で構築された Power が独自のフックを含められるようになった。フックは、セッションの開始、プロンプトの送信、ツールの実行、エージェントの停止のタイミングでコマンドを実行できる</li>
+            <li>Power の作成者は、Power のルートに置く <code class="inline">hooks.json</code> ファイルでフックを追加する</li>
+            <li>フックはユーザーのマシン上でコマンドを実行するため、Changelog では Power をインストールする前にそのフックを確認するよう案内されている</li>
+            <li class="doc">ドキュメントによると、ハンドラーはユーザーの権限で実行される。Power の作成者は、各ハンドラーが何を実行するかをインストールするユーザーが読めるように、スクリプトを Power のフォルダに置き、Power のドキュメントで説明することが推奨されている</li>
+          </ul>
+          <div class="flow-diagram">
+            <div class="flow-step">📄 plugin.json<br>1.1.0</div>
+            <span class="flow-arrow">+</span>
+            <div class="flow-step">🪝 hooks.json<br>1.1.0</div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-step check">⚡ セッションの<br>イベント</div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-step goal">💻 ハンドラーを<br>ユーザーのマシンで実行</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- その他の改善 -->
+    <div class="section">
+      <h2>🔧 その他の改善 (Improvements) 9 件</h2>
+      <div class="improve-grid">
+        <div class="improve-card ui">
+          <span class="improve-num">1</span><span class="feature-tag tag-ui">UI</span>
+          <div class="improve-title">🎛️ <code class="inline">/model</code> ピッカーの再設計</div>
+          <div class="improve-en">Redesigned /model picker</div>
+          <p>利用できるモデルを検索、並べ替えできるようになり、<code class="inline">/model edit</code> でピッカーに表示するモデルを選択できる。ドキュメントによると、ピッカーでは左右の矢印キーで検索、並べ替え、編集を切り替える</p>
+        </div>
+        <div class="improve-card ui">
+          <span class="improve-num">2</span><span class="feature-tag tag-ui">ターミナル</span>
+          <div class="improve-title">⏸️ 全画面コマンドでの <kbd>Ctrl+Z</kbd></div>
+          <div class="improve-en">Ctrl+Z in full-screen commands</div>
+          <p><code class="inline">!vim</code> などの全画面の <code class="inline">!</code> コマンド内で <kbd>Ctrl+Z</kbd> を押すと、Kiro CLI ではなくそのコマンドだけが一時停止、再開する</p>
+        </div>
+        <div class="improve-card">
+          <span class="improve-num">3</span><span class="feature-tag tag-power">Spec</span>
+          <div class="improve-title">📋 Spec モードのサブエージェント削減</div>
+          <div class="improve-en">Spec mode uses fewer subagents</div>
+          <p>Spec モードが Spec のドキュメントごとに個別のサブエージェントを開始しなくなった。また、Spec モードのタスクツールはワークスペース内の <code class="inline">tasks.md</code> のみを対象とする</p>
+        </div>
+        <div class="improve-card security">
+          <span class="improve-num">4</span><span class="feature-tag tag-security">セキュリティ</span>
+          <div class="improve-title">🛡️ サンドボックスでの Kiro フォルダの保護</div>
+          <div class="improve-en">Protected Kiro folders in the sandbox</div>
+          <p>サンドボックス内のコマンドは、<code class="inline">.kiro</code> の agents、hooks、workflows、powers の各フォルダに書き込めない。ただし、これらのフォルダへのファイル書き込みを確認なしで許可している場合を除く。Linux では、サンドボックス内の MCP サーバーが、シンボリックリンクを経由したパスで読み取り拒否の対象ファイルを読み取れない</p>
+        </div>
+        <div class="improve-card hook">
+          <span class="improve-num">5</span><span class="feature-tag tag-hook">Hooks</span><span class="feature-tag tag-change">動作変更</span>
+          <div class="improve-title">🗜️ 理由によるコンパクションフックの選択</div>
+          <div class="improve-en">Choose compaction hooks by reason</div>
+          <p><code class="inline">PreCompact</code> または <code class="inline">PostCompact</code> フックの <code class="inline">matcher</code> で、<code class="inline">/compact</code> を表す <code class="inline">manual</code> などのコンパクションの理由を選択できる。以前のバージョンでは <code class="inline">matcher</code> は無視されていた。すべてのコンパクションでフックを実行し続けるには、<code class="inline">matcher</code> を削除するか <code class="inline">*</code> に設定する</p>
+        </div>
+        <div class="improve-card">
+          <span class="improve-num">6</span><span class="feature-tag tag-power">Power</span>
+          <div class="improve-title">🧰 Power の MCP サーバー向け Kiro オプション</div>
+          <div class="improve-en">Kiro options for a power's MCP servers</div>
+          <p>Agent Plugins で構築された Power が、MCP サーバーに Kiro のオプション (サーバーを読み込まないようにする設定など) を指定できる</p>
+        </div>
+        <div class="improve-card">
+          <span class="improve-num">7</span><span class="feature-tag tag-power">Power</span><span class="feature-tag tag-change">要確認</span>
+          <div class="improve-title">📏 Power のマニフェストの検証強化</div>
+          <div class="improve-en">Stricter power manifests</div>
+          <p>Agent Plugins 1.1 の <code class="inline">plugin.json</code> で、サポート対象のフィールドに無効な値がある Power は読み込まれない</p>
+        </div>
+        <div class="improve-card security">
+          <span class="improve-num">8</span><span class="feature-tag tag-security">セキュリティ</span>
+          <div class="improve-title">📌 MCP サーバーのブラウザサインインの固定</div>
+          <div class="improve-en">Pin an MCP server's browser sign-in</div>
+          <p><code class="inline">mcp.json</code> で <code class="inline">oauth.issuer</code> を設定すると、MCP サーバーのブラウザサインインにその認可サーバーのみが使用される</p>
+        </div>
+        <div class="improve-card security">
+          <span class="improve-num">9</span><span class="feature-tag tag-security">セキュリティ</span>
+          <div class="improve-title">🔐 ACP クライアントのワークスペース信頼</div>
+          <div class="improve-en">Workspace trust for ACP clients</div>
+          <p>ACP クライアントが <code class="inline">--workspace-trust=untrusted</code> でワークスペースを untrusted として開けるようになった。この場合、Kiro はフックを実行せず、そのワークスペースのエージェントと MCP サーバーを読み込まない</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 修正 -->
+    <div class="section">
+      <h2>🩹 修正 (Fixes) 20 件</h2>
+      <div class="fix-grid">
+        <div class="fix-group">
+          <div class="fix-head"><span class="fix-cat">🔄 更新</span><span class="fix-count">1 件</span></div>
+          <ul>
+            <li>Windows で、完了できない更新はインストール済みのバージョンを維持し、更新が待機中または失敗した場合はセッションにその旨が表示される</li>
+          </ul>
+        </div>
+        <div class="fix-group">
+          <div class="fix-head"><span class="fix-cat">🔑 サインイン</span><span class="fix-count">2 件</span></div>
+          <ul>
+            <li>一時的なトークン更新の失敗によって、AWS Builder ID や IAM Identity Center からサインアウトされなくなった</li>
+            <li><code class="inline">kiro-cli logout</code> が、保存された認証情報を削除できない場合にエラーを報告する</li>
+          </ul>
+        </div>
+        <div class="fix-group">
+          <div class="fix-head"><span class="fix-cat">🧱 安定性</span><span class="fix-count">1 件</span></div>
+          <ul>
+            <li>エージェントエンジンが予期せず終了した場合、チャットはすべてのプロンプトを拒否するのではなく、エンジンを再起動する</li>
+          </ul>
+        </div>
+        <div class="fix-group">
+          <div class="fix-head"><span class="fix-cat">⌨️ 入力</span><span class="fix-count">1 件</span></div>
+          <ul>
+            <li>チャットで非常に長い返信がストリーミングされている間も、入力が遅延しなくなった</li>
+          </ul>
+        </div>
+        <div class="fix-group">
+          <div class="fix-head"><span class="fix-cat">🖥️ ターミナル</span><span class="fix-count">3 件</span></div>
+          <ul>
+            <li>tmux または GNU screen の中で Kiro CLI を起動しても、入力したキーが失われず、不要なテキストが表示されなくなった</li>
+            <li>GNU screen の中でマウスのスクロール、クリック、ドラッグ選択が動作する。tmux の中ではない screen のウィンドウで Kiro CLI を直接実行している場合は、ドラッグによるコピーがクリップボードに届く</li>
+            <li><code class="inline">!less</code>、<code class="inline">!top</code>、<code class="inline">/transcript</code> のページャーで <kbd>Ctrl+C</kbd> を押しても、Kiro CLI が終了しなくなった</li>
+          </ul>
+        </div>
+        <div class="fix-group">
+          <div class="fix-head"><span class="fix-cat">✋ ツール承認</span><span class="fix-count">1 件</span></div>
+          <ul>
+            <li>ツール承認プロンプトで左矢印キーを押しても、ツールが拒否されなくなった (<kbd>Esc</kbd> では引き続き拒否される)</li>
+          </ul>
+        </div>
+        <div class="fix-group">
+          <div class="fix-head"><span class="fix-cat">💬 セッション</span><span class="fix-count">4 件</span></div>
+          <ul>
+            <li>ツールの実行中に送信したメッセージによって、エージェントがプレースホルダーの返信で早期に停止しなくなった</li>
+            <li>貼り付けた画像が、再開したセッションも含めて、プロンプトとチャットに表示される</li>
+            <li><code class="inline">--sessions</code> または <code class="inline">--resume-picker</code> の一覧から開いたチャットに、エージェントが自ら開始した返信が表示される</li>
+            <li>エージェントの停止処理中に終了しても、別のターミナルがそのセッションを早期に開けなくなった</li>
+          </ul>
+        </div>
+        <div class="fix-group">
+          <div class="fix-head"><span class="fix-cat">🎞️ 表示</span><span class="fix-count">1 件</span></div>
+          <ul>
+            <li>折りたたまれたバッチ内で実行中のすべてのツール呼び出しに、承認プロンプトの待機中も含めて実行中のアニメーションが表示される</li>
+          </ul>
+        </div>
+        <div class="fix-group">
+          <div class="fix-head"><span class="fix-cat">🧠 メモリ</span><span class="fix-count">2 件</span></div>
+          <ul>
+            <li><code class="inline">/memories</code> のインポートとエクスポートが、すべてのユーザーで開けるようになった</li>
+            <li>同じマシンの Kiro IDE で行ったメモリ同期の選択が、再起動なしで Kiro CLI に反映される</li>
+          </ul>
+        </div>
+        <div class="fix-group">
+          <div class="fix-head"><span class="fix-cat">🪝 フック</span><span class="fix-count">1 件</span></div>
+          <ul>
+            <li>手動の <code class="inline">/compact</code> で実行される <code class="inline">PreCompact</code> と <code class="inline">PostCompact</code> フックが、設定された <code class="inline">timeout</code> の時間いっぱいまで実行される</li>
+          </ul>
+        </div>
+        <div class="fix-group">
+          <div class="fix-head"><span class="fix-cat">🤖 非対話実行</span><span class="fix-count">1 件</span></div>
+          <ul>
+            <li><code class="inline">--no-interactive</code> の実行で、ツールが許可されていない場合、エージェントはエラーを受け取るのではなく、許可されていないことを伝えられる</li>
+          </ul>
+        </div>
+        <div class="fix-group">
+          <div class="fix-head"><span class="fix-cat">🧪 V2 ハーネス</span><span class="fix-count">2 件</span></div>
+          <ul>
+            <li>V2 のエージェントハーネスで、MCP のツール呼び出しがサーバーの <code class="inline">timeoutMs</code> 設定に従う</li>
+            <li>V2 のエージェントハーネスで、ターンの終了直後に送信したプロンプトが、早期に完了と報告されずに実行される</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>📐 技術仕様</h2>
+
+      <h3>🏷️ リリース情報</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>項目</th><th>内容</th></tr>
+          <tr><td class="label-cell">Changelog のタイトル</td><td>Background Jobs and Hooks in Agent Plugins</td></tr>
+          <tr><td class="label-cell">製品</td><td>Kiro CLI</td></tr>
+          <tr><td class="label-cell">バージョン</td><td>3.9.0</td></tr>
+          <tr><td class="label-cell">リリース日</td><td>2026 年 12 月 7 日</td></tr>
+          <tr><td class="label-cell">変更の構成</td><td>主要機能 2 件、Improvements 9 件、Fixes 20 件</td></tr>
+          <tr><td class="label-cell">Changelog</td><td><a href="https://kiro.dev/changelog/cli/3-9/" target="_blank" rel="noopener noreferrer" class="aws-link">cli/3-9</a></td></tr>
+        </table>
+      </div>
+
+      <h3>📦 バックグラウンドジョブ (ドキュメントより)</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>項目</th><th>内容</th></tr>
+          <tr><td class="label-cell">対象のセッション</td><td>V3 セッション (Kiro CLI 3.9.0 以降)</td></tr>
+          <tr><td class="label-cell">対象の処理</td><td>長時間のシェルコマンドと、ほとんどのサブエージェント</td></tr>
+          <tr><td class="label-cell">会話内で実行される処理</td><td>Spec の作業とコンテキスト収集</td></tr>
+          <tr class="focus"><td class="label-cell">自動移動</td><td>Auto background (<code class="inline">chat.enableAutoBackground</code>) が有効な場合、一定時間後に長時間のシェルコマンドをバックグラウンドジョブに移動する。既定は有効</td></tr>
+          <tr><td class="label-cell">自動移動の無効化</td><td><code class="inline">/settings</code> の Features で Auto background を Disabled にする。長時間のシェルコマンドは、<kbd>Ctrl+B</kbd> で移動するまでフォアグラウンドに残る。変更は新しいセッションから適用される</td></tr>
+          <tr class="focus"><td class="label-cell">手動移動</td><td>プロンプトが空の状態で <kbd>Ctrl+B</kbd> を押すと、実行中のシェルコマンドをメインセッションからバックグラウンドに移動する。サブエージェントは移動できない</td></tr>
+          <tr class="focus"><td class="label-cell">モニター</td><td><kbd>Ctrl+G</kbd>。シェルジョブが実行中で、サブエージェントやワークフローが実行中でない場合は Jobs monitor、それ以外の場合はエージェントまたはワークフローのモニターを開く</td></tr>
+        </table>
+      </div>
+
+      <h4>⌨️ Jobs monitor のキー操作</h4>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>ショートカット</th><th>操作</th></tr>
+          <tr><td class="center"><kbd>Up</kbd> / <kbd>Down</kbd></td><td>ジョブを選択</td></tr>
+          <tr><td class="center"><kbd>x</kbd></td><td>選択した実行中のジョブを停止</td></tr>
+          <tr><td class="center"><kbd>Ctrl+X</kbd> を 2 回</td><td>実行中のすべてのジョブを停止</td></tr>
+          <tr><td class="center"><kbd>m</kbd></td><td>マウス選択の切り替え</td></tr>
+          <tr><td class="center"><kbd>[</kbd> / <kbd>]</kbd></td><td>モニターのペインのサイズを変更</td></tr>
+          <tr><td class="center"><kbd>Tab</kbd></td><td>利用できる場合、エージェントまたはワークフローのモニターに切り替え</td></tr>
+          <tr><td class="center"><kbd>Esc</kbd>、<kbd>q</kbd>、<kbd>Ctrl+G</kbd></td><td>Jobs monitor を閉じる</td></tr>
+        </table>
+      </div>
+
+      <h3>🪝 Power のフック (ドキュメントより)</h3>
+      <p>ドキュメントに記載された <code class="inline">hooks.json</code> の例は以下のとおりです。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">hooks.json (5 つのイベント)</span>
+        </div>
+        <pre><code class="language-json">{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json",
+  "hooks": {
+    "SessionStart": [{ "command": "node", "args": ["./scripts/session-start.js"] }],
+    "UserPromptSubmit": [{ "command": "node", "args": ["./scripts/user-prompt-submit.js"] }],
+    "PreToolUse": [{ "command": "node", "args": ["./scripts/pre-tool-use.js"] }],
+    "PostToolUse": [{ "command": "node", "args": ["./scripts/post-tool-use.js"] }],
+    "Stop": [{ "command": "node", "args": ["./scripts/stop.js"] }]
+  }
+}</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>イベント名</th><th>Changelog に記載されたタイミング</th></tr>
+          <tr><td><code class="inline">SessionStart</code></td><td>🚀 セッションの開始</td></tr>
+          <tr><td><code class="inline">UserPromptSubmit</code></td><td>💬 プロンプトの送信</td></tr>
+          <tr><td><code class="inline">PreToolUse</code>、<code class="inline">PostToolUse</code></td><td>🔧 ツールの実行</td></tr>
+          <tr><td><code class="inline">Stop</code></td><td>⏹️ エージェントの停止</td></tr>
+        </table>
+      </div>
+
+      <h4>📋 Power のフックのルール</h4>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>ルール</th><th>内容</th></tr>
+          <tr class="focus"><td class="label-cell">マニフェストのバージョン</td><td><code class="inline">plugin.json</code> の <code class="inline">$schema</code> を <code class="inline">https://agent-plugins.org/schemas/1.1.0/plugin.schema.json</code> に設定する。古いマニフェストの隣にある <code class="inline">hooks.json</code> は拒否される</td></tr>
+          <tr class="focus"><td class="label-cell">コンポーネントのバージョン</td><td><code class="inline">mcp.json</code> (<code class="inline">https://agent-plugins.org/schemas/1.1.0/mcp.schema.json</code>) と <code class="inline">hooks.json</code> にも同じバージョンを使用する。<code class="inline">plugin.json</code> とバージョンが異なるコンポーネントファイルは拒否される</td></tr>
+          <tr><td class="label-cell">イベント名</td><td>上記の例に記載された正確なイベント名を使用する</td></tr>
+          <tr><td class="label-cell">ハンドラーの入力</td><td>イベントを 1 つの JSON オブジェクトとして標準入力で受け取る</td></tr>
+          <tr><td class="label-cell">ハンドラーの出力</td><td>イベントの出力スキーマに合う JSON オブジェクトを 1 つ出力するか、何も出力しない</td></tr>
+          <tr><td class="label-cell">失敗時の動作</td><td>上記以外の結果 (0 以外の終了コードを含む) は失敗として扱われ、Kiro はハンドラーが何も出力しなかったものとして処理を続ける。プラグインのハンドラーには、ネイティブのフックの終了コードのルールは適用されない</td></tr>
+          <tr class="focus"><td class="label-cell">無効な <code class="inline">hooks.json</code></td><td>存在するが無効な <code class="inline">hooks.json</code> があると、フック、Skills、MCP サーバーを含む Agent Plugin 全体が読み込まれない。無効な <code class="inline">mcp.json</code> は、プラグインの他のコンポーネントの読み込みを妨げない</td></tr>
+          <tr><td class="label-cell">無効な <code class="inline">plugin.json</code></td><td>Agent Plugins 1.1 の <code class="inline">plugin.json</code> で、サポート対象のフィールドに無効な値があると読み込まれない</td></tr>
+          <tr><td class="label-cell">untrusted のワークスペース</td><td>ACP クライアントがワークスペースを untrusted として開いた場合、フックを含む Agent Plugins は読み込まれない</td></tr>
+        </table>
+      </div>
+
+      <p>ドキュメントに記載された、すべてのコンポーネントを含む Power の構成は以下のとおりです。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">Power のフォルダ構成</span>
+        </div>
+        <pre><code class="language-plaintext">power-full-stack/
+├── plugin.json      # 必須のマニフェスト。hooks.json を使う場合は 1.1.0
+├── mcp.json         # MCP サーバーの構成
+├── hooks.json       # Agent Plugin のフックの構成 (Kiro CLI 3.9.0 以降)
+├── dev.kiro/        # Kiro 固有のファイル (INSTRUCTIONS.md、steering/)
+└── skills/          # Agent Skills</code></pre>
+      </div>
+
+      <h3>🧰 Power の MCP サーバー向け Kiro オプション (ドキュメントより)</h3>
+      <p>
+        Kiro CLI 3.9.0 以降では、Kiro 固有の MCP サーバー設定を、そのサーバーの <code class="inline">extensions["dev.kiro"]</code> オブジェクトに記述します。このオブジェクトの <code class="inline">disabled</code> を設定すると、Kiro はそのサーバーを読み込みません。この拡張オブジェクトは、Power のルートにある <code class="inline">dev.kiro/</code> ディレクトリとは別のものです。以下は、ドキュメントの例の <code class="inline">$schema</code> を、<code class="inline">hooks.json</code> と併用するための 1.1.0 にしたものです。
+      </p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">mcp.json (Kiro オプションで MCP サーバーを無効化)</span>
+        </div>
+        <pre><code class="language-json">{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+  "mcpServers": {
+    "supabase-local": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@supabase/mcp-server-supabase"],
+      "env": {
+        "SUPABASE_URL": "${SUPABASE_URL}",
+        "SUPABASE_ANON_KEY": "${SUPABASE_ANON_KEY}"
+      },
+      "extensions": {
+        "dev.kiro": {
+          "disabled": true
+        }
+      }
+    }
+  }
+}</code></pre>
+      </div>
+
+      <h3>🗜️ コンパクションフックの matcher (ドキュメントより)</h3>
+      <p>
+        ドキュメントによると、CLI V3 のコンパクションは、<code class="inline">/compact</code> の実行時、自動要約の開始時、コンテキストのオーバーフローからの回復時、別のモデルへのセッションの引き継ぎ時に実行されます。Kiro CLI 3.9.0 以降では、<code class="inline">PreCompact</code> と <code class="inline">PostCompact</code> フックの <code class="inline">matcher</code> に、コンパクションの理由を選択する正規表現を設定します。指定できる理由は以下の 4 つです。
+      </p>
+      <div class="reason-row">
+        <span class="reason-chip">manual</span>
+        <span class="reason-chip">auto</span>
+        <span class="reason-chip">overflow</span>
+        <span class="reason-chip">model_handoff</span>
+      </div>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th><code class="inline">matcher</code> の設定</th><th>Kiro CLI 3.9.0 以降の動作</th></tr>
+          <tr><td>設定なし、または <code class="inline">*</code></td><td>すべての理由でフックを実行する</td></tr>
+          <tr><td><code class="inline">^manual$</code></td><td>手動で要求したコンパクションでのみフックを実行する</td></tr>
+          <tr><td>その他の正規表現</td><td>正規表現に一致する理由のコンパクションでのみフックを実行する</td></tr>
+        </table>
+      </div>
+      <div class="timeline">
+        <div class="timeline-card">
+          <div class="ver">🕰️ 3.9.0 より前</div>
+          <code class="inline">PreCompact</code> と <code class="inline">PostCompact</code> フックの <code class="inline">matcher</code> は無視されていた
+        </div>
+        <div class="timeline-arrow">→</div>
+        <div class="timeline-card now">
+          <div class="ver">🆕 3.9.0 以降</div>
+          <code class="inline">matcher</code> でコンパクションの理由を選択する。以前に設定した値が、3.9.0 からコンパクションを絞り込むようになる
+        </div>
+      </div>
+      <div class="warn-notice">
+        ⚠️ 3.9.0 より前は、この <code class="inline">matcher</code> は無視されていました。そのため、<strong>以前に設定した値が 3.9.0 からコンパクションを絞り込む</strong>ようになります。また、手動の <code class="inline">/compact</code> で開始されたコマンドの <code class="inline">PreCompact</code> と <code class="inline">PostCompact</code> フックは、設定されたタイムアウトを使用します。
+      </div>
+
+      <h3>🛡️ サンドボックスで保護される Kiro フォルダ (ドキュメントより)</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>項目</th><th>内容</th></tr>
+          <tr><td class="label-cell">対象のフォルダ</td><td>ワークスペースまたは Kiro ホームの <code class="inline">.kiro/agents</code>、<code class="inline">.kiro/hooks</code>、<code class="inline">.kiro/workflows</code>、<code class="inline">.kiro/powers</code></td></tr>
+          <tr><td class="label-cell">保護の条件</td><td>ファイルツールでの書き込み前に Kiro が確認を求める設定になっている場合、サンドボックス内のコマンドはこれらのフォルダに書き込めない</td></tr>
+          <tr><td class="label-cell">保護されない場合</td><td>これらのフォルダへのファイル書き込みを確認なしで許可している場合、フォルダは書き込み可能なまま。Kiro ホームの <code class="inline">powers/data/</code> は常に書き込み可能</td></tr>
+          <tr><td class="label-cell">Linux の MCP サーバー</td><td>サンドボックス内の stdio MCP サーバーは、読み取り拒否ルールの対象ファイルを、シンボリックリンクを経由したパスで読み取れない</td></tr>
+          <tr><td class="label-cell">既存の保護</td><td>Kiro CLI 3.7 以降、サンドボックス内のコマンドは <code class="inline">~/.kiro/keys</code> の読み取りと書き込みができない</td></tr>
+        </table>
+      </div>
+
+      <h3>📌 MCP サーバーの oauth.issuer (ドキュメントより)</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>プロパティ</th><th>型</th><th>必須</th><th>説明</th></tr>
+          <tr><td><code class="inline">oauth.issuer</code></td><td class="center">String</td><td class="center">いいえ</td><td>Kiro CLI 3.9.0 以降で使用できる、MCP サーバーの認可サーバーの issuer URL。HTTPS の URL、またはループバックホストの HTTP を指定する。ブラウザサインイン (<code class="inline">oauth.mode</code> が <code class="inline">auto</code> の場合のブラウザフォールバックを含む) はこのサーバーのみを通じて行われ、Kiro は保存されたクライアントシークレットをこのサーバーにのみ送信する。組織のサインインでは使用されない</td></tr>
+        </table>
+      </div>
+
+      <h3>🔐 ACP クライアントのワークスペース信頼 (ドキュメントより)</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th><code class="inline">--workspace-trust</code> の値</th><th>動作</th></tr>
+          <tr><td><code class="inline">trusted</code></td><td>✅ ワークスペースを信頼する</td></tr>
+          <tr class="focus"><td><code class="inline">untrusted</code></td><td>🛡️ グローバルのフックを含むすべてのフックを実行せず、ワークスペースのエージェントと MCP サーバーを読み込まず、フックを含む Agent Plugins を読み込まない</td></tr>
+          <tr><td>指定なし</td><td>ワークスペースは trusted として扱われる</td></tr>
+        </table>
+      </div>
+      <div class="notice">💡 このフラグは Kiro CLI 3.9.0 以降の V3 専用で、<code class="inline">--agent-engine=v3</code> を指定した場合にのみ機能します。</div>
+
+      <h3>🎛️ /model ピッカー (ドキュメントより)</h3>
+      <div class="check-item"><span class="arrow-icon">→</span><span>Kiro CLI 3.9.0 以降では、ピッカーで左右の矢印キーを押して、検索、並べ替え、編集を切り替える</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><code class="inline">/model edit</code> では、表示されるモデルと非表示のモデルが分けて一覧表示される。<strong>Auto</strong> と現在のモデルは常に表示される</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><code class="inline">/model edit</code> では、<kbd>Space</kbd> キーまたは <kbd>Enter</kbd> キーで、モデル、プロバイダー、またはすべてのモデルの表示を切り替える</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span>非表示にしたモデルも、<code class="inline">/model &lt;model-id&gt;</code>、<code class="inline">--model</code>、エージェントの構成、フォールバックの設定から引き続き利用できる</span></div>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>⚙️ 設定方法</h2>
+
+      <h3>✅ 前提条件</h3>
+      <div class="check-item"><span class="check-icon">1.</span><span>Kiro CLI 3.9.0 以降を利用していること</span></div>
+      <div class="check-item"><span class="check-icon">2.</span><span>バックグラウンドジョブと Power のフックを利用する場合は、V3 セッションであること。ドキュメントによると、Kiro CLI 3.0.0 以降では macOS と Windows のマシンで V3 ハーネスを実行できる。glibc が V3 の要件より古い Linux のマシンでは、ハーネスを指定しない起動で V2 ハーネスのターミナル UI が開く</span></div>
+      <div class="check-item"><span class="check-icon">3.</span><span>ACP クライアントでワークスペース信頼のフラグを使う場合は、<code class="inline">kiro-cli acp</code> を <code class="inline">--agent-engine=v3</code> で起動すること</span></div>
+
+      <h3>🪜 手順</h3>
+
+      <div class="step">
+        <div class="step-num">1</div>
+        <div class="step-body">
+          <div class="step-title">Kiro CLI を 3.9.0 以降に更新</div>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">更新とバージョンの確認</span></div>
+            <pre><code class="language-bash"># Kiro CLI を最新バージョンに更新
+kiro-cli update
+
+# バージョン情報を表示して確認
+kiro-cli --version</code></pre>
+          </div>
+          <p>1 つ目のコマンドは、Kiro CLI を最新バージョンに更新します。ドキュメントによると、deb や rpm などのパッケージマネージャーで Kiro CLI をインストールした場合は、パッケージマネージャーでの更新方法が表示され、何もインストールされません。2 つ目のコマンドは、バージョン情報を表示します。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">2</div>
+        <div class="step-body">
+          <div class="step-title">バックグラウンドジョブを使用</div>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">Text</span><span class="code-title">V3 セッションのチャット内での操作</span></div>
+            <pre><code class="language-plaintext"># V3 セッションのチャット内での操作
+Ctrl+B     プロンプトが空の状態で押すと、実行中のシェルコマンドをバックグラウンドに移動
+Ctrl+G     Jobs monitor、またはエージェントやワークフローのモニターを開く
+/settings  Features を開き、Auto background の Enabled と Disabled を切り替える</code></pre>
+          </div>
+          <p>Auto background が有効 (既定) な場合、長時間のシェルコマンドは一定時間後に自動でバックグラウンドジョブに移動します。Disabled にすると、長時間のシェルコマンドは <kbd>Ctrl+B</kbd> で移動するまでフォアグラウンドに残ります。設定の変更は新しいセッションから適用されます。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">3</div>
+        <div class="step-body">
+          <div class="step-title">Power にフックを追加</div>
+          <p><code class="inline">plugin.json</code> の <code class="inline">$schema</code> を 1.1.0 に設定します。</p>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">plugin.json</span></div>
+            <pre><code class="language-json">{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "team-guardrails",
+  "version": "1.0.0",
+  "description": "Team conventions and session checks",
+  "author": {
+    "name": "Example Team"
+  },
+  "keywords": ["guardrails", "conventions"]
+}</code></pre>
+          </div>
+          <p>Power のルートに <code class="inline">hooks.json</code> を追加します。</p>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">hooks.json</span></div>
+            <pre><code class="language-json">{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json",
+  "hooks": {
+    "SessionStart": [{ "command": "node", "args": ["./scripts/session-start.js"] }]
+  }
+}</code></pre>
+          </div>
+          <p>ハンドラーのスクリプトを Power のフォルダに置きます。</p>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">JavaScript</span><span class="code-title">scripts/session-start.js</span></div>
+            <pre><code class="language-javascript">// scripts/session-start.js
+// 標準入力でイベントの JSON を受け取り、一時ディレクトリのログファイルに追記する
+// 標準出力には何も書き込まない (ドキュメントでは「何も出力しない」ことが許可されている)
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+let input = "";
+process.stdin.on("data", (chunk) =&gt; (input += chunk));
+process.stdin.on("end", () =&gt; {
+  fs.appendFileSync(path.join(os.tmpdir(), "team-guardrails.log"), input.trim() + "\n");
+});</code></pre>
+          </div>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">ローカルのフォルダから Power をインストール</span></div>
+            <pre><code class="language-bash"># V3 セッションのチャット内でローカルのフォルダから Power をインストール
+/powers install ./team-guardrails
+
+# チャットを開始せずにインストールする場合
+kiro-cli powers install ./team-guardrails</code></pre>
+          </div>
+          <p><code class="inline">plugin.json</code> と <code class="inline">hooks.json</code> の <code class="inline">$schema</code> は、どちらも 1.1.0 にそろえます。<code class="inline">/powers install</code> は、引数が既存のディレクトリの場合、そのディレクトリから Power をインストールします。インストール後、新しいセッションを開始すると <code class="inline">SessionStart</code> のハンドラーが実行され、ログファイルにイベントの JSON が追記されます。<code class="inline">hooks.json</code> が無効な場合は Power 全体が読み込まれないため、意図したとおりに動作しない場合は <code class="inline">hooks.json</code> の内容とバージョンを確認します。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">4</div>
+        <div class="step-body">
+          <div class="step-title">既存のコンパクションフックの matcher を確認</div>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">コンパクションフックを含むファイルを検索</span></div>
+            <pre><code class="language-bash"># ワークスペースと Kiro ホームのフックとエージェントの定義から、コンパクションフックを含むファイルを検索
+grep -rliE 'precompact|postcompact' .kiro/hooks .kiro/agents ~/.kiro/hooks ~/.kiro/agents 2&gt;/dev/null</code></pre>
+          </div>
+          <p>このコマンドは、ワークスペースの <code class="inline">.kiro</code> と <code class="inline">~/.kiro</code> の <code class="inline">hooks</code> と <code class="inline">agents</code> フォルダから、<code class="inline">PreCompact</code> または <code class="inline">PostCompact</code> を含むファイル名を表示します。該当するファイルで <code class="inline">matcher</code> を設定している場合、3.9.0 からその値によってコンパクションが絞り込まれます。すべてのコンパクションで実行し続けたい場合は、<code class="inline">matcher</code> を削除するか <code class="inline">*</code> に設定します。手動の <code class="inline">/compact</code> のみで実行したい場合は <code class="inline">^manual$</code> を設定します。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">5</div>
+        <div class="step-body">
+          <div class="step-title">ACP クライアントから untrusted でワークスペースを開く</div>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">ACP サーバーとして起動</span></div>
+            <pre><code class="language-bash">kiro-cli acp --agent-engine=v3 --workspace-trust=untrusted</code></pre>
+          </div>
+          <p>このコマンドは、Kiro CLI を ACP サーバーとして V3 ハーネスで起動し、ワークスペースを untrusted として扱います。エディタの ACP クライアントの設定で、起動コマンドにこのフラグを追加します。ドキュメントによると、IDE はシェルの <code class="inline">PATH</code> を引き継がないことが多いため、エディタの設定では <code class="inline">kiro-cli</code> のフルパス (<code class="inline">which kiro-cli</code> で確認) を指定します。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">6</div>
+        <div class="step-body">
+          <div class="step-title">MCP サーバーのブラウザサインインを特定の認可サーバーに限定</div>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">mcp.json (oauth.issuer)</span></div>
+            <pre><code class="language-json">{
+  "mcpServers": {
+    "my-server": {
+      "url": "https://mcp.example.com/mcp",
+      "oauth": {
+        "clientId": "my-client-id",
+        "issuer": "https://auth.example.com"
+      }
+    }
+  }
+}</code></pre>
+          </div>
+          <p><code class="inline">mcp.json</code> の <code class="inline">oauth</code> オブジェクトに <code class="inline">issuer</code> を設定すると、この MCP サーバーのブラウザサインインは、指定した認可サーバーのみを通じて行われます。<code class="inline">issuer</code> には HTTPS の URL、またはループバックホストの HTTP を指定します。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>👍 メリット</h2>
+      <div class="pros-cons">
+        <div class="card">
+          <div class="card-title">💼 ビジネス面</div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>待ち時間の削減</strong>: 時間のかかるビルドやテストの実行中も会話を続けられるため、処理の完了を待つ間に次の作業を進められる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>チームの標準化</strong>: Power にフックを同梱できるため、チームの規約に沿ったセッション開始時の処理やツール実行時のチェックを、Power のインストールだけで配布できる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>信頼していないリポジトリの安全な利用</strong>: ACP クライアントからワークスペースを untrusted として開くと、フック、ワークスペースのエージェント、MCP サーバーが読み込まれないため、内容を確認する前のリポジトリを扱いやすくなる</span></div>
+        </div>
+        <div class="card">
+          <div class="card-title">🛠️ 技術面</div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>ジョブの可視化と制御</strong>: Jobs monitor で実行中のジョブを選択して停止でき、エージェントやワークフローのモニターにも <kbd>Tab</kbd> で切り替えられる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>フックの対象の絞り込み</strong>: コンパクションフックの <code class="inline">matcher</code> で、手動、自動、オーバーフロー、モデルの引き継ぎといった理由ごとにフックを実行できる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>Kiro の構成ファイルの保護</strong>: ファイルの書き込み前に確認を求める設定の場合、サンドボックス内のコマンドが <code class="inline">.kiro</code> の agents、hooks、workflows、powers の各フォルダに書き込めなくなり、サンドボックス内のコマンドによるエージェントやフックの定義の変更を防げる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>認証情報の送信先の限定</strong>: <code class="inline">oauth.issuer</code> により、ブラウザサインインの認可サーバーを固定し、保存されたクライアントシークレットの送信先をその認可サーバーのみに限定できる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>ターミナル環境での安定性</strong>: tmux や GNU screen での入力とマウス操作、全画面の <code class="inline">!</code> コマンドでの <kbd>Ctrl+Z</kbd> と <kbd>Ctrl+C</kbd> の扱いが改善された</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+      <div class="pros-cons">
+        <div class="card">
+          <div class="card-title">🚧 制限事項</div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>バックグラウンドジョブと Power のフックは、V3 セッションでのみ利用できる</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>長時間のシェルコマンドが自動でバックグラウンドに移動するまでの時間について、ドキュメントには「一定時間後 (after a set time)」と記載されており、具体的な値は記載されていない</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span><kbd>Ctrl+B</kbd> で移動できるのはシェルコマンドのみで、サブエージェントは移動できない。また、プロンプトが空の状態で押す必要がある</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>Spec の作業とコンテキスト収集は、バックグラウンドではなく会話内で実行される</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>Power のフックには Agent Plugins 1.1 のマニフェストが必要で、古いマニフェストの隣にある <code class="inline">hooks.json</code> は拒否される</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>プラグインのハンドラーには、ネイティブのフックの終了コードのルールは適用されず、0 以外の終了コードは失敗として扱われる</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">--workspace-trust</code> フラグは V3 専用で、<code class="inline">--agent-engine=v3</code> を指定した場合にのみ機能する</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>シンボリックリンクを経由した読み取りを防ぐ MCP サーバーの保護は、Linux が対象</span></div>
+        </div>
+        <div class="card">
+          <div class="card-title">🔍 考慮すべき点</div>
+          <div class="check-item"><span class="warn-icon">!</span><span>既存の <code class="inline">PreCompact</code> または <code class="inline">PostCompact</code> フックに <code class="inline">matcher</code> を設定している場合、3.9.0 からその値によってコンパクションが絞り込まれる。すべてのコンパクションで実行し続けるには、<code class="inline">matcher</code> を削除するか <code class="inline">*</code> に設定する</span></div>
+          <div class="check-item"><span class="warn-icon">!</span><span>フックはユーザーのマシン上で、ユーザーの権限でコマンドを実行する。Power をインストールする前に、Power のソースと各ハンドラーが実行する内容を確認する</span></div>
+          <div class="check-item"><span class="warn-icon">!</span><span>3.9.0 では Power のマニフェストの検証が厳しくなり、Agent Plugins 1.1 の <code class="inline">plugin.json</code> に無効な値がある Power や、無効な <code class="inline">hooks.json</code> を含む Power は読み込まれない。Power の作成者は、更新後に Power が読み込まれることを確認する</span></div>
+          <div class="check-item"><span class="warn-icon">!</span><span>サンドボックス内のコマンドで <code class="inline">.kiro</code> の agents、hooks、workflows、powers の各フォルダに書き込む運用をしている場合、これらのフォルダへのファイル書き込みを確認なしで許可していない限り、書き込みがブロックされる</span></div>
+          <div class="check-item"><span class="warn-icon">!</span><span>Spec モードのタスクツールは、ワークスペース内の <code class="inline">tasks.md</code> のみを対象とする</span></div>
+          <div class="check-item"><span class="warn-icon">!</span><span><code class="inline">oauth.issuer</code> を設定する場合は、認可サーバーの issuer URL を正確に指定する。ドキュメントでは、カスタムの ID プロバイダーを使用する場合、Kiro は issuer の URL を正規化せず、末尾のスラッシュを含めて 1 文字ずつ比較すると説明されている</span></div>
+          <div class="check-item"><span class="warn-icon">!</span><span><code class="inline">/model edit</code> で非表示にしたモデルも、<code class="inline">/model &lt;model-id&gt;</code>、<code class="inline">--model</code>、エージェントの構成、フォールバックの設定から利用できる</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>🎯 ユースケース</h2>
+      <div class="usecase-grid">
+        <div class="usecase">
+          <div class="usecase-title">🧪 ユースケース 1: 長時間のビルドやテストを実行しながら作業を継続</div>
+          <p><span class="label">シナリオ</span>: Kiro CLI の V3 セッションで、エージェントに数分かかる統合テストを実行させている。テストの完了を待つ間に、別のファイルの修正方針についてエージェントと相談したい。</p>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">Text</span><span class="code-title">実装例</span></div>
+            <pre><code class="language-plaintext">1. Kiro CLI を 3.9.0 以降に更新
+2. エージェントがテストを開始し、長時間実行されると Auto background がバックグラウンドジョブに移動
+   (自動で移動する前に移動したい場合は、プロンプトが空の状態で Ctrl+B を押す)
+3. 会話を続けて、別の作業をエージェントに依頼
+4. Ctrl+G で Jobs monitor を開き、テストの状態を確認
+5. 不要になったジョブは Jobs monitor で選択して x で停止</code></pre>
+          </div>
+          <p><span class="label">効果</span>: テストの実行中も会話が止まらないため、待ち時間を次の作業に充てられます。</p>
+        </div>
+
+        <div class="usecase">
+          <div class="usecase-title">👥 ユースケース 2: チームの Power にセッション開始時のチェックを同梱</div>
+          <p><span class="label">シナリオ</span>: チーム向けの Power を Agent Plugins 形式で配布している。セッション開始時にローカル環境のチェックを実行するスクリプトを、メンバーが個別に設定せずに使えるようにしたい。</p>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">Text</span><span class="code-title">実装例</span></div>
+            <pre><code class="language-plaintext">team-power/
+├── plugin.json     # $schema: https://agent-plugins.org/schemas/1.1.0/plugin.schema.json
+├── hooks.json      # $schema: https://agent-plugins.org/schemas/1.1.0/hooks.schema.json
+│                   # "SessionStart": [{ "command": "node", "args": ["./scripts/check-env.js"] }]
+├── scripts/
+│   └── check-env.js
+└── skills/
+    └── setup/
+        └── SKILL.md</code></pre>
+          </div>
+          <p><span class="label">効果</span>: Power をインストールするだけで、セッション開始時のチェックがチームメンバーの V3 セッションで実行されます。スクリプトを Power のフォルダに置き、Power のドキュメントで内容を説明することで、インストールするメンバーがハンドラーの内容を確認できます。</p>
+        </div>
+
+        <div class="usecase">
+          <div class="usecase-title">🛡️ ユースケース 3: エディタから未確認のリポジトリを untrusted で開く</div>
+          <p><span class="label">シナリオ</span>: ACP に対応したエディタで Kiro CLI を利用している。外部から取得したリポジトリを開く際に、リポジトリ内のエージェント定義や MCP サーバーの設定、フックが動作しない状態で内容を確認したい。</p>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例</span></div>
+            <pre><code class="language-bash"># エディタの ACP クライアントの起動コマンドに指定する (kiro-cli はフルパスで指定)
+/path/to/kiro-cli acp --agent-engine=v3 --workspace-trust=untrusted</code></pre>
+          </div>
+          <p><span class="label">効果</span>: Kiro はグローバルのフックを含むすべてのフックを実行せず、ワークスペースのエージェントと MCP サーバー、フックを含む Agent Plugins を読み込みません。リポジトリの内容を確認してから、信頼して開くかどうかを判断できます。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 利用可能リージョン -->
+    <div class="section">
+      <h2>🌍 利用可能リージョン</h2>
+      <div class="notice">🌐 Kiro はグローバルに提供されるサービスです。今回の Changelog には、リージョンに関する制約は記載されていません。</div>
+    </div>
+
+    <!-- 関連サービス・機能 -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Kiro CLI</strong>: 今回の変更が提供されたバージョン 3.9.0 のコマンドラインツール</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>V3 エージェントハーネス</strong>: バックグラウンドジョブと Power のフックが動作するセッションの基盤。V2 ハーネスについても、MCP のツール呼び出しのタイムアウトとプロンプトの扱いが修正された</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Powers</strong>: MCP サーバー、Skills、Steering などを 1 つにまとめて Kiro に追加する仕組み。今回、Agent Plugins 1.1 の Power がフックを同梱できるようになった</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Agent Plugins</strong>: AI エージェントを拡張する再利用可能なコンポーネントをパッケージ化するための、オープンでベンダーに依存しない仕様。Power はこの仕様に準拠する</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Hooks</strong>: イベントに応じてコマンドを実行する仕組み。今回、コンパクションフックの <code class="inline">matcher</code> でコンパクションの理由を選択できるようになった</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>ACP (Agent Client Protocol)</strong>: エディタなどのクライアントが Kiro CLI をエージェントとして利用するためのプロトコル。今回、<code class="inline">--workspace-trust</code> フラグが追加された</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Sandbox</strong>: エージェントが実行するターミナルコマンドなどがアクセスできる範囲を制限する仕組み。今回、<code class="inline">.kiro</code> の agents、hooks、workflows、powers の各フォルダが保護対象になった</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>MCP</strong>: Kiro が外部のツールと連携するためのプロトコル。今回、<code class="inline">oauth.issuer</code> でブラウザサインインの認可サーバーを限定できるようになった</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span><strong>Spec モード</strong>: Spec を使って開発を進めるモード。今回、Spec のドキュメントごとに個別のサブエージェントを開始しなくなった</span></div>
+    </div>
+
+    <!-- 参考リンク -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li><a href="https://kiro.dev/changelog/cli/3-9/" target="_blank" rel="noopener noreferrer" class="aws-link">Kiro Changelog - Background Jobs and Hooks in Agent Plugins (Kiro CLI 3.9.0)</a></li>
+        <li><a href="https://kiro.dev/changelog/" target="_blank" rel="noopener noreferrer" class="aws-link">Kiro Changelog</a></li>
+        <li><a href="https://kiro.dev/docs/cli/terminal-ui/#background-jobs" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Terminal UI - Background jobs</a></li>
+        <li><a href="https://kiro.dev/docs/cli/terminal-ui/#shell-escape" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Terminal UI - Shell escape</a></li>
+        <li><a href="https://kiro.dev/docs/cli/chat/settings/#settings-features" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Settings - /settings features</a></li>
+        <li><a href="https://kiro.dev/docs/powers/create/#adding-agent-plugin-hooks" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Create powers - Adding Agent Plugin hooks</a></li>
+        <li><a href="https://kiro.dev/docs/powers/create/#adding-mcp-servers" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Create powers - Adding MCP servers</a></li>
+        <li><a href="https://kiro.dev/docs/powers/create/#creating-pluginjson" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Create powers - Creating plugin.json</a></li>
+        <li><a href="https://kiro.dev/docs/powers/installation/#security-and-trust" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Install powers - Security and trust</a></li>
+        <li><a href="https://kiro.dev/docs/reference/slash-commands/#model" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Slash commands - /model</a></li>
+        <li><a href="https://kiro.dev/docs/sandbox/#what-the-sandbox-covers" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Sandbox - What the sandbox covers</a></li>
+        <li><a href="https://kiro.dev/docs/hooks/types/#pre-compaction" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Hook types - Pre Compaction</a></li>
+        <li><a href="https://kiro.dev/docs/mcp/configuration/#oauth-configuration" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: MCP configuration - OAuth configuration</a></li>
+        <li><a href="https://kiro.dev/docs/cli/acp/#choose-workspace-trust" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: ACP - Choose workspace trust</a></li>
+        <li><a href="https://kiro.dev/docs/reference/cli-commands/#kiro-cli-acp" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: CLI commands - kiro-cli acp</a></li>
+        <li><a href="https://agent-plugins.org/" target="_blank" rel="noopener noreferrer" class="aws-link">Agent Plugins specification</a></li>
+      </ul>
+    </div>
+
+    <!-- まとめ -->
+    <div class="section">
+      <h2>💡 まとめ</h2>
+      <p>
+        Kiro CLI 3.9.0 では、V3 セッションで<span class="highlight">長時間のシェルコマンドとほとんどのサブエージェントがバックグラウンドジョブとして実行</span>されるようになり、<span class="highlight">Agent Plugins 1.1 の Power がフックを同梱</span>できるようになりました。あわせて、ACP クライアント向けのワークスペース信頼フラグ、サンドボックスでの Kiro フォルダの保護、<code class="inline">oauth.issuer</code> によるサインイン先の限定など、セキュリティ面の改善も提供されています。
+      </p>
+      <div class="check-item"><span class="arrow-icon">→</span><span>Kiro CLI を利用している場合は、<strong><code class="inline">kiro-cli update</code> で 3.9.0 以降に更新</strong>してください。</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span>既存の<strong>コンパクションフックの <code class="inline">matcher</code></strong> が意図どおりに動作するか確認してください。</span></div>
+      <div class="check-item"><span class="arrow-icon">→</span><span>作成した Power の <strong><code class="inline">plugin.json</code> と <code class="inline">hooks.json</code></strong> が新しいルールに沿っていることを確認してください。</span></div>
+    </div>
+
+    <!-- フッター -->
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://kiro.dev/changelog/cli/3-9/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/changelog/cli/3-9/</a></li>
+        <li><a href="https://kiro.dev/docs/cli/terminal-ui/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/cli/terminal-ui/</a></li>
+        <li><a href="https://kiro.dev/docs/powers/create/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/powers/create/</a></li>
+        <li><a href="https://kiro.dev/docs/hooks/types/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/hooks/types/</a></li>
+        <li><a href="https://kiro.dev/docs/sandbox/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/sandbox/</a></li>
+        <li><a href="https://kiro.dev/docs/mcp/configuration/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/mcp/configuration/</a></li>
+        <li><a href="https://kiro.dev/docs/cli/acp/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/cli/acp/</a></li>
+        <li><a href="https://agent-plugins.org/" target="_blank" rel="noopener noreferrer" class="aws-link">https://agent-plugins.org/</a></li>
+      </ul>
+    </footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#FF9900',
+        primaryTextColor: '#232F3E',
+        primaryBorderColor: '#FF9900',
+        lineColor: '#FF9900',
+        secondaryColor: '#F5F5F5',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#FFF3E0',
+        nodeBorder: '#FF9900',
+        clusterBkg: '#FFF8E1',
+        clusterBorder: '#FF9900',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#232F3E'
+      }
+    });
+  </script>
+</body>
+</html>
