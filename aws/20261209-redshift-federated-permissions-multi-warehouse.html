@@ -1,0 +1,1622 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Redshift - 複数ウェアハウスにわたるフェデレーテッドアクセス許可のセットアップを簡素化</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --deemph-gray: #8A97A6;
+  --pass: #4CAF50;
+  --warn: #FF9800;
+  --err: #FF6B4A;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.free {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid var(--pass);
+}
+
+.service-badge.info {
+  background: rgba(0, 161, 201, 0.2);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+.service-badge.sec {
+  background: rgba(140, 79, 255, 0.2);
+  color: #D6C2FF;
+  border: 1px solid var(--aws-purple);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* 対象ユーザー */
+.audience {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.aud {
+  background: rgba(140, 79, 255, 0.08);
+  border: 1px dashed rgba(140, 79, 255, 0.6);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.aud .aud-icon { font-size: 26px; display: block; }
+.aud strong { color: var(--aws-white); display: block; margin: 2px 0; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: var(--err); }
+.after-box h3 { color: var(--pass); }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* セットアップ方式の比較 */
+.path-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.path {
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.path.old { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(213, 219, 219, 0.45); }
+.path.new { background: rgba(29, 129, 2, 0.1); border: 2px solid var(--pass); }
+
+.path-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--aws-white);
+}
+
+.path-steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.p-step {
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--aws-white);
+  background: var(--aws-dark-squid);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.path.old .p-step.extra { border: 1px solid rgba(255, 152, 0, 0.8); background: rgba(255, 152, 0, 0.1); }
+.path.new .p-step { border: 1px solid rgba(76, 175, 80, 0.8); }
+.p-step.goal { border: 2px solid var(--aws-orange) !important; background: rgba(255, 153, 0, 0.12) !important; }
+.p-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* クエリ構文 */
+.fqn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  margin: 18px 0 8px 0;
+  font-family: 'Courier New', monospace;
+}
+
+.fqn-part {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.fqn-part .fqn-code {
+  font-size: 20px;
+  font-weight: 700;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: var(--aws-white);
+}
+
+.fqn-part .fqn-label {
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 1px 8px;
+}
+
+.fqn-sep {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--aws-orange);
+  padding: 8px 2px;
+  align-self: flex-start;
+}
+
+.fqn-part.db .fqn-code { background: rgba(255, 153, 0, 0.18); border: 2px solid var(--aws-orange); }
+.fqn-part.db .fqn-label { background: var(--aws-orange); color: var(--aws-squid-ink); }
+.fqn-part.ns .fqn-code { background: rgba(140, 79, 255, 0.18); border: 2px solid var(--aws-purple); }
+.fqn-part.ns .fqn-label { background: rgba(140, 79, 255, 0.4); color: #E9DDFF; }
+.fqn-part.sc .fqn-code { background: rgba(0, 161, 201, 0.18); border: 2px solid var(--aws-teal); }
+.fqn-part.sc .fqn-label { background: rgba(0, 161, 201, 0.4); color: #D2F4FC; }
+.fqn-part.tb .fqn-code { background: rgba(29, 129, 2, 0.2); border: 2px solid var(--pass); }
+.fqn-part.tb .fqn-label { background: rgba(29, 129, 2, 0.5); color: #D7F5D8; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: var(--pass); border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: var(--err); border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .grid-3 > *, .before-after > *, .action-grid > *, .stat-row > *, .audience > * { min-width: 0; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+  white-space: nowrap;
+}
+
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.sec { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+.chip.new { border-color: var(--aws-orange); color: var(--aws-squid-ink); background: var(--aws-orange); font-weight: 700; }
+.chip.mono { font-family: 'Courier New', monospace; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.ok-box {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid var(--pass);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .ok-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+th.focus-col { background: rgba(29, 129, 2, 0.25); color: #A5E3A7; }
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td.focus-col { background: rgba(29, 129, 2, 0.08); }
+tr.focus td { background: rgba(29, 129, 2, 0.1); }
+tr.focus td:first-child { border-left: 3px solid var(--pass); }
+td.nowrap, th.nowrap { white-space: nowrap; }
+
+.tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.tag.pass { background: rgba(29, 129, 2, 0.35); color: #A5E3A7; }
+.tag.warn { background: rgba(255, 152, 0, 0.3); color: #FFCC80; }
+.tag.err { background: rgba(209, 50, 18, 0.35); color: #FFB4A3; }
+.tag.info { background: rgba(0, 161, 201, 0.3); color: #9EE3F5; }
+.tag.sec { background: rgba(140, 79, 255, 0.3); color: #D6C2FF; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: var(--pass); font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: var(--err); font-size: 16px; flex-shrink: 0; }
+.dot-icon { color: var(--aws-teal); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.alt { border-style: dashed; border-color: rgba(255, 152, 0, 0.9); }
+.step-chip.final { border-color: rgba(140, 79, 255, 0.9); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+.step-opt {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #FFCC80;
+  background: rgba(255, 152, 0, 0.18);
+  border: 1px solid rgba(255, 152, 0, 0.7);
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid var(--pass);
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* 料金・リージョン */
+.price-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(29, 129, 2, 0.12);
+  border: 2px solid rgba(76, 175, 80, 0.7);
+  margin: 12px 0;
+}
+
+.price-tag .p-value { font-size: 28px; font-weight: 700; color: #A5E3A7; display: block; }
+.price-tag small { font-size: 13px; }
+
+.region-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.12);
+  border: 2px solid rgba(0, 161, 201, 0.7);
+  margin: 12px 0;
+}
+
+.region-tag .r-value { font-size: 20px; font-weight: 700; color: var(--aws-white); display: block; }
+.region-tag small { font-size: 13px; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .action-grid, .audience { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 20px; }
+  .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .p-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .fqn-part .fqn-code { font-size: 15px; padding: 6px 8px; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+  .chip { white-space: normal; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon Redshift</span>
+      <span class="service-badge sec">🔐 Federated permissions</span>
+      <span class="service-badge outline">🧭 Amazon Redshift multi-warehouse</span>
+      <span class="service-badge info">🪪 ウェアハウス間の TIP</span>
+      <span class="service-badge free">追加料金なし</span>
+    </div>
+    <h1>🗄️ Amazon Redshift - 複数ウェアハウスにわたるフェデレーテッドアクセス許可のセットアップを簡素化</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 9 日</span> | Amazon Redshift | Amazon Redshift federated permissions (Amazon Redshift multi-warehouse 登録とウェアハウス間の信頼される ID の伝播)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon Redshift で、フェデレーテッドアクセス許可 (federated permissions) のセットアップが簡素化され、ウェアハウス間での<span class="highlight">信頼される ID の伝播 (TIP: Trusted Identity Propagation)</span>がサポートされました。ウェアハウスをフェデレーテッドアクセス許可の対象として登録し、データ権限を一度定義すれば、Amazon Redshift がアカウント内のすべてのウェアハウスで TIP の ID に対してその権限を自動的に適用します。また、2026 年 12 月 1 日に発表された Amazon Redshift Serverless の express configuration でもフェデレーテッドアクセス許可を利用できるようになり、数秒でデータに対する SQL の実行を開始できます。
+    </p>
+    <p>
+      利用を開始するには、Amazon Redshift コンソールまたは AWS CLI で、Redshift Serverless の名前空間 (namespace) またはプロビジョンドクラスターを「Amazon Redshift multi-warehouse」に登録します。登録後は、アカウント内の任意の Redshift ウェアハウスから、Redshift クエリエディタまたはサポートされている SQL クライアントを使用して、登録済みのすべての名前空間とクラスターをクエリできます。ドキュメントによると、登録したウェアハウスのデータベースは同じアカウントとリージョン内のすべてのウェアハウスに<strong>自動的にマウント</strong>されます。登録済みウェアハウスで定義した <strong>GRANT、行レベルセキュリティ (RLS)、列レベルの権限 (CLP)、動的データマスキング (DDM)</strong> は、クエリを実行するウェアハウスに関係なく一貫して適用されます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🛡️</div>
+        <div class="stat-value">1 <small>回の定義</small></div>
+        <div class="stat-label">アカウント内のすべての<br>ウェアハウスで自動適用</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔒</div>
+        <div class="stat-value">4 <small>種類</small></div>
+        <div class="stat-label">一貫して適用される制御<br>GRANT / RLS / CLP / DDM</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🚀</div>
+        <div class="stat-value">数秒</div>
+        <div class="stat-label">express configuration で<br>SQL の実行を開始</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">なし</div>
+        <div class="stat-label">追加料金<br>(通常の Redshift 料金のみ)</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🎯 主な対象</p>
+    <div class="audience">
+      <div class="aud">
+        <span class="aud-icon">🏭</span>
+        <strong>ワークロード分離</strong>
+        ETL、BI、アドホック分析などのワークロードごとにウェアハウスを分離しているお客様
+      </div>
+      <div class="aud">
+        <span class="aud-icon">🕸️</span>
+        <strong>データメッシュ</strong>
+        データメッシュ構成を採用している組織
+      </div>
+      <div class="aud">
+        <span class="aud-icon">🔐</span>
+        <strong>セキュリティ管理者</strong>
+        企業の ID を IAM フェデレーション経由で Redshift まで伝播させたい管理者
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>フェデレーテッドアクセス許可を使用するには、ウェアハウスを AWS Glue Data Catalog に登録する必要があり、Data Catalog と AWS Lake Formation の追加設定 (Lake Formation の IAM Identity Center 設定など) が前提となっていた</li>
+          <li>ウェアハウスをまたぐクエリで、IAM フェデレーションの TIP によって伝播された個人の ID に対して、登録済みウェアハウスの権限を適用する仕組みは提供されていなかった</li>
+          <li>IAM ロール経由で接続するユーザーは共有の IAM ロールユーザー (例: <code class="inline">IAMR:AnalystRole</code>) として扱われることが多く、複数ウェアハウスにわたって個人単位のアクセス制御を一貫して適用することが難しかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>コンソールまたは AWS CLI でウェアハウスを Amazon Redshift multi-warehouse に登録するだけで、フェデレーテッドアクセス許可を有効化できるようになった (Glue Data Catalog 方式で必要な追加の Data Catalog / Lake Formation 設定は不要)</li>
+          <li>データ権限を一度定義すれば、アカウント内のすべてのウェアハウスで TIP の ID に対して自動的に適用されるようになった</li>
+          <li>登録済みの名前空間とクラスターのデータベースが自動マウントされ、任意のウェアハウスから <code class="inline">database@namespace.schema.table</code> 形式でクエリできるようになった</li>
+          <li>Redshift Serverless の express configuration でもフェデレーテッドアクセス許可を利用できるようになり、ウェアハウスを構築せずに数秒で登録済みデータへのクエリを開始できるようになった</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🛤️ フェデレーテッドアクセス許可を有効化するまでの流れ (登録方式の比較より)</p>
+    <div class="path-compare">
+      <div class="path old">
+        <div class="path-head"><span class="tag info">代替の方式</span>🧩 AWS Glue Data Catalog 方式</div>
+        <div class="path-steps">
+          <div class="p-step">🖥️ ウェアハウス</div>
+          <span class="p-arrow">→</span>
+          <div class="p-step">📚 Glue Data Catalog に登録<br><small>コンソール</small></div>
+          <span class="p-arrow">→</span>
+          <div class="p-step extra">⚙️ Data Catalog と<br>Lake Formation の追加設定</div>
+          <span class="p-arrow">→</span>
+          <div class="p-step extra">🔑 追加の IAM 権限と<br>Lake Formation の IdC 設定</div>
+          <span class="p-arrow">→</span>
+          <div class="p-step goal">🔐 有効化</div>
+        </div>
+      </div>
+      <div class="path new">
+        <div class="path-head"><span class="tag pass">既定の方式</span>🧭 Amazon Redshift multi-warehouse 方式</div>
+        <div class="path-steps">
+          <div class="p-step">🖥️ ウェアハウス</div>
+          <span class="p-arrow">→</span>
+          <div class="p-step">🖱️ コンソール / AWS CLI で登録<br><small>カタログ名を指定</small></div>
+          <span class="p-arrow">→</span>
+          <div class="p-step goal">🔐 有効化<br><small>全ウェアハウスに自動マウント</small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">🧭 全体構成: 登録、ID の伝播、権限の評価</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    User(["👤 アナリスト<br/>alice@example.com"])
+    Admin(["🧑‍💼 データ管理者"])
+
+    subgraph Identity["🔐 ID 基盤"]
+        direction LR
+        IdP["🏢 企業 IdP<br/>SAML / OIDC"]
+        IAMTIP["🪪 IAM ID プロバイダー<br/>TIP を有効化"]
+        IdC["👥 IAM Identity Center<br/>ユーザーとグループ"]
+        IdP ~~~ IAMTIP ~~~ IdC
+    end
+
+    subgraph Account["☁️ 同一 AWS アカウント / 同一リージョン"]
+        subgraph Consumers["🔍 クエリを実行するウェアハウス"]
+            direction LR
+            WG["⚡ Serverless<br/>ワークグループ"]
+            PC["🖥️ プロビジョンド<br/>クラスター"]
+            EX["🚀 Serverless<br/>express configuration"]
+            WG ~~~ PC ~~~ EX
+        end
+        MW{{"🧭 Amazon Redshift multi-warehouse<br/>データベースを自動マウント"}}
+        subgraph Producer["🏭 登録済みウェアハウス"]
+            direction LR
+            Perm["🛡️ 権限を一度だけ定義<br/>GRANT / RLS / CLP / DDM"]
+            RMS[("🗄️ Redshift Managed Storage")]
+            Perm ~~~ RMS
+        end
+    end
+
+    User --> IdP
+    IdP --> IAMTIP
+    IAMTIP -->|ID コンテキスト付きの認証情報| Consumers
+    IdC -.->|グループ情報| Consumers
+    Admin -->|コンソール / CLI で登録| MW
+    Consumers -->|ID を伝播してクエリ| MW
+    MW --> Producer
+    Producer -.->|権限を評価した結果| Consumers
+
+    classDef boundary fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+
+    class Identity,Account,Consumers,Producer boundary
+    class User,Admin user
+    class IdP,IAMTIP,IdC input
+    class WG,PC,EX compute
+    class MW decision
+    class RMS database
+    class Perm process
+      </pre>
+    </div>
+    <div class="diagram-note">データ管理者がウェアハウスを Amazon Redshift multi-warehouse に登録すると、そのデータベースが<strong>同一アカウント / 同一リージョンのすべてのウェアハウスに自動マウント</strong>されます。ユーザーは企業 IdP でサインインし、TIP によって ID コンテキストが付与された認証情報で任意のウェアハウスに接続します。ウェアハウス間のクエリでは ID が登録済みウェアハウスに伝播され、そこで定義された権限が評価されます。</div>
+
+    <p class="diagram-caption">🔄 クロスウェアハウスクエリでの ID の伝播</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 ユーザー
+    participant IdP as 🏢 企業 IdP
+    participant STS as 🔑 AWS STS
+    participant C as 🔍 クエリを実行するウェアハウス
+    participant P as 🏭 登録済みウェアハウス
+
+    U->>IdP: サインイン
+    IdP->>STS: SAML アサーションまたは OIDC トークン
+    STS-->>U: ID コンテキスト付きの一時認証情報
+    U->>C: SQL を実行 db@namespace.schema.table
+    C->>P: ユーザーの ID を伝播してリクエスト
+    Note over P: ユーザーマッピングと権限の評価
+    P-->>C: GRANT と RLS と DDM を適用したデータ
+    C-->>U: クエリ結果
+      </pre>
+    </div>
+    <div class="diagram-note">クロスウェアハウスクエリでは、ユーザーの<strong>グローバル ID がリモートの登録済みウェアハウスに伝播</strong>され、登録済みウェアハウス側で権限が検証されます。</div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <span class="card-icon">🧭</span>
+        <h4><span class="card-num">1</span>Amazon Redshift multi-warehouse による登録</h4>
+        <ul>
+          <li>Redshift Serverless の名前空間とプロビジョンドクラスターを、コンソールまたは AWS CLI から Amazon Redshift multi-warehouse に登録できる</li>
+          <li>AWS CLI で登録すると multi-warehouse 方式が使用され、コンソールでも既定の登録方式として選択される</li>
+          <li>登録時に指定するのはカタログ名で、必要に応じて Lakehouse タイプの Redshift IdC アプリケーションを関連付けて AWS IAM Identity Center (IdC) の ID 伝播を有効化できる</li>
+          <li>クラスターの新規作成、スナップショットからの復元、既存クラスターの変更のいずれでも登録できる</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <span class="card-icon">🪪</span>
+        <h4><span class="card-num">2</span>ウェアハウス間の信頼される ID の伝播 (TIP)</h4>
+        <ul>
+          <li>IAM フェデレーションの TIP で伝播された個人の ID が、クロスウェアハウスクエリ時に登録済みウェアハウスへ伝播される</li>
+          <li>登録済みウェアハウスは、TIP for IAM で直接サインインした場合と同じユーザーマッピングルールを適用し、その人物に対応するデータベースユーザーで細粒度アクセス制御を評価する</li>
+          <li>IAM Identity Center のグループ名と完全一致する既存のロールが、その人物のグループロールとして適用される</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">🛡️</span>
+        <h4><span class="card-num">3</span>権限の一元定義と自動適用</h4>
+        <ul>
+          <li>使い慣れた Redshift SQL コマンドで、データベースオブジェクトに対する権限を一度だけ定義する</li>
+          <li>権限はウェアハウスのデータとともに保存され、どのウェアハウスでクエリを実行しても一貫して適用される</li>
+          <li>RLS、CLP、DDM のポリシーも、クエリを実行するすべてのウェアハウスで適用される</li>
+          <li>新しいウェアハウスを追加しても、ガバナンスの複雑さは増えない</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip ok">GRANT</span>
+          <span class="chip ok">RLS 行レベル</span>
+          <span class="chip ok">CLP 列レベル</span>
+          <span class="chip ok">DDM マスキング</span>
+        </div>
+      </div>
+      <div class="card green">
+        <span class="card-icon">🚀</span>
+        <h4><span class="card-num">4</span>express configuration への対応</h4>
+        <ul>
+          <li>Redshift Serverless の express configuration からも、フェデレーテッドアクセス許可で登録された Redshift Managed Storage (RMS) のデータをクエリできる</li>
+          <li>express configuration に接続する IAM ID は <code class="inline">IAMR:{role-name}</code> または <code class="inline">IAM:{user-name}</code> のデータベースユーザーにマッピングされ、登録済みウェアハウス側でこの名前に対して権限を付与する</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">⚖️ 登録方式の比較</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th class="nowrap">項目</th><th class="focus-col">🧭 Amazon Redshift multi-warehouse</th><th>🧩 AWS Glue Data Catalog</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="nowrap">位置付け</td><td class="focus-col"><span class="tag pass">既定の登録方式</span></td><td><span class="tag info">代替の登録方式</span></td></tr>
+          <tr><td class="nowrap">登録方法</td><td class="focus-col">コンソール、AWS CLI</td><td>コンソール</td></tr>
+          <tr><td class="nowrap">指定する情報</td><td class="focus-col">カタログ名 (任意で Lakehouse タイプの Redshift IdC アプリケーション ARN)</td><td>カタログ名 (任意で Lakehouse タイプの Redshift IdC アプリケーション ARN)</td></tr>
+          <tr><td class="nowrap">追加の前提設定</td><td class="focus-col"><strong style="color: #A5E3A7;">✓ 不要</strong></td><td>Data Catalog と Lake Formation の追加設定、追加の IAM 権限、Lake Formation の IAM Identity Center 設定</td></tr>
+          <tr><td class="nowrap">パッチ要件</td><td class="focus-col">パッチ 206 以降</td><td>パッチ 206 以降</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📐 環境要件</h3>
+    <p style="font-size: 14px;">登録済みウェアハウスとクエリを実行するウェアハウスの両方が、以下の要件を満たす必要があります。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th class="nowrap">項目</th><th>要件</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="nowrap">🔢 クラスターバージョン</td><td>パッチ 206 以降 (TIP for IAM を利用する場合はパッチ 207 以降)</td></tr>
+          <tr><td class="nowrap">🖥️ インスタンスタイプ</td><td>RG または RA3 のプロビジョンドクラスター、または Serverless ワークグループ</td></tr>
+          <tr><td class="nowrap">🌍 リージョン</td><td>同一 AWS リージョン</td></tr>
+          <tr><td class="nowrap">🏢 アカウント</td><td>同一 AWS アカウント</td></tr>
+          <tr><td class="nowrap">🔒 暗号化</td><td>有効</td></tr>
+          <tr><td class="nowrap">📸 分離レベル</td><td>スナップショット分離</td></tr>
+          <tr><td class="nowrap">🪪 サポートされるグローバル ID</td><td>IAM ユーザー / ロール、IAM Identity Center ユーザー、TIP for IAM で伝播された人物</td></tr>
+          <tr><td class="nowrap">🛡️ 適用される細粒度アクセス制御</td><td>RLS、CLP、DDM</td></tr>
+          <tr><td class="nowrap">💬 クエリ構文</td><td><code class="inline">database@namespace_catalog.schema.table</code>、<code class="inline">USE database</code>、データベースへの直接接続</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧩 クエリ構文の読み方</h3>
+    <p style="font-size: 14px;">登録済みウェアハウスのテーブルは、同じアカウントとリージョン内の任意のウェアハウスから、以下の形式で参照します。</p>
+    <div class="fqn" role="figure" aria-label="my_database@my_namespace.sales.transactions は、データベース、名前空間カタログ、スキーマ、テーブルの 4 つで構成される">
+      <div class="fqn-part db"><span class="fqn-code">my_database</span><span class="fqn-label">データベース</span></div>
+      <span class="fqn-sep">@</span>
+      <div class="fqn-part ns"><span class="fqn-code">my_namespace</span><span class="fqn-label">名前空間カタログ</span></div>
+      <span class="fqn-sep">.</span>
+      <div class="fqn-part sc"><span class="fqn-code">sales</span><span class="fqn-label">スキーマ</span></div>
+      <span class="fqn-sep">.</span>
+      <div class="fqn-part tb"><span class="fqn-code">transactions</span><span class="fqn-label">テーブル</span></div>
+    </div>
+    <div class="chip-row" style="justify-content: center;">
+      <span class="chip info mono">database@namespace_catalog.schema.table</span>
+      <span class="chip info mono">USE database</span>
+      <span class="chip info">データベースへの直接接続</span>
+    </div>
+
+    <h3>👤 TIP の ID のユーザーマッピング</h3>
+    <p style="font-size: 14px;">TIP によって伝播された ID は、登録済みウェアハウスで以下のようにデータベースユーザーにマッピングされます。</p>
+    <div class="chip-row">
+      <span class="chip sec">ID フェデレーションモード</span>
+      <span class="chip">Default</span>
+      <span class="chip">Federate users</span>
+      <span class="chip">Federate users and groups</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>状況</th><th>動作</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>✅ 永続的にフェデレーションされたユーザー (<code class="inline">IAMTIP:</code> マーカー付きで作成、または CREATE USER / ALTER USER でフェデレーション)</td><td><span class="tag pass">人物として実行</span> すべての ID フェデレーションモードで、その人物として実行される</td></tr>
+          <tr><td>🚫 別の ID プロバイダーが所有する同名ユーザー</td><td><span class="tag err">使用しない</span> その人物には使用されない。IAM ロールユーザーがあればそれを使用し、なければ拒否される</td></tr>
+          <tr><td>🔓 未バインドの同名ユーザー</td><td><span class="tag warn">モードにより異なる</span> Federate users / Federate users and groups モードではそのユーザーを使用する (永続的な関連付けは記録しない)。Default モードでは IAM ロールユーザーがあればそれを使用し、なければ拒否される</td></tr>
+          <tr><td>➕ 同名ユーザーが存在しない</td><td><span class="tag info">新規作成</span> Default モードでは IAM ロールユーザーがあればそれを使用する。それ以外の場合はすべてのモードで人物ユーザーが作成され、外部 ID として <code class="inline">IAMTIP:{subject}</code> が保存される</td></tr>
+          <tr><td>👥 AWSIDC ID プロバイダーが登録済み</td><td><span class="tag sec">IdC のマッピング</span> TIP for IAM の関連付けではなく、そのプロバイダーの名前空間プレフィックス付きのユーザーとグループのマッピングが使用される</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size: 14px;">その他の主な仕様は以下のとおりです。</p>
+    <div class="check-item"><span class="dot-icon">●</span><span>転送されたセッションでは、グループからシステムロールは追加されない</span></div>
+    <div class="check-item"><span class="dot-icon">●</span><span>人物として実行される場合、<code class="inline">RedshiftDbRoles</code> は無視され、IAM ロールユーザーにフォールバックした場合のみ適用される</span></div>
+    <div class="check-item"><span class="dot-icon">●</span><span><code class="inline">IAM_ROLE 'SESSION'</code> はセッション自身の認証情報を使用し、明示的な IAM ロールを指定したステートメントでは、ロールを引き受ける際にユーザーの ID が付与される (付与できない場合はステートメントが失敗する)</span></div>
+
+    <h3>📜 API 変更履歴</h3>
+    <p style="font-size: 14px;">本発表日 (2026/12/09) 時点で、Amazon Redshift に関する新たな API 変更は awsapichanges.com で確認できませんでした。本機能に関連する直近の API 変更は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th class="nowrap">日付</th><th class="nowrap">サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="nowrap">2026/11/29</td>
+            <td class="nowrap"><a href="https://awsapichanges.com/archive/changes/00b199-redshift.html" target="_blank" rel="noopener noreferrer" class="aws-link">redshift</a></td>
+            <td>1 new 18 updated api methods - IAM フェデレーションの TIP と IAM Identity Center フェデレーションのアクセスパスをサポート。<code class="inline">ModifyAccountAttributes</code>、<code class="inline">CreateCluster</code>、<code class="inline">ModifyCluster</code> などに <code class="inline">IdentityConfiguration</code> (ID フェデレーションモード <code class="inline">DEFAULT</code> / <code class="inline">FEDERATED</code> / <code class="inline">FEDERATED_WITH_GROUPS</code>、システムロールのフェデレーション) が追加</td>
+          </tr>
+          <tr>
+            <td class="nowrap">2026/11/29</td>
+            <td class="nowrap"><a href="https://awsapichanges.com/archive/changes/00b199-redshift-serverless.html" target="_blank" rel="noopener noreferrer" class="aws-link">redshift-serverless</a></td>
+            <td>7 updated api methods - <code class="inline">CreateNamespace</code>、<code class="inline">UpdateNamespace</code> などに <code class="inline">identityConfiguration</code> が追加</td>
+          </tr>
+          <tr>
+            <td class="nowrap">2026/12/01</td>
+            <td class="nowrap"><a href="https://awsapichanges.com/archive/changes/b32698-redshift-serverless.html" target="_blank" rel="noopener noreferrer" class="aws-link">redshift-serverless</a></td>
+            <td>5 new api methods - express configuration 用の <code class="inline">GetExpressConfiguration</code>、<code class="inline">UpdateExpressConfiguration</code>、<code class="inline">CreateRoleAssociation</code>、<code class="inline">DeleteRoleAssociation</code>、<code class="inline">ListRoleAssociations</code> を追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔑 必要な IAM 権限</h3>
+    <p style="font-size: 14px;">フェデレーテッドアクセス許可を有効化する管理者には、クラスターや名前空間の作成に必要な通常の権限に加えて、以下のアクションが必要です。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">プロビジョンドクラスターと Serverless 名前空間の登録に必要なアクション</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RegisterProvisionedCluster",
+      "Effect": "Allow",
+      "Action": [
+        "redshift:ModifyLakehouseConfiguration",
+        "redshift:RegisterNamespace"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "RegisterServerlessNamespace",
+      "Effect": "Allow",
+      "Action": [
+        "redshift-serverless:UpdateLakehouseConfiguration",
+        "redshift:RegisterNamespace"
+      ],
+      "Resource": "*"
+    }
+  ]
+}</code></pre>
+    </div>
+    <div class="info-box">💡 上記はドキュメントに記載されたアクションをまとめた例です。本番環境ではリソースを対象のクラスターや名前空間に絞り込んでください。クエリを実行する IAM ユーザーまたはロールには、AWS 管理ポリシー <code class="inline">AmazonRedshiftFederatedAuthorization</code> (またはその中から必要なアクションのみ) を付与します。</div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>登録するウェアハウスとクエリを実行するウェアハウスが、同一アカウント / 同一リージョンの RG または RA3 プロビジョンドクラスター、または Serverless ワークグループであり、暗号化が有効でパッチ 206 以降であること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>管理者が上記の IAM 権限を持っていること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>TIP for IAM を利用する場合は、IAM の SAML / OIDC ID プロバイダーで TIP を有効化し、ウェアハウスがパッチ 207 以降であること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>IAM Identity Center の ID 伝播を利用する場合は、Lakehouse タイプの Redshift IdC アプリケーションを作成していること (アカウントあたり 1 つのみ作成可能)</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip alt">👥 1. IdC アプリケーション作成<small>IdC を利用する場合</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🖥️ 2. クラスターを登録<small>modify-lakehouse-configuration</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">⚡ 3. 名前空間を登録<small>update-lakehouse-configuration</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🛡️ 4. 権限を定義<small>GRANT / RLS / CLP / DDM</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip final">🔍 5. 任意のウェアハウスからクエリ<small>db@namespace.schema.table</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>Lakehouse タイプの Redshift IdC アプリケーションを作成 <span class="step-opt">IAM Identity Center を利用する場合</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">Lakehouse タイプの IdC アプリケーションを作成</span>
+          </div>
+          <pre><code class="language-bash">aws redshift create-redshift-idc-application \
+  --idc-instance-arn &lt;your_idc_instance_arn&gt; \
+  --idc-display-name '&lt;name_of_idc_application_display_on_idc_console&gt;' \
+  --iam-role-arn &lt;idc_carrier_role_arn&gt; \
+  --application-type Lakehouse \
+  --redshift-idc-application-name '&lt;name_of_idc_display_on_redshift_console&gt;' \
+  --service-integrations '[
+    {
+      "Redshift": [
+        { "Connect": { "Authorization": "Enabled" } }
+      ]
+    }
+  ]'</code></pre>
+        </div>
+        <p><code class="inline">--application-type Lakehouse</code> を指定して、IAM Identity Center の ID 伝播に使用するアプリケーションを作成します。このアプリケーションでは IAM Identity Center 側でユーザーを明示的に割り当てる必要がなく、代わりに各ウェアハウスの CONNECT 権限でサインインを制御します。<code class="inline">--iam-role-arn</code> には、<code class="inline">redshift.amazonaws.com</code> と <code class="inline">redshift-serverless.amazonaws.com</code> に <code class="inline">sts:AssumeRole</code> と <code class="inline">sts:SetContext</code> を許可する信頼ポリシーを持つ IAM ロールを指定します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>プロビジョンドクラスターを Amazon Redshift multi-warehouse に登録</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">既存クラスターをカタログ名で登録</span>
+          </div>
+          <pre><code class="language-bash">aws redshift modify-lakehouse-configuration \
+  --cluster-identifier 'redshift-cluster' \
+  --lakehouse-registration Register \
+  --catalog-name 'catalog-name' \
+  --lakehouse-idc-registration Associate \
+  --lakehouse-idc-application-arn 'arn:aws:redshift:us-east-1:012345678912:redshiftidcapplication:3f966e50-f1b7-495c-8ace-bd0d6c3c3b17'</code></pre>
+        </div>
+        <p>既存のクラスターを、指定したカタログ名で Amazon Redshift multi-warehouse に登録します。<code class="inline">--lakehouse-idc-registration</code> と <code class="inline">--lakehouse-idc-application-arn</code> は IAM Identity Center の ID 伝播を有効化する場合に指定します。新規クラスターの場合は <code class="inline">aws redshift create-cluster</code>、スナップショットからの復元の場合は <code class="inline">aws redshift restore-from-cluster-snapshot</code> に <code class="inline">--catalog-name</code> を指定して登録できます。コンソールでは、クラスターの詳細ページで [アクション] から [Register with Amazon Redshift multi-warehouse] を選択します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>Redshift Serverless の名前空間を Amazon Redshift multi-warehouse に登録</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">Serverless の名前空間をカタログ名で登録</span>
+          </div>
+          <pre><code class="language-bash">aws redshift-serverless update-lakehouse-configuration \
+  --namespace-name 'serverless-namespace-name' \
+  --lakehouse-registration Register \
+  --catalog-name 'catalog-name' \
+  --lakehouse-idc-registration Associate \
+  --lakehouse-idc-application-arn 'arn:aws:redshift:us-east-1:012345678912:redshiftidcapplication:3f966e50-f1b7-495c-8ace-bd0d6c3c3b17'</code></pre>
+        </div>
+        <p>ワークグループがアタッチされた Serverless の名前空間を、指定したカタログ名で Amazon Redshift multi-warehouse に登録します。</p>
+        <div class="warn-box">⚠️ <strong>データベースの再起動</strong>: この更新中にデータベースが再起動されるため、メンテナンス時間帯に実施することを推奨します。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>登録済みウェアハウスで権限を定義</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">CONNECT、スキーマ、テーブルへの権限付与</span>
+          </div>
+          <pre><code class="language-sql">-- IAM Identity Center のユーザーとグループに接続を許可 (IdC を利用する場合)
+GRANT CONNECT TO ROLE "AWSIDC:awssso-sales";
+
+-- TIP for IAM で伝播される人物ユーザーにスキーマへのアクセスを付与
+GRANT USAGE ON SCHEMA sales TO "alice@example.com";
+
+-- IAM Identity Center のグループ名と一致する既存ロールにテーブルへのアクセスを付与
+GRANT SELECT ON ALL TABLES IN SCHEMA sales TO ROLE finance_analysts;</code></pre>
+        </div>
+        <p>登録済みウェアハウスに接続し、通常の Redshift SQL で権限を定義します。既存のクラスターや名前空間を登録した場合、以前からアクセスできていた IAM Identity Center ユーザーも含め、<strong style="color: var(--aws-white);">CONNECT 権限を明示的に付与する必要があります</strong>。伝播された ID への GRANT は名前で既存のユーザーまたはロールを解決し、付与先を新規作成することはありません。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>任意のウェアハウスからクエリ</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">3 部構成の名前で登録済みウェアハウスのテーブルをクエリ</span>
+          </div>
+          <pre><code class="language-sql">-- 3 部構成の名前で登録済みウェアハウスのテーブルをクエリ
+SELECT * FROM my_database@my_namespace.sales.transactions
+WHERE transaction_date &gt;= '2024-01-01';</code></pre>
+        </div>
+        <p>同じアカウントとリージョン内の任意のウェアハウスから、<code class="inline">database@namespace_catalog.schema.table</code> 形式で登録済みウェアハウスのテーブルをクエリします。<code class="inline">USE database</code> やデータベースへの直接接続も利用できます。登録済みウェアハウスで定義した GRANT、RLS、CLP、DDM が自動的に適用されます。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div>
+        <h3 style="margin-top: 0;">💼 ビジネス面</h3>
+        <div class="card" style="margin-bottom: 12px;">
+          <h4>📉 管理負担の軽減</h4>
+          <p>権限を一度定義すれば、すべてのウェアハウスで自動的に適用されるため、ウェアハウスごとの権限再定義やポリシー管理が不要になり、設定ミスのリスクも低減する</p>
+        </div>
+        <div class="card" style="margin-bottom: 12px;">
+          <h4>⏱️ 導入の迅速化</h4>
+          <p>multi-warehouse 方式では Glue Data Catalog と Lake Formation の追加設定が不要なため、フェデレーテッドアクセス許可を短時間で導入できる</p>
+        </div>
+        <div class="card">
+          <h4>💰 追加コストなし</h4>
+          <p>フェデレーテッドアクセス許可は追加料金なしで利用でき、ワークロードの分離やチームごとのウェアハウス追加をガバナンスの複雑化なしに進められる</p>
+        </div>
+      </div>
+      <div>
+        <h3 style="margin-top: 0;">⚙️ 技術面</h3>
+        <div class="card teal" style="margin-bottom: 12px;">
+          <h4>🛡️ 一貫したセキュリティポリシー</h4>
+          <p>RLS、CLP、DDM を含むアクセス制御が、クエリを実行するウェアハウスに関係なく一貫して適用される</p>
+        </div>
+        <div class="card teal" style="margin-bottom: 12px;">
+          <h4>🪪 個人単位のアクセス制御</h4>
+          <p>TIP によって企業 IdP の個人 ID がウェアハウス間で伝播されるため、共有 IAM ロールではなく個人やグループ単位で権限を管理できる</p>
+        </div>
+        <div class="card teal" style="margin-bottom: 12px;">
+          <h4>🔍 データディスカバリの自動化</h4>
+          <p>登録済みウェアハウスのデータベースが自動マウントされるため、データ共有の手動作成やカタログの手動設定が不要になる</p>
+        </div>
+        <div class="card teal">
+          <h4>📈 水平スケーラビリティ</h4>
+          <p>新しいウェアハウスを追加すると既存の権限ポリシーが自動的に適用され、アナリストは登録済みのすべてのデータベースをすぐに参照できる</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚧 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>登録済みウェアハウスとクエリを実行するウェアハウスは、同一 AWS アカウントかつ同一 AWS リージョンである必要がある</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>クエリを実行するウェアハウスからは、SQL UDF / Python UDF / Lambda UDF、ML モデル、登録済みウェアハウス上で作成された外部スキーマにアクセスできない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>GRANT は 3 部構成の名前で指定するテーブル、データベース、スキーマ、関数のみがサポートされる</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">user_is_member_of</code>、<code class="inline">role_is_member_of</code>、<code class="inline">user_is_member_of_role</code> を含む RLS / DDM ポリシーで保護されたオブジェクトには、クエリを実行するウェアハウスからアクセスできない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>フェデレーテッドアクセス許可のカタログ内のオブジェクトには Lake Formation の権限を適用できず、Redshift 以外のエンジンからのアクセスもサポートされない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>プリンシパルタグと一時的な IAM 認証情報で接続する IAM フェデレーションユーザーはグローバル ID として認識されない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>TIP for IAM の ID には、名前空間プレフィックス付きの ID を必要とする DEBUG などの GRANT 形式はサポートされない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>現在のリリースでは、クエリを実行するウェアハウスでアクセスした FGAC 関連テーブルのメタデータが一時的にカタログに表示される</span></div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="grid-2">
+      <div class="card red">
+        <h4>🔑 CONNECT 権限の明示的な付与</h4>
+        <p>既存のクラスターや名前空間を登録すると、IAM Identity Center ユーザーには CONNECT 権限の明示的な付与が必要になるため、登録前に付与対象を整理しておく必要がある</p>
+      </div>
+      <div class="card purple">
+        <h4>👥 既存の IdC アプリケーション</h4>
+        <p>既存のクラスターや名前空間が Lakehouse タイプ以外の Redshift IdC アプリケーションに関連付けられている場合、登録時の指定内容によって既存のアプリケーションが無効化される可能性があるため、事前にドキュメントで挙動を確認する</p>
+      </div>
+      <div class="card red">
+        <h4>🧱 IAM フェデレーショングループのガバナンス</h4>
+        <p>登録後は IAM フェデレーショングループを使用したデータガバナンス (それまでに設定した細粒度アクセス制御を含む) が利用できなくなるため、権限設計を見直す必要がある</p>
+      </div>
+      <div class="card">
+        <h4>🔄 Serverless 名前空間の再起動</h4>
+        <p>Serverless の名前空間の登録時にはデータベースが再起動される</p>
+      </div>
+      <div class="card teal">
+        <h4>🌐 拡張 VPC ルーティング</h4>
+        <p>拡張 VPC ルーティングを有効にしている場合は、VPC から IAM Identity Center に到達できる必要がある (TIP for IAM の場合は IAM Identity Center のインターフェイス VPC エンドポイントが必要)</p>
+      </div>
+      <div class="card">
+        <h4>🚫 サポートされていない操作</h4>
+        <p>サポートされていない操作を実行すると <code class="inline">Operation is not supported through datashares</code> エラーが返される</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 1</span>🏭 ワークロード分離と一貫したアクセス制御</h4>
+      <p><span class="uc-label">シナリオ:</span> ETL 用のプロビジョンドクラスターでデータを管理し、BI 用とアドホック分析用に別々の Serverless ワークグループを用意している。どのウェアハウスから接続しても、地域ごとに同じ行フィルタリングを適用したい。</p>
+      <div class="flow-mini step-flow" style="margin: 12px 0;">
+        <div class="step-chip">🖥️ ETL クラスター<small>RLS と GRANT を一度定義</small></div>
+        <span class="step-arrow">→</span>
+        <div class="step-chip">📊 BI ワークグループ<small>同じポリシーを適用</small></div>
+        <div class="step-chip">🔍 アドホック分析<small>同じポリシーを適用</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">地域ごとの RLS ポリシーを一度だけ定義</span>
+        </div>
+        <pre><code class="language-sql">-- 登録済みウェアハウス (ETL クラスター) で一度だけ定義
+CREATE RLS POLICY rls_apac
+WITH (region VARCHAR(20))
+USING (region = 'APAC');
+
+ATTACH RLS POLICY rls_apac ON sales.orders TO ROLE apac_analysts;
+ALTER TABLE sales.orders ROW LEVEL SECURITY ON;
+GRANT SELECT ON sales.orders TO ROLE apac_analysts;
+
+-- BI 用またはアドホック分析用のワークグループからクエリ
+SELECT * FROM salesdb@etl_catalog.sales.orders;</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> RLS ポリシーと GRANT を ETL クラスターで一度定義するだけで、BI 用とアドホック分析用のワークグループでも同じポリシーが適用されます。ウェアハウスを追加してもポリシーの再定義は不要です。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 2</span>📋 エンタイトルメントテーブルによる動的なアクセス管理</h4>
+      <p><span class="uc-label">シナリオ:</span> IAM Identity Center のグループメンバーシップは別の ID 管理チームが所有しており、変更に時間がかかる。データ所有者が特定ユーザーのアクセスを迅速に付与 / 取り消したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">エンタイトルメントテーブルを参照する RLS ポリシー</span>
+        </div>
+        <pre><code class="language-sql">-- 登録済みウェアハウスにエンタイトルメントテーブルを作成
+CREATE TABLE public.entitlement (username VARCHAR(256));
+INSERT INTO public.entitlement VALUES ('AWSIDC:john.doe@example.com');
+
+-- エンタイトルメントテーブルを参照する RLS ポリシー
+CREATE RLS POLICY policy_entitlement
+USING (current_user IN (SELECT username FROM entitlement));
+GRANT SELECT ON entitlement TO RLS POLICY policy_entitlement;
+ATTACH RLS POLICY policy_entitlement ON mv_customer_accounts TO PUBLIC;</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> エンタイトルメントテーブルに行を追加 / 削除するだけでアクセスを制御でき、変更は次回のクエリから登録済みのすべてのウェアハウスに反映されます。ウェアハウスごとの変更は不要です (AWS Big Data Blog の手順より)。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 3</span>🚀 express configuration による即時のアドホック分析</h4>
+      <p><span class="uc-label">シナリオ:</span> 新たにデータを利用したい分析チームが、独自のウェアハウスを構築せずに、既存ウェアハウスの RMS データをすぐにクエリしたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">IAM ロールユーザーへの権限付与と express configuration からのクエリ</span>
+        </div>
+        <pre><code class="language-sql">-- 登録済みウェアハウスで、express configuration に接続する IAM ロールに権限を付与
+GRANT SELECT ON "sales_db@finance-catalog".sales_schema.sales_table TO "IAMR:sales_analyst";
+
+-- express configuration からクエリ
+SELECT * FROM "sales_db@finance-catalog".sales_schema.sales_table LIMIT 10;</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> コンピューティングやネットワークを構成することなく、数秒で登録済みウェアハウスのデータに対する SQL を開始できます。アクセス制御は登録済みウェアハウス側のフェデレーテッドアクセス許可で一元管理されます。</div>
+    </div>
+  </div>
+
+  <!-- 料金とリージョン -->
+  <div class="grid-2" style="margin: 0 0 24px 0;">
+    <div class="section" style="margin-bottom: 0;">
+      <h2>💰 料金</h2>
+      <p style="font-size: 14px;">Amazon Redshift federated permissions は追加料金なしで利用できます。登録済みウェアハウスとクエリを実行するウェアハウスには、それぞれ通常の Amazon Redshift 料金が適用されます。</p>
+      <div class="price-tag">
+        <span class="p-value">追加料金なし</span>
+        <small>各ウェアハウスには通常の Amazon Redshift 料金が適用</small>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>料金</th></tr>
+          </thead>
+          <tbody>
+            <tr class="focus"><td>フェデレーテッドアクセス許可 (multi-warehouse 登録、TIP のサポート)</td><td>追加料金なし</td></tr>
+            <tr><td>プロビジョンドクラスター</td><td>ノードタイプとノード数に応じた通常の料金</td></tr>
+            <tr><td>Redshift Serverless / express configuration</td><td>使用したコンピューティング容量に応じた通常の料金</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="font-size: 13px;">具体的な料金は <a href="https://aws.amazon.com/redshift/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Redshift の料金ページ</a>で確認してください。</p>
+    </div>
+    <div class="section" style="margin-bottom: 0;">
+      <h2>🌎 利用可能リージョン</h2>
+      <p style="font-size: 14px;">Amazon Redshift federated permissions は、サポートされている AWS リージョンで利用できます。具体的なリージョンは <a href="https://aws.amazon.com/about-aws/global-infrastructure/regional-product-services/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS リージョン別のサービス一覧</a>で確認が必要です。</p>
+      <div class="region-tag">
+        <span class="r-value">🌐 サポートされている AWS リージョン</span>
+        <small>リージョン別のサービス一覧で確認</small>
+      </div>
+      <div class="info-box">💡 TIP for IAM の対応リージョンについては、IAM ユーザーガイドの Regional availability を参照してください。</div>
+      <div class="warn-box">⚠️ <strong>同一リージョンが前提</strong>: 登録済みウェアハウスとクエリを実行するウェアハウスは、同一 AWS アカウントかつ同一 AWS リージョンである必要があります。</div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <h4>🪪 AWS IAM (TIP for IAM federation)</h4>
+        SAML / OIDC の ID プロバイダーで TIP を有効化すると、AWS STS がロールセッションに ID コンテキストを付与し、Redshift がその ID でユーザーを識別する。本アップデートでウェアハウス間の伝播に対応した
+      </div>
+      <div class="related">
+        <h4>👥 AWS IAM Identity Center</h4>
+        グループベースのアクセス制御 (Federate users and groups モード) や、Lakehouse タイプの Redshift IdC アプリケーションによる ID 伝播の基盤
+      </div>
+      <div class="related">
+        <h4>🚀 Redshift Serverless express configuration</h4>
+        フェデレーテッドアクセス許可で登録された RMS をクエリでき、数秒で SQL の実行を開始できる
+      </div>
+      <div class="related">
+        <h4>🔁 Amazon Redshift データ共有</h4>
+        フェデレーテッドアクセス許可はデータ共有の仕組みをベースとしており、データ共有の考慮事項も適用される
+      </div>
+      <div class="related">
+        <h4>🧩 AWS Glue Data Catalog / AWS Lake Formation</h4>
+        フェデレーテッドアクセス許可のもう 1 つの登録方式で利用する
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>今回のアップデートにより、Amazon Redshift のフェデレーテッドアクセス許可は、コンソールまたは AWS CLI からの <span class="highlight">multi-warehouse 登録だけ</span> で有効化できるようになりました。さらに TIP の ID に対する権限がアカウント内のすべてのウェアハウスで自動適用され、express configuration にも対応しました。複数のウェアハウスを運用しているお客様には、以下の対応をお勧めします。</p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">ACTION 1</span>
+        <strong>🔢 バージョンと環境要件を確認</strong>
+        パッチ 206 以降 (TIP for IAM を利用する場合は 207 以降) であること、同一アカウント / 同一リージョン、暗号化などの環境要件を満たしているかを確認する
+      </div>
+      <div class="action">
+        <span class="a-num">ACTION 2</span>
+        <strong>🧪 検証環境で登録</strong>
+        検証環境のウェアハウスを multi-warehouse に登録し、自動マウントと他のウェアハウスからのクエリ、権限の適用を確認する
+      </div>
+      <div class="action">
+        <span class="a-num">ACTION 3</span>
+        <strong>🔎 既存ガバナンスへの影響を評価</strong>
+        CONNECT 権限の付与や、IAM フェデレーショングループを使った既存ガバナンスへの影響を評価する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表とブログ</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/redshift-federated-permissions-multi-warehouse/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/big-data/manage-amazon-redshift-multi-warehouse-access-with-an-entitlement-table/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Manage Amazon Redshift multi-warehouse access with an entitlement table</a></li>
+      <li><a href="https://aws.amazon.com/blogs/big-data/simplify-single-sign-on-to-amazon-redshift-with-trusted-identity-propagation-for-iam-federation/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Simplify single sign-on to Amazon Redshift with trusted identity propagation for IAM federation</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/dg/federated-permissions.html" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Redshift federated permissions</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/dg/federated-permissions-onboarding.html" target="_blank" rel="noopener noreferrer" class="aws-link">Onboarding</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/dg/federated-permissions-prereqs.html" target="_blank" rel="noopener noreferrer" class="aws-link">Prerequisites</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/dg/federated-permissions-considerations.html" target="_blank" rel="noopener noreferrer" class="aws-link">Considerations when using Amazon Redshift federated permissions</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/dg/federated-permissions-querying.html" target="_blank" rel="noopener noreferrer" class="aws-link">Querying catalogs with Redshift federated permissions</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/redshift-iam-access-control-tip.html" target="_blank" rel="noopener noreferrer" class="aws-link">Workforce identity with Trusted Identity Propagation for IAM</a></li>
+      <li><a href="https://docs.aws.amazon.com/redshift/latest/mgmt/serverless-express-permissions.html" target="_blank" rel="noopener noreferrer" class="aws-link">express configuration の Data access and permissions</a></li>
+    </ul>
+    <h4>API 変更、料金、リージョン</h4>
+    <ul>
+      <li><a href="https://awsapichanges.com/archive/changes/00b199-redshift.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: redshift (2026/11/29)</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/00b199-redshift-serverless.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: redshift-serverless (2026/11/29)</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b32698-redshift-serverless.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: redshift-serverless (2026/12/01)</a></li>
+      <li><a href="https://aws.amazon.com/redshift/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Redshift の料金</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/global-infrastructure/regional-product-services/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS リージョン別のサービス一覧</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

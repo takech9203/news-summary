@@ -1,0 +1,1719 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon EKS - Cluster Insights で CA ローテーション時のワーカーノード準備状況を表示</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --deemph-gray: #8A97A6;
+  --pass: #4CAF50;
+  --warn: #FF9800;
+  --err: #FF6B4A;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.free {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid var(--pass);
+}
+
+.service-badge.info {
+  background: rgba(0, 161, 201, 0.2);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+.service-badge.sec {
+  background: rgba(140, 79, 255, 0.2);
+  color: #D6C2FF;
+  border: 1px solid var(--aws-purple);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: var(--err); }
+.after-box h3 { color: var(--pass); }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* CA ローテーションのライフサイクル */
+.lifecycle {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1.25fr auto 1fr;
+  gap: 8px;
+  align-items: stretch;
+  margin: 18px 0 8px 0;
+}
+
+.lc-step {
+  border-radius: 10px;
+  padding: 14px 12px 12px 12px;
+  text-align: center;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  position: relative;
+}
+
+.lc-step .lc-stage {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border-radius: 8px;
+  padding: 0 8px;
+}
+
+.lc-step .lc-icon { font-size: 28px; line-height: 1.2; }
+.lc-step strong { color: var(--aws-white); font-size: 14px; display: block; }
+.lc-step .lc-owner {
+  margin-top: auto;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 1px 8px;
+}
+
+.lc-step.aws { background: rgba(0, 161, 201, 0.1); border: 2px solid rgba(0, 161, 201, 0.75); }
+.lc-step.aws .lc-stage, .lc-step.aws .lc-owner { background: rgba(0, 161, 201, 0.3); color: #9EE3F5; }
+
+.lc-step.customer { background: rgba(255, 153, 0, 0.12); border: 2px solid var(--aws-orange); }
+.lc-step.customer .lc-stage, .lc-step.customer .lc-owner { background: var(--aws-orange); color: var(--aws-squid-ink); }
+
+.lc-step.activate { background: rgba(140, 79, 255, 0.12); border: 2px solid rgba(140, 79, 255, 0.8); }
+.lc-step.activate .lc-stage, .lc-step.activate .lc-owner { background: rgba(140, 79, 255, 0.35); color: #D6C2FF; }
+
+.lc-new {
+  position: absolute;
+  top: -11px;
+  right: -6px;
+  background: var(--pass);
+  color: var(--aws-squid-ink);
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+}
+
+.lc-insight {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #A5E3A7;
+  background: rgba(29, 129, 2, 0.18);
+  border: 1px dashed rgba(76, 175, 80, 0.8);
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+
+.lc-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dual-trust {
+  margin: 10px 0 4px 0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: var(--aws-white);
+  background: linear-gradient(90deg, rgba(0, 161, 201, 0.25), rgba(255, 153, 0, 0.25), rgba(140, 79, 255, 0.25));
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  text-align: center;
+}
+
+.dual-trust strong { color: var(--aws-smile-orange); }
+
+/* 責任共有 */
+.resp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.resp {
+  border-radius: 10px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.resp h4 { margin: 0 0 8px 0; font-size: 16px; color: var(--aws-white); }
+.resp ul { margin: 0; padding-left: 20px; }
+.resp li { margin: 5px 0; }
+.resp.aws { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.6); }
+.resp.customer { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.6); }
+
+/* 通知タイムライン */
+.timeline {
+  position: relative;
+  margin: 16px 0 8px 8px;
+  padding-left: 26px;
+  border-left: 2px solid rgba(255, 153, 0, 0.5);
+}
+
+.tl-item {
+  position: relative;
+  margin: 0 0 14px 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 14px;
+}
+
+.tl-item::before {
+  content: "";
+  position: absolute;
+  left: -35px;
+  top: 16px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--aws-dark-squid);
+  border: 3px solid var(--aws-orange);
+}
+
+.tl-item.aws::before { border-color: var(--aws-teal); }
+.tl-item.warn::before { border-color: var(--warn); background: var(--warn); }
+.tl-item.act::before { border-color: var(--aws-purple); background: var(--aws-purple); }
+.tl-item.final::before { border-color: var(--err); background: var(--err); }
+.tl-item.insight { border-color: rgba(76, 175, 80, 0.6); background: rgba(29, 129, 2, 0.1); }
+.tl-item.insight::before { border-color: var(--pass); background: var(--pass); }
+
+.tl-when {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-smile-orange);
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-right: 6px;
+}
+
+.tl-item strong { color: var(--aws-white); }
+.tl-item .tl-desc { display: block; margin-top: 2px; font-size: 13px; }
+
+/* ステータスカード */
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.status-card {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.status-card .s-head { display: flex; align-items: center; gap: 8px; }
+.status-card .s-icon { font-size: 24px; }
+.status-card .s-name { font-size: 18px; font-weight: 700; color: var(--aws-white); }
+.status-card .s-api { font-family: 'Courier New', monospace; font-size: 11px; color: var(--aws-light-gray); }
+.status-card .s-action {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+.status-card .s-action b { display: block; font-size: 11px; color: var(--aws-light-gray); font-weight: 700; }
+
+.status-card.pass { background: rgba(29, 129, 2, 0.14); border: 2px solid var(--pass); }
+.status-card.warn { background: rgba(255, 152, 0, 0.12); border: 2px solid var(--warn); }
+.status-card.err { background: rgba(209, 50, 18, 0.14); border: 2px solid var(--err); }
+.status-card.unk { background: rgba(255, 255, 255, 0.04); border: 2px solid rgba(213, 219, 219, 0.5); }
+
+/* カバレッジ */
+.coverage-bar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin: 14px 0 6px 0;
+}
+
+.cov-cell {
+  border-radius: 8px;
+  padding: 10px 6px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.cov-cell .cov-icon { display: block; font-size: 22px; }
+.cov-cell .cov-mark { display: block; font-weight: 700; font-size: 12px; margin-top: 4px; }
+.cov-cell.in { background: rgba(29, 129, 2, 0.16); border: 2px solid var(--pass); color: var(--aws-white); }
+.cov-cell.in .cov-mark { color: #A5E3A7; }
+.cov-cell.out { background: rgba(255, 255, 255, 0.03); border: 2px dashed rgba(213, 219, 219, 0.4); color: var(--aws-light-gray); }
+.cov-cell.out .cov-mark { color: var(--deemph-gray); }
+
+.cov-legend {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: var(--pass); border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: var(--err); border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .grid-3 > *, .before-after > *, .lifecycle > *, .resp-grid > *, .status-grid > *, .coverage-bar > *, .action-grid > *, .stat-row > * { min-width: 0; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+  white-space: nowrap;
+}
+
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.sec { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+.chip.new { border-color: var(--aws-orange); color: var(--aws-squid-ink); background: var(--aws-orange); font-weight: 700; }
+.chip.mono { font-family: 'Courier New', monospace; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.ok-box {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid var(--pass);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .ok-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+tr.focus td { background: rgba(29, 129, 2, 0.1); }
+tr.focus td:first-child { border-left: 3px solid var(--pass); }
+tr.muted td { background: rgba(255, 255, 255, 0.015); }
+td.nowrap, th.nowrap { white-space: nowrap; }
+
+.tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.tag.aws { background: rgba(0, 161, 201, 0.3); color: #9EE3F5; }
+.tag.cust { background: rgba(255, 153, 0, 0.3); color: #FFCC80; }
+.tag.in { background: rgba(29, 129, 2, 0.35); color: #A5E3A7; }
+.tag.out { background: rgba(255, 255, 255, 0.08); color: var(--deemph-gray); border: 1px solid rgba(255, 255, 255, 0.2); }
+.tag.pass { background: rgba(29, 129, 2, 0.35); color: #A5E3A7; }
+.tag.warn { background: rgba(255, 152, 0, 0.3); color: #FFCC80; }
+.tag.err { background: rgba(209, 50, 18, 0.35); color: #FFB4A3; }
+.tag.unk { background: rgba(255, 255, 255, 0.1); color: var(--aws-light-gray); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: var(--pass); font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: var(--err); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.alt { border-style: dashed; border-color: rgba(255, 152, 0, 0.9); }
+.step-chip.final { border-color: rgba(140, 79, 255, 0.9); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+.step-body ol { margin: 6px 0; padding-left: 22px; font-size: 14px; }
+.step-body ol li { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid var(--pass);
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* 料金・リージョン */
+.price-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(29, 129, 2, 0.12);
+  border: 2px solid rgba(76, 175, 80, 0.7);
+  margin: 12px 0;
+}
+
+.price-tag .p-value { font-size: 28px; font-weight: 700; color: #A5E3A7; display: block; }
+.price-tag small { font-size: 13px; }
+
+.region-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.12);
+  border: 2px solid rgba(0, 161, 201, 0.7);
+  margin: 12px 0;
+}
+
+.region-tag .r-value { font-size: 20px; font-weight: 700; color: var(--aws-white); display: block; }
+.region-tag small { font-size: 13px; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 860px) {
+  .lifecycle { grid-template-columns: 1fr; }
+  .lc-arrow { transform: rotate(90deg); }
+  .status-grid { grid-template-columns: 1fr 1fr; }
+  .coverage-bar { grid-template-columns: repeat(4, 1fr); }
+}
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .action-grid, .resp-grid { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 20px; }
+  .status-grid { grid-template-columns: 1fr; }
+  .coverage-bar { grid-template-columns: 1fr 1fr; }
+  .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+  .chip { white-space: normal; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon EKS</span>
+      <span class="service-badge sec">🔍 Cluster Insights</span>
+      <span class="service-badge outline">CA_ROTATION カテゴリ</span>
+      <span class="service-badge free">追加料金なし</span>
+      <span class="service-badge info">有効化の操作は不要</span>
+    </div>
+    <h1>☸️ Amazon EKS - Cluster Insights で CA ローテーション時のワーカーノード準備状況を表示</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 9 日</span> | Amazon Elastic Kubernetes Service (Amazon EKS) | 新しいインサイト「CA rotation worker node status」
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon EKS の Cluster Insights に、クラスターの証明書認証局 (CA) ローテーションに向けてワーカーノードの準備ができているかを示す新しいインサイト<span class="highlight">CA rotation worker node status</span>が追加されました。Cluster Insights は、運用やアップグレードに影響する可能性のある問題を EKS クラスターに対して自動的にスキャンする機能です。今回のインサイトは、プラットフォームチームが CA ローテーション中もワーカーノードとクラスターの接続を維持できるよう支援します。
+    </p>
+    <p>
+      CA ローテーションでは、後継 CA (successor CA) を信頼していないワーカーノードは、後継 CA のアクティベーション後にクラスターの API サーバーとの接続を失います。EKS Auto Mode と AWS Fargate のワーカーノードは AWS が自動的に更新しますが、マネージドノードグループなどお客様が管理するノードはお客様自身が更新する必要があります。新しいインサイトは、クラスターの CA ローテーションで対応が必要になると自動的に表示され、<strong>ワーカーノードの準備状況、アクティベーション日、推奨される次のアクション</strong>を示します。
+    </p>
+    <p>
+      本インサイトは Amazon EKS コンソールと EKS API から追加料金なしで利用でき、有効化の操作は不要です。EKS の CA ローテーションが利用可能なすべての AWS リージョンで提供されます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🚦</div>
+        <div class="stat-value">4 <small>ステータス</small></div>
+        <div class="stat-label">Passing / Warning /<br>Error / Unknown</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🖥️</div>
+        <div class="stat-value">3 <small>種類</small></div>
+        <div class="stat-label">レポート対象の<br>ワーカーノードタイプ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔄</div>
+        <div class="stat-value">24 <small>時間ごと</small></div>
+        <div class="stat-label">インサイトの自動更新<br>手動リフレッシュも可能</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">なし</div>
+        <div class="stat-label">追加料金<br>有効化の操作も不要</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>CA の配布状況 (<code class="inline">distributionStatus</code>) で AWS 側の作業完了は確認できたものの、お客様が管理するワーカーノードが後継 CA を信頼しているかを EKS 側で一元的に確認する手段がなかった</li>
+          <li>マネージドノードグループが後継 CA の配布後に置き換えられたかどうかを、起動テンプレートのバージョンや Auto Scaling グループのインスタンス情報から個別に確認する必要があった</li>
+          <li>置き換え漏れのノードグループがあると、アクティベーション後に API サーバーとの接続を失うリスクがあった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>Cluster Insights の <code class="inline">CA_ROTATION</code> カテゴリで、ワーカーノードがアクティベーションに対応できる状態かを Passing、Warning、Error、Unknown の 4 つのステータスで確認できるようになった</li>
+          <li>後継 CA の配布後に置き換えられていないマネージドノードグループを特定し、アクティベーション日までに対応できるようになった</li>
+          <li>インサイトには推奨アクションが含まれるため、次に何をすべきかが明確になった</li>
+          <li><code class="inline">ListInsights</code> API のカテゴリフィルターにより、CA ローテーションの準備状況確認を自動化できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- CA ローテーションのライフサイクル -->
+  <div class="section">
+    <h2>🔁 CA ローテーションの流れとインサイトの位置づけ</h2>
+    <p style="font-size: 14px;">CA ローテーションのドキュメントによると、CA ローテーションは後継 CA の「追加」「配布」「アクティベート」の 3 段階で進みます。新しいインサイトは、AWS 側の配布が完了した後、お客様がワーカーノードを更新してアクティベートするまでの間の準備状況確認を担います。</p>
+
+    <div class="lifecycle">
+      <div class="lc-step aws">
+        <span class="lc-stage">STAGE 1</span>
+        <span class="lc-icon">➕</span>
+        <strong>後継 CA の追加</strong>
+        クラスターが旧 CA と後継 CA の両方を信頼。証明書は引き続き旧 CA が発行
+        <span class="lc-owner">お客様または AWS</span>
+      </div>
+      <span class="lc-arrow" aria-hidden="true">→</span>
+      <div class="lc-step aws">
+        <span class="lc-stage">STAGE 2</span>
+        <span class="lc-icon">📡</span>
+        <strong>後継 CA の配布</strong>
+        コントロールプレーン、EKS Auto Mode、Fargate を AWS が更新。<code class="inline">distributionStatus</code> で進捗を確認
+        <span class="lc-owner">AWS</span>
+      </div>
+      <span class="lc-arrow" aria-hidden="true">→</span>
+      <div class="lc-step customer">
+        <span class="lc-new">NEW</span>
+        <span class="lc-stage">お客様の作業</span>
+        <span class="lc-icon">🛠️</span>
+        <strong>ワーカーノードと外部クライアントの更新</strong>
+        マネージドノードグループの置き換え、kubeconfig や CI/CD の更新
+        <span class="lc-insight">🔍 CA rotation worker node status で準備状況を確認</span>
+        <span class="lc-owner">お客様</span>
+      </div>
+      <span class="lc-arrow" aria-hidden="true">→</span>
+      <div class="lc-step activate">
+        <span class="lc-stage">STAGE 3</span>
+        <span class="lc-icon">🔑</span>
+        <strong>後継 CA のアクティベート</strong>
+        後継 CA で証明書に署名。アクティベート後も一定期間はロールバック可能
+        <span class="lc-owner">お客様または AWS</span>
+      </div>
+    </div>
+    <div class="dual-trust">🤝 <strong>デュアルトラスト期間</strong>: 後継 CA の追加から旧 CA の引退まで、クラスターは旧 CA と後継 CA の両方を信頼するため、コンポーネントを段階的に更新できます</div>
+
+    <p class="diagram-caption">⚖️ CA ローテーションの責任共有モデル (CA ローテーションのドキュメントより)</p>
+    <div class="resp-grid">
+      <div class="resp aws">
+        <h4>☁️ AWS が担当</h4>
+        <ul>
+          <li>EKS コントロールプレーンの更新</li>
+          <li>EKS Auto Mode ノードと AWS Fargate ノードの更新</li>
+          <li>EKS Capabilities (ACK、Argo CD、kro) の更新</li>
+          <li>配布完了まで後継 CA をアクティベートできないようにする保護</li>
+          <li>各段階での通知と、期限が近づいた場合の自動ローテーション</li>
+        </ul>
+      </div>
+      <div class="resp customer">
+        <h4>👤 お客様が担当</h4>
+        <ul>
+          <li>ワーカーノード (マネージドノードグループ、Karpenter 管理ノード、セルフマネージドノード、Hybrid Nodes) の更新</li>
+          <li>外部クライアント (開発者の端末、CI/CD パイプライン、監視ツール、自動化スクリプト) の更新</li>
+          <li>更新が完了したことを確認したうえでの後継 CA のアクティベート</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔔 CA ローテーションの通知タイムライン (CA ローテーションのドキュメントより)</p>
+    <p style="font-size: 14px; margin: 6px 0;">通知は AWS Health、Cluster Insights、メールで届きます。Amazon EventBridge で独自の通知を構成することもできます。</p>
+    <div class="timeline">
+      <div class="tl-item">
+        <span class="tl-when">CA 有効期限の 2.5 年前</span><strong>CA 有効期限のリマインダー</strong>
+        <span class="tl-desc">クラスターの CA に有効期限があることを通知。ローテーションの計画を開始します</span>
+      </div>
+      <div class="tl-item aws">
+        <span class="tl-when">お客様が追加したとき / 自動追加は 2 年前</span><strong>後継 CA の追加</strong>
+        <span class="tl-desc">ローテーションが開始され、AWS がマネージドコンポーネントへ後継 CA を配布します</span>
+      </div>
+      <div class="tl-item insight">
+        <span class="tl-when">追加後まもなく (クラスターにより異なる)</span><strong>配布完了</strong>
+        <span class="tl-desc">AWS 側の作業が完了。お客様が管理するワーカーノードと外部クライアントを更新し、アクティベート前に CA rotation worker node status インサイトで準備状況を確認します</span>
+      </div>
+      <div class="tl-item warn">
+        <span class="tl-when">自動アクティベーションの 60 日前</span><strong>アクティベーションの警告</strong>
+        <span class="tl-desc">まもなく後継 CA がアクティベートされることを通知。未対応のコンポーネントを更新します</span>
+      </div>
+      <div class="tl-item act">
+        <span class="tl-when">お客様が実施したとき / 自動は 6 か月前</span><strong>後継 CA のアクティベート</strong>
+        <span class="tl-desc">クラスターが後継 CA で署名した証明書を発行します</span>
+      </div>
+      <div class="tl-item final">
+        <span class="tl-when">有効期限の 45 日前</span><strong>最終の自動アクティベーション (ロールバックした場合)</strong>
+        <span class="tl-desc">AWS が後継 CA をアクティベート。CA ロールバックはできません</span>
+      </div>
+    </div>
+    <div class="diagram-note">2018〜2019 年に作成されたクラスターは、通知のタイムラインが異なり、調整されたスケジュールで通知されます。</div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">🧭 インサイトの対象範囲とステータス</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Cluster["☸️ EKS クラスター"]
+        subgraph Reported["✅ インサイトの対象"]
+            direction LR
+            Auto["🤖 EKS Auto Mode ノード<br/>AWS が自動更新"]
+            FG["📦 AWS Fargate<br/>AWS が自動更新"]
+            MNG["🖥️ マネージドノードグループ<br/>EKS 最適化 AMI"]
+            Auto ~~~ FG ~~~ MNG
+        end
+        subgraph NotReported["⚠️ インサイトの対象外"]
+            direction LR
+            CAMI["🖥️ マネージドノードグループ<br/>カスタム AMI"]
+            SM["🔧 セルフマネージドノード"]
+            KP["🌀 Karpenter ノード<br/>Auto Mode 以外"]
+            HN["🏢 EKS Hybrid Nodes"]
+            CAMI ~~~ SM ~~~ KP ~~~ HN
+        end
+    end
+
+    Insight["🔍 Cluster Insights<br/>CA rotation worker node status<br/>カテゴリ CA_ROTATION"]
+    Team(["👤 プラットフォームチーム"])
+
+    Reported -->|準備状況をスキャン| Insight
+    NotReported -.->|お客様が個別に確認| Team
+    Team -->|コンソール / ListInsights API| Insight
+
+    Insight --> Passing["✅ Passing<br/>対応不要"]
+    Insight --> Warning["⚠️ Warning<br/>未置換のノードグループあり<br/>アクティベーション日までに置換"]
+    Insight --> Error["❌ Error<br/>未置換のままアクティベート済み<br/>ローリング更新で復旧"]
+    Insight --> Unknown["❓ Unknown<br/>判定不可<br/>後で再確認"]
+
+    classDef layer fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef aws fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef customer fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef outside fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef insight fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef pass fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef warn fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef err fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+    classDef unk fill:#FFFFFF,stroke:#CCCCCC,stroke-width:2px,color:#666666
+
+    class Cluster,Reported,NotReported layer
+    class Auto,FG aws
+    class MNG customer
+    class CAMI,SM,KP,HN outside
+    class Insight insight
+    class Team user
+    class Passing pass
+    class Warning warn
+    class Error err
+    class Unknown unk
+      </pre>
+    </div>
+    <div class="diagram-note">CA rotation worker node status インサイトは、<strong>EKS Auto Mode ノード、AWS Fargate、EKS 最適化 AMI を使用するマネージドノードグループ</strong>を対象に準備状況を判定し、4 つのステータスと推奨アクションを返します。対象外のノードタイプは、お客様が CA ローテーションのドキュメントに沿って個別に更新と確認を行う必要があります。</div>
+
+    <p class="diagram-caption">🔄 インサイトを使ったアクティベーション前の確認フロー</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant T as 👤 プラットフォームチーム
+    participant I as 🔍 Cluster Insights
+    participant N as 🖥️ マネージドノードグループ
+    participant C as ☸️ EKS API サーバー
+
+    Note over C: 後継 CA の追加と配布が完了
+    T->>I: start-insights-refresh
+    T->>I: list-insights で CA_ROTATION を指定
+    I-->>T: ステータスと推奨アクション
+    alt Warning
+        T->>I: describe-insight
+        I-->>T: 未置換のノードグループと推奨アクション
+        T->>N: update-nodegroup-version
+        N->>C: 新しいノードが後継 CA を信頼して接続
+        T->>I: start-insights-refresh で再評価
+        I-->>T: Passing
+    else Error
+        Note over N,C: アクティベート済みでノードが接続不可
+        T->>N: update-nodegroup-version でローリング更新
+        N->>C: 接続を復旧
+    else Passing
+        I-->>T: 対応不要
+    end
+    T->>T: 対象外のノードと外部クライアントを確認
+    T->>C: activate-certificate-authority
+    Note over T,C: アクティベート前の場合のみ実施
+      </pre>
+    </div>
+    <div class="diagram-note">この確認フローは、下記の「設定方法」のステップ 1〜5 をまとめたものです。インサイトの <strong>Passing はレポート対象のノードタイプのみ</strong>を対象とするため、アクティベートの前に対象外のノードと外部クライアントの更新状況も確認します。</div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+    <div class="grid-3">
+      <div class="card">
+        <span class="card-icon">🗂️</span>
+        <h4><span class="card-num">1</span>CA ローテーション専用のインサイトカテゴリ</h4>
+        <ul>
+          <li>Cluster Insights の既存カテゴリ (アップグレード、設定、ロールバック準備) に加えて、CA ローテーションインサイトが追加された</li>
+          <li>EKS API ではカテゴリ <code class="inline">CA_ROTATION</code>、コンソールでは [CA rotation insight] タブとして表示される</li>
+          <li>クラスターの CA ローテーションで対応が必要になると自動的に表示され、有効化の操作は不要</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">🖥️</span>
+        <h4><span class="card-num">2</span>ワーカーノードタイプ別の準備状況レポート</h4>
+        <ul>
+          <li>EKS Auto Mode ノードと AWS Fargate は CA 配布時に AWS が自動更新するため、常に Passing と表示される</li>
+          <li>EKS 最適化 AMI を使用するマネージドノードグループ (カスタム起動テンプレートの使用有無を問わない) は、後継 CA の配布後に各ノードグループが置き換えられたかどうかが報告される</li>
+          <li>What's New の発表によると、アクティベーション日と推奨される次のアクションもあわせて表示される</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <span class="card-icon">🧭</span>
+        <h4><span class="card-num">3</span>ステータスに応じた推奨アクション</h4>
+        <ul>
+          <li>Warning の場合は、アクティベーション日までに未置換のノードグループを置き換えるよう促される</li>
+          <li>Error の場合は、ノードグループのローリング更新で API サーバーとの接続を復旧するよう促される</li>
+          <li>インサイト名を選択すると、詳細と推奨アクションを確認できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📐 インサイトの概要</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th class="nowrap">項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="nowrap">インサイト名</td><td>CA rotation worker node status</td></tr>
+          <tr><td class="nowrap">API カテゴリ</td><td><code class="inline">CA_ROTATION</code></td></tr>
+          <tr><td class="nowrap">コンソールでの表示場所</td><td>クラスター詳細の [Monitor cluster] &gt; [CA rotation insight] タブ</td></tr>
+          <tr><td class="nowrap">対応 API</td><td><code class="inline">ListInsights</code>、<code class="inline">DescribeInsight</code> (AWS CLI、AWS SDK からも利用可能)</td></tr>
+          <tr><td class="nowrap">更新頻度</td><td>24 時間ごとに自動更新。手動リフレッシュも可能</td></tr>
+          <tr><td class="nowrap">表示タイミング</td><td>クラスターの CA ローテーションで対応が必要になったとき</td></tr>
+          <tr><td class="nowrap">権限</td><td>EKS が各クラスターに Cluster Insights 用のアクセスエントリ (AmazonEKSClusterInsightsPolicy) を自動作成</td></tr>
+          <tr><td class="nowrap">料金</td><td>追加料金なし</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚦 インサイトのステータス</h3>
+    <div class="status-grid">
+      <div class="status-card pass">
+        <div class="s-head"><span class="s-icon">✅</span><span class="s-name">Passing</span></div>
+        <span class="s-api">PASSING</span>
+        対応が必要な CA ローテーションがない、またはレポート対象のワーカーノードの準備が完了している
+        <div class="s-action"><b>推奨アクション</b>対応不要</div>
+      </div>
+      <div class="status-card warn">
+        <div class="s-head"><span class="s-icon">⚠️</span><span class="s-name">Warning</span></div>
+        <span class="s-api">WARNING</span>
+        後継 CA のアクティベーションが予定されており、1 つ以上のマネージドノードグループが後継 CA を信頼するよう置き換えられていない
+        <div class="s-action"><b>推奨アクション</b>アクティベーション日までに該当ノードグループを置き換える</div>
+      </div>
+      <div class="status-card err">
+        <div class="s-head"><span class="s-icon">❌</span><span class="s-name">Error</span></div>
+        <span class="s-api">ERROR</span>
+        後継 CA のアクティベーション前にマネージドノードグループが置き換えられておらず、ノードがクラスターの API サーバーと通信できない
+        <div class="s-action"><b>推奨アクション</b>ノードグループのローリング更新を実施して接続を復旧する</div>
+      </div>
+      <div class="status-card unk">
+        <div class="s-head"><span class="s-icon">❓</span><span class="s-name">Unknown</span></div>
+        <span class="s-api">UNKNOWN</span>
+        Amazon EKS がステータスを判定できない
+        <div class="s-action"><b>推奨アクション</b>後でインサイトをリフレッシュする、または AWS サポートに問い合わせる</div>
+      </div>
+    </div>
+
+    <h3>🖥️ ワーカーノードタイプ別のレポート内容</h3>
+    <div class="coverage-bar" role="figure" aria-label="7 種類のワーカーノードタイプのうち、EKS Auto Mode ノード、AWS Fargate、EKS 最適化 AMI のマネージドノードグループの 3 種類がインサイトの対象。カスタム AMI のマネージドノードグループ、セルフマネージドノード、Auto Mode 以外の Karpenter ノード、EKS Hybrid Nodes の 4 種類は対象外。">
+      <div class="cov-cell in"><span class="cov-icon">🤖</span>EKS Auto Mode<span class="cov-mark">✓ 常に Passing</span></div>
+      <div class="cov-cell in"><span class="cov-icon">📦</span>AWS Fargate<span class="cov-mark">✓ 常に Passing</span></div>
+      <div class="cov-cell in"><span class="cov-icon">🖥️</span>MNG<br>EKS 最適化 AMI<span class="cov-mark">✓ 置換状況</span></div>
+      <div class="cov-cell out"><span class="cov-icon">🖥️</span>MNG<br>カスタム AMI<span class="cov-mark">✗ 対象外</span></div>
+      <div class="cov-cell out"><span class="cov-icon">🔧</span>セルフ<br>マネージド<span class="cov-mark">✗ 対象外</span></div>
+      <div class="cov-cell out"><span class="cov-icon">🌀</span>Karpenter<br>Auto Mode 以外<span class="cov-mark">✗ 対象外</span></div>
+      <div class="cov-cell out"><span class="cov-icon">🏢</span>EKS<br>Hybrid Nodes<span class="cov-mark">✗ 対象外</span></div>
+    </div>
+    <div class="cov-legend"><span>✓ インサイトの対象: 3 種類</span><span>✗ インサイトの対象外: 4 種類 (MNG はマネージドノードグループ)</span></div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ワーカーノードタイプ</th><th class="nowrap">CA 更新の担当</th><th>インサイトのレポート内容</th><th>更新方法 (CA ローテーションのドキュメントより)</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>🤖 EKS Auto Mode ノード</td><td><span class="tag aws">AWS</span></td><td><span class="tag in">対象</span> 常に Passing (AWS が更新)</td><td>対応不要</td></tr>
+          <tr class="focus"><td>📦 AWS Fargate</td><td><span class="tag aws">AWS</span></td><td><span class="tag in">対象</span> 常に Passing (AWS が更新)</td><td>対応不要</td></tr>
+          <tr class="focus"><td>🖥️ EKS 最適化 AMI を使用するマネージドノードグループ (カスタム起動テンプレートの有無を問わない)</td><td><span class="tag cust">お客様</span></td><td><span class="tag in">対象</span> 各ノードグループが後継 CA を信頼するよう置き換えられたかどうか</td><td>ノードグループのバージョン更新 (<code class="inline">update-nodegroup-version</code>) でローリング置換。新しいノードは更新された CA データで自動的にブートストラップされる</td></tr>
+          <tr class="muted"><td>🖥️ カスタム AMI を使用するマネージドノードグループ</td><td><span class="tag cust">お客様</span></td><td><span class="tag out">対象外</span></td><td>起動テンプレートのユーザーデータに更新後の CA データを設定し、新しい起動テンプレートのバージョンでノードグループを更新</td></tr>
+          <tr class="muted"><td>🔧 セルフマネージドノード</td><td><span class="tag cust">お客様</span></td><td><span class="tag out">対象外</span></td><td>起動テンプレートの CA データを更新し、Auto Scaling グループでローリング置換</td></tr>
+          <tr class="muted"><td>🌀 EKS Auto Mode 以外の Karpenter 管理ノード</td><td><span class="tag cust">お客様</span></td><td><span class="tag out">対象外</span></td><td>ドリフト検知が有効であれば Karpenter が自動的に置き換え。無効または期間が長い場合はセルフマネージドノードと同様に対応</td></tr>
+          <tr class="muted"><td>🏢 Amazon EKS Hybrid Nodes</td><td><span class="tag cust">お客様</span></td><td><span class="tag out">対象外</span></td><td>各ノードの信頼設定に後継 CA を追加</td></tr>
+          <tr class="muted"><td>💻 外部クライアント (kubeconfig、CI/CD パイプライン、監視ツール)</td><td><span class="tag cust">お客様</span></td><td><span class="tag out">対象外</span> (ワーカーノードではないため)</td><td><code class="inline">aws eks update-kubeconfig</code> を実行、または <code class="inline">certificate-authority-data</code> を更新</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📜 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th class="nowrap">日付</th><th class="nowrap">サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="nowrap">2026/12/09</td>
+            <td class="nowrap"><a href="https://awsapichanges.com/archive/changes/d66838-eks.html" target="_blank" rel="noopener noreferrer" class="aws-link">eks</a></td>
+            <td>2 updated api methods - <code class="inline">ListInsights</code> と <code class="inline">DescribeInsight</code> のインサイトカテゴリに <code class="inline">CA_ROTATION</code> を追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size: 14px;">API 変更の内容は以下のとおりです。</p>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">ListInsights</strong>: リクエストの <code class="inline">filter.categories</code> とレスポンスの <code class="inline">insights[].category</code> で <code class="inline">CA_ROTATION</code> を指定・返却できるようになった</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span><strong style="color: var(--aws-white);">DescribeInsight</strong>: レスポンスの <code class="inline">insight.category</code> で <code class="inline">CA_ROTATION</code> が返却されるようになった</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>カテゴリの値は以下の 4 種類になった</span></div>
+    <div class="chip-row" style="margin-left: 24px;">
+      <span class="chip mono info">UPGRADE_READINESS</span>
+      <span class="chip mono info">MISCONFIGURATION</span>
+      <span class="chip mono info">ROLLBACK_READINESS</span>
+      <span class="chip mono new">CA_ROTATION (NEW)</span>
+    </div>
+
+    <h3>🔎 ListInsights のフィルター指定</h3>
+    <p style="font-size: 14px;">CA ローテーションインサイトのうち、対応が必要なものだけを取得する場合は、以下のフィルターを指定します。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">Warning と Error の CA ローテーションインサイトのみを取得</span>
+      </div>
+      <pre><code class="language-json">{
+  "categories": ["CA_ROTATION"],
+  "statuses": ["WARNING", "ERROR"]
+}</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>対象の EKS クラスターで CA ローテーション (後継 CA の追加) が進行中であること (インサイトは対応が必要な場合に自動的に表示される)</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>AWS CLI v2 の最新バージョン (CA ローテーション API と <code class="inline">CA_ROTATION</code> カテゴリに対応したバージョン) がインストールされていること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span><code class="inline">eks:ListInsights</code>、<code class="inline">eks:DescribeInsight</code>、<code class="inline">eks:StartInsightsRefresh</code> などを実行できる IAM 権限があること</span></div>
+
+    <div class="ok-box">🎉 <strong>有効化の手順は不要</strong>: インサイトは、クラスターの CA ローテーションで対応が必要になると自動的に表示されます。</div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">🖱️ 1. コンソールで確認<small>CA rotation insight タブ</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔄 2. CLI でリフレッシュ<small>start-insights-refresh</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔍 3. 詳細を確認<small>describe-insight</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip alt">🖥️ 4. ノードグループを置換<small>Warning / Error の場合</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip final">🔑 5. アクティベート<small>activate-certificate-authority</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>コンソールで CA ローテーションインサイトを確認</h4>
+        <ol>
+          <li><a href="https://console.aws.amazon.com/eks/home#/clusters" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon EKS コンソール</a>を開く</li>
+          <li>クラスター一覧から対象のクラスター名を選択する</li>
+          <li>[Monitor cluster] を選択する</li>
+          <li>[CA rotation insight] タブを選択する</li>
+          <li>最新の状態を確認するため [Refresh insights] を選択し、リフレッシュの完了を待つ</li>
+          <li>インサイト名を選択し、詳細と推奨アクションを確認する</li>
+        </ol>
+        <p>テーブルには以下の項目が表示されます。</p>
+        <div class="chip-row">
+          <span class="chip">🏷️ インサイト名</span>
+          <span class="chip ok">🚦 ステータス</span>
+          <span class="chip">☸️ クラスターの Kubernetes バージョン</span>
+          <span class="chip">🕒 最終リフレッシュ日時</span>
+          <span class="chip">🔀 最終ステータス変更日時</span>
+          <span class="chip info">📝 レポート対象のワーカーノードタイプ (説明)</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>AWS CLI でインサイトをリフレッシュして確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">リフレッシュと CA ローテーションインサイトの一覧表示</span>
+          </div>
+          <pre><code class="language-bash"># インサイトを手動でリフレッシュ
+aws eks start-insights-refresh --region us-west-2 --cluster-name my-cluster
+
+# リフレッシュの進捗を確認
+aws eks describe-insights-refresh --cluster-name my-cluster
+
+# CA ローテーションインサイトのみを一覧表示
+aws eks list-insights \
+  --cluster-name my-cluster \
+  --region us-west-2 \
+  --filter '{"categories": ["CA_ROTATION"]}'</code></pre>
+        </div>
+        <p><code class="inline">start-insights-refresh</code> は 24 時間ごとの自動更新を待たずにインサイトを再評価し、<code class="inline">describe-insights-refresh</code> でリフレッシュの進捗 (<code class="inline">IN_PROGRESS</code> など) を確認します。<code class="inline">list-insights</code> に <code class="inline">CA_ROTATION</code> カテゴリのフィルターを指定すると、CA ローテーションインサイトのみを取得できます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>インサイトの詳細と推奨アクションを確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">インサイトの詳細を取得</span>
+          </div>
+          <pre><code class="language-bash">aws eks describe-insight \
+  --region us-west-2 \
+  --cluster-name my-cluster \
+  --id &lt;list-insights で取得したインサイト ID&gt;</code></pre>
+        </div>
+        <p><code class="inline">describe-insight</code> は、以下の詳細を返します。</p>
+        <div class="chip-row">
+          <span class="chip ok mono">insightStatus</span><span class="chip">ステータスと理由</span>
+          <span class="chip warn mono">recommendation</span><span class="chip">推奨アクション</span>
+          <span class="chip info mono">additionalInfo</span><span class="chip">関連ドキュメント</span>
+          <span class="chip sec mono">resources</span><span class="chip">影響を受けるリソース</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>Warning または Error の場合はノードグループを置き換える</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">マネージドノードグループのローリング置換</span>
+          </div>
+          <pre><code class="language-bash"># EKS 最適化 AMI を使用するマネージドノードグループのローリング置換
+aws eks update-nodegroup-version \
+  --cluster-name my-cluster \
+  --nodegroup-name my-nodegroup \
+  --region us-west-2</code></pre>
+        </div>
+        <p>ノードグループのバージョン更新により、ノードがローリング方式で置き換えられます。新しいノードは更新された CA 信頼設定で自動的にブートストラップされます。置き換え後にステップ 2 のリフレッシュを再度実行し、ステータスが Passing になったことを確認します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>対象外のノードと外部クライアントを確認したうえでアクティベート</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">後継 CA のアクティベート</span>
+          </div>
+          <pre><code class="language-bash">aws eks activate-certificate-authority \
+  --cluster-name my-cluster \
+  --certificate-authority-id &lt;後継 CA の ID&gt; \
+  --region us-west-2</code></pre>
+        </div>
+        <div class="warn-box">⚠️ <strong>Passing はレポート対象のノードタイプのみが対象</strong>: カスタム AMI のマネージドノードグループ、セルフマネージドノード、Karpenter 管理ノード、Hybrid Nodes、kubeconfig や CI/CD パイプラインなどの外部クライアントの更新が完了していることを別途確認してから、後継 CA をアクティベートします。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div>
+        <h3 style="margin-top: 0;">💼 ビジネス面</h3>
+        <div class="card" style="margin-bottom: 12px;">
+          <h4>🛡️ 接続断リスクの低減</h4>
+          <p>アクティベーション前に置き換え漏れのノードグループを検出できるため、CA ローテーションに起因するワークロード停止を未然に防止できる</p>
+        </div>
+        <div class="card" style="margin-bottom: 12px;">
+          <h4>⏱️ 運用工数の削減</h4>
+          <p>起動テンプレートや Auto Scaling グループを個別に調べなくても、マネージドノードグループの準備状況をコンソールや API で確認できる</p>
+        </div>
+        <div class="card">
+          <h4>💰 追加コストなし</h4>
+          <p>有効化の操作も追加料金も不要で、既存の Cluster Insights の仕組みの中で利用できる</p>
+        </div>
+      </div>
+      <div>
+        <h3 style="margin-top: 0;">⚙️ 技術面</h3>
+        <div class="card teal" style="margin-bottom: 12px;">
+          <h4>🧩 既存のインサイト基盤との統合</h4>
+          <p>アップグレードインサイトやロールバック準備インサイトと同じ <code class="inline">ListInsights</code> / <code class="inline">DescribeInsight</code> API で扱えるため、既存の自動化スクリプトを流用しやすい</p>
+        </div>
+        <div class="card teal" style="margin-bottom: 12px;">
+          <h4>🚦 ステータスに基づく判断</h4>
+          <p>Passing、Warning、Error、Unknown のステータスと推奨アクションにより、アクティベーションの可否や次の作業を判断しやすい</p>
+        </div>
+        <div class="card teal">
+          <h4>🤖 フィルターによる自動化</h4>
+          <p>カテゴリとステータスのフィルターを組み合わせ、Warning や Error のクラスターだけを抽出する監視処理を構築できる</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚧 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>インサイトのレポート対象は、EKS Auto Mode ノード、AWS Fargate、EKS 最適化 AMI を使用するマネージドノードグループのみ</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>カスタム AMI を使用するマネージドノードグループ、セルフマネージドノード、EKS Auto Mode 以外の Karpenter 管理ノード、Amazon EKS Hybrid Nodes はレポート対象外</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>Passing ステータスはレポート対象のノードタイプのみを保証するものであり、対象外のノードタイプの準備状況は反映されない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>インサイトはワーカーノードを対象としており、kubeconfig、CI/CD パイプライン、監視ツールなどの外部クライアントの準備状況は別途確認が必要</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>自動更新は 24 時間ごとのため、ノード置き換え直後の状態を確認するには手動リフレッシュが必要</span></div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="grid-2">
+      <div class="card red">
+        <h4>❌ Error ステータスの影響</h4>
+        <p>Error ステータスは、該当ノードグループのノードが API サーバーと通信できない状態を示す。CA ローテーションのドキュメントによると、未更新のノードはノードの置き換えまたは CA ロールバックを実施するまで接続を失う</p>
+      </div>
+      <div class="card purple">
+        <h4>🌀 Karpenter の中断バジェット</h4>
+        <p>Karpenter 管理ノードは、ドリフト検知が有効であれば自動的に置き換えられるが、中断バジェットの設定によってはアクティベーション日までに全ノードの置き換えが完了しない場合がある</p>
+      </div>
+      <div class="card">
+        <h4>📏 ユーザーデータのサイズ上限</h4>
+        <p>カスタム起動テンプレートでユーザーデータを指定している場合、デュアルトラスト期間中の CA バンドルは約 <strong style="color: var(--aws-white);">2.8 KB</strong> (gzip 圧縮で約 1.9 KB) となるため、EC2 ユーザーデータの上限 <strong style="color: var(--aws-white);">16 KB</strong> に収まるか確認が必要</p>
+      </div>
+      <div class="card teal">
+        <h4>🖼️ カスタム AMI のユーザーデータ</h4>
+        <p>カスタム AMI を使用するノードグループは、AWS がユーザーデータをマージしないため、起動テンプレートのユーザーデータに更新後の CA データをお客様自身で設定する必要がある</p>
+      </div>
+    </div>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">Bash</span>
+        <span class="code-title">更新後の CA データ (旧 CA と後継 CA を含むトラストバンドル) の取得</span>
+      </div>
+      <pre><code class="language-bash"># CA ローテーションのドキュメントに記載されているコマンド
+aws eks describe-cluster --name my-cluster --region us-west-2 \
+  --query 'cluster.certificateAuthority.data' --output text</code></pre>
+    </div>
+    <div class="info-box">💡 CA ローテーションのドキュメントによると、この値を使用して起動テンプレートのユーザーデータや、独自に kubeconfig を生成する CI/CD パイプラインの <code class="inline">certificate-authority-data</code> を更新します。</div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 1</span>🔑 手動アクティベーション前の最終確認</h4>
+      <p><span class="uc-label">シナリオ:</span> 後継 CA を追加して配布が完了し、マネージドノードグループの置き換えも実施した。自動アクティベーションを待たずに、メンテナンスウィンドウ内で後継 CA をアクティベートしたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">ステータスを確認してからアクティベート</span>
+        </div>
+        <pre><code class="language-bash"># インサイトをリフレッシュし、CA ローテーションインサイトのステータスを確認
+aws eks start-insights-refresh --cluster-name prod-cluster
+aws eks list-insights --cluster-name prod-cluster \
+  --filter '{"categories": ["CA_ROTATION"]}' \
+  --query "insights[].{name: name, status: insightStatus.status}" \
+  --output table
+
+# Passing を確認し、対象外のノードと外部クライアントの更新も確認したうえでアクティベート
+aws eks activate-certificate-authority --cluster-name prod-cluster \
+  --certificate-authority-id &lt;後継 CA の ID&gt;</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> アクティベーション前にマネージドノードグループの置き換え漏れがないことを確認でき、計画したメンテナンスウィンドウ内で安全に CA を切り替えられる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 2</span>🔔 アクティベーション警告を受けた後の対応</h4>
+      <p><span class="uc-label">シナリオ:</span> AWS Health から自動アクティベーションの 60 日前の警告通知を受け取った。複数のマネージドノードグループのうち、どれが未対応かを特定して期限までに置き換えたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">Warning のインサイトを確認して未置換のノードグループを置換</span>
+        </div>
+        <pre><code class="language-bash"># Warning のインサイトの詳細と推奨アクションを確認
+aws eks list-insights --cluster-name prod-cluster \
+  --filter '{"categories": ["CA_ROTATION"], "statuses": ["WARNING"]}'
+aws eks describe-insight --cluster-name prod-cluster --id &lt;インサイト ID&gt;
+
+# 未置換のノードグループをローリング置換
+aws eks update-nodegroup-version --cluster-name prod-cluster --nodegroup-name app-ng</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> インサイトの推奨アクションに沿って未対応のノードグループを特定・置換でき、自動アクティベーション後の接続断を回避できる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 3</span>🗺️ 複数クラスターの準備状況の定期チェック</h4>
+      <p><span class="uc-label">シナリオ:</span> 多数のクラスターを運用しており、CA ローテーションで対応が必要なクラスターを定期的に洗い出してチームに通知したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">Warning または Error のクラスターを抽出</span>
+        </div>
+        <pre><code class="language-bash"># Warning または Error の CA ローテーションインサイトがあるクラスターを抽出
+for cluster in $(aws eks list-clusters --query "clusters[]" --output text); do
+  echo "=== ${cluster} ==="
+  aws eks list-insights --cluster-name "${cluster}" \
+    --filter '{"categories": ["CA_ROTATION"], "statuses": ["WARNING", "ERROR"]}' \
+    --query "insights[].{name: name, status: insightStatus.status}" \
+    --output table
+done</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> 対応が必要なクラスターとノードグループを定期的に把握でき、EKS Dashboard のフリート全体の CA ローテーションビューと組み合わせることで、優先順位をつけた計画的な対応が可能になる。</div>
+    </div>
+  </div>
+
+  <!-- 料金とリージョン -->
+  <div class="grid-2" style="margin: 0 0 24px 0;">
+    <div class="section" style="margin-bottom: 0;">
+      <h2>💰 料金</h2>
+      <p style="font-size: 14px;">CA rotation worker node status インサイトは追加料金なしで利用できます。なお、マネージドノードグループのローリング置換の過程で一時的に追加のノードが起動する場合、その間の Amazon EC2 インスタンス料金は通常どおり発生します。詳細は <a href="https://aws.amazon.com/eks/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon EKS の料金ページ</a>を参照してください。</p>
+      <div class="price-tag">
+        <span class="p-value">追加料金なし</span>
+        <small>ローリング置換中の EC2 インスタンス料金は通常どおり</small>
+      </div>
+    </div>
+    <div class="section" style="margin-bottom: 0;">
+      <h2>🌎 利用可能リージョン</h2>
+      <p style="font-size: 14px;">Amazon EKS の CA ローテーションが利用可能なすべての AWS リージョンで利用できます。CA ローテーションのドキュメントによると、CA ローテーションは Amazon EKS がサポートされているすべての AWS 商用リージョンで利用可能です。</p>
+      <div class="region-tag">
+        <span class="r-value">🌐 CA ローテーションの全リージョン</span>
+        <small>Amazon EKS がサポートされている AWS 商用リージョン</small>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <h4>🔁 Amazon EKS CA ローテーション</h4>
+        後継 CA の追加、配布、アクティベーション、ロールバックを管理する機能。本インサイトはそのワーカーノード準備状況の確認を担う
+      </div>
+      <div class="related">
+        <h4>📊 EKS Dashboard</h4>
+        AWS Organizations と連携し、複数のアカウント・リージョンにまたがるクラスターの CA ローテーション状況を単一ビューで表示する
+      </div>
+      <div class="related">
+        <h4>🔍 Cluster Insights</h4>
+        アップグレードインサイトやロールバック準備インサイトと同じ <code class="inline">ListInsights</code> / <code class="inline">DescribeInsight</code> API で、Kubernetes バージョンのアップグレードやロールバックの準備状況を確認できる
+      </div>
+      <div class="related">
+        <h4>🤖 EKS Auto Mode / AWS Fargate</h4>
+        AWS が後継 CA を信頼するよう自動更新するため、ワーカーノードに関するお客様の対応は不要
+      </div>
+      <div class="related">
+        <h4>🔔 AWS Health / Amazon EventBridge</h4>
+        CA ローテーションの各段階の通知を受け取り、既存の監視・アラートワークフローに統合できる
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>CA rotation worker node status インサイトにより、CA ローテーションで最も見落としやすい<span class="highlight">ワーカーノードの置き換え状況</span>を、EKS コンソールと API から確認できるようになりました。CA ローテーションが進行中のクラスターでは、以下の対応をお勧めします。</p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">ACTION 1</span>
+        <strong>🔄 インサイトをリフレッシュ</strong>
+        アクティベーション前に <code class="inline">CA_ROTATION</code> カテゴリのインサイトをリフレッシュし、Passing を確認する
+      </div>
+      <div class="action">
+        <span class="a-num">ACTION 2</span>
+        <strong>🖥️ 未置換のノードグループに対応</strong>
+        Warning や Error の場合は、推奨アクションに沿ってマネージドノードグループをローリング置換する
+      </div>
+      <div class="action">
+        <span class="a-num">CHECK</span>
+        <strong>🔎 対象外のコンポーネントを確認</strong>
+        カスタム AMI のノードグループ、セルフマネージドノード、Karpenter 管理ノード、Hybrid Nodes、外部クライアントの更新状況も個別に確認する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表とブログ</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/eks-cluster-insights-ca-rotation-status/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/containers/deep-dive-into-amazon-eks-certificate-authority-rotation/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Deep dive into Amazon EKS certificate authority rotation</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/cluster-insights.html" target="_blank" rel="noopener noreferrer" class="aws-link">Cluster insights</a></li>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/view-cluster-insights.html" target="_blank" rel="noopener noreferrer" class="aws-link">View cluster insights</a></li>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/certificate-authority-rotation.html" target="_blank" rel="noopener noreferrer" class="aws-link">Rotate the EKS cluster certificate authority (CA)</a></li>
+    </ul>
+    <h4>API 変更と料金</h4>
+    <ul>
+      <li><a href="https://awsapichanges.com/archive/changes/d66838-eks.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: eks</a></li>
+      <li><a href="https://aws.amazon.com/eks/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon EKS の料金</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

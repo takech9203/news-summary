@@ -1,0 +1,1652 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon RDS for SQL Server - BYOM のメジャーバージョンアップグレードと Developer Edition のスナップショット復元</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.info {
+  background: rgba(0, 161, 201, 0.2);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+.service-badge.db {
+  background: rgba(140, 79, 255, 0.2);
+  color: #D6C2FF;
+  border: 1px solid var(--aws-purple);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-value.mid { font-size: 20px; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* ライセンスモデルのライフサイクル */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.lifecycle {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 10px;
+  align-items: stretch;
+  margin: 14px 0 6px 0;
+}
+
+.lifecycle > * { min-width: 0; }
+
+.lc-model {
+  border-radius: 10px;
+  padding: 14px 14px 12px 14px;
+  font-size: 13px;
+  position: relative;
+}
+
+.lc-model .lc-icon { font-size: 30px; display: block; text-align: center; }
+.lc-model .lc-name { display: block; text-align: center; color: var(--aws-white); font-weight: 700; font-size: 16px; }
+.lc-model .lc-role {
+  display: block;
+  width: fit-content;
+  margin: 6px auto 8px auto;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 9px;
+}
+.lc-model ul { margin: 0; padding-left: 18px; }
+.lc-model li { margin: 4px 0; }
+.lc-model .lc-loop {
+  display: block;
+  margin-top: 10px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 8px;
+  padding: 2px 8px;
+}
+
+.lc-model.li { background: rgba(0, 161, 201, 0.1); border: 2px solid rgba(0, 161, 201, 0.75); }
+.lc-model.li .lc-role { background: rgba(0, 161, 201, 0.3); color: #9EE3F5; }
+.lc-model.dev { background: rgba(29, 129, 2, 0.12); border: 2px solid rgba(76, 175, 80, 0.75); }
+.lc-model.dev .lc-role { background: rgba(76, 175, 80, 0.3); color: #A5E3A7; }
+.lc-model.byom { background: rgba(140, 79, 255, 0.12); border: 2px solid rgba(140, 79, 255, 0.8); }
+.lc-model.byom .lc-role { background: rgba(140, 79, 255, 0.3); color: #D6C2FF; }
+
+.lc-arrow {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--aws-orange);
+  font-weight: 700;
+  width: 92px;
+}
+
+.lc-arrow .a-mark { font-size: 28px; line-height: 1; }
+.lc-arrow .a-label { font-size: 11px; color: var(--aws-white); line-height: 1.4; margin-top: 4px; }
+.lc-arrow .a-new {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 7px;
+  margin-top: 4px;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+}
+
+/* アップグレード手順の比較 */
+.upgrade-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.upgrade-compare > * { min-width: 0; }
+
+.uc-panel {
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.uc-panel.ng { background: rgba(209, 50, 18, 0.1); border: 2px dashed rgba(255, 107, 74, 0.6); }
+.uc-panel.ok { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.7); }
+
+.uc-panel .p-title { font-weight: 700; font-size: 16px; margin-bottom: 10px; }
+.uc-panel.ng .p-title { color: #FF8A70; }
+.uc-panel.ok .p-title { color: #7FD483; }
+
+.v-step {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.v-step .v-num {
+  font-size: 12px;
+  font-weight: 700;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.uc-panel.ng .v-num { background: rgba(255, 107, 74, 0.35); color: var(--aws-white); }
+.uc-panel.ok .v-num { background: rgba(76, 175, 80, 0.45); color: var(--aws-white); }
+.v-step strong { color: var(--aws-white); }
+.v-down { text-align: center; color: var(--aws-orange); font-weight: 700; font-size: 16px; line-height: 1.1; margin: 3px 0; }
+.uc-panel .p-result { font-size: 13px; margin: 10px 0 0 0; }
+.uc-panel .p-result strong { color: var(--aws-white); }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-after > * { min-width: 0; }
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-path {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 1px 10px;
+  margin-bottom: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .grid-3 > *, .action-grid > *, .dodont > * { min-width: 0; }
+
+/* バージョンマトリクス */
+.matrix td, .matrix th { text-align: center; }
+.matrix td:first-child, .matrix th:first-child { text-align: left; }
+.mx {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 2px 10px;
+  white-space: nowrap;
+}
+.mx.ok { background: rgba(29, 129, 2, 0.22); color: #A5E3A7; border: 1px solid rgba(76, 175, 80, 0.7); }
+.mx.ng { background: rgba(209, 50, 18, 0.15); color: #FFB3A3; border: 1px dashed rgba(255, 107, 74, 0.7); }
+.mx-note { display: block; font-size: 11px; color: var(--aws-light-gray); margin-top: 4px; font-weight: 400; }
+.mx-engine { display: block; font-size: 12px; color: var(--aws-light-gray); font-weight: 400; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+  white-space: nowrap;
+}
+
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+
+/* 注記ボックス */
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+td.nowrap { white-space: nowrap; }
+.yes { color: #7FD483; font-weight: 700; }
+.no { color: #FF8A70; font-weight: 700; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-orange); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.proc-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 30px 0 6px 0;
+}
+
+.proc-title .proc-tag {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 1px 10px;
+}
+
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 130px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.status-flow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.status {
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 2px 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: var(--aws-white);
+}
+
+.status.done { background: rgba(29, 129, 2, 0.22); border-color: rgba(76, 175, 80, 0.8); color: #A5E3A7; }
+.status-arrow { color: var(--aws-orange); font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* 推奨/非推奨 */
+.dodont {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.dodont > div {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.dodont .dont { background: rgba(209, 50, 18, 0.1); border: 1px dashed rgba(255, 107, 74, 0.7); }
+.dodont .do { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(76, 175, 80, 0.75); }
+.dodont strong { display: block; margin-bottom: 4px; }
+.dodont .dont strong { color: #FF8A70; }
+.dodont .do strong { color: #7FD483; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* 料金・リージョン */
+.price-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(29, 129, 2, 0.12);
+  border: 2px solid rgba(76, 175, 80, 0.7);
+  margin: 12px 0;
+}
+
+.price-tag .p-value { font-size: 20px; font-weight: 700; color: #A5E3A7; display: block; }
+.price-tag small { font-size: 13px; }
+
+.region-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.12);
+  border: 2px solid rgba(0, 161, 201, 0.7);
+  margin: 12px 0;
+}
+
+.region-tag .r-value { font-size: 20px; font-weight: 700; color: #9EE3F5; display: block; }
+.region-tag small { font-size: 13px; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .action-grid, .dodont, .upgrade-compare { grid-template-columns: 1fr; }
+  .lifecycle { grid-template-columns: 1fr; }
+  .lc-arrow { width: 100%; flex-direction: row; gap: 8px; }
+  .lc-arrow .a-mark { transform: rotate(90deg); }
+  .lc-arrow .a-label br { display: none; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 19px; }
+  .stat-card .stat-value.mid { font-size: 16px; }
+  .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+  .chip { white-space: normal; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon RDS for SQL Server</span>
+      <span class="service-badge db">🗄️ データベース</span>
+      <span class="service-badge outline">Bring Your Own Media (BYOM)</span>
+      <span class="service-badge outline">Developer Edition</span>
+      <span class="service-badge info">📍 BYOM / Developer Edition の全リージョン</span>
+    </div>
+    <h1>🗃️ Amazon RDS for SQL Server - BYOM のメジャーバージョンアップグレードと Developer Edition のスナップショット復元</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 9 日</span> | Amazon RDS for SQL Server | BYOM インスタンスのメジャーバージョンアップグレード、および License Included / Developer Edition / BYOM 間のスナップショット復元
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon RDS for SQL Server で、<span class="highlight">Bring Your Own Media (BYOM) インスタンスのメジャーバージョンアップグレード</span>がサポートされました。既存の BYOM DB インスタンスを再作成することなく、SQL Server 2019 から SQL Server 2022 のように新しいメジャーバージョンへアップグレードできます。
+    </p>
+    <p>
+      あわせて、<span class="highlight">スナップショット復元時のライセンスモデル変更の選択肢</span>が拡大されました。License Included (LI) の Standard Edition / Enterprise Edition インスタンスのスナップショットを Developer Edition に復元できるほか、Developer Edition インスタンスのスナップショットを BYOM の Standard Edition / Enterprise Edition に復元できます。これにより、本番の LI データベースを低コストな Developer Edition にコピーして開発・テストを行い、検証が完了したワークロードを自社の SQL Server ライセンスを使用する BYOM 本番環境へ移行する、といったライフサイクルを RDS 上で完結できます。
+    </p>
+    <p>
+      BYOM は、Microsoft の License Mobility through Software Assurance を通じて既存の SQL Server ライセンスを持ち込みながら、Amazon RDS のフルマネージドな運用を利用できるライセンスモデルです。今回のアップデートは、BYOM や Developer Edition を利用中、または導入を検討しているお客様の運用負荷とコストの削減に寄与します。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🆕</div>
+        <div class="stat-value">3 <small>つ</small></div>
+        <div class="stat-label">新たに可能になった操作<br>(アップグレード 1 + 復元パス 2)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🗓️</div>
+        <div class="stat-value mid">2019 / 2022 / 2025</div>
+        <div class="stat-label">BYOM 対応の<br>SQL Server メジャーバージョン</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💸</div>
+        <div class="stat-value mid">ライセンス料金なし</div>
+        <div class="stat-label">Developer Edition は<br>AWS インフラストラクチャ料金のみ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌍</div>
+        <div class="stat-value">36 <small>リージョン</small></div>
+        <div class="stat-label">BYOM と Developer Edition の<br>利用可能リージョン (ドキュメント記載)</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔄 3 つのライセンスモデルをつなぐライフサイクル</p>
+    <div class="lifecycle">
+      <div class="lc-model li">
+        <span class="lc-icon">🏢</span>
+        <span class="lc-name">License Included</span>
+        <span class="lc-role">本番環境</span>
+        <ul>
+          <li>Standard / Enterprise Edition</li>
+          <li>SQL Server ライセンス料金を含むインスタンス料金</li>
+        </ul>
+      </div>
+      <div class="lc-arrow">
+        <span class="a-mark">➜</span>
+        <span class="a-label">📸 スナップショット<br>復元</span>
+        <span class="a-new">NEW</span>
+      </div>
+      <div class="lc-model dev">
+        <span class="lc-icon">🧪</span>
+        <span class="lc-name">Developer Edition</span>
+        <span class="lc-role">開発・テスト専用</span>
+        <ul>
+          <li><code class="inline">sqlserver-dev-ee</code> / <code class="inline">sqlserver-dev-se</code></li>
+          <li>AWS インフラストラクチャ料金のみ</li>
+          <li>Developer Edition CEV が必要</li>
+        </ul>
+      </div>
+      <div class="lc-arrow">
+        <span class="a-mark">➜</span>
+        <span class="a-label">📸 スナップショット<br>復元</span>
+        <span class="a-new">NEW</span>
+      </div>
+      <div class="lc-model byom">
+        <span class="lc-icon">🔑</span>
+        <span class="lc-name">BYOM</span>
+        <span class="lc-role">本番環境 (自社ライセンス)</span>
+        <ul>
+          <li>Standard / Enterprise Edition</li>
+          <li>License Mobility through Software Assurance が必要</li>
+        </ul>
+        <span class="lc-loop">⬆️ メジャーバージョンアップグレード NEW</span>
+      </div>
+    </div>
+    <div class="diagram-note">
+      💡 <strong>既存機能との関係</strong>: 既存の LI インスタンスを <code class="inline">modify-db-instance --license-model bring-your-own-media</code> で BYOM に変換する機能も提供されています。一方、BYOM インスタンスを License Included に変更することはできません。
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>BYOM インスタンスはインプレースのメジャーバージョンアップグレードに対応しておらず、SQL Server 2019 から 2022 へ移行するには新しい BYOM インスタンスを作成し、ネイティブバックアップと復元でデータを移行する必要があった</li>
+          <li>本番の License Included インスタンスのデータを Developer Edition の開発・テスト環境に持ち込むには、スナップショット復元を使えず、ネイティブバックアップと復元などの手順が必要だった</li>
+          <li>Developer Edition で検証したデータベースを BYOM 本番環境へ移すにも、同様にスナップショット以外の移行手段が必要だった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>BYOM インスタンスを再作成せずに、<code class="inline">modify-db-instance</code> でメジャーバージョンアップグレードを実行できるようになった</li>
+          <li>LI の Standard Edition / Enterprise Edition のスナップショットを Developer Edition に復元し、本番相当のデータで低コストに開発・テストを行えるようになった</li>
+          <li>Developer Edition のスナップショットを BYOM の Standard Edition / Enterprise Edition に復元し、検証済みのワークロードを自社ライセンスで本番運用に移行できるようになった</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">⬆️ BYOM のメジャーバージョン移行手順の変化</p>
+    <div class="upgrade-compare">
+      <div class="uc-panel ng">
+        <div class="p-title">❌ 従来: インスタンスを再作成して移行</div>
+        <div class="v-step"><span class="v-num">1</span><span>移行先バージョンで<strong>新しい BYOM インスタンスを作成</strong></span></div>
+        <div class="v-down">↓</div>
+        <div class="v-step"><span class="v-num">2</span><span>既存インスタンスで<strong>ネイティブバックアップ</strong>を取得</span></div>
+        <div class="v-down">↓</div>
+        <div class="v-step"><span class="v-num">3</span><span>新しいインスタンスへ<strong>ネイティブ復元</strong>でデータを移行</span></div>
+        <div class="v-down">↓</div>
+        <div class="v-step"><span class="v-num">4</span><span>アプリケーションの<strong>接続先エンドポイントを変更</strong></span></div>
+      </div>
+      <div class="uc-panel ok">
+        <div class="p-title">✅ 今回から: インプレースでアップグレード</div>
+        <div class="v-step"><span class="v-num">1</span><span>移行先メジャーバージョンの <strong>BYOM エンジンバージョンを作成</strong></span></div>
+        <div class="v-down">↓</div>
+        <div class="v-step"><span class="v-num">2</span><span>復元ポイントとして<strong>手動スナップショット</strong>を作成</span></div>
+        <div class="v-down">↓</div>
+        <div class="v-step"><span class="v-num">3</span><span><code class="inline">modify-db-instance --allow-major-version-upgrade</code> を実行</span></div>
+        <div class="v-down">↓</div>
+        <div class="v-step"><span class="v-num">4</span><span><strong>エンドポイントとインスタンス設定を維持</strong>したまま移行完了</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">📸 スナップショット復元によるライセンスモデル間の移行</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart LR
+    subgraph Prod["🏢 本番環境"]
+        LI["🗄️ License Included<br/>SE / EE インスタンス"]
+    end
+
+    subgraph DevTest["🧪 開発・テスト環境"]
+        DEV["🛠️ Developer Edition<br/>sqlserver-dev-ee / dev-se"]
+    end
+
+    subgraph NewProd["🔑 BYOM 本番環境"]
+        BYOM["🗃️ BYOM<br/>SE / EE インスタンス"]
+    end
+
+    LI -->|"📸 スナップショット復元<br/>Developer Edition CEV が必要"| DEV
+    DEV -->|"📸 スナップショット復元<br/>BYOM エンジンバージョンが必要"| BYOM
+    BYOM -->|"⬆️ メジャーバージョン<br/>アップグレード"| BYOM
+
+    classDef prod fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef dev fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef byom fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+
+    class LI prod
+    class DEV dev
+    class BYOM byom
+    class Prod,DevTest,NewProd container
+      </pre>
+    </div>
+    <p class="diagram-note">本番の LI インスタンスのスナップショットを Developer Edition に復元して開発・テストを行い、検証後に Developer Edition のスナップショットを BYOM に復元して本番運用する流れを示しています。BYOM インスタンスは、再作成せずにメジャーバージョンアップグレードできます。</p>
+
+    <p class="diagram-caption">⬆️ BYOM インスタンスのメジャーバージョンアップグレードの流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 管理者
+    participant S3 as 🪣 Amazon S3
+    participant RDS as 🗃️ Amazon RDS
+    participant DB as 🗄️ BYOM インスタンス
+
+    U->>S3: 移行先メジャーバージョンの RTM ISO をアップロード
+    U->>RDS: create-custom-db-engine-version
+    RDS->>S3: インストールメディアを取得して検証
+    RDS-->>U: BYOM エンジンバージョンが available
+    U->>RDS: describe-db-engine-versions で有効なアップグレード先を確認
+    U->>RDS: 手動スナップショットを作成
+    U->>RDS: modify-db-instance --allow-major-version-upgrade
+    RDS->>DB: メジャーバージョンアップグレードを実行
+    RDS-->>U: EngineVersion と LicenseModel を確認
+      </pre>
+    </div>
+    <p class="diagram-note">BYOM のメジャーバージョンアップグレードでは、事前に移行先メジャーバージョンのインストールメディアから BYOM エンジンバージョンを作成し、<code class="inline">available</code> 状態にしておく必要があります。</p>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-3">
+      <div class="card purple">
+        <h4><span class="card-num">1</span>⬆️ BYOM インスタンスのメジャーバージョンアップグレード</h4>
+        <span class="card-path">🔑 BYOM ➜ 🔑 BYOM (新バージョン)</span>
+        <ul>
+          <li>既存の BYOM DB インスタンスを再作成せずに、新しい SQL Server メジャーバージョンへアップグレード可能</li>
+          <li>移行先メジャーバージョンの BYOM エンジンバージョンを、同じ AWS アカウント・同じリージョンに作成し、<code class="inline">available</code> 状態にしておく必要がある</li>
+          <li>インストールメディアはメジャーバージョンとエディションの組み合わせごとに再利用されるため、移行先メジャーバージョン用の RTM ISO を別途用意する</li>
+          <li>メジャーバージョンアップグレードでは <code class="inline">--allow-major-version-upgrade</code> の明示的な指定が必要</li>
+          <li>ダウンタイム、Multi-AZ、リードレプリカに関する挙動は License Included インスタンスのアップグレードと同じ</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">2</span>🧪 License Included から Developer Edition へのスナップショット復元</h4>
+        <span class="card-path">🏢 LI ➜ 🧪 Developer Edition</span>
+        <ul>
+          <li>LI の Standard Edition / Enterprise Edition のスナップショットを Developer Edition に復元可能</li>
+          <li>復元先リージョンに、スナップショットのエンジンバージョンに対応する有効な Developer Edition カスタムエンジンバージョン (CEV) が必要</li>
+          <li>本番データを使った開発・テスト環境を、SQL Server ライセンス費用なしで構築できる</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">3</span>🔑 Developer Edition から BYOM へのスナップショット復元</h4>
+        <span class="card-path">🧪 Developer Edition ➜ 🔑 BYOM</span>
+        <ul>
+          <li>Developer Edition のスナップショットを BYOM の Standard Edition / Enterprise Edition に復元可能</li>
+          <li>復元先リージョンに、スナップショットのエンジンバージョンに対応する BYOM エンジンバージョンが必要</li>
+          <li>Developer Edition で検証したワークロードを、自社の SQL Server ライセンスで本番運用に移行できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3>🗓️ 対応エディションとバージョン</h3>
+    <div class="table-wrap">
+      <table class="matrix">
+        <thead>
+          <tr><th>エンジン</th><th>SQL Server 2019</th><th>SQL Server 2022</th><th>SQL Server 2025</th><th>可用性構成</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus">
+            <td>🔑 BYOM Enterprise / Standard<span class="mx-engine"><code class="inline">sqlserver-ee</code> / <code class="inline">sqlserver-se</code></span></td>
+            <td><span class="mx ok">✓ 対応</span><span class="mx-note"><code class="inline">15.00.4043.16.v1</code> は非対応</span></td>
+            <td><span class="mx ok">✓ 対応</span></td>
+            <td><span class="mx ok">✓ 対応</span><span class="mx-note"><code class="inline">17.00.4045.5.v1</code> 以降</span></td>
+            <td>Multi-AZ 対応</td>
+          </tr>
+          <tr>
+            <td>🧪 Developer Edition (Enterprise 相当)<span class="mx-engine"><code class="inline">sqlserver-dev-ee</code></span></td>
+            <td><span class="mx ok">✓ 対応</span></td>
+            <td><span class="mx ok">✓ 対応</span></td>
+            <td><span class="mx ok">✓ 対応</span></td>
+            <td>Single-AZ と Multi-AZ に対応</td>
+          </tr>
+          <tr>
+            <td>🧪 Developer Edition (Standard 相当)<span class="mx-engine"><code class="inline">sqlserver-dev-se</code></span></td>
+            <td><span class="mx ng">✗ 非対応</span></td>
+            <td><span class="mx ng">✗ 非対応</span></td>
+            <td><span class="mx ok">✓ 対応</span></td>
+            <td>Single-AZ のみ対応</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📸 スナップショット復元時の前提条件</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>復元パス</th><th>必要な準備</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="nowrap">🏢 License Included ➜ 🧪 Developer Edition</td>
+            <td>スナップショットのエンジンバージョンに対応する、有効な Developer Edition CEV が同一リージョンに存在すること</td>
+          </tr>
+          <tr>
+            <td class="nowrap">🧪 Developer Edition ➜ 🔑 BYOM</td>
+            <td>スナップショットのエンジンバージョンに対応する BYOM エンジンバージョンが同一リージョンに存在すること</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      📖 ドキュメントでは、スナップショット復元時に<strong>同じエディションを維持したまま</strong>、License Included または BYOM と Developer Edition の間でライセンスモデルを変更できると説明されています。
+    </div>
+
+    <h3>⚖️ Developer Edition と Standard / Enterprise Edition BYOM の比較</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>🧪 Developer Edition</th><th>🔑 Standard / Enterprise Edition BYOM</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>ライセンス要件</td><td>License Mobility は不要</td><td>License Mobility through Software Assurance が必要</td></tr>
+          <tr><td>累積更新プログラム (CU)</td><td>お客様が CU ファイルを用意する</td><td>RDS が適切な CU を自動でダウンロード</td></tr>
+          <tr><td>Multi-AZ</td><td><span class="yes">✓ 対応</span></td><td><span class="yes">✓ 対応</span></td></tr>
+          <tr><td>リードレプリカ</td><td><span class="no">✗ 非対応</span></td><td><span class="yes">✓ 対応</span></td></tr>
+          <tr><td>SSIS</td><td><span class="no">✗ 非対応</span></td><td><span class="yes">✓ 対応</span></td></tr>
+          <tr><td>SSRS / SSAS</td><td><span class="no">✗ 非対応</span></td><td><span class="no">✗ 非対応</span></td></tr>
+          <tr class="focus"><td>用途</td><td>開発・テスト専用 (本番利用不可)</td><td>本番ワークロード</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔌 使用する API と API 変更履歴</h3>
+    <p style="font-size:14px;">本機能は、既存の RDS API を使用して利用します。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>API</th><th>用途</th><th>主なパラメータ</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code class="inline">CreateCustomDBEngineVersion</code></td>
+            <td>BYOM エンジンバージョン / Developer Edition CEV の作成</td>
+            <td><code class="inline">Engine</code>、<code class="inline">EngineVersion</code>、<code class="inline">DatabaseInstallationFiles</code></td>
+          </tr>
+          <tr>
+            <td><code class="inline">DescribeDBEngineVersions</code></td>
+            <td>有効なアップグレード先の確認</td>
+            <td><code class="inline">ValidUpgradeTarget</code>、<code class="inline">IsMajorVersionUpgrade</code></td>
+          </tr>
+          <tr class="focus">
+            <td><code class="inline">ModifyDBInstance</code></td>
+            <td>BYOM インスタンスのメジャーバージョンアップグレード</td>
+            <td><code class="inline">EngineVersion</code>、<code class="inline">AllowMajorVersionUpgrade</code></td>
+          </tr>
+          <tr class="focus">
+            <td><code class="inline">RestoreDBInstanceFromDBSnapshot</code></td>
+            <td>スナップショットの復元</td>
+            <td><code class="inline">Engine</code>、<code class="inline">LicenseModel</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      🔍 AWS API Changes の RSS フィード (2026 年 12 月 9 日時点) を確認した範囲では、本発表に対応する Amazon RDS の新しい API 変更は確認できませんでした。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>📌 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>BYOM を利用する場合は、Software Assurance 付きの有効な SQL Server ライセンスと、Microsoft の License Mobility 検証の完了</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>移行先のエディションとバージョンに対応するインストールメディア (BYOM は英語版の Core-based RTM ISO、Developer Edition は ISO と CU ファイル)</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>インストールメディアを格納する、作業対象と同じリージョンの Amazon S3 バケット</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span><code class="inline">AmazonRDSFullAccess</code> と <code class="inline">s3:GetObject</code> の権限を持つ AWS アカウント</span></div>
+
+    <!-- 手順 A -->
+    <div class="proc-title"><span class="proc-tag">手順 A</span>⬆️ BYOM インスタンスのメジャーバージョンアップグレード</div>
+    <div class="step-flow">
+      <div class="step-chip">🪣 ステップ 1<small>RTM ISO をアップロード</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🧩 ステップ 2<small>BYOM エンジンバージョン作成</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔎 ステップ 3<small>アップグレード先を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📸 ステップ 4<small>スナップショット + 実行</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">✅ ステップ 5<small>結果を確認</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>移行先メジャーバージョンのインストールメディアをアップロード</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">RTM ISO を S3 にアップロード</span>
+          </div>
+          <pre><code class="language-bash">aws s3 cp enu_sql_server_2022_enterprise_core_edition_x64_dvd.iso \
+    s3://amzn-s3-demo-bucket/ISOs/ \
+    --region ap-northeast-1</code></pre>
+        </div>
+        <p>移行先メジャーバージョン (この例では SQL Server 2022) の Enterprise Core Edition の RTM ISO を S3 にアップロードします。現在のインスタンスと同じエディションのメディアを使用します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>移行先の BYOM エンジンバージョンを作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">create-custom-db-engine-version</span>
+          </div>
+          <pre><code class="language-bash">aws rds create-custom-db-engine-version \
+    --engine sqlserver-ee \
+    --engine-version &lt;移行先のマイナーエンジンバージョン&gt; \
+    --database-installation-files-s3-bucket-name amzn-s3-demo-bucket \
+    --database-installation-files-s3-prefix "ISOs/" \
+    --database-installation-files "enu_sql_server_2022_enterprise_core_edition_x64_dvd.iso" \
+    --region ap-northeast-1</code></pre>
+        </div>
+        <p>アップロードした RTM ISO を参照して BYOM エンジンバージョンを作成します。RDS は必要な累積更新プログラムを Microsoft から自動でダウンロードします。ステータスは以下の順に遷移します。</p>
+        <div class="status-flow">
+          <span class="status">pending-validation</span><span class="status-arrow">→</span>
+          <span class="status">validating</span><span class="status-arrow">→</span>
+          <span class="status">creating</span><span class="status-arrow">→</span>
+          <span class="status done">available</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>有効なアップグレード先を確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">describe-db-engine-versions</span>
+          </div>
+          <pre><code class="language-bash">aws rds describe-db-engine-versions \
+    --engine sqlserver-ee \
+    --engine-version &lt;現在のエンジンバージョン&gt; \
+    --include-all \
+    --query "DBEngineVersions[?DBEngineMediaType=='Customer Provided'].ValidUpgradeTarget[] | [?IsMajorVersionUpgrade==\`true\`]" \
+    --region ap-northeast-1</code></pre>
+        </div>
+        <p><code class="inline">DBEngineMediaType</code> が <code class="inline">Customer Provided</code> の BYOM レコードから、<code class="inline">IsMajorVersionUpgrade</code> が <code class="inline">true</code> のアップグレード先を一覧表示します。作成したエンジンバージョンが <code class="inline">available</code> であれば、ここに表示されます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>手動スナップショットを作成してからアップグレードを実行</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">create-db-snapshot と modify-db-instance</span>
+          </div>
+          <pre><code class="language-bash"># 事前に手動スナップショットを作成
+aws rds create-db-snapshot \
+    --db-instance-identifier my-byom-instance \
+    --db-snapshot-identifier my-byom-instance-before-upgrade \
+    --region ap-northeast-1
+
+# メジャーバージョンアップグレードを実行
+aws rds modify-db-instance \
+    --db-instance-identifier my-byom-instance \
+    --engine-version &lt;移行先のマイナーエンジンバージョン&gt; \
+    --allow-major-version-upgrade \
+    --no-apply-immediately \
+    --region ap-northeast-1</code></pre>
+        </div>
+        <p>アップグレードはダウングレードやロールバックができないため、既知の復元ポイントとして手動スナップショットを作成します。その後 <code class="inline">modify-db-instance</code> に <code class="inline">--allow-major-version-upgrade</code> を指定してアップグレードを実行します。<code class="inline">--no-apply-immediately</code> を指定すると、次回のメンテナンスウィンドウで適用されます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>アップグレード結果を確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">describe-db-instances</span>
+          </div>
+          <pre><code class="language-bash">aws rds describe-db-instances \
+    --db-instance-identifier my-byom-instance \
+    --query "DBInstances[*].[DBInstanceIdentifier,EngineVersion,DBInstanceStatus,LicenseModel]" \
+    --region ap-northeast-1</code></pre>
+        </div>
+        <p><code class="inline">EngineVersion</code> が移行先のバージョン、<code class="inline">DBInstanceStatus</code> が <code class="inline">available</code>、<code class="inline">LicenseModel</code> が <code class="inline">bring-your-own-media</code> であることを確認します。</p>
+      </div>
+    </div>
+
+    <!-- 手順 B -->
+    <div class="proc-title"><span class="proc-tag">手順 B</span>📸 スナップショット復元によるライセンスモデルの変更</div>
+    <div class="step-flow">
+      <div class="step-chip">🧩 ステップ 1<small>復元先のエンジンバージョンを準備</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📸 ステップ 2<small>スナップショットを復元</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>復元先のエンジンバージョンを準備</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">Developer Edition CEV の作成</span>
+          </div>
+          <pre><code class="language-bash"># Developer Edition に復元する場合: スナップショットのエンジンバージョンに対応する CEV を作成
+aws rds create-custom-db-engine-version \
+    --engine sqlserver-dev-ee \
+    --engine-version &lt;スナップショットのエンジンバージョン&gt;.my-dev-cev \
+    --database-installation-files-s3-bucket-name amzn-s3-demo-bucket \
+    --database-installation-files-s3-prefix sqlserver-dev-media \
+    --database-installation-files "&lt;Developer Edition の ISO&gt;" "&lt;CU ファイル&gt;" \
+    --region ap-northeast-1</code></pre>
+        </div>
+        <p>Developer Edition に復元する場合は、スナップショットのエンジンバージョンに対応する Developer Edition CEV を作成します。CEV 名は <code class="inline">メジャーバージョン.マイナーバージョン.任意の文字列</code> の形式で、作成には通常 15 - 30 分かかります。BYOM に復元する場合は、手順 A のステップ 2 と同様に、スナップショットのエンジンバージョンに対応する BYOM エンジンバージョンを作成します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>スナップショットを復元</h4>
+        <p>コンソールでは、[スナップショット] からスナップショットを選択し、[アクション] の [スナップショットを復元] を選択します。ドキュメントでは、スナップショットの復元時に復元先インスタンスのライセンスモデルを選択できると説明されています。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">参考例: Developer Edition から BYOM Enterprise Edition へ復元</span>
+          </div>
+          <pre><code class="language-bash"># 参考例: Developer Edition のスナップショットを BYOM Enterprise Edition に復元
+aws rds restore-db-instance-from-db-snapshot \
+    --db-instance-identifier prod-sqlserver-byom \
+    --db-snapshot-identifier dev-validated-snapshot \
+    --engine sqlserver-ee \
+    --license-model bring-your-own-media \
+    --region ap-northeast-1</code></pre>
+        </div>
+        <p><code class="inline">RestoreDBInstanceFromDBSnapshot</code> API の <code class="inline">Engine</code> と <code class="inline">LicenseModel</code> パラメータで、復元先のエンジンとライセンスモデルを指定します。</p>
+        <div class="warn-box">
+          🧪 <strong>参考例についての注意</strong>: ドキュメントには本経路の CLI 実行例が掲載されていないため、上記は API リファレンスのパラメータ定義に基づく参考例です。実行前に検証環境で動作を確認してください。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🚀 メリット</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>💼 ビジネス面</h4>
+        <ul>
+          <li><strong>開発・テストコストの削減</strong>: 本番の LI データベースを Developer Edition にコピーすることで、SQL Server ライセンス費用なしで本番相当のデータを使った開発・テストが可能</li>
+          <li><strong>既存ライセンス投資の活用</strong>: Developer Edition で検証したワークロードを BYOM 本番に移行し、Software Assurance 付きの既存ライセンスを活用できる</li>
+          <li><strong>バージョン更新の促進</strong>: BYOM インスタンスを再作成せずに新しい SQL Server へ移行できるため、サポート期限や新機能への対応計画を立てやすくなる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <ul>
+          <li><strong>移行作業の簡素化</strong>: ネイティブバックアップと復元によるデータ移行や、エンドポイント変更を伴うインスタンス再作成が不要になる</li>
+          <li><strong>一貫したアップグレード手順</strong>: BYOM のアップグレードは LI と同じく <code class="inline">modify-db-instance</code> で実行でき、ダウンタイムや Multi-AZ の挙動も LI と同じ</li>
+          <li><strong>環境間のデータ移動の効率化</strong>: スナップショット復元により、本番、開発、BYOM 本番の各環境間でインスタンス全体を移動できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚫 制限事項</h3>
+    <div class="danger-box">
+      <div class="check-item"><span class="cross-icon">✗</span><span>BYOM のメジャーバージョンアップグレードには、移行先メジャーバージョン用の RTM ISO と、同一アカウント・同一リージョンで <code class="inline">available</code> 状態の BYOM エンジンバージョンが必要</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>アップグレードはダウングレードやロールバックができず、元のバージョンに戻すにはスナップショットからの復元が必要</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>BYOM インスタンスを License Included に変更することはできない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Developer Edition はリードレプリカと SSIS に非対応で、Standard Developer Edition (<code class="inline">sqlserver-dev-se</code>) は SQL Server 2025 のみ、かつ Single-AZ のみ対応</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Developer Edition の CEV と BYOM エンジンバージョンは、リージョン間・アカウント間で共有できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>BYOM は SSAS と SSRS に非対応</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="dodont">
+      <div class="dont">
+        <strong>✗ Developer Edition を本番で使用</strong>
+        Developer Edition は Microsoft のライセンス条件により開発・テスト専用であり、本番環境として使用できない
+      </div>
+      <div class="do">
+        <strong>✓ 検証後は BYOM へ復元して本番化</strong>
+        Developer Edition で検証したスナップショットを BYOM に復元し、自社ライセンスで本番運用する
+      </div>
+    </div>
+    <div class="warn-box">
+      <div class="check-item"><span class="warn-icon">⚠</span><span><strong>機密データの取り扱い</strong>: 本番データを開発・テスト環境に復元する場合は、個人情報や機密データの取り扱い (マスキングやアクセス制御など) を事前に検討する</span></div>
+      <div class="check-item"><span class="warn-icon">⚠</span><span><strong>CU のサポート確認</strong>: Developer Edition の CEV はお客様が ISO と CU ファイルを用意して作成するため、スナップショットのエンジンバージョンに対応する CU が Developer Edition でサポートされているか事前に確認する</span></div>
+      <div class="check-item"><span class="warn-icon">⚠</span><span><strong>アップグレード前の互換性確認</strong>: メジャーバージョンアップグレードの前に、互換性レベル、非推奨機能、照合順序、リンクサーバーなどの影響を確認し、スナップショットを復元した検証用インスタンスでアップグレードをテストすることが推奨される</span></div>
+      <div class="check-item"><span class="warn-icon">⚠</span><span><strong>その他の復元パス</strong>: 本発表は LI から Developer Edition、Developer Edition から BYOM の復元パスを示しているため、その他の組み合わせやエディション変更の可否は公式ドキュメントで確認する</span></div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">1</span>🧪 本番データを使った低コストな開発・テスト環境の構築</h4>
+      <p><span class="uc-label">シナリオ</span>: LI の Enterprise Edition で本番運用している企業が、本番と同じデータと機能で新機能の開発やパフォーマンステストを行いたいが、テスト環境の SQL Server ライセンス費用を抑えたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">手順</span>
+          <span class="code-title">LI ➜ Developer Edition</span>
+        </div>
+        <pre><code class="language-plaintext">1. 本番 LI インスタンスの手動スナップショットを作成
+2. スナップショットのエンジンバージョンに対応する Developer Edition CEV を作成
+   - エンジン: sqlserver-dev-ee
+3. スナップショットを Developer Edition に復元
+4. 開発・テスト終了後はインスタンスを削除</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: SQL Server ライセンス費用を発生させずに、本番と同等の Enterprise Edition 機能とデータで開発・テストを実施できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">2</span>🔑 Developer Edition で検証したワークロードの BYOM 本番化</h4>
+      <p><span class="uc-label">シナリオ</span>: 新規アプリケーションのデータベースを Developer Edition 上で構築・検証し、リリース時には Software Assurance 付きの既存ライセンスを使って本番運用したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">手順</span>
+          <span class="code-title">Developer Edition ➜ BYOM</span>
+        </div>
+        <pre><code class="language-plaintext">1. Developer Edition インスタンスで検証完了後にスナップショットを作成
+2. 同じエンジンバージョンの BYOM エンジンバージョンを作成
+   - エンジン: sqlserver-ee または sqlserver-se
+3. スナップショットを BYOM に復元
+   - ライセンスモデル: bring-your-own-media
+4. 必要に応じて Multi-AZ を有効化し、本番運用を開始</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: データの再投入やネイティブバックアップによる移行を行わずに、検証済みの状態をそのまま本番環境へ移行できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">3</span>⬆️ BYOM インスタンスの SQL Server 2019 から 2022 への移行</h4>
+      <p><span class="uc-label">シナリオ</span>: SQL Server 2019 の BYOM インスタンスを運用しており、新しいメジャーバージョンへの移行が必要になった。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">手順</span>
+          <span class="code-title">BYOM メジャーバージョンアップグレード</span>
+        </div>
+        <pre><code class="language-plaintext">1. SQL Server 2022 の RTM ISO を S3 にアップロードし、BYOM エンジンバージョンを作成
+2. 本番のスナップショットから検証用インスタンスを復元し、アップグレードを事前テスト
+3. 本番インスタンスの手動スナップショットを作成
+4. modify-db-instance --allow-major-version-upgrade でメンテナンスウィンドウに適用</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: インスタンスを再作成せずにメジャーバージョンを更新でき、エンドポイントやインスタンス設定を維持したまま移行できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金・リージョン -->
+  <div class="section">
+    <h2>💰 料金と利用可能リージョン</h2>
+    <div class="grid-2">
+      <div>
+        <h3 style="margin-top:0;">💰 料金</h3>
+        <div class="price-tag">
+          <span class="p-value">本機能固有の追加料金の言及なし</span>
+          <small>各インスタンスはライセンスモデルごとの料金体系に従う</small>
+        </div>
+      </div>
+      <div>
+        <h3 style="margin-top:0;">🌍 利用可能リージョン</h3>
+        <div class="region-tag">
+          <span class="r-value">BYOM と Developer Edition が利用可能な全リージョン</span>
+          <small>ドキュメント記載: 36 のリージョン</small>
+        </div>
+        <div class="chip-row" style="justify-content:center;">
+          <span class="chip ok">✓ アジアパシフィック (東京)</span>
+          <span class="chip ok">✓ アジアパシフィック (大阪)</span>
+          <span class="chip info">✓ AWS GovCloud (US)</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ライセンスモデル</th><th>課金対象</th><th>SQL Server ライセンス料金</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="nowrap">🏢 License Included</td>
+            <td>インスタンス料金 (SQL Server ライセンス料金を含む)、ストレージ、I/O、データ転送</td>
+            <td>インスタンス料金に含む</td>
+          </tr>
+          <tr>
+            <td class="nowrap">🔑 BYOM</td>
+            <td>AWS インフラストラクチャ (コンピューティング、ストレージ、I/O、データ転送) と Windows OS 料金</td>
+            <td><span class="yes">発生しない</span></td>
+          </tr>
+          <tr class="focus">
+            <td class="nowrap">🧪 Developer Edition</td>
+            <td>AWS インフラストラクチャ料金のみ</td>
+            <td><span class="yes">発生しない</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size:14px;">詳細は <a href="https://aws.amazon.com/rds/sqlserver/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon RDS for SQL Server の料金ページ</a>を参照してください。</p>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <h4>🪣 Amazon S3</h4>
+        BYOM の RTM ISO や Developer Edition の ISO と CU ファイルの格納先として使用
+      </div>
+      <div class="related">
+        <h4>📊 AWS License Manager</h4>
+        BYOM インスタンスの vCPU 使用状況を追跡し、SQL Server ライセンスのコンプライアンス管理を支援
+      </div>
+      <div class="related">
+        <h4>📸 Amazon RDS スナップショット</h4>
+        ライセンスモデル間の移行やアップグレード前のバックアップに使用
+      </div>
+      <div class="related">
+        <h4>🔄 ライセンスモデルの変更</h4>
+        既存の LI インスタンスを <code class="inline">modify-db-instance --license-model bring-your-own-media</code> で BYOM に変換する機能も提供されている
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、Amazon RDS for SQL Server の BYOM インスタンスは<span class="highlight">再作成なしでメジャーバージョンアップグレード</span>できるようになり、LI、Developer Edition、BYOM の間で<span class="highlight">スナップショットを使った環境移行</span>が可能になりました。開発・テストは Developer Edition で低コストに行い、本番は既存ライセンスを活用した BYOM で運用する、という構成を RDS 上で一貫して実現できます。
+    </p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">ACTION 1</span>
+        <strong>⬆️ BYOM で SQL Server 2019 を運用中</strong>
+        移行先メジャーバージョンの RTM ISO を用意し、BYOM エンジンバージョンの準備を検討する
+      </div>
+      <div class="action">
+        <span class="a-num">ACTION 2</span>
+        <strong>🧪 LI で本番運用中</strong>
+        Developer Edition を使ったテスト環境のコスト最適化を検討する
+      </div>
+      <div class="action">
+        <span class="a-num">ACTION 3</span>
+        <strong>🔑 BYOM 本番化を検討中</strong>
+        Developer Edition で検証したワークロードをスナップショット復元で BYOM 本番へ移行する流れを設計する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/rds-sql-server-byom-and-developer-edition-enhancements/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>AWS Blog</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/blogs/database/unlock-license-mobility-with-bring-your-own-media-on-fully-managed-amazon-rds-for-sql-server/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Unlock license mobility with Bring Your Own Media on fully managed Amazon RDS for SQL Server</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/sqlserver-byom.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Bring Your Own Media (BYOM) for RDS for SQL Server</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/sqlserver-byom-upgrade.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Upgrading and converting BYOM DB instances</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/sqlserver-dev-edition.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Working with SQL Server Developer Edition on RDS for SQL Server</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/sqlserver-byom-comparison.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Differences between Developer Edition and BYOM</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_RestoreFromSnapshot.html#USER_RestoreFromSnapshot.MSSQL" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Restoring to a DB instance (Microsoft SQL Server considerations)</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/rds/sqlserver/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon RDS for SQL Server 料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
