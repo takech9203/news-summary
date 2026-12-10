@@ -1,0 +1,1642 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cloud Load Balancing / Secure Web Proxy: HTTP/2 リクエストの Cookie ヘッダー合計サイズに 180 KiB の上限を適用 (Breaking Change)</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+      --gc-purple: #A142F4;
+      --gc-teal: #00BCD4;
+      --gc-orange: #FF6D00;
+      --gc-red-dark: #C5221F;
+      --gc-green-dark: #137333;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ヘッダー */
+    .header {
+      margin-bottom: 32px;
+      padding-bottom: 16px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .header-title { flex: 1 1 600px; }
+
+    h1, .title {
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 0 0 12px 0;
+      line-height: 1.4;
+    }
+
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin-top: 0;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 8px 0;
+    }
+
+    h3:first-of-type { margin-top: 8px; }
+
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 16px 0 6px 0;
+    }
+
+    p { margin: 8px 0; }
+
+    .subtitle {
+      font-size: 15px;
+      color: var(--gc-outline);
+    }
+
+    .date-box {
+      text-align: right;
+      font-size: 14px;
+      color: var(--gc-outline);
+      flex: 0 0 auto;
+    }
+
+    .date-box .date {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      display: block;
+    }
+
+    .lead {
+      font-size: 17px;
+      color: var(--gc-on-surface);
+      margin: 12px 0 0 0;
+    }
+
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    .highlight-red {
+      background-color: var(--gc-red-tint);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-red-dark);
+      border-bottom: 2px solid var(--gc-red);
+    }
+
+    strong { color: var(--gc-on-surface); }
+
+    .card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 12px 0;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+
+    .card.red { border-left-color: var(--gc-red); }
+    .card.green { border-left-color: var(--gc-green); }
+    .card.yellow { border-left-color: var(--gc-yellow); }
+    .card.teal { border-left-color: var(--gc-teal); }
+    .card.purple { border-left-color: var(--gc-purple); }
+
+    .card-title {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 8px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card ul, .section ul { margin: 6px 0; padding-left: 22px; }
+    .card li, .section li { margin: 4px 0; }
+
+    .gc-link {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .gc-link:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    /* バッジ */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+
+    .badge { background: var(--gc-blue-600); }
+    .badge-ga { background: var(--gc-green); color: #FFFFFF; }
+    .badge-preview { background: var(--gc-orange); color: #FFFFFF; }
+    .badge-deprecated { background: var(--gc-red); color: #FFFFFF; }
+    .badge.teal { background: #00838F; }
+
+    /* 統計カード */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px 16px;
+      text-align: center;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.2);
+    }
+
+    .stat-card.red { background: linear-gradient(135deg, #D93025, #A50E0E); }
+    .stat-card.dark { background: linear-gradient(135deg, #3C4043, #202124); }
+    .stat-card.teal { background: linear-gradient(135deg, #00838F, #006064); }
+
+    .stat-icon { font-size: 22px; display: block; margin-bottom: 4px; }
+
+    .stat-value {
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1.2;
+      margin-bottom: 6px;
+    }
+
+    .stat-value.small { font-size: 22px; padding-top: 6px; }
+
+    .stat-label {
+      font-size: 13px;
+      opacity: 0.95;
+      line-height: 1.5;
+    }
+
+    /* 影響範囲グリッド */
+    .impact-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 16px 0;
+    }
+
+    .impact-item {
+      border-radius: 10px;
+      padding: 14px 16px;
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-outline-variant);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .impact-item.hit { border-color: var(--gc-red); background: var(--gc-red-tint); }
+    .impact-item.safe { border-color: var(--gc-green); background: var(--gc-green-tint); }
+
+    .impact-name {
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .impact-status {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .impact-item.hit .impact-status { color: var(--gc-red-dark); }
+    .impact-item.safe .impact-status { color: var(--gc-green-dark); }
+
+    .impact-note { font-size: 13px; color: var(--gc-on-surface-variant); }
+
+    .impact-legend {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* Before / After */
+    .ba-grid {
+      display: grid;
+      grid-template-columns: 1fr 56px 1fr;
+      gap: 0;
+      align-items: stretch;
+      margin: 16px 0;
+    }
+
+    .ba-box {
+      border-radius: 12px;
+      padding: 18px 20px;
+      background: var(--gc-surface);
+    }
+
+    .ba-box.before { border: 2px solid var(--gc-red); background: var(--gc-red-tint); }
+    .ba-box.after { border: 2px solid var(--gc-green); background: var(--gc-green-tint); }
+
+    .ba-label {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .ba-box.before .ba-label { color: var(--gc-red-dark); }
+    .ba-box.after .ba-label { color: var(--gc-green-dark); }
+
+    .ba-box ul { padding-left: 20px; margin: 0; }
+    .ba-box li { margin: 6px 0; font-size: 15px; }
+
+    .ba-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 30px;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+    }
+
+    .ba-warn {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #FFFFFF;
+      border: 1px dashed var(--gc-red);
+      color: var(--gc-red-dark);
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    /* フロー図 */
+    .flow-diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 20px 0;
+    }
+
+    .flow-step {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 12px 16px;
+      text-align: center;
+      min-width: 120px;
+      max-width: 210px;
+      color: var(--gc-on-surface);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14px;
+      line-height: 1.5;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .flow-step .fs-icon { font-size: 22px; }
+    .flow-step .fs-title { font-weight: 600; font-size: 15px; }
+    .flow-step .fs-desc { font-size: 12.5px; color: var(--gc-on-surface-variant); }
+    .flow-step.ok { border-color: var(--gc-green); background: var(--gc-green-tint); }
+    .flow-step.ng { border-color: var(--gc-red); background: var(--gc-red-tint); }
+    .flow-step.warn { border-color: var(--gc-yellow); background: var(--gc-yellow-tint); }
+
+    .flow-arrow {
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+    }
+
+    /* Cookie 分割 */
+    .cookie-split {
+      display: grid;
+      grid-template-columns: 1fr 48px 1.2fr 48px 1fr;
+      gap: 0;
+      align-items: center;
+      margin: 16px 0;
+    }
+
+    .cookie-fields { display: flex; flex-direction: column; gap: 8px; }
+
+    .cookie-field {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace, 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+      font-size: 13px;
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-300);
+      border-radius: 8px;
+      padding: 6px 10px;
+      color: var(--gc-on-surface);
+    }
+
+    .cookie-joined {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace, 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+      font-size: 13px;
+      background: var(--gc-blue-50);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 10px;
+      padding: 12px;
+      color: var(--gc-on-surface);
+      text-align: center;
+      word-break: break-all;
+    }
+
+    .cookie-joined .cj-label {
+      display: block;
+      font-family: 'Google Sans', 'Noto Sans JP', sans-serif;
+      font-size: 12px;
+      color: var(--gc-blue-800);
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .cookie-check {
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+      background: var(--gc-yellow-tint);
+      border: 2px solid var(--gc-yellow);
+      color: var(--gc-on-surface);
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .cookie-check small {
+      display: block;
+      font-weight: 400;
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+      margin-top: 4px;
+    }
+
+    .split-arrow {
+      text-align: center;
+      font-size: 24px;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+    }
+
+    .split-arrow small {
+      display: block;
+      font-size: 11px;
+      color: var(--gc-on-surface-variant);
+      font-weight: 500;
+    }
+
+    /* 拒否パターン */
+    .reject-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 12px 0;
+    }
+
+    .reject-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 18px;
+      border: 2px solid var(--gc-red);
+    }
+
+    .reject-card .rc-title {
+      font-weight: 700;
+      color: var(--gc-red-dark);
+      font-size: 16px;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .reject-card .rc-body { font-size: 14px; }
+
+    /* 横棒グラフ */
+    .chart-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      border: 1px solid var(--gc-outline-variant);
+      padding: 20px 20px 12px 20px;
+      margin: 16px 0;
+    }
+
+    .chart-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 2px 0;
+    }
+
+    .chart-subtitle {
+      font-size: 13px;
+      color: var(--gc-on-surface-variant);
+      margin: 0 0 16px 0;
+    }
+
+    .bar-chart { position: relative; }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 250px 1fr;
+      gap: 12px;
+      align-items: center;
+      padding: 6px 0;
+      position: relative;
+      cursor: default;
+    }
+
+    .bar-row:hover { background: var(--gc-surface-container-lowest); border-radius: 6px; }
+
+    .bar-label {
+      font-size: 14px;
+      color: var(--gc-on-surface);
+      line-height: 1.4;
+    }
+
+    .bar-label small {
+      display: block;
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    .bar-track {
+      position: relative;
+      height: 32px;
+      margin-right: 76px;
+    }
+
+    .bar-grid {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: var(--gc-surface-container);
+    }
+
+    .bar {
+      position: absolute;
+      left: 0;
+      top: 6px;
+      height: 20px;
+      border-radius: 0 4px 4px 0;
+      background: var(--gc-blue-300);
+    }
+
+    .bar.emph { background: var(--gc-blue-600); }
+
+    .bar-value {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      white-space: nowrap;
+    }
+
+    .bar-tip {
+      position: absolute;
+      z-index: 5;
+      left: 262px;
+      bottom: calc(100% - 4px);
+      background: #202124;
+      color: #FFFFFF;
+      font-size: 12.5px;
+      line-height: 1.5;
+      padding: 8px 12px;
+      border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.12s ease;
+      max-width: 420px;
+    }
+
+    .bar-tip strong { color: #FFFFFF; }
+
+    .bar-row:hover .bar-tip,
+    .bar-row:focus .bar-tip { opacity: 1; }
+
+    .bar-axis {
+      display: grid;
+      grid-template-columns: 250px 1fr;
+      gap: 12px;
+      margin-top: 4px;
+    }
+
+    .bar-axis-track {
+      position: relative;
+      height: 18px;
+      margin-right: 76px;
+      border-top: 1px solid var(--gc-outline-variant);
+    }
+
+    .bar-axis-track span {
+      position: absolute;
+      top: 2px;
+      transform: translateX(-50%);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    .chart-note {
+      font-size: 12.5px;
+      color: var(--gc-on-surface-variant);
+      margin: 10px 0 0 0;
+    }
+
+    /* テーブル */
+    .table-wrap { overflow-x: auto; margin: 12px 0; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 10px 14px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+    }
+
+    td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      vertical-align: top;
+    }
+
+    tr:nth-child(even) td { background: var(--gc-surface-container-lowest); }
+    tr:hover td { background: var(--gc-blue-50); }
+
+    .td-hit { color: var(--gc-red-dark); font-weight: 700; white-space: nowrap; }
+    .td-safe { color: var(--gc-green-dark); font-weight: 600; white-space: nowrap; }
+    .td-new { color: var(--gc-blue-800); font-weight: 700; }
+
+    /* ボックス */
+    .note-box, .warning-box, .error-box, .success-box, .ai-box {
+      padding: 14px 18px;
+      border-radius: 0 12px 12px 0;
+      margin: 14px 0;
+    }
+
+    .note-box { background: var(--gc-blue-tint); border-left: 4px solid var(--gc-blue-600); }
+    .warning-box { background: var(--gc-yellow-tint); border-left: 4px solid var(--gc-yellow); }
+    .error-box { background: var(--gc-red-tint); border-left: 4px solid var(--gc-red); }
+    .success-box { background: var(--gc-green-tint); border-left: 4px solid var(--gc-green); }
+    .ai-box { background: var(--gc-purple-tint); border-left: 4px solid var(--gc-purple); }
+
+    .note-box ul, .warning-box ul, .error-box ul, .success-box ul { margin: 6px 0 0 0; padding-left: 20px; }
+
+    /* ステップ */
+    .step {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 14px 0;
+      border: 1px solid var(--gc-outline-variant);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.08);
+    }
+
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+
+    .step-num {
+      flex: 0 0 auto;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+    }
+
+    .step-title {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+    }
+
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin: 8px 0;
+    }
+
+    .check-icon { color: var(--gc-green); font-size: 18px; line-height: 1.5; flex: 0 0 auto; }
+    .cross-icon { color: var(--gc-red); font-size: 18px; line-height: 1.5; flex: 0 0 auto; }
+    .warn-icon { font-size: 18px; line-height: 1.5; flex: 0 0 auto; }
+
+    /* 2 カラムグリッド */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-2 .card { margin: 0; }
+
+    .sub-head {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--gc-blue-800);
+      margin: 0 0 8px 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* ユースケース */
+    .usecase {
+      background: var(--gc-blue-tint);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 14px 0;
+      border: 1px solid var(--gc-blue-100);
+    }
+
+    .usecase-title {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--gc-blue-900);
+      margin: 0 0 10px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .uc-row {
+      display: grid;
+      grid-template-columns: 92px 1fr;
+      gap: 10px;
+      margin: 8px 0;
+      align-items: start;
+    }
+
+    .uc-tag {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 12px;
+      text-align: center;
+      color: #FFFFFF;
+      background: var(--gc-blue-700);
+      margin-top: 2px;
+    }
+
+    .uc-tag.effect { background: var(--gc-green-dark); }
+    .uc-tag.impl { background: #3C4043; }
+
+    /* 関連サービス */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .related-item {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+
+    .related-item .ri-title {
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      font-size: 15px;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .related-item.wide { grid-column: 1 / -1; }
+
+    /* まとめ */
+    .summary-box {
+      background: linear-gradient(135deg, var(--gc-blue-50), #FFFFFF);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 22px 24px;
+    }
+
+    .action-list {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .action-item {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 12px 14px;
+      border: 1px solid var(--gc-blue-100);
+      font-size: 14px;
+      text-align: center;
+    }
+
+    .action-item .ai-icon { font-size: 24px; display: block; }
+    .action-item .ai-title { font-weight: 600; color: var(--gc-on-surface); display: block; margin: 4px 0; }
+
+    /* Mermaid */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 16px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      margin: 0;
+      background: #FFFFFF;
+    }
+
+    .diagram-caption {
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+      margin: 0 0 8px 0;
+    }
+
+    /* コードブロック */
+    .code-block,
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      border-radius: 8px;
+      padding: 16px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace, 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      overflow-x: auto;
+      color: #E8E8E8;
+      margin: 12px 0;
+    }
+
+    .code-block { padding: 0; overflow: hidden; }
+
+    .code-header {
+      background: #2D2D2D;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      flex-wrap: wrap;
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+    }
+
+    .code-lang { color: #9CDCFE; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px; }
+    .code-title { color: #AAAAAA; }
+
+    .code-block pre:not(.mermaid) {
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+      overflow-x: auto;
+    }
+
+    .code-block code {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace, 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      padding: 16px !important;
+      display: block;
+    }
+
+    pre code {
+      background: none;
+      border: none;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    .hljs { background: #1E1E1E !important; }
+
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace, 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+      font-size: 0.88em;
+      color: var(--gc-blue-900);
+      word-break: break-word;
+    }
+
+    /* フッター */
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    footer ul { padding-left: 18px; margin: 6px 0 12px 0; }
+    footer li { margin: 4px 0; word-break: break-all; }
+    footer .src-title { color: var(--gc-on-surface-variant); }
+
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+    .tag {
+      background: var(--gc-surface-container-low);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 2px 10px;
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* レスポンシブ */
+    @media (max-width: 860px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .impact-grid { grid-template-columns: 1fr 1fr; }
+      .action-list { grid-template-columns: 1fr 1fr; }
+      .cookie-split { grid-template-columns: 1fr; gap: 8px; }
+      .split-arrow { transform: rotate(90deg); padding: 4px 0; }
+      .split-arrow small { transform: rotate(-90deg); }
+    }
+
+    @media (max-width: 680px) {
+      body { padding: 12px; }
+      h1, .title { font-size: 24px; }
+      h2, .section-title { font-size: 20px; }
+      .section { padding: 18px; }
+      .ba-grid { grid-template-columns: 1fr; }
+      .ba-arrow { transform: rotate(90deg); padding: 6px 0; }
+      .grid-2, .reject-grid, .related-grid { grid-template-columns: 1fr; }
+      .impact-grid { grid-template-columns: 1fr; }
+      .bar-row, .bar-axis { grid-template-columns: 1fr; gap: 4px; }
+      .bar-axis > div:first-child { display: none; }
+      .bar-tip { left: 0; }
+      .uc-row { grid-template-columns: 1fr; gap: 4px; }
+      .date-box { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- ヘッダー -->
+    <div class="header">
+      <div class="header-top">
+        <div class="header-title">
+          <div>
+            <span class="badge">⚖️ Cloud Load Balancing</span>
+            <span class="badge teal">🛡️ Secure Web Proxy</span>
+            <span class="badge-deprecated">⚠️ Breaking Change (適用開始)</span>
+          </div>
+          <h1>🍪 HTTP/2 リクエストの Cookie ヘッダー合計サイズに 180 KiB の上限を適用</h1>
+          <div class="subtitle">リージョン外部 / リージョン内部 / クロスリージョン内部 Application Load Balancer と Secure Web Proxy が対象</div>
+        </div>
+        <div class="date-box">
+          リリース日
+          <span class="date">2026-12-08</span>
+        </div>
+      </div>
+      <p class="lead">HTTP/2 でクライアントが送る <code>cookie</code> ヘッダーをすべて合算したサイズが <span class="highlight">180 KiB</span> を超えると、リクエストは <span class="highlight-red">RST_STREAM または HTTP 431</span> で拒否されるようになりました。この上限は引き上げられません。</p>
+    </div>
+
+    <!-- 数字で見るアップデート -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <span class="stat-icon">🍪</span>
+        <div class="stat-value">180 KiB</div>
+        <div class="stat-label">HTTP/2 の cookie ヘッダー合計の上限<br>(184,320 バイト、今回適用)</div>
+      </div>
+      <div class="stat-card teal">
+        <span class="stat-icon">📏</span>
+        <div class="stat-value">60 KiB</div>
+        <div class="stat-label">URL + cookie 以外のヘッダーの上限<br>(61,440 バイト、従来どおり)</div>
+      </div>
+      <div class="stat-card red">
+        <span class="stat-icon">⛔</span>
+        <div class="stat-value small">RST_STREAM<br>/ HTTP 431</div>
+        <div class="stat-label">上限超過時の拒否のしかた</div>
+      </div>
+      <div class="stat-card dark">
+        <span class="stat-icon">🔒</span>
+        <div class="stat-value small">引き上げ不可</div>
+        <div class="stat-label">設定で上限値を変えることはできない</div>
+      </div>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📌 概要</h2>
+      <p>Google Cloud は、<strong>リージョン外部 Application Load Balancer</strong>、<strong>リージョン内部 Application Load Balancer</strong>、<strong>クロスリージョン内部 Application Load Balancer</strong>、<strong>Secure Web Proxy</strong> で、HTTP/2 リクエストに含まれるクライアントの <code>Cookie</code> リクエストヘッダーの合計サイズに <span class="highlight">180 KiB の上限を適用 (enforce)</span> し始めました。同じ変更が、Cloud Load Balancing と Secure Web Proxy の両方のリリースノートで Breaking Change として告知されています。<strong>グローバル外部 Application Load Balancer とクラシック Application Load Balancer は影響を受けません。</strong></p>
+
+      <h3>🎯 影響範囲</h3>
+      <div class="impact-legend">
+        <span>⚠️ 影響あり = 今回の 180 KiB 上限の対象</span>
+        <span>✅ 影響なし = 従来どおりの上限</span>
+      </div>
+      <div class="impact-grid">
+        <div class="impact-item hit">
+          <span class="impact-name">🌐 リージョン外部 Application Load Balancer</span>
+          <span class="impact-status">⚠️ 影響あり</span>
+          <span class="impact-note">Envoy プロキシベースのマネージドサービス</span>
+        </div>
+        <div class="impact-item hit">
+          <span class="impact-name">🏢 リージョン内部 Application Load Balancer</span>
+          <span class="impact-status">⚠️ 影響あり</span>
+          <span class="impact-note">Envoy プロキシベース</span>
+        </div>
+        <div class="impact-item hit">
+          <span class="impact-name">🔁 クロスリージョン内部 Application Load Balancer</span>
+          <span class="impact-status">⚠️ 影響あり</span>
+          <span class="impact-note">Envoy プロキシベース</span>
+        </div>
+        <div class="impact-item hit">
+          <span class="impact-name">🛡️ Secure Web Proxy</span>
+          <span class="impact-status">⚠️ 影響あり</span>
+          <span class="impact-note">HTTP/0.9、1.0、1.1、2.0 をサポート (HTTP/3 は非対応)</span>
+        </div>
+        <div class="impact-item safe">
+          <span class="impact-name">🌍 グローバル外部 Application Load Balancer</span>
+          <span class="impact-status">✅ 影響なし</span>
+          <span class="impact-note">全プロトコルで、URL と全ヘッダー (Cookie を含む) の合計 60 KiB の上限が従来どおり</span>
+        </div>
+        <div class="impact-item safe">
+          <span class="impact-name">🏛️ クラシック Application Load Balancer</span>
+          <span class="impact-status">✅ 影響なし</span>
+          <span class="impact-note">全プロトコルで、URL と全ヘッダー (Cookie を含む) の合計 64 KiB の上限が従来どおり</span>
+        </div>
+      </div>
+
+      <p>HTTP/2 では、クライアントは Cookie を 1 つの <code>cookie</code> ヘッダーフィールドで送ることも、複数の <code>cookie</code> ヘッダーフィールドに分けて送ることもできます。今回の変更で、ロードバランサーとプロキシは<strong>すべての <code>cookie</code> リクエストヘッダーを合算したサイズ</strong>を 180 KiB までに制限します。リクエスト URL と cookie 以外の HTTP/2 リクエストヘッダーは、従来どおり合計 60 KiB までです。cookie が合計 180 KiB を超える HTTP/2 リクエストは、HTTP/2 の <code>RST_STREAM</code> フレームによるストリームリセット、または HTTP <code>431 Request Header Fields Too Large</code> ステータスコードで<strong>拒否されます</strong>。</p>
+
+      <div class="warning-box">
+        <strong>👥 影響を受けやすいチーム:</strong> SSO、OAuth / OIDC の state Cookie、JWT などの ID トークンを Cookie に入れていて、Cookie が大きくなったり溜まったりしやすい Web アプリを、対象のロードバランサーや Secure Web Proxy の背後で動かしているチームです。上限は引き上げられないため、アプリケーションエンジニア、SRE、ネットワーク管理者は、クライアントが送る Cookie のサイズを確かめ、必要ならアプリケーション側で対応する必要があります。
+      </div>
+
+      <h3>⏮️⏭️ Before / After</h3>
+      <div class="ba-grid">
+        <div class="ba-box before">
+          <div class="ba-label">⏮️ アップデート前の課題</div>
+          <ul>
+            <li>対象のロードバランサーでは、HTTP/2 の 60 KiB ヘッダー上限 (URL + リクエストヘッダー) の計算に cookie ヘッダーが含まれず、cookie ヘッダーの合計サイズに明示的な上限がなかった</li>
+            <li>そのため、Cookie が際限なく大きくなるアプリでも HTTP/2 ならリクエストが通り、ヘッダーサイズの問題に気付きにくかった</li>
+            <li>ヘッダーサイズの上限がロードバランサーの種類 (グローバル / リージョン / クラシック) とプロトコル (HTTP/1.1 / HTTP/2) ごとに異なり、設計時に考慮すべき値がわかりにくかった</li>
+          </ul>
+        </div>
+        <div class="ba-arrow">➜</div>
+        <div class="ba-box after">
+          <div class="ba-label">⏭️ アップデート後の改善</div>
+          <ul>
+            <li>HTTP/2 の cookie リクエストヘッダーに、合計 180 KiB という明確な上限 (別枠) が適用されるようになった</li>
+            <li>上限を超えたときの挙動 (<code>RST_STREAM</code> によるストリームリセット、または <code>431 Request Header Fields Too Large</code>) が明文化された</li>
+            <li>バックエンドの <code>Set-Cookie</code> レスポンスヘッダーと HTTP/1.1 トラフィックの扱いは変わらず、影響範囲は「HTTP/2 のクライアントリクエストの cookie ヘッダー」に限られる</li>
+          </ul>
+          <div class="ba-warn">⚠️ ただし、これまで受け付けられていた 180 KiB 超の cookie を含む HTTP/2 リクエストが拒否されるようになるため、該当するアプリでは対応が必要</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+      <h3>🔀 クライアントリクエストヘッダーのサイズ判定</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    Client(["👤 クライアント<br/>ブラウザ / アプリ / VM ワークロード"])
+    LB["⚖️ リージョン外部 ALB / リージョン内部 ALB /<br/>クロスリージョン内部 ALB / 🛡️ Secure Web Proxy"]
+    Proto{"🔀 クライアントの<br/>プロトコル"}
+    H1{"📏 URL + 全ヘッダー<br/>(Cookie を含む)<br/>≤ 60 KiB ?"}
+    H2Cookie{"🍪 cookie ヘッダー合計<br/>≤ 180 KiB ?<br/>(今回適用)"}
+    H2Other{"📏 URL + cookie 以外の<br/>ヘッダー ≤ 60 KiB ?"}
+    R1["⛔ 拒否 (従来どおり)<br/>HTTP 431"]
+    R2["⛔ 拒否 (今回の変更)<br/>RST_STREAM または HTTP 431"]
+    R3["⛔ 拒否 (従来どおり)<br/>ストリームリセット"]
+    BE[("🖥️ バックエンド / 宛先")]
+
+    Client --> LB --> Proto
+    Proto -->|HTTP/1.1| H1
+    H1 -->|超過| R1
+    H1 -->|OK| BE
+    Proto -->|HTTP/2| H2Cookie
+    H2Cookie -->|超過| R2
+    H2Cookie -->|OK| H2Other
+    H2Other -->|超過| R3
+    H2Other -->|OK| BE
+        </pre>
+      </div>
+      <p class="diagram-caption">対象のロードバランサーと Secure Web Proxy が、クライアントリクエストヘッダーのサイズをどう判定するかを示しています。今回新しく適用されたのは、HTTP/2 の cookie ヘッダー合計 180 KiB の判定です。HTTP/1.1 の 60 KiB 上限と、HTTP/2 の cookie 以外のヘッダーの 60 KiB 上限は従来どおりです (図中の判定順序は説明のための便宜上のものです)。</p>
+
+      <h3>⛔ 上限を超えたときの 2 つの拒否パターン</h3>
+      <div class="reject-grid">
+        <div class="reject-card">
+          <div class="rc-title">🔌 RST_STREAM (ストリームリセット)</div>
+          <div class="rc-body">HTTP/2 の <code>RST_STREAM</code> フレームでストリームがリセットされます。クライアントには <strong>HTTP ステータスコードが返らず</strong>、クライアント側ではストリームエラーとして見えます。</div>
+        </div>
+        <div class="reject-card">
+          <div class="rc-title">🚫 HTTP 431</div>
+          <div class="rc-body"><code>431 Request Header Fields Too Large</code> ステータスコードが返ります。ロードバランサーのリクエストログで <code>httpRequest.status=431</code> として確認できます。</div>
+        </div>
+      </div>
+      <div class="note-box">
+        <strong>💡 ポイント:</strong> どちらの場合も、上限を超えた HTTP/2 リクエストはロードバランサー / プロキシで拒否され、<strong>バックエンドには届きません</strong>。そのため、バックエンドのアプリケーションログだけでは気付けないことがあります。
+      </div>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>⚙️ サービスアップデートの詳細 (主要機能)</h2>
+
+      <div class="card">
+        <div class="card-title">🍪 1. HTTP/2 cookie リクエストヘッダーの合計サイズ上限 (180 KiB)</div>
+        <ul>
+          <li>クライアントが送るすべての <code>cookie</code> ヘッダーフィールド (複数のフィールドに分けた場合は <code>;</code> で連結したもの) の合計サイズが 180 KiB までに制限される</li>
+          <li>この 180 KiB は、URL と cookie 以外のリクエストヘッダーに適用される 60 KiB とは<strong>別枠の上限</strong></li>
+          <li>上限は引き上げできない</li>
+        </ul>
+      </div>
+
+      <div class="card red">
+        <div class="card-title">⛔ 2. 上限超過時のリクエスト拒否</div>
+        <ul>
+          <li>cookie ヘッダーの合計が 180 KiB を超える HTTP/2 リクエストは、HTTP/2 の <code>RST_STREAM</code> フレームによるストリームリセット、または HTTP <code>431 Request Header Fields Too Large</code> で拒否される</li>
+          <li>ストリームリセットの場合、クライアントには HTTP ステータスコードが返らず、クライアント側ではストリームエラーとして見える</li>
+        </ul>
+      </div>
+
+      <div class="card green">
+        <div class="card-title">✅ 3. 影響を受けない範囲</div>
+        <ul>
+          <li>バックエンドからの <code>Set-Cookie</code> レスポンスヘッダーは対象外</li>
+          <li>HTTP/1.1 リクエストは対象外で、従来どおり URL と全リクエストヘッダー (Cookie を含む) の合計が 60 KiB までに制限される</li>
+          <li>グローバル外部 Application Load Balancer とクラシック Application Load Balancer は影響を受けない</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>📐 技術仕様</h2>
+
+      <h3>🧭 影響を受けるサービス</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>サービス</th><th>本変更の影響</th><th>備考</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>リージョン外部 Application Load Balancer</td><td class="td-hit">⚠️ 影響あり</td><td>Envoy プロキシベースのマネージドサービス</td></tr>
+            <tr><td>リージョン内部 Application Load Balancer</td><td class="td-hit">⚠️ 影響あり</td><td>Envoy プロキシベース</td></tr>
+            <tr><td>クロスリージョン内部 Application Load Balancer</td><td class="td-hit">⚠️ 影響あり</td><td>Envoy プロキシベース</td></tr>
+            <tr><td>Secure Web Proxy</td><td class="td-hit">⚠️ 影響あり</td><td>HTTP/0.9、1.0、1.1、2.0 をサポート (HTTP/3 は非対応)</td></tr>
+            <tr><td>グローバル外部 Application Load Balancer</td><td class="td-safe">✅ 影響なし</td><td>全プロトコルで URL + 全ヘッダー (Cookie を含む) の合計 60 KiB の上限が従来どおり適用</td></tr>
+            <tr><td>クラシック Application Load Balancer</td><td class="td-safe">✅ 影響なし</td><td>全プロトコルで URL + 全ヘッダー (Cookie を含む) の合計 64 KiB の上限が従来どおり適用</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>📊 Cookie に使えるヘッダー容量の比較 (変更後)</h3>
+      <div class="chart-card">
+        <p class="chart-title">Cookie を送れる最大サイズ (KiB)</p>
+        <p class="chart-subtitle">HTTP/2 の対象 ALB / Secure Web Proxy だけは cookie 専用の別枠で、ほかは URL・他のヘッダーと共有する合計枠です。行にカーソルを合わせると詳細を表示します。</p>
+        <div class="bar-chart" role="img" aria-label="Cookie を送れる最大サイズの比較。対象 ALB と Secure Web Proxy の HTTP/2 は 180 KiB、クラシック ALB は 64 KiB、対象 ALB と Secure Web Proxy の HTTP/1.1 は 60 KiB、グローバル外部 ALB は 60 KiB。">
+          <div class="bar-row" tabindex="0">
+            <div class="bar-label">対象 ALB / Secure Web Proxy<small>HTTP/2 (今回適用)</small></div>
+            <div class="bar-track">
+              <span class="bar-grid" style="left:33.333%"></span>
+              <span class="bar-grid" style="left:66.667%"></span>
+              <span class="bar-grid" style="left:100%"></span>
+              <span class="bar emph" style="width:100%"></span>
+              <span class="bar-value" style="left:calc(100% + 8px)">180 KiB</span>
+            </div>
+            <div class="bar-tip"><strong>cookie ヘッダー合計: 180 KiB (184,320 バイト)</strong><br>URL + cookie 以外のヘッダーの 60 KiB とは別枠。超過すると RST_STREAM または HTTP 431</div>
+          </div>
+          <div class="bar-row" tabindex="0">
+            <div class="bar-label">クラシック ALB<small>HTTP/1.1、HTTP/2、HTTP/3 (影響なし)</small></div>
+            <div class="bar-track">
+              <span class="bar-grid" style="left:33.333%"></span>
+              <span class="bar-grid" style="left:66.667%"></span>
+              <span class="bar-grid" style="left:100%"></span>
+              <span class="bar" style="width:35.556%"></span>
+              <span class="bar-value" style="left:calc(35.556% + 8px)">64 KiB</span>
+            </div>
+            <div class="bar-tip"><strong>URL + 全ヘッダー (Cookie を含む) の合計: 64 KiB</strong><br>うち最大 6 KiB を Google Cloud が内部ヘッダーに使う場合あり</div>
+          </div>
+          <div class="bar-row" tabindex="0">
+            <div class="bar-label">対象 ALB / Secure Web Proxy<small>HTTP/1.1 (従来どおり)</small></div>
+            <div class="bar-track">
+              <span class="bar-grid" style="left:33.333%"></span>
+              <span class="bar-grid" style="left:66.667%"></span>
+              <span class="bar-grid" style="left:100%"></span>
+              <span class="bar" style="width:33.333%"></span>
+              <span class="bar-value" style="left:calc(33.333% + 8px)">60 KiB</span>
+            </div>
+            <div class="bar-tip"><strong>URL + 全ヘッダー (Cookie を含む) の合計: 60 KiB (61,440 バイト)</strong><br>超過すると HTTP 431</div>
+          </div>
+          <div class="bar-row" tabindex="0">
+            <div class="bar-label">グローバル外部 ALB<small>HTTP/1.1、HTTP/2、HTTP/3 (影響なし)</small></div>
+            <div class="bar-track">
+              <span class="bar-grid" style="left:33.333%"></span>
+              <span class="bar-grid" style="left:66.667%"></span>
+              <span class="bar-grid" style="left:100%"></span>
+              <span class="bar" style="width:33.333%"></span>
+              <span class="bar-value" style="left:calc(33.333% + 8px)">60 KiB</span>
+            </div>
+            <div class="bar-tip"><strong>URL + 全ヘッダー (Cookie を含む) の合計: 60 KiB</strong><br>うち最大 6 KiB を Google Cloud が内部ヘッダーに使う場合あり</div>
+          </div>
+          <div class="bar-axis">
+            <div></div>
+            <div class="bar-axis-track">
+              <span style="left:0%">0</span>
+              <span style="left:33.333%">60</span>
+              <span style="left:66.667%">120</span>
+              <span style="left:100%">180</span>
+            </div>
+          </div>
+        </div>
+        <p class="chart-note">HTTP/1.1 やグローバル外部 ALB の値は、URL・cookie 以外のヘッダーと共有する合計の上限です。Cookie が実際に使えるのはこれより小さくなります。詳しい値は下の表を参照してください。</p>
+      </div>
+
+      <h3>📋 クライアントリクエストヘッダーのサイズ上限 (変更後)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>対象</th><th>プロトコル</th><th>URL + リクエストヘッダー</th><th>cookie リクエストヘッダー</th><th>超過時の挙動</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>リージョン外部 / リージョン内部 / クロスリージョン内部 ALB、Secure Web Proxy</td><td>HTTP/1.1</td><td>60 KiB (Cookie を含む合計)</td><td>60 KiB の合計に含まれる</td><td>HTTP 431</td></tr>
+            <tr><td>同上</td><td>HTTP/2</td><td>60 KiB (cookie を除く合計)</td><td class="td-new">180 KiB (別枠、今回適用)</td><td>ストリームリセット (<code>RST_STREAM</code>) または HTTP 431</td></tr>
+            <tr><td>グローバル外部 ALB</td><td>HTTP/1.1、HTTP/2、HTTP/3</td><td>60 KiB (Cookie を含む合計、うち最大 6 KiB を Google Cloud が内部ヘッダーに使う場合あり)</td><td>60 KiB の合計に含まれる</td><td>-</td></tr>
+            <tr><td>クラシック ALB</td><td>HTTP/1.1、HTTP/2、HTTP/3</td><td>64 KiB (Cookie を含む合計、うち最大 6 KiB を Google Cloud が内部ヘッダーに使う場合あり)</td><td>64 KiB の合計に含まれる</td><td>-</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note-box">
+        <ul>
+          <li>180 KiB = 184,320 バイト、60 KiB = 61,440 バイト</li>
+          <li>どの上限も引き上げできません</li>
+          <li>Google は、できる限りリクエストヘッダー全体 (cookie ヘッダーを含む) を <strong>60 KiB 未満</strong>に保つことを推奨しています</li>
+        </ul>
+      </div>
+
+      <h3>📎 関連するヘッダーサイズ上限 (参考)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>上限</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>外部 Application Load Balancer のバックエンドレスポンスヘッダーの最大サイズ</td><td>約 128 KB</td></tr>
+            <tr><td>内部 Application Load Balancer のバックエンドリクエストヘッダーの最大サイズ</td><td>60 KB</td></tr>
+            <tr><td>内部 Application Load Balancer のバックエンドレスポンスヘッダーの最大サイズ</td><td>60 KB</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>✂️ HTTP/2 における cookie ヘッダーの分割</h3>
+      <p>HTTP/2 (RFC 9113) では、ヘッダー圧縮の効率を上げるために <code>cookie</code> ヘッダーを複数のヘッダーフィールドに分けて送れます。今回の上限は、<strong>分割した各フィールドを <code>;</code> で連結した合計サイズ</strong>に適用されます。そのため、「cookie フィールド 1 つ 1 つは小さいが、合計は大きい」ケースも対象になる点に注意が必要です。</p>
+      <div class="cookie-split">
+        <div class="cookie-fields">
+          <div class="cookie-field">cookie: session=…</div>
+          <div class="cookie-field">cookie: oidc_state_1=…</div>
+          <div class="cookie-field">cookie: oidc_state_2=…</div>
+          <div class="cookie-field">cookie: ab_test=…</div>
+        </div>
+        <div class="split-arrow">➜<small>; で連結</small></div>
+        <div class="cookie-joined">
+          <span class="cj-label">判定に使う合計サイズ</span>
+          session=…; oidc_state_1=…; oidc_state_2=…; ab_test=…
+        </div>
+        <div class="split-arrow">➜<small>判定</small></div>
+        <div class="cookie-check">
+          🍪 合計 ≤ 180 KiB ?
+          <small>✅ OK: 次の判定へ / ⛔ 超過: RST_STREAM または 431</small>
+        </div>
+      </div>
+      <p class="diagram-caption">1 つ 1 つのフィールドが小さくても、合計が 180 KiB を超えればリクエストは拒否されます (Cookie 名は説明用の例です)。</p>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>🛠️ 設定方法 (影響の確認と対応手順)</h2>
+      <div class="note-box">
+        <strong>ℹ️ 設定変更は不要 (できない):</strong> この変更はサービス側で適用されるもので、ロードバランサーや Secure Web Proxy で上限値を変える設定はありません。以下は、影響の有無を確かめて対応するための手順です。
+      </div>
+
+      <h3>✅ 前提条件</h3>
+      <div class="check-item"><span class="check-icon">✓</span><span>対象プロジェクトのロードバランサー、Secure Web Proxy、Cloud Logging のログを参照できる IAM 権限があること</span></div>
+      <div class="check-item"><span class="check-icon">✓</span><span>影響確認のテストは、本番ではなく検証用の環境で行うこと</span></div>
+
+      <h3>🗺️ 手順の全体像</h3>
+      <div class="flow-diagram">
+        <div class="flow-step"><span class="fs-icon">🔍</span><span class="fs-title">1. 対象を特定</span><span class="fs-desc">転送ルールと Secure Web Proxy を一覧</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="fs-icon">📜</span><span class="fs-title">2. ログを確認</span><span class="fs-desc">431 とストリームエラーを確認</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step warn"><span class="fs-icon">🧪</span><span class="fs-title">3. 検証環境で再現</span><span class="fs-desc">180 KiB 超の Cookie で HTTP/2 を送信</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step ok"><span class="fs-icon">✂️</span><span class="fs-title">4. Cookie を削減</span><span class="fs-desc">状態をサーバー側へ移す</span></div>
+      </div>
+
+      <div class="step">
+        <div class="step-head"><span class="step-num">1</span><span class="step-title">影響を受けるロードバランサーと Secure Web Proxy を特定する</span></div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">対象の転送ルールと Secure Web Proxy を一覧表示</span></div>
+          <pre><code class="language-bash"># リージョン外部 ALB (EXTERNAL_MANAGED) / リージョン内部 ALB・クロスリージョン内部 ALB (INTERNAL_MANAGED) の
+# 転送ルールを一覧表示 (ターゲット HTTP(S) プロキシを参照するもの)
+gcloud compute forwarding-rules list \
+    --filter="loadBalancingScheme=(EXTERNAL_MANAGED,INTERNAL_MANAGED) AND target~targetHttp" \
+    --format="table(name,region.basename(),loadBalancingScheme,target.basename())"
+
+# Secure Web Proxy インスタンスを一覧表示
+gcloud network-services gateways list --location=REGION</code></pre>
+        </div>
+        <div class="grid-2">
+          <div class="card green">
+            <div class="card-title">🌍 EXTERNAL_MANAGED + リージョン列が空</div>
+            グローバル転送ルール = グローバル外部 Application Load Balancer。<strong>影響なし</strong>。
+          </div>
+          <div class="card red">
+            <div class="card-title">🌐 EXTERNAL_MANAGED + リージョン列あり</div>
+            リージョン外部 Application Load Balancer。<strong>影響あり</strong>。
+          </div>
+        </div>
+        <div class="card red" style="margin-top:16px;">
+          <div class="card-title">🏢 INTERNAL_MANAGED</div>
+          リージョン内部 Application Load Balancer (リージョン転送ルール) とクロスリージョン内部 Application Load Balancer (グローバル転送ルール) の<strong>どちらも影響あり</strong>。
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-head"><span class="step-num">2</span><span class="step-title">ログで 431 エラーの発生状況を確認する</span></div>
+        <p>バックエンドサービスでロギングを有効にしている場合は、Logs Explorer で次のようなクエリを実行し、ヘッダーサイズ超過による 431 レスポンスが記録されていないか確認します。</p>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Logging Query</span><span class="code-title">Logs Explorer で 431 を抽出</span></div>
+          <pre><code class="language-plaintext"># リージョン外部 Application Load Balancer
+resource.type="http_external_regional_lb_rule"
+httpRequest.status=431
+
+# 内部 Application Load Balancer
+resource.type="internal_http_lb_rule"
+httpRequest.status=431
+
+# Secure Web Proxy
+resource.type="networkservices.googleapis.com/Gateway"
+httpRequest.protocol="HTTP/2"
+httpRequest.status=431</code></pre>
+        </div>
+        <div class="warning-box">
+          <strong>⚠️ 注意:</strong> ストリームリセット (<code>RST_STREAM</code>) で拒否された場合、クライアントには HTTP ステータスコードが返りません。クライアントアプリや監視ツール側で、HTTP/2 のストリームエラーが増えていないかもあわせて確認してください。
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-head"><span class="step-num">3</span><span class="step-title">検証環境で上限超過時の挙動を確認する</span></div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">180 KiB 超の Cookie を含む HTTP/2 リクエストを送信</span></div>
+          <pre><code class="language-bash"># 約 190,000 バイト (180 KiB = 184,320 バイトを超えるサイズ) の Cookie ヘッダーを含むファイルを作成
+python3 -c "print('Cookie: test=' + 'a' * 190000)" > /tmp/big-cookie.txt
+
+# HTTP/2 でリクエストを送信 (ヘッダーはファイルから読み込む)
+curl -sv --http2 -H @/tmp/big-cookie.txt https://TEST_LB_DOMAIN/ -o /dev/null</code></pre>
+        </div>
+        <p>検証用のロードバランサーに対して、180 KiB を超える Cookie を含む HTTP/2 リクエストが拒否されることを確かめます。あわせて、自社のクライアントやアプリがこのエラーをどう扱うか (リトライ、エラー画面の表示など) を把握しておきます。</p>
+      </div>
+
+      <div class="step">
+        <div class="step-head"><span class="step-num">4</span><span class="step-title">Cookie のサイズを削減する</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>すべての HTTP/2 リクエストで、<code>cookie</code> ヘッダーの合計サイズが 180 KiB を超えないことを確認する</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>できる限り、リクエストヘッダー全体のサイズを 60 KiB 未満に保つ</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>サイズが大きい、または溜まっていくセッション Cookie、SSO Cookie、ID トークン Cookie (OAuth / OIDC の state Cookie や JWT など) を持つアプリを監査する</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>可能なら、大きな状態データはサーバー側のストレージに移し、Cookie には参照用の ID だけを保存する</span></div>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>✨ メリット</h2>
+      <div class="grid-2">
+        <div class="card green">
+          <p class="sub-head">💼 ビジネス面</p>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>障害要因を早めに把握できる:</strong> 上限値と拒否時の挙動が明確になったので、Cookie の肥大化による接続障害を事前に洗い出し、計画的に対処できる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>影響範囲が限られる:</strong> 影響は HTTP/2 のクライアントリクエストの cookie ヘッダーだけで、<code>Set-Cookie</code> レスポンスヘッダー、HTTP/1.1 トラフィック、グローバル外部 / クラシック ALB には及ばないため、確認対象を絞り込める</span></div>
+        </div>
+        <div class="card">
+          <p class="sub-head">🔧 技術面</p>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>明確な設計基準:</strong> cookie ヘッダーは 180 KiB、その他のヘッダーは 60 KiB と明文化され、アプリのセッション設計の基準として使える</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>セッション設計を見直すきっかけ:</strong> 大きな状態をサーバー側に移し、Cookie には参照 ID だけを保存する設計にすると、リクエストごとに送るヘッダーのサイズを抑えられる</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+
+      <h3>🚧 制限事項</h3>
+      <div class="error-box">
+        <div class="check-item"><span class="cross-icon">✕</span><span>180 KiB の上限は引き上げできない</span></div>
+        <div class="check-item"><span class="cross-icon">✕</span><span>上限を超えた HTTP/2 リクエストはロードバランサー / プロキシで拒否され、バックエンドには届かない</span></div>
+        <div class="check-item"><span class="cross-icon">✕</span><span>外部 Application Load Balancer のドキュメントによると、ロードバランサーの設定変更で HTTP/2 を無効にすることはできない (HTTPS では最近のクライアントがデフォルトで HTTP/2 を使い、プロトコルはクライアント側で決まる)</span></div>
+      </div>
+
+      <h3>🤔 考慮すべき点</h3>
+      <div class="card red">
+        <div class="card-title">🔁 HTTP/1.1 に切り替えても回避策にならない</div>
+        HTTP/1.1 では URL と全ヘッダー (Cookie を含む) の合計が 60 KiB までなので、HTTP/2 の 180 KiB より厳しい上限になります。
+      </div>
+      <div class="card red">
+        <div class="card-title">🌍 グローバル外部 ALB に移行しても回避策にならない</div>
+        グローバル外部 ALB は全プロトコルで Cookie を含む合計 60 KiB (クラシック ALB は 64 KiB) が上限で、今回の対象ロードバランサーの HTTP/2 より上限が小さくなります。
+      </div>
+      <div class="card yellow">
+        <div class="card-title">🏢 内部 ALB のバックエンドリクエストヘッダー上限</div>
+        ドキュメントには、内部 Application Load Balancer のバックエンドリクエストヘッダーの最大サイズとして 60 KB が別に記載されています。Google の推奨どおり、ヘッダー全体を 60 KiB 未満に保つのが望ましいです。
+      </div>
+      <div class="card yellow">
+        <div class="card-title">✂️ 分割された cookie フィールドは合算される</div>
+        HTTP/2 で複数の <code>cookie</code> フィールドに分けて送った場合も、合計サイズで判定されます。
+      </div>
+      <div class="card teal">
+        <div class="card-title">🛡️ Secure Web Proxy 経由の通信も対象</div>
+        Secure Web Proxy を経由して外部サイトや SaaS に HTTP/2 でアクセスするワークロードも対象です。ロードバランサーだけでなく、アウトバウンド通信の経路も確認対象に含めてください。
+      </div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>💡 ユースケース</h2>
+
+      <div class="usecase">
+        <div class="usecase-title">🔐 ユースケース 1: SSO / OIDC を使う社内 Web アプリ (リージョン内部 ALB)</div>
+        <div class="uc-row"><span class="uc-tag">シナリオ</span><span>リージョン内部 Application Load Balancer の背後で動く社内ポータルが、OIDC の state Cookie や JWT を Cookie に入れている。ログインを繰り返したり、複数タブで認証フローを始めたりすると state Cookie が溜まり、cookie ヘッダーの合計が大きくなっている。</span></div>
+        <div class="uc-row"><span class="uc-tag impl">実装例</span><span>セッションの中身はサーバー側に置き、Cookie には参照 ID だけを入れる。</span></div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Cookie</span><span class="code-title">変更前と変更後の Cookie</span></div>
+          <pre><code class="language-plaintext">変更前: Cookie: session=&lt;JWT 全体 (ユーザー属性・権限情報を含む)&gt;; oidc_state_1=...; oidc_state_2=...; ...
+変更後: Cookie: session_id=&lt;ランダムな参照 ID&gt;
+        -&gt; セッションの中身 (トークン・属性) はサーバー側のストレージに保存し、session_id で参照
+        -&gt; 不要になった state Cookie は認証完了時に削除</code></pre>
+        </div>
+        <div class="uc-row"><span class="uc-tag effect">効果</span><span>cookie ヘッダーのサイズが大幅に小さくなり、180 KiB の上限に引っかかるリスクをなくせる。あわせて、リクエストヘッダー全体を 60 KiB 未満に保つという推奨にも沿った構成になる。</span></div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-title">🛒 ユースケース 2: リージョン外部 ALB で公開している EC サイトの事前点検</div>
+        <div class="uc-row"><span class="uc-tag">シナリオ</span><span>リージョン外部 Application Load Balancer で公開している EC サイトで、マーケティングタグ、A/B テスト、カート情報などの Cookie が多数設定されている。一部のユーザーから「ページが表示されない」という問い合わせが来る前に、影響の有無を確かめたい。</span></div>
+        <div class="uc-row"><span class="uc-tag effect">効果</span><span>Cloud Logging で 431 レスポンスの発生状況を確認し、検証環境で 180 KiB 超の Cookie を含む HTTP/2 リクエストの挙動を再現すると、影響を受けるユーザーやページを特定できる。不要な Cookie の削除やサーバー側への状態の移行で、ユーザー体験への影響を未然に防げる。</span></div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-title">🛡️ ユースケース 3: Secure Web Proxy 経由のアウトバウンド通信</div>
+        <div class="uc-row"><span class="uc-tag">シナリオ</span><span>VPC 内のワークロードが Secure Web Proxy を経由して外部の API や SaaS に HTTP/2 でアクセスしており、外部サービスが発行した Cookie を保持して再送している。</span></div>
+        <div class="uc-row"><span class="uc-tag effect">効果</span><span>Secure Web Proxy のプロキシトランザクションログ (<code>networkservices.googleapis.com/Gateway</code>) で HTTP/2 リクエストの 431 を確認し、クライアント側で Cookie の保持・送信を見直すことで、アウトバウンド通信が突然失敗する事態を防げる。</span></div>
+      </div>
+    </div>
+
+    <!-- 料金 / リージョン -->
+    <div class="section">
+      <h2>💰 料金と 🌏 利用可能リージョン</h2>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">💰 料金</div>
+          <p>この変更に伴う料金の変更は記載されていません。Cloud Load Balancing と Secure Web Proxy の料金は、それぞれの料金ページを参照してください。</p>
+          <ul>
+            <li><a class="gc-link" href="https://cloud.google.com/vpc/network-pricing#lb" target="_blank" rel="noopener noreferrer">Cloud Load Balancing の料金</a></li>
+            <li><a class="gc-link" href="https://cloud.google.com/secure-web-proxy/pricing" target="_blank" rel="noopener noreferrer">Secure Web Proxy の料金</a></li>
+          </ul>
+        </div>
+        <div class="card teal">
+          <div class="card-title">🌏 利用可能リージョン</div>
+          <p>この変更は、対象のロードバランサー (リージョン外部 / リージョン内部 / クロスリージョン内部 Application Load Balancer) と Secure Web Proxy に適用されます。リリースノートには、リージョンごとの適用条件の記載はありません。</p>
+          <p>詳しくは <a class="gc-link" href="https://docs.cloud.google.com/load-balancing/docs/quotas#https-lb-header-limits" target="_blank" rel="noopener noreferrer">Application Load Balancer のヘッダーサイズ</a> を参照してください。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 関連サービス -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related-item">
+          <div class="ri-title">📜 Cloud Logging</div>
+          リージョン外部 ALB (<code>http_external_regional_lb_rule</code>)、内部 ALB (<code>internal_http_lb_rule</code>)、Secure Web Proxy (<code>networkservices.googleapis.com/Gateway</code>) のリクエストログから、<code>httpRequest.status</code> や <code>httpRequest.protocol</code> で 431 エラーや HTTP/2 リクエストを抽出できます。リージョン / 内部 ALB のログには、ロードバランサーがそのステータスを返した理由を示す <code>proxyStatus</code> フィールドも含まれます。
+        </div>
+        <div class="related-item">
+          <div class="ri-title">📈 Cloud Monitoring</div>
+          ロードバランサーのメトリクスを <code>response_code</code> などで絞り込み、4xx エラーの増加を検知するアラートポリシーを作成できます。
+        </div>
+        <div class="related-item">
+          <div class="ri-title">🌍 グローバル外部 ALB / クラシック ALB</div>
+          今回の変更の対象外ですが、Cookie を含むヘッダー全体に 60 KiB / 64 KiB の上限があり、対象ロードバランサーの HTTP/2 より上限が小さくなります。
+        </div>
+        <div class="related-item">
+          <div class="ri-title">🔍 Secure Web Proxy の TLS インスペクション</div>
+          TLS インスペクションを有効にすると、Secure Web Proxy は暗号化されたリクエストを復号し、URL パスや HTTP ヘッダーにポリシーを適用します。アウトバウンド通信のどのリクエストが HTTP/2 で処理されているかを把握するうえでの前提知識になります。
+        </div>
+        <div class="related-item wide">
+          <div class="ri-title">🗄️ サーバー側セッションストア (Memorystore、Firestore など)</div>
+          大きなセッション状態を Cookie からサーバー側に移すときの保存先の候補です。
+        </div>
+      </div>
+    </div>
+
+    <!-- まとめ -->
+    <div class="section">
+      <h2>📝 まとめ</h2>
+      <div class="summary-box">
+        <p>リージョン外部 / リージョン内部 / クロスリージョン内部 Application Load Balancer と Secure Web Proxy で、HTTP/2 リクエストの cookie ヘッダー合計に <span class="highlight">180 KiB の上限</span>が適用され、超えたリクエストはストリームリセットまたは HTTP 431 で拒否されるようになりました。上限は引き上げられず、<strong>HTTP/1.1 への切り替えやグローバル外部 ALB への移行は上限がかえって小さくなるため回避策になりません</strong>。</p>
+        <p>対象のロードバランサーや Secure Web Proxy を使っている場合は、ログで 431 エラーやストリームエラーの発生状況を確認したうえで、SSO / OIDC / JWT などの大きな Cookie を監査し、状態をサーバー側に移して Cookie には参照 ID だけを保存する設計に見直すことが推奨されます。</p>
+        <div class="action-list">
+          <div class="action-item"><span class="ai-icon">🔍</span><span class="ai-title">対象を特定</span>リージョン / 内部 / クロスリージョン ALB と Secure Web Proxy</div>
+          <div class="action-item"><span class="ai-icon">📜</span><span class="ai-title">ログを確認</span>431 と HTTP/2 ストリームエラー</div>
+          <div class="action-item"><span class="ai-icon">🍪</span><span class="ai-title">Cookie を監査</span>SSO / OIDC state / JWT</div>
+          <div class="action-item"><span class="ai-icon">🗄️</span><span class="ai-title">状態をサーバー側へ</span>Cookie には参照 ID だけを保存</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- フッター -->
+    <footer>
+      <p class="src-title">📎 出典・参考リンク:</p>
+      <ul>
+        <li>公式リリースノート: <a href="https://docs.cloud.google.com/release-notes#December_08_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#December_08_2026</a></li>
+        <li>Application Load Balancer のヘッダーサイズ (Cloud Load Balancing の割り当てと上限): <a href="https://docs.cloud.google.com/load-balancing/docs/quotas#https-lb-header-limits" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/load-balancing/docs/quotas#https-lb-header-limits</a></li>
+        <li>Secure Web Proxy の割り当てと上限: <a href="https://docs.cloud.google.com/secure-web-proxy/docs/quotas" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/secure-web-proxy/docs/quotas</a></li>
+        <li>Secure Web Proxy の概要: <a href="https://docs.cloud.google.com/secure-web-proxy/docs/overview" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/secure-web-proxy/docs/overview</a></li>
+        <li>リージョン外部 Application Load Balancer のロギングとモニタリング: <a href="https://docs.cloud.google.com/load-balancing/docs/https/https-reg-logging-monitoring" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/load-balancing/docs/https/https-reg-logging-monitoring</a></li>
+        <li>内部 Application Load Balancer のロギングとモニタリング: <a href="https://docs.cloud.google.com/load-balancing/docs/l7-internal/monitoring" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/load-balancing/docs/l7-internal/monitoring</a></li>
+        <li>Secure Web Proxy のログとモニタリング: <a href="https://docs.cloud.google.com/secure-web-proxy/docs/monitor-logs" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/secure-web-proxy/docs/monitor-logs</a></li>
+        <li>RFC 9113 (HTTP/2) Section 8.2.3: Compressing the Cookie Header Field: <a href="https://datatracker.ietf.org/doc/html/rfc9113#section-8.2.3" target="_blank" rel="noopener noreferrer" class="gc-link">https://datatracker.ietf.org/doc/html/rfc9113#section-8.2.3</a></li>
+        <li>料金ページ (Cloud Load Balancing): <a href="https://cloud.google.com/vpc/network-pricing#lb" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/vpc/network-pricing#lb</a></li>
+        <li>料金ページ (Secure Web Proxy): <a href="https://cloud.google.com/secure-web-proxy/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/secure-web-proxy/pricing</a></li>
+      </ul>
+      <div class="tags">
+        <span class="tag">Cloud Load Balancing</span>
+        <span class="tag">Secure Web Proxy</span>
+        <span class="tag">Application Load Balancer</span>
+        <span class="tag">HTTP/2</span>
+        <span class="tag">Cookie</span>
+        <span class="tag">リクエストヘッダー</span>
+        <span class="tag">Breaking Change</span>
+        <span class="tag">431 Request Header Fields Too Large</span>
+        <span class="tag">RST_STREAM</span>
+        <span class="tag">上限</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      flowchart: { useMaxWidth: true, htmlLabels: true },
+      themeVariables: {
+        fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif",
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124'
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>

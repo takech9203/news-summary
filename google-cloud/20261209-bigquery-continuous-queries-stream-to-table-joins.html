@@ -1,0 +1,1582 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BigQuery: 継続的クエリでストリームとテーブルの結合 (stream-to-table joins) と複数 TUMBLE 集計の UNION ALL に対応</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+      --gc-orange-tint: #FFF0E5;
+      --gc-purple: #A142F4;
+      --gc-teal: #00BCD4;
+      --gc-orange: #FF6D00;
+      --gc-green-dark: #137333;
+      --gc-red-dark: #C5221F;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ヘッダー */
+    .header {
+      margin-bottom: 32px;
+      padding-bottom: 16px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .header-title { flex: 1 1 600px; }
+
+    h1, .title {
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 0 0 12px 0;
+      line-height: 1.45;
+    }
+
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin-top: 0;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 8px 0;
+    }
+
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 16px 0 8px 0;
+    }
+
+    p { margin: 8px 0 12px 0; }
+
+    .subtitle {
+      font-size: 16px;
+      color: var(--gc-outline);
+      margin: 0;
+    }
+
+    .meta-box {
+      background: var(--gc-surface-container-lowest);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-size: 14px;
+      min-width: 220px;
+    }
+
+    .meta-box div { margin: 2px 0; }
+    .meta-box strong { color: var(--gc-on-surface); }
+
+    .lead {
+      font-size: 17px;
+      color: var(--gc-on-surface);
+      margin-top: 8px;
+    }
+
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    .card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 12px 0;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+
+    .card h3, .card h4 { margin-top: 0; }
+
+    .card.green { border-left-color: var(--gc-green); }
+    .card.orange { border-left-color: var(--gc-orange); }
+    .card.purple { border-left-color: var(--gc-purple); }
+    .card.teal { border-left-color: var(--gc-teal); }
+
+    .gc-link, a {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .gc-link:hover, a:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    /* バッジ */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+
+    .badge { background: var(--gc-blue-600); }
+    .badge-ga { background: var(--gc-green); color: #FFFFFF; }
+    .badge-preview { background: var(--gc-orange); color: #FFFFFF; }
+    .badge-deprecated { background: var(--gc-red); color: #FFFFFF; }
+    .badge.analytics { background: var(--gc-green-dark); }
+
+    /* 統計カード */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px 16px;
+      text-align: center;
+    }
+
+    .stat-card.green { background: linear-gradient(135deg, #1E8E3E, var(--gc-green-dark)); }
+    .stat-card.orange { background: linear-gradient(135deg, #E8710A, #B45309); }
+    .stat-card.purple { background: linear-gradient(135deg, #9334E6, #681DA8); }
+
+    .stat-value {
+      font-size: 34px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      line-height: 1.2;
+    }
+
+    .stat-value small { font-size: 18px; font-weight: 600; }
+
+    .stat-label {
+      font-size: 14px;
+      opacity: 0.95;
+    }
+
+    /* 新機能の要約 */
+    .feature-duo {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .duo-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      border-top: 5px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .duo-card.union { border-top-color: var(--gc-green); }
+
+    .duo-card .duo-no {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+      letter-spacing: 1px;
+    }
+
+    .duo-card.union .duo-no { color: var(--gc-green-dark); }
+
+    .duo-card h3 { margin: 4px 0 8px 0; }
+
+    /* Before / After */
+    .ba-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 16px;
+      align-items: stretch;
+      margin-top: 16px;
+    }
+
+    .ba-card {
+      border-radius: 12px;
+      padding: 20px;
+      background: var(--gc-surface);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .ba-card.before {
+      border-top: 5px solid var(--gc-red);
+      background: linear-gradient(180deg, var(--gc-red-tint) 0, var(--gc-surface) 80px);
+    }
+
+    .ba-card.after {
+      border-top: 5px solid var(--gc-green);
+      background: linear-gradient(180deg, var(--gc-green-tint) 0, var(--gc-surface) 80px);
+    }
+
+    .ba-card h3 { margin-top: 0; }
+    .ba-card.before h3 { color: var(--gc-red-dark); }
+    .ba-card.after h3 { color: var(--gc-green-dark); }
+
+    .ba-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+    }
+
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin: 10px 0;
+      font-size: 15px;
+    }
+
+    .check-icon { color: var(--gc-green); font-size: 18px; line-height: 1.5; flex-shrink: 0; }
+    .cross-icon { color: var(--gc-red); font-size: 18px; line-height: 1.5; flex-shrink: 0; }
+    .warn-icon { color: #E37400; font-size: 18px; line-height: 1.5; flex-shrink: 0; }
+    .arrow-icon { color: var(--gc-blue-600); font-size: 18px; line-height: 1.5; flex-shrink: 0; }
+
+    /* Mermaid */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      background: #FFFFFF;
+      margin: 0;
+    }
+
+    .diagram-caption {
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+      background: var(--gc-surface);
+      border-left: 3px solid var(--gc-blue-200);
+      padding: 8px 12px;
+      border-radius: 0 8px 8px 0;
+    }
+
+    /* 結合の配置ルール図 */
+    .join-rule {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin: 20px 0 8px 0;
+    }
+
+    .join-box {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 14px 18px;
+      text-align: center;
+      min-width: 170px;
+      color: var(--gc-on-surface);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .join-box .pos {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      color: var(--gc-blue-600);
+      margin-bottom: 4px;
+    }
+
+    .join-box.snap { border-color: var(--gc-green); }
+    .join-box.snap .pos { color: var(--gc-green-dark); }
+    .join-box.op { border-style: dashed; border-color: var(--gc-purple); }
+    .join-box.op .pos { color: var(--gc-purple); }
+    .join-box.out { border-color: var(--gc-orange); }
+    .join-box.out .pos { color: #B45309; }
+
+    .join-box small { display: block; font-size: 12px; color: var(--gc-on-surface-variant); margin-top: 4px; }
+
+    .join-plus {
+      display: flex;
+      align-items: center;
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+    }
+
+    /* 鮮度とコストのスケール */
+    .scale-wrap {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .scale-bar {
+      height: 14px;
+      border-radius: 7px;
+      background: linear-gradient(90deg, var(--gc-blue-600), var(--gc-green));
+      position: relative;
+      margin: 16px 0 8px 0;
+    }
+
+    .scale-marker {
+      position: absolute;
+      top: -6px;
+      width: 4px;
+      height: 26px;
+      background: var(--gc-red);
+      border-radius: 2px;
+      left: 0;
+    }
+
+    .scale-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      gap: 16px;
+    }
+
+    .scale-labels div { flex: 1; }
+    .scale-labels div:last-child { text-align: right; }
+    .scale-labels strong { color: var(--gc-on-surface); }
+
+    /* フロー図 */
+    .flow-diagram {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin: 20px 0;
+    }
+
+    .flow-step {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 12px 18px;
+      text-align: center;
+      min-width: 140px;
+      color: var(--gc-on-surface);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 15px;
+    }
+
+    .flow-step .step-no {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+      letter-spacing: 1px;
+    }
+
+    .flow-arrow {
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: bold;
+    }
+
+    /* 前提条件 */
+    .prereq-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .prereq-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px;
+      border-top: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14px;
+    }
+
+    .prereq-card .num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 14px;
+      margin-bottom: 8px;
+    }
+
+    .prereq-card h4 { margin: 0 0 6px 0; }
+
+    /* ステップ */
+    .step {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+
+    .step-badge {
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      border-radius: 16px;
+      padding: 2px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .step-head h3 { margin: 0; }
+
+    /* 2 カラム */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .benefit-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      border-top: 5px solid var(--gc-blue-600);
+    }
+
+    .benefit-card.biz { border-top-color: var(--gc-green); }
+    .benefit-card h3 { margin-top: 0; }
+
+    .benefit-item {
+      margin: 12px 0;
+      padding-left: 12px;
+      border-left: 3px solid var(--gc-blue-100);
+      font-size: 15px;
+    }
+
+    .benefit-card.biz .benefit-item { border-left-color: #A8DAB5; }
+    .benefit-item strong { color: var(--gc-on-surface); display: block; }
+
+    /* ユースケース */
+    .usecase {
+      background: var(--gc-blue-tint);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0;
+      border: 1px solid var(--gc-blue-100);
+    }
+
+    .usecase h3 { margin-top: 0; color: var(--gc-blue-900); }
+
+    .usecase .label {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #FFFFFF;
+      background: var(--gc-blue-700);
+      border-radius: 4px;
+      padding: 1px 8px;
+      margin-right: 6px;
+    }
+
+    .usecase .label.effect { background: var(--gc-green-dark); }
+
+    .mini-flow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+      font-size: 14px;
+    }
+
+    .mini-flow .node {
+      background: var(--gc-surface);
+      border: 1.5px solid var(--gc-blue-300);
+      border-radius: 8px;
+      padding: 6px 12px;
+      color: var(--gc-on-surface);
+    }
+
+    .mini-flow .node.snap { border-color: var(--gc-green); }
+    .mini-flow .node.out { border-color: var(--gc-orange); }
+    .mini-flow .op { color: var(--gc-blue-600); font-weight: 700; }
+
+    /* 関連サービス */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .related-item {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+
+    .related-item strong {
+      color: var(--gc-on-surface);
+      display: block;
+      font-size: 15px;
+      margin-bottom: 4px;
+    }
+
+    /* コードブロック */
+    .code-block {
+      background: #1E1E1E;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 16px 0;
+    }
+
+    .code-header {
+      background: #2D2D2D;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+
+    .code-lang {
+      color: #9CDCFE;
+      font-weight: bold;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .code-title { color: #AAAAAA; }
+
+    .code-block pre:not(.mermaid) {
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+      overflow-x: auto;
+      background: #1E1E1E;
+    }
+
+    .code-block code {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 16px !important;
+      display: block;
+      background: #1E1E1E !important;
+      color: #E8E8E8;
+    }
+
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      color: #E8E8E8;
+    }
+
+    /* インラインコード */
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 0.88em;
+      color: var(--gc-blue-900);
+      word-break: break-word;
+    }
+
+    /* テーブル */
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 16px 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 12px 16px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+    }
+
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      vertical-align: top;
+    }
+
+    tr:nth-child(even) td { background: var(--gc-surface-container-lowest); }
+    tr:hover td { background: var(--gc-blue-50); }
+
+    td.row-head { font-weight: 600; color: var(--gc-on-surface); white-space: nowrap; }
+    td.new-col { background: #F3FAF5 !important; }
+    th.new-col { background: var(--gc-green-tint); color: var(--gc-green-dark); border-bottom-color: #A8DAB5; }
+
+    td.err-msg code { color: var(--gc-red-dark); }
+
+    /* 情報ボックス */
+    .note-box {
+      background: var(--gc-blue-tint);
+      border-left: 4px solid var(--gc-blue-600);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .warning-box {
+      background: var(--gc-yellow-tint);
+      border-left: 4px solid var(--gc-yellow);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .error-box {
+      background: var(--gc-red-tint);
+      border-left: 4px solid var(--gc-red);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .success-box {
+      background: var(--gc-green-tint);
+      border-left: 4px solid var(--gc-green);
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+    }
+
+    .note-box ul, .warning-box ul, .error-box ul, .success-box ul { margin: 8px 0 0 0; padding-left: 20px; }
+    .note-box li, .warning-box li, .error-box li, .success-box li { margin: 6px 0; }
+
+    /* リンクリスト */
+    .link-list { list-style: none; padding: 0; margin: 0; }
+
+    .link-list li {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin: 8px 0;
+      font-size: 14px;
+    }
+
+    .link-list li span { display: block; color: var(--gc-on-surface); font-weight: 600; }
+
+    /* まとめ */
+    .summary {
+      background: linear-gradient(135deg, var(--gc-blue-50), var(--gc-green-tint));
+      border: 1px solid var(--gc-blue-100);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+
+    .summary h2 { border-bottom-color: var(--gc-green); }
+    .summary p { color: var(--gc-on-surface); }
+
+    .tags { margin-top: 12px; }
+
+    .tag {
+      display: inline-block;
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 14px;
+      padding: 2px 10px;
+      font-size: 12px;
+      margin: 3px 4px 3px 0;
+      color: var(--gc-on-surface-variant);
+    }
+
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    footer ul { padding-left: 20px; margin: 4px 0; }
+    footer li { margin: 4px 0; }
+    footer a { word-break: break-all; }
+
+    @media (max-width: 800px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .feature-duo, .two-col, .related-grid { grid-template-columns: 1fr; }
+      .prereq-grid { grid-template-columns: 1fr; }
+      .ba-grid { grid-template-columns: 1fr; }
+      .ba-arrow { transform: rotate(90deg); }
+      h1, .title { font-size: 24px; }
+      .section { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- タイトルエリア -->
+    <div class="header">
+      <div class="header-top">
+        <div class="header-title">
+          <div>
+            <span class="badge">BigQuery</span>
+            <span class="badge analytics">Continuous Queries</span>
+            <span class="badge-preview badge">Preview</span>
+          </div>
+          <h1>🔄 BigQuery 継続的クエリでストリームとテーブルの結合 (stream-to-table joins) と複数 TUMBLE 集計の UNION ALL に対応</h1>
+          <p class="subtitle">SNAPSHOT TVF でディメンションテーブルをリアルタイムに結合し、異なる集計を 1 つのクエリと 1 つの宛先テーブルにまとめる</p>
+        </div>
+        <div class="meta-box">
+          <div>📅 <strong>リリース日:</strong> 2026-12-09</div>
+          <div>🧩 <strong>サービス:</strong> BigQuery</div>
+          <div>🚦 <strong>ステータス:</strong> Preview</div>
+          <div>👥 <strong>対象:</strong> データエンジニア / アナリスト</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 統計 -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-value">2<small> 機能</small></div>
+        <div class="stat-label">ステートフル処理を広げる新機能 (Preview)</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-value">不要</div>
+        <div class="stat-label">stream-to-table joins の時間範囲の結合条件</div>
+      </div>
+      <div class="stat-card orange">
+        <div class="stat-value">5<small> 分以上</small></div>
+        <div class="stat-label"><code style="background:rgba(255,255,255,0.15);color:#fff;border-color:rgba(255,255,255,0.4);">max_staleness</code> の最小値</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-value">2<small> 種類</small></div>
+        <div class="stat-label">使える JOIN (INNER / LEFT OUTER)</div>
+      </div>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📌 概要</h2>
+      <p class="lead">BigQuery の<span class="highlight">継続的クエリ (Continuous Queries)</span> に、ステートフル処理を広げる 2 つの機能が Preview で追加されました。</p>
+
+      <div class="feature-duo">
+        <div class="duo-card">
+          <span class="duo-no">NEW 1</span>
+          <h3>🔗 stream-to-table joins</h3>
+          <p>リアルタイムに流れてくるイベントストリームを、緩やかに変化するディメンションテーブル (Slowly Changing Dimension、ユーザープロファイルや商品マスタなど) と結合できます。ルックアップキャッシュを作る必要も、ディメンションデータが変わるたびにクエリを再起動する必要もありません。</p>
+          <p>ディメンションテーブル側には新しいテーブル値関数 (TVF) の <code>SNAPSHOT</code> を使います。BigQuery はディメンションテーブルのスナップショットを保持し、<code>max_staleness</code> で指定した許容鮮度に収まるよう、バックグラウンドで自動更新します。既存の stream-to-stream joins と違い、時間範囲の結合条件は要りません。各イベントは、処理時点で利用できる最新のスナップショットと結合されます。</p>
+        </div>
+        <div class="duo-card union">
+          <span class="duo-no">NEW 2</span>
+          <h3>➕ 複数 TUMBLE 集計の UNION ALL</h3>
+          <p>1 つの継続的クエリの中で、複数の <code>TUMBLE</code> ウィンドウ集計の結果を <code>UNION ALL</code> でまとめられるようになりました。グループキーや集計関数が異なる集計どうしでも結合できます。</p>
+          <p>性質の違う複数のストリーミング集計 (エラー急増の検知と高レイテンシの検知など) を、1 つのクエリから 1 つの宛先テーブルへ出力できます。</p>
+        </div>
+      </div>
+
+      <div class="note-box">
+        <strong>🎯 誰のためのアップデートか:</strong> BigQuery の SQL だけでリアルタイムのエンリッチメントや集計パイプラインを作りたいデータエンジニアやアナリスト向けです。
+      </div>
+
+      <h3>🔁 Before / After</h3>
+      <div class="ba-grid">
+        <div class="ba-card before">
+          <h3>❌ アップデート前の課題</h3>
+          <div class="check-item"><span class="cross-icon">✗</span><span>既存の stream-to-stream joins は、両側が時間指向で取り込まれるテーブルであることを前提としており、結合条件に <code>_CHANGE_TIMESTAMP</code> を一定の間隔に制限する時間範囲の条件が必須だった</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>ライブのイベントストリームを緩やかに変化するディメンションテーブルと突き合わせるには、ルックアップキャッシュを作るか、ディメンションデータが変わるたびにクエリを再起動する必要があった</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>グループキーや集計関数が異なる複数の TUMBLE 集計結果を、1 つの継続的クエリの中で <code>UNION ALL</code> で結合できなかった</span></div>
+        </div>
+        <div class="ba-arrow">➜</div>
+        <div class="ba-card after">
+          <h3>✅ アップデート後の改善</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><code>SNAPSHOT</code> TVF でディメンションテーブルをラップすれば、時間範囲の結合条件なしでストリームとテーブルを <code>INNER JOIN</code> / <code>LEFT OUTER JOIN</code> で結合できる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span>スナップショットは <code>max_staleness</code> に従ってバックグラウンドで自動更新。テーブルに変更がなければ再読み込みは自動でスキップされるため、キャッシュの管理もクエリの再起動も不要</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span>ストリームのエンリッチメントと TUMBLE ウィンドウ集計を 1 つのパイプラインにまとめられる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span>異なるキーや集計関数を持つ複数の TUMBLE 集計を <code>UNION ALL</code> で結合し、1 つの継続的クエリから 1 つの宛先テーブルへ出力できる</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart LR
+    subgraph S2T["🔗 stream-to-table join"]
+        EV[("📥 イベントテーブル<br>APPENDS")] -->|"左側: ストリーム"| J["🔗 INNER / LEFT OUTER JOIN"]
+        DIM[("📚 ディメンションテーブル<br>ユーザー / 商品マスタ")] -->|"SNAPSHOT<br>max_staleness"| J
+        J --> TW["⏱️ TUMBLE 集計 (任意)"]
+    end
+    subgraph UA["➕ 複数 TUMBLE 集計の UNION ALL"]
+        L1[("📥 アプリログ")] --> TA["⏱️ TUMBLE 集計 A<br>service_name 別 COUNT"]
+        L2[("📥 リクエストトレース")] --> TB["⏱️ TUMBLE 集計 B<br>endpoint_id 別 COUNT DISTINCT"]
+        TA --> U["➕ UNION ALL"]
+        TB --> U
+    end
+    TW -->|"INSERT / EXPORT DATA"| OUT[("📊 出力先<br>BigQuery / Pub/Sub / Bigtable / Spanner")]
+    U -->|"INSERT"| OUT
+        </pre>
+      </div>
+      <p class="diagram-caption">左側は、ストリーム (APPENDS) をディメンションテーブルのスナップショット (SNAPSHOT) と結合してエンリッチメントし、必要に応じて TUMBLE で集計するパイプラインです。右側は、キーや集計関数が異なる複数の TUMBLE 集計を UNION ALL でまとめ、1 つの宛先へ出力する構成です。</p>
+
+      <h3>🔁 SNAPSHOT 関数のライフサイクル</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+sequenceDiagram
+    participant S as 📥 イベントストリーム
+    participant BQ as 🔄 BigQuery 継続的クエリ
+    participant SN as 🗂️ アクティブスナップショット
+    participant D as 📚 ディメンションテーブル
+    BQ->>D: クエリ起動時に初期スナップショットを取得
+    D-->>SN: スナップショット作成 (この後に結合行の返却を開始)
+    S->>BQ: イベント到着
+    BQ->>SN: 結合キーで照合 (probe)
+    SN-->>BQ: 一致した行を即時返却
+    loop max_staleness 以内に収まるよう定期チェック
+        BQ->>D: テーブルの変更有無を確認
+        alt 変更あり
+            D-->>SN: バックグラウンドでスナップショットを更新
+        else 変更なし
+            BQ-->>BQ: 冗長な再読み込みを自動スキップ
+        end
+    end
+    Note over S,BQ: 更新が遅れて max_staleness に達した場合は<br>新しいスナップショットの準備ができるまでイベントを一時バッファ
+        </pre>
+      </div>
+      <p class="diagram-caption">各イベントはアクティブなスナップショットと即座に照合されます。スナップショットは <code>max_staleness</code> の範囲内で自動更新されます。</p>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>⚡ 主要機能</h2>
+
+      <div class="card">
+        <h3>🔗 1. stream-to-table joins (ストリームとテーブルの結合)</h3>
+        <div class="check-item"><span class="arrow-icon">→</span><span>ライブのイベントストリームを、緩やかに変化するディメンションテーブルと結合する</span></div>
+        <div class="check-item"><span class="arrow-icon">→</span><span>stream-to-stream joins と違い、時間範囲の結合条件は不要。各イベントは処理時点で利用できる最新のディメンションテーブルのスナップショットと結合される</span></div>
+        <div class="check-item"><span class="arrow-icon">→</span><span>主なユースケースは、受信イベントへのユーザープロファイルの付与 (エンリッチメント) と、エンリッチメントとウィンドウ集計の 1 パイプライン化</span></div>
+      </div>
+
+      <div class="card green">
+        <h3>🗂️ 2. SNAPSHOT テーブル値関数 (TVF)</h3>
+        <div class="check-item"><span class="arrow-icon">→</span><span>ディメンションテーブルを <code>SNAPSHOT(TABLE ..., max_staleness =&gt; INTERVAL ...)</code> でラップし、継続的クエリのストリームと結合できる形にする</span></div>
+        <div class="check-item"><span class="arrow-icon">→</span><span>クエリ起動時に初期スナップショットを取得してから、結合行の返却を始める</span></div>
+        <div class="check-item"><span class="arrow-icon">→</span><span>スナップショットは <code>max_staleness</code> を超えないようバックグラウンドで更新される。前回のスキャン以降にテーブルが変わっていなければ、再読み込みは自動でスキップされる</span></div>
+        <div class="check-item"><span class="arrow-icon">→</span><span>出力は入力テーブルのすべての列とデータ型をそのまま引き継ぐ</span></div>
+      </div>
+
+      <div class="card purple">
+        <h3>➕ 3. 複数の TUMBLE 集計結果の UNION ALL</h3>
+        <div class="check-item"><span class="arrow-icon">→</span><span>1 つの継続的クエリの中で、<code>UNION ALL</code> を使って複数の TUMBLE 集計の出力を結合できる</span></div>
+        <div class="check-item"><span class="arrow-icon">→</span><span>グループキーや集計関数が異なっていても結合できる (例: 一方は <code>service_name</code> 別の <code>COUNT(*)</code>、もう一方は <code>endpoint_id</code> 別の <code>COUNT(DISTINCT ...)</code>)</span></div>
+        <div class="check-item"><span class="arrow-icon">→</span><span>独立した 2 つのイベントストリームを集計し、統合したメトリクスを 1 つの宛先テーブルへ返せる</span></div>
+      </div>
+
+      <h3>🧭 stream-to-table join の基本形</h3>
+      <div class="join-rule">
+        <div class="join-box">
+          <span class="pos">LEFT (必須)</span>
+          📥 ストリーム<br><code>APPENDS(TABLE ...)</code>
+          <small>イベントテーブル</small>
+        </div>
+        <div class="join-plus">→</div>
+        <div class="join-box op">
+          <span class="pos">JOIN</span>
+          🔗 INNER JOIN<br>LEFT OUTER JOIN
+          <small>RIGHT / FULL OUTER は不可</small>
+        </div>
+        <div class="join-plus">←</div>
+        <div class="join-box snap">
+          <span class="pos">RIGHT (必須)</span>
+          📚 <code>SNAPSHOT(TABLE ...)</code><br>max_staleness ≥ 5 分
+          <small>ディメンションテーブル</small>
+        </div>
+        <div class="join-plus">→</div>
+        <div class="join-box out">
+          <span class="pos">OPTION</span>
+          ⏱️ TUMBLE 集計<br>/ INSERT / EXPORT DATA
+          <small>エンリッチ済みの出力</small>
+        </div>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>🔧 技術仕様</h2>
+
+      <h3>⚖️ stream-to-stream joins と stream-to-table joins の比較</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>項目</th>
+              <th>stream-to-stream joins</th>
+              <th class="new-col">stream-to-table joins (今回追加)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="row-head">結合対象</td>
+              <td>時間指向のデータ取り込みを受ける 2 つ以上のテーブル</td>
+              <td class="new-col">イベントストリームと緩やかに変化するディメンションテーブル</td>
+            </tr>
+            <tr>
+              <td class="row-head">時間範囲の結合条件</td>
+              <td>必須 (<code>_CHANGE_TIMESTAMP</code> を一定間隔に制限)</td>
+              <td class="new-col"><strong>不要</strong></td>
+            </tr>
+            <tr>
+              <td class="row-head">ディメンション側の入力</td>
+              <td><code>APPENDS</code> 関数</td>
+              <td class="new-col"><code>SNAPSHOT</code> TVF</td>
+            </tr>
+            <tr>
+              <td class="row-head">サポートされる JOIN</td>
+              <td>INNER / LEFT OUTER / RIGHT OUTER / FULL OUTER、EXISTS / NOT EXISTS サブクエリ</td>
+              <td class="new-col">INNER JOIN / LEFT OUTER JOIN</td>
+            </tr>
+            <tr>
+              <td class="row-head">非サポートの JOIN</td>
+              <td>-</td>
+              <td class="new-col">RIGHT OUTER JOIN / FULL OUTER JOIN</td>
+            </tr>
+            <tr>
+              <td class="row-head">ステータス</td>
+              <td><span class="badge-preview badge">Preview</span></td>
+              <td class="new-col"><span class="badge-preview badge">Preview</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🗂️ SNAPSHOT 関数の仕様</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>詳細</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="row-head">構文</td><td><code>SNAPSHOT(TABLE TABLE_NAME, max_staleness =&gt; INTERVAL MAX_STALENESS_INTERVAL)</code></td></tr>
+            <tr><td class="row-head">対象テーブル</td><td>ベースの BigQuery ディメンションテーブル (Apache Iceberg managed tables にも対応)</td></tr>
+            <tr><td class="row-head">非対応の入力</td><td>ビュー、マテリアライズドビュー、サブクエリ、Pub/Sub 外部テーブル</td></tr>
+            <tr><td class="row-head"><code>max_staleness</code></td><td>処理時点から見たスナップショットの最大許容経過時間。5 分以上の定数 INTERVAL リテラルで指定し、年・月・ナノ秒の要素は使えない</td></tr>
+            <tr><td class="row-head">出力スキーマ</td><td>入力テーブルのすべての列とデータ型</td></tr>
+            <tr><td class="row-head">結合時の配置</td><td>ストリームは左側、SNAPSHOT は右側に置く必要がある</td></tr>
+            <tr><td class="row-head">適用できる操作</td><td>EXISTS / NOT EXISTS サブクエリ、WHERE 句、SELECT 文、UNNEST (いずれも結合前に適用)</td></tr>
+            <tr><td class="row-head">適用できない操作</td><td>集計、複数ディメンションテーブル間の結合</td></tr>
+            <tr><td class="row-head">利用範囲</td><td>継続的クエリでのみ使用可能 (通常のクエリで使うとエラーになる)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🔄 ディメンションテーブル更新時の挙動</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>挙動</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="row-head">ディメンションテーブルの更新</td><td>次回のスナップショット更新後に到着したイベントにだけ反映される。結合済みの過去の行が遡って更新されたり、再出力されたりすることはない</td></tr>
+            <tr><td class="row-head">更新の遅延</td><td>アクティブなスナップショットが <code>max_staleness</code> に達すると、新しいスナップショットの準備ができるまで受信イベントを一時的にバッファする</td></tr>
+            <tr><td class="row-head">非互換なスキーマ変更</td><td>参照している列の削除などを行うと、継続的クエリはキャンセルされる</td></tr>
+            <tr><td class="row-head">CDC テーブルとの結合</td><td>バックグラウンドジョブがまだ適用していない、直近にストリーミングされた行の変更は含まれない</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>⏱️ TUMBLE 関数の主な仕様 (UNION ALL と組み合わせる際の前提)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>詳細</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="row-head">構文</td><td><code>TUMBLE(TABLE table, "timestamp_column", window_size)</code></td></tr>
+            <tr><td class="row-head">タイムスタンプ列</td><td><code>_CHANGE_TIMESTAMP</code> (BigQuery のシステム時間) のみ。ユーザー定義の列は使えない</td></tr>
+            <tr><td class="row-head">ウィンドウサイズ</td><td>最大 24 時間。ウィンドウ境界は Unix エポック基準</td></tr>
+            <tr><td class="row-head">追加出力列</td><td><code>window_start</code> (含む) / <code>window_end</code> (含まない)。少なくとも一方を GROUP BY に含める必要がある</td></tr>
+            <tr><td class="row-head">入力関数</td><td><code>APPENDS</code> のみ (<code>CHANGES</code> は非対応)</td></tr>
+            <tr><td class="row-head">出力タイミング</td><td>ウィンドウが閉じた (確定した) 後に集計結果が出力される</td></tr>
+            <tr><td class="row-head">UNION ALL</td><td>グループキーや集計関数が異なる複数の TUMBLE 集計出力を 1 つの継続的クエリで結合できる</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>💻 クエリ例 1: ストリームのエンリッチメント (LEFT OUTER JOIN)</h3>
+      <p>公式ドキュメントの例です。視聴イベントのストリームに、ユーザープロファイルの属性を付与します。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">視聴イベント × ユーザープロファイル</span>
+        </div>
+        <pre><code class="language-sql">INSERT INTO `my_project.analytics.enriched_watch_events` (
+  event_time, user_id, video_id, user_tier, country)
+SELECT
+  events.event_time,
+  events.user_id,
+  events.video_id,
+  profiles.subscription_tier AS user_tier,
+  profiles.country
+FROM APPENDS(TABLE `my_project.raw.watch_events`) AS events
+LEFT OUTER JOIN
+  SNAPSHOT(
+    TABLE `my_project.dimensions.user_profiles`,
+    max_staleness =&gt; INTERVAL 1 HOUR)
+  AS profiles
+  ON events.user_id = profiles.user_id;</code></pre>
+      </div>
+
+      <h3>💻 クエリ例 2: 複数の TUMBLE 集計を UNION ALL で統合</h3>
+      <p>公式ドキュメントの例です。独立した 2 つのイベントストリームを、異なるキーと集計関数で集計し、1 つの宛先テーブルへ出力します。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">エラー急増 + 高レイテンシ を 1 つのアラートテーブルへ</span>
+        </div>
+        <pre><code class="language-sql">INSERT INTO `my_project.analytics.service_alerts` (
+  window_start, window_end, metric_type, entity_id, event_count)
+WITH
+  error_logs AS (
+    SELECT _CHANGE_TIMESTAMP AS ts, service_name
+    FROM APPENDS(TABLE `my_project.raw.app_logs`)
+    WHERE severity = 'ERROR'),
+  slow_traces AS (
+    SELECT _CHANGE_TIMESTAMP AS ts, endpoint_id, request_id
+    FROM APPENDS(TABLE `my_project.raw.request_traces`)
+    WHERE latency_ms &gt; 2000)
+SELECT
+  window_start, window_end,
+  'ERROR_SPIKE' AS metric_type,
+  service_name AS entity_id,
+  COUNT(*) AS event_count
+FROM TUMBLE(TABLE error_logs, 'ts', INTERVAL 1 MINUTE)
+GROUP BY window_start, window_end, service_name
+HAVING COUNT(*) &gt; 100
+UNION ALL
+SELECT
+  window_start, window_end,
+  'HIGH_LATENCY' AS metric_type,
+  endpoint_id AS entity_id,
+  COUNT(DISTINCT request_id) AS event_count
+FROM TUMBLE(TABLE slow_traces, 'ts', INTERVAL 1 MINUTE)
+GROUP BY window_start, window_end, endpoint_id;</code></pre>
+      </div>
+
+      <h3>🩺 主なエラーと対処</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>エラー</th><th>原因</th><th>対処</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="err-msg"><code>SNAPSHOT TVF is only supported over a base table. Received a non-table expression.</code></td>
+              <td>ビュー、マテリアライズドビュー、サブクエリ、Pub/Sub 外部テーブルに SNAPSHOT を適用した</td>
+              <td>関数内では標準の BigQuery テーブルを参照し、フィルタや射影は関数の外で行う</td>
+            </tr>
+            <tr>
+              <td class="err-msg"><code>max_staleness must be at least 5m</code></td>
+              <td><code>max_staleness</code> が 5 分未満</td>
+              <td><code>INTERVAL 5 MINUTE</code> 以上に変更する</td>
+            </tr>
+            <tr>
+              <td class="err-msg"><code>The left input to a stream-table join MUST be a stream</code></td>
+              <td>SNAPSHOT テーブルを結合の左側に置いた</td>
+              <td>ストリームを左、SNAPSHOT を右に置く</td>
+            </tr>
+            <tr>
+              <td class="err-msg"><code>Stream-table joins only support INNER, LEFT OUTER, and LEFT SEMI/ANTI joins</code></td>
+              <td>RIGHT OUTER / FULL OUTER JOIN を使った</td>
+              <td>ストリームを左にした INNER JOIN または LEFT OUTER JOIN に書き換える</td>
+            </tr>
+            <tr>
+              <td class="err-msg"><code>Continuous query contains unsupported operations on the static table input of a stream-table join</code></td>
+              <td>スナップショット側に GROUP BY やネストした結合を入れた</td>
+              <td>単一の SNAPSHOT テーブルに対するスキャン、フィルタ、射影、UNNEST だけにする。集計済みのディメンションテーブルは別途事前にマテリアライズする</td>
+            </tr>
+            <tr>
+              <td class="err-msg">ウォーターマークラグが周期的に増加する</td>
+              <td>スナップショットの更新に時間がかかっている、または予約のスロットが不足している</td>
+              <td><code>max_staleness</code> を延ばす、SNAPSHOT の入力で不要な列や行を絞り込む、予約のスロットを増やす</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>🛠️ 設定方法</h2>
+
+      <h3>📋 前提条件</h3>
+      <div class="prereq-grid">
+        <div class="prereq-card">
+          <div class="num">1</div>
+          <h4>🏢 CONTINUOUS 予約</h4>
+          <p><code>CONTINUOUS</code> 割り当てタイプを持つ Enterprise または Enterprise Plus エディションの予約 (Reservation) を作成していること。継続的クエリはオンデマンド課金に対応していない。</p>
+        </div>
+        <div class="prereq-card">
+          <div class="num">2</div>
+          <h4>👤 実行アカウント</h4>
+          <p>継続的クエリを実行するアカウントを決めていること。ユーザーアカウントでは最大 <strong>2 日</strong>、サービスアカウントでは最大 <strong>150 日</strong>実行できる。Pub/Sub へエクスポートする場合はサービスアカウントが必須。</p>
+        </div>
+        <div class="prereq-card">
+          <div class="num">3</div>
+          <h4>🔐 IAM 権限</h4>
+          <p>サービスアカウントで実行する場合、作成者のユーザーアカウントに <code>bigquery.jobs.create</code> 権限と Service Account User (<code>roles/iam.serviceAccountUser</code>) ロールが必要。サービスアカウントにも読み取り元と書き込み先に応じた権限 (例: <code>bigquery.tables.updateData</code>) が必要。</p>
+        </div>
+      </div>
+
+      <h3>🚀 手順</h3>
+      <div class="flow-diagram">
+        <div class="flow-step"><span class="step-no">STEP 1</span>📝 SNAPSHOT で<br>クエリ作成</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="step-no">STEP 2</span>▶️ 継続的クエリ<br>として実行</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="step-no">STEP 3</span>📈 ステートフル処理<br>を監視</div>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-badge">ステップ 1</span>
+          <h3>ディメンションテーブルを SNAPSHOT で参照するクエリを作成する</h3>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">広告クリック × キャンペーン + 5 分 TUMBLE 集計</span>
+          </div>
+          <pre><code class="language-sql">INSERT INTO `my_project.analytics.campaign_5m_metrics` (
+  window_start, window_end, campaign_name, total_clicks, unique_users)
+WITH enriched_clicks AS (
+  SELECT
+    c._CHANGE_TIMESTAMP AS event_ts,
+    c.user_id,
+    camp.campaign_name
+  FROM APPENDS(TABLE `my_project.raw.ad_clicks`) AS c
+  INNER JOIN
+    SNAPSHOT(
+      TABLE `my_project.dimensions.campaigns`,
+      max_staleness =&gt; INTERVAL 10 MINUTE)
+    AS camp
+    ON c.campaign_id = camp.campaign_id)
+SELECT
+  window_start, window_end, campaign_name,
+  COUNT(*) AS total_clicks,
+  COUNT(DISTINCT user_id) AS unique_users
+FROM TUMBLE(TABLE enriched_clicks, 'event_ts', INTERVAL 5 MINUTE)
+GROUP BY window_start, window_end, campaign_name;</code></pre>
+        </div>
+        <p>公式ドキュメントの例です。広告クリックのストリームをキャンペーンのディメンションテーブルでエンリッチし、5 分ごとの TUMBLE ウィンドウでキャンペーン別のクリック数とユニークユーザー数を集計します。</p>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-badge">ステップ 2</span>
+          <h3>継続的クエリとして実行する</h3>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">bq コマンドで継続的クエリを起動</span>
+          </div>
+          <pre><code class="language-bash">bq query --project_id=PROJECT_ID --use_legacy_sql=false \
+  --continuous=true \
+  --connection_property=service_account=SERVICE_ACCOUNT_EMAIL \
+  'QUERY'</code></pre>
+        </div>
+        <p><code>--continuous=true</code> を付けると継続的クエリとして実行されます。<code>--connection_property</code> には実行に使うサービスアカウントを指定します。実行時間を制限したい場合は <code>--job_timeout_ms</code> を付けます。Google Cloud コンソールでは、クエリエディタで [Edit] &gt; [Query mode] &gt; [Continuous query] を選んで実行します。</p>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-badge">ステップ 3</span>
+          <h3>ステートフル処理の進行状況を監視する</h3>
+        </div>
+        <p>継続的クエリのステートフル処理 (結合やウィンドウ集計など) の進み具合は、<code>INFORMATION_SCHEMA.JOBS</code> ビューで確認できます。ウォーターマークラグが周期的に増えるときは、前述のエラー対処表に従って <code>max_staleness</code> やスロット数を見直します。</p>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>🌟 メリット</h2>
+      <div class="two-col">
+        <div class="benefit-card biz">
+          <h3>💼 ビジネス面</h3>
+          <div class="benefit-item">
+            <strong>⚡ リアルタイムなエンリッチメントで意思決定が速くなる</strong>
+            受信イベントに最新のユーザー属性や商品情報をすぐ付与できるため、パーソナライズやキャンペーン効果の把握をリアルタイムで行える
+          </div>
+          <div class="benefit-item">
+            <strong>🧹 パイプラインの運用負荷が下がる</strong>
+            ルックアップキャッシュの構築・維持やディメンション更新時のクエリ再起動が要らなくなり、マスタデータを更新する運用がシンプルになる
+          </div>
+        </div>
+        <div class="benefit-card">
+          <h3>⚙️ 技術面</h3>
+          <div class="benefit-item">
+            <strong>📝 SQL だけで完結するストリーム処理</strong>
+            ストリームとテーブルの結合、TUMBLE 集計、複数集計の UNION ALL を BigQuery の SQL で書ける
+          </div>
+          <div class="benefit-item">
+            <strong>🎚️ 鮮度とコストのバランスを調整できる</strong>
+            <code>max_staleness</code> を延ばせばスナップショットの更新頻度とスロット消費が下がる。業務上許容できる鮮度に合わせてチューニングできる
+          </div>
+          <div class="benefit-item">
+            <strong>🧩 継続的クエリをまとめられる</strong>
+            キーや集計関数が異なる集計を 1 つのクエリと 1 つの宛先テーブルに統合できる。管理するジョブ数を減らせるうえ、下流システムが参照する出力先も一本化できる
+          </div>
+        </div>
+      </div>
+
+      <div class="scale-wrap">
+        <h4 style="margin-top:0;">🎚️ <code>max_staleness</code> による鮮度とスロット消費のトレードオフ</h4>
+        <div class="scale-bar"><div class="scale-marker" title="最小 5 分"></div></div>
+        <div class="scale-labels">
+          <div><strong>短い (最小 5 分)</strong><br>ディメンションの変更が早く反映される<br>スナップショットの更新頻度とスロット消費が増える</div>
+          <div><strong>長い</strong><br>スナップショットの更新頻度とスロット消費が下がる<br>反映までの最大遅延が長くなる</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+
+      <h3>🚫 制限事項</h3>
+      <div class="error-box">
+        <ul>
+          <li>2 つの機能はいずれも <strong>Preview</strong> であり、Pre-GA Offerings Terms が適用される (サポートが限定される場合がある)</li>
+          <li>stream-to-table joins で使えるのは INNER JOIN と LEFT OUTER JOIN だけで、RIGHT OUTER JOIN と FULL OUTER JOIN は使えない</li>
+          <li>ストリームは結合の左側、SNAPSHOT は右側に置く必要がある</li>
+          <li>SNAPSHOT の対象はベーステーブル (Iceberg managed tables を含む) に限られ、ビュー、マテリアライズドビュー、サブクエリ、Pub/Sub 外部テーブルは使えない</li>
+          <li>スナップショット側では集計や複数ディメンションテーブル間の結合ができない</li>
+          <li><code>max_staleness</code> は最小 5 分。秒単位の鮮度は保証されない</li>
+          <li>CDC テーブルとの結合では、バックグラウンドジョブがまだ適用していない直近の行の変更は反映されない</li>
+          <li>TUMBLE 関数のタイムスタンプは <code>_CHANGE_TIMESTAMP</code> のみで、ウィンドウサイズは最大 24 時間</li>
+          <li>継続的クエリ共通の制限として、オンデマンド課金は使えず、<code>CONTINUOUS</code> 割り当ての予約は最大 500 スロット (上限の引き上げは bq-continuous-queries-feedback@google.com に問い合わせ)</li>
+        </ul>
+      </div>
+
+      <h3>🤔 考慮すべき点</h3>
+      <div class="warning-box">
+        <ul>
+          <li><strong>過去データは遡って修正されない:</strong> ディメンションテーブルの更新は、次回のスナップショット更新以降のイベントにだけ反映される。属性の訂正を過去データにも反映したい場合は別途バッチで処理する必要がある</li>
+          <li><strong>スキーマ変更でジョブがキャンセルされる:</strong> ディメンションテーブルで参照列を削除するなどの非互換なスキーマ変更を行うと、継続的クエリがキャンセルされる。スキーマ変更の手順にジョブの再起動を組み込んでおく</li>
+          <li><strong>更新遅延によるバッファリング:</strong> スナップショットの更新が遅れて <code>max_staleness</code> に達すると、イベントがバッファされて出力が遅れる。大きなディメンションテーブルを使う場合は、SNAPSHOT の入力で列や行を絞り込むことが推奨されている</li>
+          <li><strong>ウィンドウ長と状態のサイズ:</strong> ウィンドウ集計の結果はウィンドウが閉じた後に出力される。ウィンドウを長くするほど保持する状態が増え、スロット消費も増える</li>
+          <li><strong>出力の重複:</strong> 継続的クエリ共通の注意として、一時的な問題による自動再処理で出力が重複する可能性がある。下流システムは重複を処理できるように設計する</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>💡 ユースケース</h2>
+
+      <div class="usecase">
+        <h3>🎬 ユースケース 1: 視聴イベントへのユーザー属性のリアルタイム付与</h3>
+        <p><span class="label">シナリオ</span>動画配信サービスの視聴イベントをストリーミングで BigQuery に取り込み、ユーザープロファイルテーブル (サブスクリプションの階層や国) をリアルタイムで付与して分析したい。プロファイルは 1 日に数回程度更新される。</p>
+        <div class="mini-flow">
+          <span class="node">📥 watch_events (APPENDS)</span>
+          <span class="op">LEFT OUTER JOIN</span>
+          <span class="node snap">📚 user_profiles (SNAPSHOT, 1 HOUR)</span>
+          <span class="op">→</span>
+          <span class="node out">📊 enriched_watch_events</span>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">実装例</span>
+          </div>
+          <pre><code class="language-sql">FROM APPENDS(TABLE `my_project.raw.watch_events`) AS events
+LEFT OUTER JOIN
+  SNAPSHOT(
+    TABLE `my_project.dimensions.user_profiles`,
+    max_staleness =&gt; INTERVAL 1 HOUR) AS profiles
+  ON events.user_id = profiles.user_id</code></pre>
+        </div>
+        <p><span class="label effect">効果</span><code>LEFT OUTER JOIN</code> を使うため、プロファイルが見つからないイベントも NULL 付きで出力され、イベントを取りこぼしません。プロファイルが更新されても最長 1 時間以内にスナップショットへ反映され、クエリの再起動は要りません。</p>
+      </div>
+
+      <div class="usecase">
+        <h3>🛒 ユースケース 2: 複数マスタを使った注文ストリームのエンリッチメント</h3>
+        <p><span class="label">シナリオ</span>EC サイトの注文ストリームに、商品カタログ (販売中の商品だけ) と店舗マスタの情報をリアルタイムで付与したい。</p>
+        <div class="mini-flow">
+          <span class="node">📥 注文ストリーム</span>
+          <span class="op">INNER JOIN</span>
+          <span class="node snap">📦 商品 SNAPSHOT (WHERE is_active = TRUE, 15 分)</span>
+          <span class="op">INNER JOIN</span>
+          <span class="node snap">🏬 店舗 SNAPSHOT (30 分)</span>
+        </div>
+        <p><span class="label effect">効果</span>公式ドキュメントの例のように、<code>WHERE is_active = TRUE</code> で絞り込んだ商品のスナップショットと、店舗テーブルのスナップショットを、それぞれ注文ストリームに <code>INNER JOIN</code> できます。ディメンションごとに <code>max_staleness</code> (例: 商品 15 分、店舗 30 分) を変えて、鮮度要件に合わせられます。</p>
+      </div>
+
+      <div class="usecase">
+        <h3>🚨 ユースケース 3: 複数の異常検知メトリクスを 1 つのアラートテーブルに統合</h3>
+        <p><span class="label">シナリオ</span>アプリケーションログのエラー急増 (サービス別件数) と、リクエストトレースの高レイテンシ (エンドポイント別ユニークリクエスト数) を 1 分ごとに検知し、1 つのアラートテーブルに集約したい。</p>
+        <div class="mini-flow">
+          <span class="node">⏱️ ERROR_SPIKE (service_name 別 COUNT)</span>
+          <span class="op">UNION ALL</span>
+          <span class="node">⏱️ HIGH_LATENCY (endpoint_id 別 COUNT DISTINCT)</span>
+          <span class="op">→</span>
+          <span class="node out">📊 service_alerts</span>
+        </div>
+        <p><span class="label effect">効果</span>2 つの TUMBLE 集計を <code>UNION ALL</code> で結合し、<code>metric_type</code> 列で区別した統合メトリクスを 1 つの継続的クエリから出力できます。下流のアラートシステムやダッシュボードは、1 つのテーブルだけを参照すれば済みます。</p>
+      </div>
+    </div>
+
+    <!-- 料金 -->
+    <div class="section">
+      <h2>💰 料金</h2>
+      <p>stream-to-table joins と UNION ALL を使った継続的クエリには、通常の継続的クエリの料金体系がそのまま適用されます。追加の機能料金については記載されていません。</p>
+      <div class="card">
+        <div class="check-item"><span class="arrow-icon">→</span><span>継続的クエリは BigQuery の<strong>容量コンピューティング料金 (スロット単位)</strong> で課金され、Enterprise または Enterprise Plus エディションの予約と <code>CONTINUOUS</code> ジョブタイプの割り当てが必要 (オンデマンド課金は使えない)</span></div>
+        <div class="check-item"><span class="arrow-icon">→</span><span>SNAPSHOT によるテーブルのスキャンと状態の維持は、同じ <code>CONTINUOUS</code> 予約のスロットを消費する。<code>max_staleness</code> を長くすると、スナップショットの更新頻度とスロット消費が下がる</span></div>
+        <div class="check-item"><span class="arrow-icon">→</span><span>結合やウィンドウ集計などのステートフル処理は状態を保持するため、追加のスロットを消費する。ウィンドウが長いほど、またストリームの流量が多いほど、スロット使用量が増える</span></div>
+        <div class="check-item"><span class="arrow-icon">→</span><span>新しいジョブを受け付けるには、継続的クエリ 1 ジョブあたり <strong>10 スロット</strong>のしきい値が必要。データを待ち受けているだけのアイドル状態のクエリは、通常 <strong>1 スロット程度</strong>しか消費しない</span></div>
+        <div class="check-item"><span class="arrow-icon">→</span><span>データの取り込みやストレージ、出力先のサービス (Pub/Sub、Bigtable、Spanner など) の利用料は別途かかる</span></div>
+      </div>
+      <div class="note-box">
+        <strong>📎 補足:</strong> 公式情報で具体的な料金例は確認できなかったため、詳細は <a href="https://cloud.google.com/bigquery/pricing" target="_blank" rel="noopener noreferrer">BigQuery の料金ページ</a> を参照してください。
+      </div>
+    </div>
+
+    <!-- 利用可能リージョン -->
+    <div class="section">
+      <h2>🌍 利用可能リージョン</h2>
+      <p>継続的クエリに対応しているリージョンは、<a href="https://docs.cloud.google.com/bigquery/docs/locations#continuous-query-loc" target="_blank" rel="noopener noreferrer">BigQuery continuous query locations</a> を参照してください。</p>
+    </div>
+
+    <!-- 関連サービス -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related-item">
+          <strong>🔀 stream-to-stream joins</strong>
+          時間指向のストリームどうしを時間範囲の条件付きで結合する既存機能。ストリームどうしの相関には stream-to-stream joins、マスタデータの参照には stream-to-table joins と使い分ける
+        </div>
+        <div class="related-item">
+          <strong>⏱️ ウィンドウ集計 (TUMBLE)</strong>
+          stream-to-table joins でエンリッチしたデータの集計や、UNION ALL で統合する集計の基盤となるウィンドウ関数
+        </div>
+        <div class="related-item">
+          <strong>🧊 Apache Iceberg managed tables</strong>
+          SNAPSHOT の対象となるディメンションテーブルとして使えるほか、継続的クエリの出力先にもなる
+        </div>
+        <div class="related-item">
+          <strong>🔄 BigQuery change data capture (CDC)</strong>
+          CDC テーブルもディメンションとして結合できる。ただし、バックグラウンドジョブが適用していない直近の変更は反映されない
+        </div>
+        <div class="related-item">
+          <strong>📤 Pub/Sub / Bigtable / Spanner</strong>
+          継続的クエリの出力先。エンリッチした結果を下流アプリケーションやサービングレイヤーへリアルタイムに届ける
+        </div>
+        <div class="related-item">
+          <strong>🏢 BigQuery Reservations (Editions)</strong>
+          継続的クエリの実行に必要な <code>CONTINUOUS</code> 割り当ての予約と、スロットの自動スケーリングを管理する
+        </div>
+        <div class="related-item">
+          <strong>📈 INFORMATION_SCHEMA.JOBS</strong>
+          継続的クエリのステートフル処理の進行状況を監視する
+        </div>
+      </div>
+    </div>
+
+    <!-- 参考リンク -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li><span>📰 公式リリースノート</span><a href="https://docs.cloud.google.com/release-notes#December_09_2026" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/release-notes#December_09_2026</a></li>
+        <li><span>📰 BigQuery リリースノート</span><a href="https://docs.cloud.google.com/bigquery/docs/release-notes" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/release-notes</a></li>
+        <li><span>📘 Use stream-to-table joins in continuous queries</span><a href="https://docs.cloud.google.com/bigquery/docs/continuous-query-stream-to-table-joins" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/continuous-query-stream-to-table-joins</a></li>
+        <li><span>📘 Understand window aggregation in continuous queries</span><a href="https://docs.cloud.google.com/bigquery/docs/window-aggregations" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/window-aggregations</a></li>
+        <li><span>📘 Use stream-to-stream joins in continuous queries</span><a href="https://docs.cloud.google.com/bigquery/docs/continuous-query-joins" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/continuous-query-joins</a></li>
+        <li><span>📘 Introduction to continuous queries</span><a href="https://docs.cloud.google.com/bigquery/docs/continuous-queries-introduction" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/continuous-queries-introduction</a></li>
+        <li><span>📘 Create continuous queries</span><a href="https://docs.cloud.google.com/bigquery/docs/continuous-queries" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/continuous-queries</a></li>
+        <li><span>💰 料金ページ</span><a href="https://cloud.google.com/bigquery/pricing" target="_blank" rel="noopener noreferrer">https://cloud.google.com/bigquery/pricing</a></li>
+      </ul>
+    </div>
+
+    <!-- まとめ -->
+    <div class="summary">
+      <h2>📝 まとめ</h2>
+      <p>今回のアップデートで、BigQuery の継続的クエリは<span class="highlight">「ストリームとマスタデータの結合」</span>と<span class="highlight">「複数集計の統合」</span>を SQL だけで扱えるようになりました。リアルタイムのエンリッチメントパイプラインを作る際の、ルックアップキャッシュの構築やクエリ再起動といった運用上の手間が減ります。</p>
+      <div class="success-box">
+        <strong>✅ 次のアクション:</strong> BigQuery でストリーミング分析を行っているチームは、Preview の段階で <code>SNAPSHOT</code> 関数の <code>max_staleness</code> とスロット消費のバランス、ディメンションテーブルのスキーマ変更時の運用手順を検証しておくことを推奨します。
+      </div>
+      <div class="tags">
+        <span class="tag">BigQuery</span>
+        <span class="tag">Continuous Queries</span>
+        <span class="tag">stream-to-table joins</span>
+        <span class="tag">SNAPSHOT</span>
+        <span class="tag">TUMBLE</span>
+        <span class="tag">UNION ALL</span>
+        <span class="tag">ストリーミング</span>
+        <span class="tag">リアルタイム処理</span>
+        <span class="tag">データエンリッチメント</span>
+        <span class="tag">Preview</span>
+      </div>
+    </div>
+
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://docs.cloud.google.com/release-notes#December_09_2026" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/release-notes#December_09_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/bigquery/docs/release-notes" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/release-notes</a></li>
+        <li><a href="https://docs.cloud.google.com/bigquery/docs/continuous-query-stream-to-table-joins" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/continuous-query-stream-to-table-joins</a></li>
+        <li><a href="https://docs.cloud.google.com/bigquery/docs/window-aggregations" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/window-aggregations</a></li>
+        <li><a href="https://docs.cloud.google.com/bigquery/docs/continuous-query-joins" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/continuous-query-joins</a></li>
+        <li><a href="https://docs.cloud.google.com/bigquery/docs/continuous-queries-introduction" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/continuous-queries-introduction</a></li>
+        <li><a href="https://docs.cloud.google.com/bigquery/docs/continuous-queries" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/continuous-queries</a></li>
+        <li><a href="https://docs.cloud.google.com/bigquery/docs/locations#continuous-query-loc" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/locations#continuous-query-loc</a></li>
+        <li><a href="https://cloud.google.com/bigquery/pricing" target="_blank" rel="noopener noreferrer">https://cloud.google.com/bigquery/pricing</a></li>
+      </ul>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124',
+        fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>

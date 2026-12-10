@@ -1,0 +1,1633 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BigQuery: 条件付きリザベーションアサインメントとアサインメント優先度 (Precedence) が Preview</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+
+      --gc-purple: #A142F4;
+      --gc-teal: #00BCD4;
+      --gc-orange: #FF6D00;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    a { color: var(--gc-blue-600); }
+    a:hover { color: var(--gc-blue-800); }
+
+    /* ---------- Header ---------- */
+    .header {
+      margin-bottom: 32px;
+      padding-bottom: 20px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .header-title { flex: 1 1 600px; }
+    h1 {
+      font-size: 34px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 12px 0 8px;
+      line-height: 1.35;
+    }
+    .subtitle {
+      font-size: 16px;
+      color: var(--gc-outline);
+      margin: 0;
+    }
+    .release-date {
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-100);
+      border-radius: 12px;
+      padding: 12px 20px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--gc-blue-900);
+      min-width: 150px;
+    }
+    .release-date strong {
+      display: block;
+      font-size: 20px;
+      color: var(--gc-blue-800);
+    }
+
+    /* ---------- Badges ---------- */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+    .badge { background: var(--gc-blue-600); }
+    .badge.dark { background: var(--gc-blue-900); }
+    .badge.analytics { background: #188038; }
+    .badge-ga { background: var(--gc-green); }
+    .badge-preview { background: var(--gc-orange); }
+    .badge-deprecated { background: var(--gc-red); }
+
+    /* ---------- Sections ---------- */
+    h2 {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 12px;
+    }
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 8px;
+    }
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+    .lead {
+      font-size: 17px;
+      color: var(--gc-on-surface);
+    }
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+    ul { padding-left: 22px; margin: 8px 0; }
+    li { margin: 6px 0; }
+
+    /* ---------- Before / After ---------- */
+    .before-after {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 16px;
+      align-items: stretch;
+      margin-top: 20px;
+    }
+    .ba-box {
+      border-radius: 12px;
+      padding: 20px;
+      background: var(--gc-surface);
+    }
+    .ba-box.before {
+      border: 2px solid var(--gc-red);
+      background: var(--gc-red-tint);
+    }
+    .ba-box.after {
+      border: 2px solid var(--gc-green);
+      background: var(--gc-green-tint);
+    }
+    .ba-label {
+      display: inline-block;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 3px 12px;
+      border-radius: 12px;
+      color: #FFFFFF;
+      margin-bottom: 8px;
+    }
+    .before .ba-label { background: var(--gc-red); }
+    .after .ba-label { background: var(--gc-green); }
+    .ba-box ul { padding-left: 20px; font-size: 15px; color: var(--gc-on-surface); }
+    .ba-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 34px;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+    }
+
+    /* ---------- Stats ---------- */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+    }
+    .stat-card.green { background: linear-gradient(135deg, #34A853, #188038); }
+    .stat-card.orange { background: linear-gradient(135deg, #FA7B17, #E8710A); }
+    .stat-value {
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1.2;
+      margin-bottom: 6px;
+    }
+    .stat-value small { font-size: 18px; }
+    .stat-label { font-size: 14px; opacity: 0.95; }
+
+    /* ---------- Mermaid ---------- */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      background: #FFFFFF;
+      margin: 0;
+    }
+
+    /* ---------- Cards ---------- */
+    .card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 12px 0;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+    .card.green { border-left-color: var(--gc-green); }
+    .card.orange { border-left-color: var(--gc-orange); }
+    .card.purple { border-left-color: var(--gc-purple); }
+    .card.yellow { border-left-color: var(--gc-yellow); }
+    .card.red { border-left-color: var(--gc-red); }
+    .card.teal { border-left-color: var(--gc-teal); }
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+    .feature-grid .card { margin: 0; }
+    .feature-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .feature-icon {
+      font-size: 26px;
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      background: var(--gc-blue-50);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .feature-head h4 { margin: 0; }
+    .card ul { font-size: 15px; }
+
+    /* ---------- Eval steps ---------- */
+    .eval-steps {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      position: relative;
+    }
+    .eval-step {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 16px;
+      position: relative;
+    }
+    .eval-step .num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .eval-step .crit {
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin-bottom: 6px;
+      font-size: 15px;
+    }
+    .eval-step p { font-size: 14px; margin: 0; }
+    .eval-step:not(:last-child)::after {
+      content: "→";
+      position: absolute;
+      right: -12px;
+      top: 50%;
+      transform: translate(50%, -50%);
+      color: var(--gc-blue-600);
+      font-weight: 700;
+      font-size: 18px;
+      z-index: 1;
+    }
+
+    /* ---------- Precedence visuals ---------- */
+    .prec-scale {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      border: 1px solid var(--gc-outline-variant);
+      margin: 16px 0;
+    }
+    .scale-bar {
+      position: relative;
+      height: 14px;
+      border-radius: 7px;
+      background: linear-gradient(90deg, #DADCE0 0%, #AECBFA 35%, #1A73E8 100%);
+      margin: 46px 12px 70px;
+    }
+    .tick {
+      position: absolute;
+      top: -6px;
+      transform: translateX(-50%);
+      text-align: center;
+      width: 120px;
+    }
+    .tick .dot {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      margin: 0 auto;
+      border: 3px solid #FFFFFF;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.3);
+    }
+    .tick .val {
+      position: absolute;
+      top: -32px;
+      left: 0;
+      right: 0;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      font-size: 15px;
+    }
+    .tick .lbl {
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+      margin-top: 6px;
+      line-height: 1.4;
+    }
+    .scale-legend {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--gc-outline);
+      padding: 0 4px;
+    }
+
+    .scenario-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 12px;
+    }
+    .scenario {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px;
+      border: 2px solid var(--gc-outline-variant);
+    }
+    .scenario.ng { border-color: var(--gc-yellow); }
+    .scenario.ok { border-color: var(--gc-green); }
+    .scenario-title {
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin-bottom: 10px;
+      font-size: 15px;
+    }
+    .rule-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin: 8px 0;
+      font-size: 14px;
+      background: var(--gc-surface-container-lowest);
+      border: 1px solid var(--gc-outline-variant);
+    }
+    .rule-row.win {
+      background: var(--gc-green-tint);
+      border-color: var(--gc-green);
+    }
+    .rule-row.lose {
+      background: var(--gc-surface-container-low);
+      color: var(--gc-outline);
+      text-decoration-color: var(--gc-outline);
+    }
+    .prec-pill {
+      display: inline-block;
+      background: var(--gc-blue-900);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 2px 10px;
+      border-radius: 10px;
+      white-space: nowrap;
+    }
+    .result-mark { font-weight: 700; white-space: nowrap; }
+    .win .result-mark { color: #188038; }
+    .lose .result-mark { color: var(--gc-red); }
+
+    /* ---------- Tables ---------- */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 16px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 12px 16px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+      white-space: nowrap;
+    }
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      color: var(--gc-on-surface);
+      vertical-align: top;
+    }
+    tr:nth-child(even) td { background: var(--gc-surface-container-lowest); }
+    tr:hover td { background: var(--gc-blue-50); }
+    .status {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 10px;
+      white-space: nowrap;
+    }
+    .status.yes { background: var(--gc-green-tint); color: #137333; border: 1px solid var(--gc-green); }
+    .status.no { background: var(--gc-red-tint); color: #C5221F; border: 1px solid var(--gc-red); }
+
+    /* ---------- Code ---------- */
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 0.88em;
+      color: var(--gc-blue-900);
+      word-break: break-word;
+    }
+    .code-block {
+      background: #1E1E1E;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 12px 0 16px;
+    }
+    .code-header {
+      background: #2D2D2D;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .code-lang {
+      color: #9CDCFE;
+      font-weight: bold;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .code-title { color: #AAAAAA; }
+    .code-block pre:not(.mermaid) {
+      margin: 0;
+      padding: 0;
+      overflow-x: auto;
+      background: #1E1E1E;
+    }
+    .code-block code {
+      display: block;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 16px !important;
+      color: #E8E8E8;
+      background: #1E1E1E !important;
+      white-space: pre;
+    }
+
+    /* ---------- Steps ---------- */
+    .step {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0;
+      border: 1px solid var(--gc-outline-variant);
+    }
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+    .step-num {
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      border-radius: 8px;
+      padding: 4px 12px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .step-head h4 { margin: 0; }
+    .step p { font-size: 15px; margin: 8px 0; }
+
+    .prereq-list {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .prereq {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px;
+      border-top: 4px solid var(--gc-blue-600);
+      font-size: 14px;
+      color: var(--gc-on-surface);
+    }
+    .prereq .p-icon { font-size: 24px; display: block; margin-bottom: 6px; }
+
+    /* ---------- Merits ---------- */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .merit-box {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      border-top: 4px solid var(--gc-green);
+    }
+    .merit-box.tech { border-top-color: var(--gc-blue-600); }
+    .merit-item {
+      display: flex;
+      gap: 10px;
+      margin: 12px 0;
+      font-size: 15px;
+    }
+    .merit-item .ic { color: var(--gc-green); font-weight: 700; flex-shrink: 0; }
+    .merit-box.tech .merit-item .ic { color: var(--gc-blue-600); }
+    .merit-item strong { color: var(--gc-on-surface); }
+
+    /* ---------- Limitations ---------- */
+    .limit-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .limit-list li {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-left: 4px solid var(--gc-red);
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin: 0;
+      font-size: 14px;
+      color: var(--gc-on-surface);
+    }
+
+    .mini-visual {
+      background: var(--gc-surface-container-lowest);
+      border: 1px dashed var(--gc-outline-variant);
+      border-radius: 8px;
+      padding: 12px;
+      margin-top: 10px;
+      font-size: 14px;
+    }
+    .mv-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 6px 0;
+    }
+    .mv-arrow { color: var(--gc-blue-600); font-weight: 700; }
+    .mv-chip {
+      display: inline-block;
+      border-radius: 6px;
+      padding: 2px 10px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 13px;
+      background: var(--gc-surface-container);
+      color: var(--gc-on-surface);
+    }
+    .mv-chip.dim { color: var(--gc-outline); text-decoration: line-through; }
+    .mv-chip.hit { background: var(--gc-green-tint); color: #137333; border: 1px solid var(--gc-green); }
+    .mv-chip.miss { background: var(--gc-red-tint); color: #C5221F; border: 1px solid var(--gc-red); }
+
+    /* ---------- Use cases ---------- */
+    .usecase {
+      background: var(--gc-blue-tint);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0;
+      border: 1px solid var(--gc-blue-100);
+    }
+    .usecase-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 17px;
+      color: var(--gc-blue-900);
+      margin-bottom: 10px;
+    }
+    .uc-num {
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      border-radius: 50%;
+      width: 30px;
+      height: 30px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+    .uc-label {
+      display: inline-block;
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--gc-blue-800);
+      margin-right: 6px;
+    }
+    .usecase p { margin: 8px 0; font-size: 15px; color: var(--gc-on-surface); }
+    .uc-effect {
+      background: var(--gc-surface);
+      border-left: 4px solid var(--gc-green);
+      border-radius: 0 8px 8px 0;
+      padding: 10px 14px;
+      font-size: 15px;
+      color: var(--gc-on-surface);
+    }
+
+    /* ---------- Boxes ---------- */
+    .note-box, .warning-box, .error-box, .success-box {
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+      color: var(--gc-on-surface);
+      font-size: 15px;
+    }
+    .note-box { background: var(--gc-blue-tint); border-left: 4px solid var(--gc-blue-600); }
+    .warning-box { background: var(--gc-yellow-tint); border-left: 4px solid var(--gc-yellow); }
+    .error-box { background: var(--gc-red-tint); border-left: 4px solid var(--gc-red); }
+    .success-box { background: var(--gc-green-tint); border-left: 4px solid var(--gc-green); }
+
+    /* ---------- Pricing ---------- */
+    .price-flow {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 12px;
+      align-items: center;
+      margin: 16px 0;
+    }
+    .price-src {
+      grid-row: span 2;
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 16px;
+      text-align: center;
+      color: var(--gc-on-surface);
+      font-weight: 600;
+    }
+    .price-dest {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 14px;
+      color: var(--gc-on-surface);
+      border-left: 4px solid var(--gc-green);
+    }
+    .price-dest.od { border-left-color: var(--gc-orange); }
+    .price-dest strong { display: block; font-size: 15px; }
+    .price-arrows {
+      grid-row: span 2;
+      display: flex;
+      flex-direction: column;
+      gap: 34px;
+      color: var(--gc-blue-600);
+      font-size: 22px;
+      font-weight: 700;
+    }
+    .price-dests { display: flex; flex-direction: column; gap: 12px; grid-row: span 2; }
+
+    /* ---------- Related ---------- */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .related-item {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+    .related-item strong {
+      display: block;
+      color: var(--gc-on-surface);
+      font-size: 15px;
+      margin-bottom: 4px;
+    }
+
+    .link-list { list-style: none; padding: 0; margin: 0; }
+    .link-list li {
+      padding: 8px 0;
+      border-bottom: 1px dashed var(--gc-outline-variant);
+      font-size: 15px;
+    }
+    .link-list li:last-child { border-bottom: none; }
+    .link-list a { word-break: break-all; }
+
+    .summary-box {
+      background: linear-gradient(135deg, var(--gc-blue-50), #FFFFFF);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+    .summary-box p { color: var(--gc-on-surface); }
+    .next-actions {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .next-action {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-blue-100);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 14px;
+      text-align: center;
+      color: var(--gc-on-surface);
+    }
+    .next-action .na-icon { font-size: 22px; display: block; margin-bottom: 4px; }
+
+    .tags { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tag {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-blue-200);
+      color: var(--gc-blue-800);
+      border-radius: 14px;
+      padding: 3px 12px;
+      font-size: 13px;
+    }
+
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+    footer ul { padding-left: 18px; }
+    footer a { color: var(--gc-blue-600); word-break: break-all; }
+
+    /* ---------- Responsive ---------- */
+    @media (max-width: 860px) {
+      .eval-steps { grid-template-columns: repeat(2, 1fr); }
+      .eval-step:nth-child(2)::after { display: none; }
+      .next-actions { grid-template-columns: repeat(2, 1fr); }
+      .prereq-list { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 720px) {
+      body { padding: 12px; }
+      h1 { font-size: 26px; }
+      .section { padding: 18px; }
+      .before-after { grid-template-columns: 1fr; }
+      .ba-arrow { transform: rotate(90deg); }
+      .stat-grid { grid-template-columns: repeat(2, 1fr); }
+      .feature-grid, .two-col, .scenario-grid, .related-grid, .limit-list { grid-template-columns: 1fr; }
+      .eval-steps { grid-template-columns: 1fr; }
+      .eval-step::after { display: none; }
+      .price-flow { grid-template-columns: 1fr; }
+      .price-arrows { display: none; }
+      .price-src, .price-dests { grid-row: auto; }
+      .tick { width: 80px; }
+      .tick .lbl { font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- タイトルエリア -->
+    <div class="header">
+      <div class="header-top">
+        <div class="header-title">
+          <div>
+            <span class="badge analytics">📊 BigQuery</span>
+            <span class="badge-preview">🧪 Preview</span>
+            <span class="badge dark">🏢 Enterprise / Enterprise Plus / 定額コミットメント</span>
+          </div>
+          <h1>🎯 条件付きリザベーションアサインメントとアサインメント優先度 (Precedence)</h1>
+          <p class="subtitle">ジョブラベルとジョブ ID に対する CEL 条件、および数値の precedence で、同じプロジェクト内のクエリをジョブごとに異なるリザベーションへ振り分け</p>
+        </div>
+        <div class="release-date">
+          リリース日
+          <strong>2026-12-09</strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📌 概要</h2>
+      <p class="lead">
+        BigQuery のワークロード管理 (リザベーション) で、<span class="highlight">条件付きリザベーションアサインメント (Conditional reservation assignments)</span> と <span class="highlight">アサインメント優先度 (Assignment precedence)</span> が Preview として公開されました。リザベーションアサインメントに Common Expression Language (CEL) で書いた条件式を設定し、ジョブのラベル (<code>job.labels</code>) やジョブ ID (<code>job.id</code>) に応じて、クエリを専用リザベーションや共有リザベーションに振り分けられます。
+      </p>
+      <p>
+        あわせて、すべてのアサインメントに数値の優先度 (<code>precedence</code>、デフォルトは <code>0</code>) が導入されました。1 つのジョブに複数のアサインメントが一致したときは、プロジェクト・フォルダ・組織のどの階層のアサインメントであっても、<strong>優先度の値が最も大きいもの</strong>が適用されます。これにより、組織やフォルダのレベルで定めたルーティングルールを、プロジェクトレベルのデフォルトアサインメントより優先させることもできます。
+      </p>
+      <p>
+        1 つの Google Cloud プロジェクトを複数のチーム、パイプライン、BI ツールで共有している場合でも、プロジェクトを分割したりクライアント側のコードを変更したりせずに、管理者がワークロードのルーティングを一元的に制御できます。BigQuery のキャパシティ管理を担当するプラットフォーム管理者やデータ基盤チーム向けのアップデートです。
+      </p>
+
+      <div class="before-after">
+        <div class="ba-box before">
+          <span class="ba-label">BEFORE: アップデート前の課題</span>
+          <ul>
+            <li>アサインメントの適用先は、プロジェクト・フォルダ・組織といったリソース階層と principal (ユーザーやサービスアカウント) だけで決まっていた。そのため、同じプロジェクト内で「本番パイプラインのジョブ」と「アドホッククエリ」を別のリザベーションに分けるには、プロジェクトを分割するか、クライアントのコードを変更してジョブごとにリザベーションを指定する必要があった</li>
+            <li>複数のアサインメントが一致したときの優先順位は、リソース階層 (プロジェクト &gt; フォルダ &gt; 組織) で固定されていた。そのため、組織やフォルダのレベルで定めたルールをプロジェクトレベルのアサインメントより優先させることはできなかった</li>
+            <li>オンデマンド課金への切り替え (<code>none</code> アサインメント) は、プロジェクトなどのアサイン先単位で行うものだった。そのため、特定のバッチジョブやバックフィルジョブだけをオンデマンドで実行するといった、ジョブの特性に応じた使い分けはできなかった</li>
+          </ul>
+        </div>
+        <div class="ba-arrow">➜</div>
+        <div class="ba-box after">
+          <span class="ba-label">AFTER: アップデート後の改善</span>
+          <ul>
+            <li>ジョブラベルやジョブ ID に対する CEL 条件式で、同じプロジェクト内のジョブを異なるリザベーションへ振り分けられるようになった</li>
+            <li>数値の優先度 (precedence) で、複数のルールが一致したときにどのアサインメントを適用するかを明示的に決められるようになった。リソース階層より優先度が先に評価されるため、組織・フォルダレベルのルールを優先させることもできる</li>
+            <li><code>none</code> アサインメントにも条件と優先度を設定できる (QUERY ジョブのみ)。条件に一致するジョブだけをオンデマンド課金に回し、それ以外のジョブは予約済みスロットで実行するという使い分けができるようになった</li>
+            <li>SQL DDL、bq コマンドラインツール、BigQuery Reservation API から一元的に設定でき、クライアント側のコードを変更する必要がない</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 数字で見る -->
+    <div class="section">
+      <h2>🔢 数字で見るアップデート</h2>
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-value">0</div>
+          <div class="stat-label">すべてのアサインメントに付く precedence のデフォルト値 (負の値も設定可)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">100</div>
+          <div class="stat-label">アサイン先ごと・ロケーションあたりの条件付きアサインメント数の上限 (デフォルト)</div>
+        </div>
+        <div class="stat-card orange">
+          <div class="stat-value">約 2 <small>分</small></div>
+          <div class="stat-label">アサインメントの作成・更新・移動・削除が新しいジョブに反映されるまでの最大時間</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-value">4 <small>段階</small></div>
+          <div class="stat-label">ルーティングの評価順序 (オーバーライド → precedence → リソース階層 → 具体性)</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-value">2 <small>フィールド</small></div>
+          <div class="stat-label">条件式で参照できるフィールド (<strong>job.labels</strong> と <strong>job.id</strong>)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">581.0.0<small>+</small></div>
+          <div class="stat-label">bq コマンドラインツールを使う場合に必要な Google Cloud CLI のバージョン</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図: ジョブのルーティングの流れ</h2>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    Job([👤 ジョブ投入<br/>labels: env=prod<br/>job_id: airflow_...]) --> Override{🎯 ジョブレベルの<br/>リザベーション<br/>オーバーライドあり?}
+    Override -->|あり| Explicit[🎟️ 指定された<br/>リザベーション]
+    Override -->|なし| Match[🔍 CEL 条件で<br/>一致するアサインメントを抽出<br/>プロジェクト / フォルダ / 組織]
+    Match --> Prec{🔢 precedence が<br/>最大のアサインメント}
+    Prec -->|同値の場合| Tie[🏗️ リソース階層が近い方<br/>次に条件付き・principal 一致<br/>を優先]
+    Prec -->|一意に決定| Result{📌 適用先}
+    Tie --> Result
+    Result -->|precedence 20<br/>env=prod かつ airflow_| ETL[(⚡ 専用リザベーション<br/>本番 ETL 用)]
+    Result -->|precedence 0<br/>無条件のデフォルト| Shared[(⚡ 共有リザベーション<br/>アドホック用)]
+    Result -->|none + 条件<br/>例: _backfill_| OnDemand[(💳 オンデマンド課金)]
+        </pre>
+      </div>
+      <div class="note-box">
+        <strong>💡 ポイント:</strong> ジョブが開始されると、BigQuery はまずジョブレベルのオーバーライドを確認します。オーバーライドがなければ、条件に一致するアサインメントのうち precedence が最大のものを適用します。precedence が同じ場合は、リソース階層 (プロジェクト &gt; フォルダ &gt; 組織)、同じ階層内では具体性 (条件付き &gt; 無条件、principal 一致 &gt; 汎用) の順で適用先が決まります。
+      </div>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>⚙️ 主要機能</h2>
+      <div class="feature-grid">
+        <div class="card">
+          <div class="feature-head">
+            <span class="feature-icon">🧩</span>
+            <h4>1. 条件付きアサインメント (Conditions)</h4>
+          </div>
+          <ul>
+            <li>アサインメントに CEL のブール式による条件を設定し、ジョブの <a href="https://docs.cloud.google.com/bigquery/docs/labels-intro" target="_blank" rel="noopener noreferrer">ラベル</a> またはジョブ ID に一致したジョブだけを、そのアサインメントのリザベーションへ振り分ける</li>
+            <li>照合対象のラベルやジョブ ID は、bq コマンドラインツール、SQL、BigQuery API、その他のクライアントツールで設定したものを使える</li>
+            <li>条件には <code>expression</code> (条件式) に加えて、任意で <code>title</code> と <code>description</code> を付けられる</li>
+          </ul>
+        </div>
+        <div class="card purple">
+          <div class="feature-head">
+            <span class="feature-icon">🔢</span>
+            <h4>2. アサインメント優先度 (Precedence)</h4>
+          </div>
+          <ul>
+            <li>すべてのアサインメントに数値の優先度 (デフォルト <code>0</code>) を設定できる</li>
+            <li>プロジェクト・親フォルダ・組織のすべてを通して、一致したアサインメントのうち precedence が最も大きいものが適用される (リソース階層の位置は問わない)</li>
+            <li>負の値 (例: <code>-10</code>) も使えるため、優先度の低いフォールバックルールも定義できる</li>
+          </ul>
+        </div>
+        <div class="card orange">
+          <div class="feature-head">
+            <span class="feature-icon">💳</span>
+            <h4>3. 条件に一致したジョブのオンデマンド課金への振り分け</h4>
+          </div>
+          <ul>
+            <li><code>none</code> アサインメント (QUERY ジョブのみ) にも条件と優先度を設定でき、一致したジョブを予約済みスロットではなくオンデマンド課金で実行できる</li>
+            <li>precedence はリソース階層より先に評価される。そのため、プロジェクトレベルの <code>none</code> アサインメントが precedence <code>0</code> のままだと、正の precedence (例: <code>50</code>) を持つフォルダや組織レベルの一致ルールより優先されない。<code>none</code> を優先させたい場合は、より大きい precedence (例: <code>60</code>) を設定する</li>
+          </ul>
+        </div>
+        <div class="card green">
+          <div class="feature-head">
+            <span class="feature-icon">🔍</span>
+            <h4>4. ルーティング結果の確認</h4>
+          </div>
+          <ul>
+            <li>ジョブを実行したリザベーションは、次の方法で確認できる
+              <ul>
+                <li>Google Cloud コンソール (BigQuery Studio のジョブ履歴、Jobs explorer)</li>
+                <li><code>bq show</code> の <code>statistics.reservation_id</code></li>
+                <li><code>INFORMATION_SCHEMA.JOBS</code></li>
+              </ul>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>🛠️ 技術仕様</h2>
+
+      <h3 style="margin-top: 0;">🧭 ルーティングの評価順序</h3>
+      <div class="eval-steps">
+        <div class="eval-step">
+          <span class="num">1</span>
+          <div class="crit">🎯 ジョブレベルのオーバーライド</div>
+          <p>ジョブで明示的に <a href="https://docs.cloud.google.com/bigquery/docs/reservations-assignments#reservation" target="_blank" rel="noopener noreferrer">リザベーションを指定</a> した場合は、そのリザベーションを使う</p>
+        </div>
+        <div class="eval-step">
+          <span class="num">2</span>
+          <div class="crit">🔢 最大の precedence</div>
+          <p>プロジェクト・フォルダ・組織で一致したすべてのアサインメントのうち、precedence の値が最大のものを適用する</p>
+        </div>
+        <div class="eval-step">
+          <span class="num">3</span>
+          <div class="crit">🏗️ リソース階層</div>
+          <p>precedence が同じ場合は、ジョブに近い階層のものを適用する (プロジェクト &gt; フォルダ &gt; 組織)</p>
+        </div>
+        <div class="eval-step">
+          <span class="num">4</span>
+          <div class="crit">🎚️ 具体性</div>
+          <p>同じ階層で precedence も同じ場合は、条件付きが無条件より、principal 一致が汎用アサインメントより優先される</p>
+        </div>
+      </div>
+
+      <h3>📏 precedence の使い方 (大きいほど優先)</h3>
+      <div class="prec-scale">
+        <div class="scale-bar">
+          <div class="tick" style="left: 4%;">
+            <span class="val">-10</span>
+            <div class="dot" style="background: #9AA0A6;"></div>
+            <div class="lbl">負の値で<br>フォールバック</div>
+          </div>
+          <div class="tick" style="left: 24%;">
+            <span class="val">0</span>
+            <div class="dot" style="background: #669DF6;"></div>
+            <div class="lbl">デフォルト /<br>包括的な無条件ルール</div>
+          </div>
+          <div class="tick" style="left: 52%;">
+            <span class="val">10 / 20 ...</span>
+            <div class="dot" style="background: #1A73E8;"></div>
+            <div class="lbl">条件付きルール<br>(10 や 100 刻み)</div>
+          </div>
+          <div class="tick" style="left: 90%;">
+            <span class="val">100 ...</span>
+            <div class="dot" style="background: #174EA6;"></div>
+            <div class="lbl">最優先させたい<br>ルール</div>
+          </div>
+        </div>
+        <div class="scale-legend"><span>⬅ 優先度 低</span><span>優先度 高 ➡</span></div>
+      </div>
+      <div class="note-box">
+        <strong>💡 推奨される採番:</strong> ドキュメントでは、デフォルトの包括的なアサインメントを precedence <code>0</code> のままにし、条件付きルールは <code>10</code> や <code>100</code> 刻みで番号を振ることが推奨されています。こうしておくと、既存ルールの番号を振り直さずに新しいルールを差し込めます。
+      </div>
+
+      <h3>⚖️ precedence はリソース階層より先に評価される (例)</h3>
+      <div class="scenario-grid">
+        <div class="scenario ng">
+          <div class="scenario-title">⚠️ プロジェクトの none を precedence 0 のままにした場合</div>
+          <div class="rule-row win">
+            <span>🏢 フォルダ / 組織レベルの一致ルール</span>
+            <span class="prec-pill">precedence 50</span>
+            <span class="result-mark">✓ 適用</span>
+          </div>
+          <div class="rule-row lose">
+            <span>📁 プロジェクトレベルの <code>none</code> + 条件</span>
+            <span class="prec-pill">precedence 0</span>
+            <span class="result-mark">✗ 優先されない</span>
+          </div>
+        </div>
+        <div class="scenario ok">
+          <div class="scenario-title">✅ none をより大きい precedence にした場合</div>
+          <div class="rule-row win">
+            <span>📁 プロジェクトレベルの <code>none</code> + 条件 (オンデマンド課金)</span>
+            <span class="prec-pill">precedence 60</span>
+            <span class="result-mark">✓ 適用</span>
+          </div>
+          <div class="rule-row lose">
+            <span>🏢 フォルダ / 組織レベルの一致ルール</span>
+            <span class="prec-pill">precedence 50</span>
+            <span class="result-mark">✗</span>
+          </div>
+        </div>
+      </div>
+
+      <h3>🏷️ 条件式で参照できるフィールド</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>フィールド</th><th>説明</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>job.labels</code></td>
+              <td>ジョブに付与された key-value ラベル (SQL の <code>SET @@query_label</code>、bq の <code>--label</code>、API のジョブ設定で付与)。BigQuery のラベルのキーと値は小文字の文字列</td>
+            </tr>
+            <tr>
+              <td><code>job.id</code></td>
+              <td>プロジェクトやロケーションのプレフィックスを含まない短いジョブ ID</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🧮 サポートされる演算子と文字列関数</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>操作</th><th>構文</th><th>例</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>等価 / 非等価</td><td><code>==</code>, <code>!=</code></td><td><code>job.labels['env'] == 'prod'</code></td></tr>
+            <tr><td>ラベルキーの存在確認</td><td><code>'key' in job.labels</code>, <code>has(job.labels.key)</code></td><td><code>'env' in job.labels &amp;&amp; job.labels['env'] == 'prod'</code></td></tr>
+            <tr><td>前方一致 / 後方一致</td><td><code>startsWith(...)</code>, <code>endsWith(...)</code></td><td><code>job.id.startsWith('airflow_etl_')</code></td></tr>
+            <tr><td>部分一致</td><td><code>contains(...)</code></td><td><code>job.id.contains('_backfill_')</code></td></tr>
+            <tr><td>正規表現 (RE2)</td><td><code>matches(...)</code></td><td><code>job.id.matches('^dbt_(prod|staging)_.*')</code></td></tr>
+            <tr><td>ブール論理</td><td><code>&amp;&amp;</code>, <code>||</code>, <code>!</code>, <code>()</code></td><td><code>job.labels['team'] == 'fin' &amp;&amp; !job.id.contains('adhoc')</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>📝 条件式の例</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>目的</th><th>条件式</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>単一のラベル値に一致</td><td><code>job.labels['env'] == 'prod'</code></td></tr>
+            <tr><td>2 つのラベル値のいずれかに一致</td><td><code>'env' in job.labels &amp;&amp; (job.labels['env'] == 'prod' || job.labels['env'] == 'staging')</code></td></tr>
+            <tr><td>特定のラベルキーを持つジョブに一致</td><td><code>'cost_center' in job.labels</code></td></tr>
+            <tr><td>ラベルなし、または prod 以外のジョブに一致</td><td><code>!('env' in job.labels) || job.labels['env'] != 'prod'</code></td></tr>
+            <tr><td>BigQuery Studio のインタラクティブクエリに一致</td><td><code>job.id.startsWith('bquxjob_')</code></td></tr>
+            <tr><td>BigQuery のスケジュールされたクエリに一致</td><td><code>job.id.startsWith('scheduled_query_')</code></td></tr>
+            <tr><td>ラベルとジョブ ID プレフィックスの組み合わせ</td><td><code>job.labels['pipeline'] == 'nightly' &amp;&amp; job.id.startsWith('airflow_')</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🖥️ インターフェースのサポート状況 (Preview 期間中)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>インターフェース</th><th>Preview での状況</th><th>備考</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>SQL DDL</td><td><span class="status yes">✓ サポート</span></td><td><code>CREATE ASSIGNMENT</code> / <code>ALTER ASSIGNMENT</code> / <code>DROP ASSIGNMENT</code> で作成・更新・条件のクリア・削除</td></tr>
+            <tr><td>bq コマンドラインツール (581.0.0 以降)</td><td><span class="status yes">✓ サポート</span></td><td>作成・更新・一覧・削除</td></tr>
+            <tr><td>BigQuery Reservation API (v1)</td><td><span class="status yes">✓ サポート</span></td><td>作成・一覧・階層横断の検索・移動・更新・削除</td></tr>
+            <tr><td>Google Cloud コンソール</td><td><span class="status no">✗ 非対応</span></td><td>SQL DDL、bq、API を使う</td></tr>
+            <tr><td>ジョブ履歴 (<code>INFORMATION_SCHEMA.JOBS</code>)</td><td><span class="status yes">✓ サポート</span></td><td>完了済み・実行中のジョブについて、解決されたリザベーションとラベルを表示</td></tr>
+            <tr><td>アサインメントビュー (<code>INFORMATION_SCHEMA.ASSIGNMENTS</code>)</td><td><span class="status no">✗ 非対応</span></td><td>condition / precedence 列は公開されない。ルール定義の確認には <code>bq ls</code> または API を使う</td></tr>
+            <tr><td>Terraform</td><td><span class="status no">✗ 非対応</span></td><td>SQL DDL、bq、API を使う</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🔐 必要な IAM 権限</h3>
+      <p>BigQuery Resource Editor (<code>roles/bigquery.resourceEditor</code>) ロールに、以下の権限が含まれます。作成・更新・削除の操作では、<strong>管理プロジェクトとアサイン先の両方</strong>に権限が必要です。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">IAM 権限</span>
+        </div>
+        <pre><code class="language-plaintext">bigquery.reservationAssignments.create
+bigquery.reservationAssignments.update
+bigquery.reservationAssignments.list
+bigquery.reservationAssignments.delete</code></pre>
+      </div>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>🚀 設定方法</h2>
+
+      <h3 style="margin-top: 0;">✅ 前提条件</h3>
+      <div class="prereq-list">
+        <div class="prereq">
+          <span class="p-icon">🏢</span>
+          BigQuery Enterprise または Enterprise Plus エディションのリザベーション、または定額 (flat-rate) コミットメントがあること (Standard エディションとレイテンシ最適化リザベーションは対象外)
+        </div>
+        <div class="prereq">
+          <span class="p-icon">🔐</span>
+          管理プロジェクトとアサイン先の両方で、BigQuery Resource Editor (<code>roles/bigquery.resourceEditor</code>) ロールを持っていること
+        </div>
+        <div class="prereq">
+          <span class="p-icon">💻</span>
+          bq コマンドラインツールを使う場合は、Google Cloud CLI 581.0.0 以降であること (<code>gcloud version</code> で確認)
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">STEP 1</span>
+          <h4>条件付きアサインメントを作成する (SQL DDL)</h4>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">CREATE ASSIGNMENT</span>
+          </div>
+          <pre><code class="language-sql">CREATE ASSIGNMENT `ADMIN_PROJECT_ID.region-LOCATION.RESERVATION_NAME.ASSIGNMENT_ID`
+OPTIONS (
+  assignee = 'projects/PROJECT_ID',
+  job_type = 'QUERY',
+  precedence = 20,
+  condition = JSON_OBJECT(
+    'expression', "job.labels['env'] == 'prod' &amp;&amp; job.id.startsWith('airflow_')",
+    'title', 'Prod Airflow Queries',
+    'description', 'Routes production Airflow queries to the ETL reservation'
+  )
+);</code></pre>
+        </div>
+        <p>条件は JSON 値として渡します (例では <code>JSON_OBJECT</code> を使用)。更新には <code>ALTER ASSIGNMENT ... SET OPTIONS (...)</code> を使い、<code>condition = NULL</code> を指定すると条件がクリアされて無条件のアサインメントに戻ります。</p>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">STEP 2</span>
+          <h4>bq コマンドラインツールで作成する場合</h4>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">bq mk --reservation_assignment</span>
+          </div>
+          <pre><code class="language-bash">bq mk \
+  --project_id=ADMIN_PROJECT_ID \
+  --location=LOCATION \
+  --reservation_assignment \
+  --reservation_id=RESERVATION_NAME \
+  --job_type=QUERY \
+  --assignee_type=PROJECT \
+  --assignee_id=PROJECT_ID \
+  --precedence=20 \
+  --condition_expression="job.labels['env'] == 'prod' &amp;&amp; job.id.startsWith('airflow_')" \
+  --condition_title="Prod Airflow Queries" \
+  --condition_description="Routes production Airflow queries to the ETL reservation"</code></pre>
+        </div>
+        <p>条件は個別のフラグ (<code>--condition_expression</code>、<code>--condition_title</code>、<code>--condition_description</code>) で指定するか、<code>--condition</code> に 1 つの JSON 文字列として渡します。両者は併用できません。条件をクリアするには <code>bq update --reservation_assignment --condition="" ...</code> を実行します。</p>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">STEP 3</span>
+          <h4>BigQuery Reservation API で作成する場合</h4>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">REST API (assignments.create)</span>
+          </div>
+          <pre><code class="language-bash">curl -X POST \
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  -H "Content-Type: application/json" \
+  "https://bigqueryreservation.googleapis.com/v1/projects/ADMIN_PROJECT_ID/locations/LOCATION/reservations/RESERVATION_NAME/assignments" \
+  -d '{
+    "assignee": "projects/PROJECT_ID",
+    "jobType": "QUERY",
+    "precedence": "20",
+    "condition": {
+      "expression": "job.labels[\"env\"] == \"prod\"",
+      "title": "Prod Queries",
+      "description": "Routes env:prod queries to the ETL reservation"
+    }
+  }'</code></pre>
+        </div>
+        <p>更新には <code>assignments.patch</code> メソッドで <code>?updateMask=precedence,condition</code> を指定します。プロジェクトに適用されるフォルダ・組織レベルのアサインメントも含めて一覧するには、<code>searchAllAssignments</code> を使います。</p>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">STEP 4</span>
+          <h4>ルーティング結果を確認する</h4>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">ラベルとカスタムジョブ ID を付けたテストクエリ</span>
+          </div>
+          <pre><code class="language-bash"># ラベルとカスタムジョブ ID を付けてテストクエリを実行
+bq query \
+  --use_legacy_sql=false \
+  --location=LOCATION \
+  --label=env:prod \
+  --job_id="airflow_smoke_test_$(date +%s)" \
+  'SELECT 1'</code></pre>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">INFORMATION_SCHEMA.JOBS_BY_PROJECT で確認</span>
+          </div>
+          <pre><code class="language-sql">-- 直近 1 時間のジョブが実行されたリザベーションを確認
+SELECT creation_time, job_id, job_type, reservation_id, labels
+FROM `PROJECT_ID`.`region-LOCATION`.INFORMATION_SCHEMA.JOBS_BY_PROJECT
+WHERE creation_time &gt;= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)
+ORDER BY creation_time DESC
+LIMIT 20;</code></pre>
+        </div>
+        <div class="warning-box">
+          <strong>⏱️ 注意:</strong> アサインメントを作成・更新してから新しいジョブに反映されるまで、最大で約 2 分かかります。テストは反映を待ってから実行してください。
+        </div>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>✨ メリット</h2>
+      <div class="two-col">
+        <div class="merit-box">
+          <h4>💼 ビジネス面</h4>
+          <div class="merit-item"><span class="ic">✓</span><div><strong>プロジェクト構成を変えずにワークロードを分離できる:</strong> 複数のチームや BI ツールが同居するプロジェクトでも、プロジェクトを分割せずに本番ワークロードとアドホック分析のキャパシティを分けられます</div></div>
+          <div class="merit-item"><span class="ic">✓</span><div><strong>コストを柔軟に最適化できる:</strong> 選択したバッチジョブやバックフィルジョブだけをオンデマンド課金に回し、それ以外は予約済みスロットで実行するという使い分けができます</div></div>
+          <div class="merit-item"><span class="ic">✓</span><div><strong>組織全体のガバナンスを強制できる:</strong> 組織やフォルダのレベルで定めたラベルベースのルーティングを、プロジェクトレベルのデフォルトアサインメントより優先させられます</div></div>
+        </div>
+        <div class="merit-box tech">
+          <h4>🔧 技術面</h4>
+          <div class="merit-item"><span class="ic">✓</span><div><strong>クライアントの変更が不要:</strong> ジョブに付与済みのラベルやジョブ ID のプレフィックスを使い、管理者側の設定だけでルーティングを制御できます</div></div>
+          <div class="merit-item"><span class="ic">✓</span><div><strong>ルールの適用順序が明確:</strong> 数値の precedence で適用順序を明示できるため、ルールが増えても挙動を予測しやすくなります。ドキュメントでは、デフォルトの包括的なアサインメントを precedence <code>0</code> のままにし、条件付きルールは <code>10</code> や <code>100</code> 刻みで番号を振ることが推奨されています。こうしておくと、既存ルールの番号を振り直さずに新しいルールを差し込めます</div></div>
+          <div class="merit-item"><span class="ic">✓</span><div><strong>既存の仕組みと組み合わせられる:</strong> principal ベースのアサインメントやジョブレベルのオーバーライドと組み合わせて使えます</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+
+      <h3 style="margin-top: 0;">🚫 制限事項</h3>
+      <ul class="limit-list">
+        <li>Preview 機能であり、「Pre-GA Offerings Terms」が適用される (サポートやフィードバックの窓口は bigquery-wlm-feedback@google.com)</li>
+        <li>アサイン先 (プロジェクト・フォルダ・組織) ごとに、ロケーションあたりデフォルトで最大 100 個の条件付きアサインメントまで</li>
+        <li>同じアサイン先・ジョブタイプ・principal スコープの 2 つのアサインメントに、まったく同じ条件式は設定できない</li>
+        <li>アサインメントの作成・更新・移動・削除が新しいジョブに反映されるまで、最大で約 2 分かかる</li>
+        <li>Standard エディション、レイテンシ最適化リザベーション、アサインメント単位のスケジューリングポリシーを設定したアサインメントでは利用できない</li>
+        <li>条件式は <code>job.labels</code> と <code>job.id</code> だけを参照でき、ラベルキーはリテラル文字列で指定する。ループや内包表記マクロ (<code>all</code>、<code>exists</code> など) と Resource Manager タグは使えない</li>
+        <li>Preview 期間中は Google Cloud コンソール、Terraform、<code>INFORMATION_SCHEMA.ASSIGNMENTS</code> の condition / precedence 列に対応していない</li>
+        <li><code>none</code> アサインメントはその場で更新できない。条件や precedence を変えるには、削除して作り直す必要がある</li>
+      </ul>
+
+      <h3>🤔 考慮すべき点</h3>
+      <div class="feature-grid">
+        <div class="card yellow">
+          <h4>🏷️ 存在しないラベルの扱い</h4>
+          <p style="font-size: 15px; margin: 0;">ジョブに <code>env</code> ラベルがない場合、<code>job.labels['env'] != 'prod'</code> は true ではなく false (不一致) と評価されます。存在しないキーの参照は、ジョブを失敗させずに不一致として扱われるためです。「ラベルがない、または prod 以外」に一致させたい場合は、存在チェックを組み合わせます。</p>
+          <div class="mini-visual">
+            <div style="font-weight: 600; margin-bottom: 4px;">env ラベルなしのジョブの場合</div>
+            <div class="mv-row"><span class="mv-chip">job.labels['env'] != 'prod'</span><span class="mv-arrow">→</span><span class="mv-chip miss">false (不一致)</span></div>
+            <div class="mv-row"><span class="mv-chip">!('env' in job.labels) || job.labels['env'] != 'prod'</span><span class="mv-arrow">→</span><span class="mv-chip hit">一致</span></div>
+          </div>
+        </div>
+        <div class="card yellow">
+          <h4>🆔 ジョブ ID のプレフィックス</h4>
+          <p style="font-size: 15px; margin: 0;">ツールやログでは <code>my-project:US.my_job_id</code> のような完全な識別子が表示されますが、条件式の <code>job.id</code> に入るのは <code>my_job_id</code> の部分だけです。また、クライアントやオーケストレーションツールがカスタムのジョブ ID やプレフィックスを設定しない限り、<code>job.id</code> はランダムな UUID になります。</p>
+          <div class="mini-visual">
+            <div class="mv-row"><span class="mv-chip dim">my-project:US.</span><span class="mv-chip hit">my_job_id</span></div>
+            <div class="mv-row"><span class="mv-arrow">→</span><span>条件式の <code>job.id</code> = <strong>my_job_id</strong></span></div>
+          </div>
+        </div>
+        <div class="card yellow">
+          <h4>🤖 システム管理のバックグラウンドジョブ</h4>
+          <p style="font-size: 15px; margin: 0;">マテリアライズドビューの自動更新、変更データキャプチャ、検索インデックスの更新、メタデータのインデックス作成といった BigQuery 内部のメンテナンスジョブには、ユーザーのジョブラベルやカスタムジョブ ID が付きません。これらのワークロードは、条件ではなく<strong>ジョブタイプ単位の無条件アサインメント</strong>でルーティングします。</p>
+        </div>
+        <div class="card yellow">
+          <h4>🔢 precedence の評価順</h4>
+          <p style="font-size: 15px; margin: 0;">precedence はリソース階層より先に評価されます。そのため、正の precedence を持つフォルダや組織レベルのルールがあると、プロジェクトレベルのアサインメント (precedence <code>0</code>) はそのルールに上書きされます。また、同じ precedence の条件付きルールと無条件の principal ルールでは条件付きルールが優先されるため、principal ルールを先に適用したい場合は、より大きい precedence を設定する必要があります。</p>
+        </div>
+        <div class="card yellow">
+          <h4>💰 ラベルと課金レポート</h4>
+          <p style="font-size: 15px; margin: 0;">キャパシティベースの料金では、コストはリザベーション単位で計上されます。そのため、ジョブラベルを使って Cloud Billing レポートでジョブコストを配分することはできません。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>💡 ユースケース</h2>
+
+      <div class="usecase">
+        <div class="usecase-title"><span class="uc-num">1</span>同じプロジェクト内で本番 ETL とアドホッククエリを分離する</div>
+        <p><span class="uc-label">📋 シナリオ</span>1 つのプロジェクトで、Airflow の本番パイプラインと、アナリストが BigQuery Studio から実行するアドホッククエリが同居しています。本番 ETL を専用リザベーションで安定して実行し、それ以外は共有リザベーションで処理したいケースです。</p>
+        <div class="flow-row" style="display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 12px 0;">
+          <span class="mv-chip" style="background: #FFFFFF;">env=prod + airflow_*</span>
+          <span class="mv-arrow">→ precedence 20 →</span>
+          <span class="mv-chip hit">⚡ ETL 専用リザベーション</span>
+          <span style="width: 24px;"></span>
+          <span class="mv-chip" style="background: #FFFFFF;">それ以外のジョブ</span>
+          <span class="mv-arrow">→ precedence 0 →</span>
+          <span class="mv-chip" style="background: #FFFFFF; border: 1px solid #1A73E8; color: #174EA6;">⚡ 共有リザベーション</span>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">本番 Airflow ジョブを ETL 専用リザベーションへ</span>
+          </div>
+          <pre><code class="language-sql">-- 本番 Airflow ジョブを ETL 専用リザベーションへ (precedence 20)
+CREATE ASSIGNMENT `admin-project.region-us.etl-reservation.prod-airflow`
+OPTIONS (
+  assignee = 'projects/shared-analytics',
+  job_type = 'QUERY',
+  precedence = 20,
+  condition = JSON_OBJECT(
+    'expression', "job.labels['env'] == 'prod' &amp;&amp; job.id.startsWith('airflow_')",
+    'title', 'Prod Airflow Queries'
+  )
+);
+-- 同じプロジェクトの無条件アサインメント (precedence 0) を
+-- 共有リザベーションに設定しておくと、それ以外のジョブは共有側で実行される</code></pre>
+        </div>
+        <div class="uc-effect"><strong>✅ 効果:</strong> プロジェクトを分割せず、クライアント側のコードも変えずに、本番パイプラインのキャパシティをアドホッククエリから切り離せます。</div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-title"><span class="uc-num">2</span>バックフィルジョブだけをオンデマンド課金で実行する</div>
+        <p><span class="uc-label">📋 シナリオ</span>組織全体は予約済みスロットで運用しているものの、一時的な大量バックフィルジョブが予約済みキャパシティを圧迫しないよう、該当ジョブだけをオンデマンド課金に回したいケースです。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">none アサインメントに条件と precedence を設定</span>
+          </div>
+          <pre><code class="language-sql">-- none アサインメントに条件と precedence を設定 (QUERY ジョブのみ)
+CREATE ASSIGNMENT `admin-project.region-us.none.backfill-ondemand`
+OPTIONS (
+  assignee = 'projects/data-platform',
+  job_type = 'QUERY',
+  precedence = 60,
+  condition = JSON_OBJECT(
+    'expression', "job.id.contains('_backfill_')",
+    'title', 'Backfill to on-demand'
+  )
+);</code></pre>
+        </div>
+        <div class="uc-effect"><strong>✅ 効果:</strong> バックフィルジョブは予約済みスロットではなくオンデマンド課金で実行され、他のワークロードの予約済みキャパシティを消費しません。正の precedence を持つフォルダや組織レベルのルールがある場合は、それより大きい precedence を設定します。</div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-title"><span class="uc-num">3</span>組織レベルでラベルベースのルーティングを強制する</div>
+        <p><span class="uc-label">📋 シナリオ</span>プラットフォームチームが、<code>cost_center</code> ラベルが付いたジョブを、各プロジェクトのデフォルト設定にかかわらず組織共通の専用リザベーションで処理したいケースです。</p>
+        <div class="flow-row" style="display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 12px 0;">
+          <span class="mv-chip" style="background: #FFFFFF;">🏢 組織 / フォルダのアサインメント</span>
+          <span class="mv-arrow">+</span>
+          <span class="mv-chip" style="background: #FFFFFF;">'cost_center' in job.labels</span>
+          <span class="mv-arrow">+</span>
+          <span class="mv-chip" style="background: #FFFFFF;">正の precedence</span>
+          <span class="mv-arrow">→</span>
+          <span class="mv-chip hit">プロジェクトのデフォルト (0) より優先</span>
+        </div>
+        <div class="uc-effect"><strong>✅ 効果:</strong> 組織 (またはフォルダ) レベルのアサインメントに <code>'cost_center' in job.labels</code> などの条件と正の precedence を設定します。precedence はリソース階層より先に評価されるため、このルールはプロジェクトレベルのデフォルトアサインメント (precedence <code>0</code>) より優先して適用されます。</div>
+      </div>
+    </div>
+
+    <!-- 料金 -->
+    <div class="section">
+      <h2>💰 料金</h2>
+      <p>条件付きアサインメント自体の料金は、公式ドキュメントでは確認できませんでした。ジョブの課金は振り分け先によって決まります。</p>
+      <div class="price-flow">
+        <div class="price-src">👤 ジョブ<br><span style="font-weight: 400; font-size: 13px;">条件付きアサインメントで振り分け</span></div>
+        <div class="price-arrows"><span>➜</span><span>➜</span></div>
+        <div class="price-dests">
+          <div class="price-dest">
+            <strong>⚡ リザベーションに振り分け</strong>
+            エディション (Enterprise / Enterprise Plus) のキャパシティベース料金 (スロット) の対象
+          </div>
+          <div class="price-dest od">
+            <strong>💳 none アサインメントに振り分け</strong>
+            オンデマンド料金 (処理したバイト数に基づく課金) の対象
+          </div>
+        </div>
+      </div>
+      <p>詳細は <a href="https://cloud.google.com/bigquery/pricing" target="_blank" rel="noopener noreferrer">BigQuery の料金ページ</a> を参照してください。</p>
+    </div>
+
+    <!-- 利用可能リージョン -->
+    <div class="section">
+      <h2>🌏 利用可能リージョン</h2>
+      <div class="success-box" style="margin-top: 0;">
+        <strong>🌐 すべてのリージョンとマルチリージョン:</strong> Enterprise / Enterprise Plus エディションおよび定額コミットメントで、BigQuery のすべてのリージョンとマルチリージョンで利用できます。
+      </div>
+      <div class="note-box">
+        <strong>📍 注意:</strong> アサイン先とリザベーションは、同じ組織・同じロケーションに属している必要があります。
+      </div>
+    </div>
+
+    <!-- 関連サービス・機能 -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related-item">
+          <strong>👥 Principal ベースのリザベーションアサインメント</strong>
+          ジョブを実行するユーザーやサービスアカウントに基づいてルーティングする既存機能です。precedence が同じ場合は、principal が一致するアサインメントが汎用アサインメントより優先されます
+        </div>
+        <div class="related-item">
+          <strong>🎯 ジョブレベルのリザベーションオーバーライド</strong>
+          ジョブで明示的に指定したリザベーションは、条件付きアサインメントや precedence より先に評価されます
+        </div>
+        <div class="related-item">
+          <strong>🏷️ BigQuery ジョブラベル</strong>
+          <code>bq query --label</code>、<code>SET @@query_label</code>、API の <code>labels</code> プロパティで付与したラベルが条件式の照合対象になります
+        </div>
+        <div class="related-item">
+          <strong>🔄 Dataform</strong>
+          <code>jobLabels</code> や <code>defaultJobLabels</code> で BigQuery ジョブにラベルを付与でき、環境ごとのラベル (<code>env</code> など) を使ったルーティングに活用できます
+        </div>
+        <div class="related-item">
+          <strong>🗓️ BigQuery Studio / スケジュールされたクエリ</strong>
+          それぞれのジョブ ID のプレフィックス (<code>bquxjob_</code>、<code>scheduled_query_</code>) を条件式で照合して振り分けられます
+        </div>
+        <div class="related-item">
+          <strong>📋 INFORMATION_SCHEMA.JOBS / Jobs explorer</strong>
+          各ジョブが実際に実行されたリザベーション (<code>reservation_id</code>) とラベルを確認し、ルーティングを検証できます
+        </div>
+        <div class="related-item">
+          <strong>🚦 Project caps (スケジューリングポリシー)</strong>
+          リザベーション内でプロジェクトごとのスロットや同時実行数に上限を設ける機能です。アサインメント単位のスケジューリングポリシーを設定したアサインメントでは、条件付きアサインメントを使えない点に注意が必要です
+        </div>
+      </div>
+    </div>
+
+    <!-- 参考リンク -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li>📰 <a href="https://docs.cloud.google.com/release-notes#December_09_2026" target="_blank" rel="noopener noreferrer">公式リリースノート</a></li>
+        <li>📰 <a href="https://docs.cloud.google.com/bigquery/docs/release-notes" target="_blank" rel="noopener noreferrer">BigQuery リリースノート</a></li>
+        <li>📘 <a href="https://docs.cloud.google.com/bigquery/docs/reservations-assignments#conditional-assignments" target="_blank" rel="noopener noreferrer">ドキュメント: Conditional assignments and precedence</a></li>
+        <li>📘 <a href="https://docs.cloud.google.com/bigquery/docs/reservations-assignments" target="_blank" rel="noopener noreferrer">ドキュメント: リザベーションアサインメント</a></li>
+        <li>📘 <a href="https://docs.cloud.google.com/bigquery/docs/reservations-workload-management" target="_blank" rel="noopener noreferrer">ドキュメント: リザベーションによるワークロード管理</a></li>
+        <li>📘 <a href="https://docs.cloud.google.com/bigquery/docs/adding-labels" target="_blank" rel="noopener noreferrer">ドキュメント: ラベルの追加 (ジョブラベル)</a></li>
+        <li>📘 <a href="https://docs.cloud.google.com/bigquery/docs/labels-intro" target="_blank" rel="noopener noreferrer">ドキュメント: ラベルの概要</a></li>
+        <li>🔧 <a href="https://docs.cloud.google.com/bigquery/docs/reference/reservations/rest/v1/projects.locations.reservations.assignments" target="_blank" rel="noopener noreferrer">BigQuery Reservation API リファレンス (assignments)</a></li>
+        <li>🧮 <a href="https://cel.dev/" target="_blank" rel="noopener noreferrer">Common Expression Language (CEL)</a></li>
+        <li>💰 <a href="https://cloud.google.com/bigquery/pricing" target="_blank" rel="noopener noreferrer">料金ページ</a></li>
+      </ul>
+    </div>
+
+    <!-- まとめ -->
+    <div class="summary-box">
+      <h2>📝 まとめ</h2>
+      <p>条件付きリザベーションアサインメントと precedence により、BigQuery のスロット割り当ては「どのプロジェクトか・誰が実行したか」だけでなく、<span class="highlight">「どのようなジョブか (ラベル・ジョブ ID)」</span>でも制御できるようになりました。共有プロジェクトでのワークロード分離、組織レベルのルーティング強制、選択したジョブのオンデマンド課金への切り替えを、クライアントを変更せずに一元管理できます。</p>
+      <p>Preview 期間中はコンソールと Terraform に対応しておらず、反映まで最大約 2 分かかり、存在しないラベルの評価にも注意点があります。</p>
+      <h4>🎯 推奨される次のアクション</h4>
+      <div class="next-actions">
+        <div class="next-action"><span class="na-icon">🧪</span>まずは検証用プロジェクトで試す</div>
+        <div class="next-action"><span class="na-icon">🏷️</span>ジョブラベルの付与ルールを決める</div>
+        <div class="next-action"><span class="na-icon">🔢</span>precedence の採番方針を決める</div>
+        <div class="next-action"><span class="na-icon">🔍</span><code>INFORMATION_SCHEMA.JOBS</code> でルーティング結果を確認する</div>
+      </div>
+    </div>
+
+    <!-- タグ -->
+    <div class="section">
+      <div class="tags">
+        <span class="tag">#BigQuery</span>
+        <span class="tag">#Reservations</span>
+        <span class="tag">#WorkloadManagement</span>
+        <span class="tag">#ConditionalAssignments</span>
+        <span class="tag">#CEL</span>
+        <span class="tag">#Precedence</span>
+        <span class="tag">#CapacityManagement</span>
+        <span class="tag">#Preview</span>
+      </div>
+    </div>
+
+    <!-- フッター -->
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://docs.cloud.google.com/release-notes#December_09_2026" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/release-notes#December_09_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/bigquery/docs/release-notes" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/release-notes</a></li>
+        <li><a href="https://docs.cloud.google.com/bigquery/docs/reservations-assignments#conditional-assignments" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/reservations-assignments#conditional-assignments</a></li>
+        <li><a href="https://docs.cloud.google.com/bigquery/docs/reservations-workload-management" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/reservations-workload-management</a></li>
+        <li><a href="https://docs.cloud.google.com/bigquery/docs/adding-labels" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/adding-labels</a></li>
+        <li><a href="https://docs.cloud.google.com/bigquery/docs/reference/reservations/rest/v1/projects.locations.reservations.assignments" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/bigquery/docs/reference/reservations/rest/v1/projects.locations.reservations.assignments</a></li>
+        <li><a href="https://cel.dev/" target="_blank" rel="noopener noreferrer">https://cel.dev/</a></li>
+        <li><a href="https://cloud.google.com/bigquery/pricing" target="_blank" rel="noopener noreferrer">https://cloud.google.com/bigquery/pricing</a></li>
+      </ul>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124',
+        fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>

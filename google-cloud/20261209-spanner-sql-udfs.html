@@ -1,0 +1,1700 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spanner: GoogleSQL / PostgreSQL 両ダイアレクトでユーザー定義 SQL 関数 (SQL UDF) をサポート</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+
+      --gc-purple: #A142F4;
+      --gc-teal: #00BCD4;
+      --gc-orange: #FF6D00;
+
+      --db-amber: #F4B400;
+      --db-amber-dark: #B06000;
+      --pg-blue: #336791;
+      --pg-tint: #E7EEF5;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ===== Header ===== */
+    .header {
+      margin-bottom: 32px;
+      padding-bottom: 20px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .header-title { flex: 1 1 560px; }
+    .eyebrow {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--db-amber-dark);
+      letter-spacing: 0.4px;
+      margin-bottom: 6px;
+    }
+    h1 {
+      font-size: 34px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 0 0 8px;
+      line-height: 1.35;
+    }
+    .subtitle {
+      font-size: 16px;
+      color: var(--gc-outline);
+      margin: 0;
+    }
+    .release-date {
+      flex: 0 0 auto;
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-100);
+      border-radius: 12px;
+      padding: 12px 18px;
+      font-size: 13px;
+      color: var(--gc-blue-900);
+      text-align: center;
+    }
+    .release-date strong {
+      display: block;
+      font-size: 20px;
+      color: var(--gc-blue-800);
+    }
+    .meta-row { margin-top: 16px; }
+    .meta-line {
+      margin: 8px 0 0;
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* ===== Badges ===== */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+    .badge { background: var(--gc-blue-600); }
+    .badge-ga { background: var(--gc-green); color: #FFFFFF; }
+    .badge-preview { background: var(--gc-orange); color: #FFFFFF; }
+    .badge-deprecated { background: var(--gc-red); color: #FFFFFF; }
+    .badge-amber { background: var(--db-amber-dark); }
+    .badge-pg { background: var(--pg-blue); }
+    .badge-gsql { background: var(--gc-blue-700); }
+    .badge-dark { background: #3C4043; }
+
+    /* ===== Section ===== */
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+    h2 {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 12px;
+    }
+    h3:first-child { margin-top: 0; }
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 8px;
+    }
+    p { margin: 0 0 12px; }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    .gc-link {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+    .gc-link:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    ul { margin: 0; padding-left: 22px; }
+    li { margin: 6px 0; }
+
+    /* ===== Stats ===== */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px 16px;
+      text-align: center;
+    }
+    .stat-card.amber { background: linear-gradient(135deg, #E37400, #B06000); }
+    .stat-card.pg { background: linear-gradient(135deg, #4A7FAE, #2A5274); }
+    .stat-card.green { background: linear-gradient(135deg, #34A853, #1E7E34); }
+    .stat-card.red { background: linear-gradient(135deg, #E8574A, #B3261E); }
+    .stat-card.dark { background: linear-gradient(135deg, #5F6368, #3C4043); }
+    .stat-value {
+      font-size: 36px;
+      font-weight: 700;
+      line-height: 1.2;
+      margin-bottom: 4px;
+    }
+    .stat-value small { font-size: 16px; font-weight: 600; }
+    .stat-label {
+      font-size: 13px;
+      opacity: 0.95;
+      line-height: 1.5;
+    }
+
+    /* ===== Overview ===== */
+    .lead-box {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      border-left: 4px solid var(--db-amber);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+      margin-bottom: 16px;
+    }
+    .udf-def {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin: 16px 0 4px;
+    }
+    .udf-def .io {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 10px 16px;
+      text-align: center;
+      min-width: 130px;
+      color: var(--gc-on-surface);
+      font-size: 14px;
+    }
+    .udf-def .io strong { display: block; font-size: 15px; }
+    .udf-def .io.core {
+      background: #FFF4D6;
+      border-color: var(--db-amber);
+    }
+    .udf-def .io.out {
+      background: var(--gc-green-tint);
+      border-color: var(--gc-green);
+    }
+    .udf-def .arr {
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: 700;
+    }
+
+    .audience-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .audience {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 16px;
+      font-size: 14px;
+    }
+    .audience .au-icon { font-size: 26px; display: block; margin-bottom: 4px; }
+    .audience strong { display: block; color: var(--gc-on-surface); margin-bottom: 4px; font-size: 15px; }
+
+    .before-after {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 14px;
+      align-items: stretch;
+    }
+    .before-col, .after-col {
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .before-col {
+      background: var(--gc-red-tint);
+      border: 2px solid rgba(234, 67, 53, 0.45);
+    }
+    .after-col {
+      background: var(--gc-green-tint);
+      border: 2px solid rgba(52, 168, 83, 0.5);
+    }
+    .before-col h3 { color: #B3261E; margin-top: 0; }
+    .after-col h3 { color: #137333; margin-top: 0; }
+    .before-col li, .after-col li { font-size: 14px; }
+    .ba-arrow {
+      display: flex;
+      align-items: center;
+      font-size: 32px;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+    }
+
+    /* ===== Mermaid ===== */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 16px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      margin: 0;
+      background: #FFFFFF;
+    }
+    .scroll-hint {
+      font-size: 12px;
+      color: var(--gc-outline);
+      text-align: right;
+      margin: -8px 0 12px;
+      display: none;
+    }
+    .diagram-caption {
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 4px;
+    }
+
+    .legend-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .legend {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 20px;
+      padding: 4px 12px;
+      font-size: 13px;
+      color: var(--gc-on-surface);
+    }
+
+    /* ===== Feature cards ===== */
+    .feature-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 14px 0;
+      border-left: 5px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+    .feature-card.amber { border-left-color: var(--db-amber); }
+    .feature-card.green { border-left-color: var(--gc-green); }
+    .feature-card.red { border-left-color: var(--gc-red); }
+    .feature-card.purple { border-left-color: var(--gc-purple); }
+    .feature-card.pg { border-left-color: var(--pg-blue); }
+    .feature-card h3 {
+      margin: 0 0 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .feature-card li { font-size: 15px; }
+    .num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 700;
+      flex: 0 0 auto;
+    }
+    .feature-card.amber .num { background: var(--db-amber-dark); }
+    .feature-card.green .num { background: var(--gc-green); }
+    .feature-card.red .num { background: var(--gc-red); }
+    .feature-card.purple .num { background: var(--gc-purple); }
+    .feature-card.pg .num { background: var(--pg-blue); }
+
+    .ddl-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .ddl {
+      background: var(--gc-surface-container-lowest);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 13px;
+    }
+    .ddl .ddl-kw {
+      display: block;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--gc-blue-800);
+      margin-bottom: 4px;
+    }
+    .ddl.drop .ddl-kw { color: #B3261E; }
+    .ddl.def .ddl-kw { color: var(--db-amber-dark); }
+
+    .ref-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .ref-chip {
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-100);
+      color: var(--gc-blue-900);
+      border-radius: 20px;
+      padding: 4px 12px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .ref-chip.no {
+      background: var(--gc-red-tint);
+      border-color: rgba(234, 67, 53, 0.4);
+      color: #B3261E;
+    }
+
+    /* Column expression hub */
+    .col-hub {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .col-hub-top {
+      text-align: center;
+    }
+    .col-hub-top .hub {
+      display: inline-block;
+      background: #FFF4D6;
+      border: 2px solid var(--db-amber);
+      border-radius: 12px;
+      padding: 10px 20px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+    }
+    .col-hub-arrows {
+      text-align: center;
+      color: var(--gc-blue-600);
+      font-size: 22px;
+      letter-spacing: 60px;
+      line-height: 1;
+    }
+    .col-hub-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .col-item {
+      background: var(--gc-surface-container-lowest);
+      border: 2px solid var(--gc-blue-200);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+      font-size: 13px;
+    }
+    .col-item strong { display: block; color: var(--gc-on-surface); font-size: 15px; margin-bottom: 2px; }
+    .col-item .req {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      background: var(--gc-yellow-tint);
+      color: #8A5A00;
+      border: 1px solid rgba(251, 188, 4, 0.6);
+    }
+    .col-rules {
+      background: var(--gc-yellow-tint);
+      border: 1px dashed rgba(251, 188, 4, 0.9);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 13px;
+      color: #5F4300;
+    }
+
+    /* ===== Tables ===== */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 12px 14px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+    }
+    th.th-gsql { background: #E3EDFD; }
+    th.th-pg { background: var(--pg-tint); color: #1F3F5C; }
+    td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      vertical-align: top;
+    }
+    td.key {
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      white-space: nowrap;
+    }
+    tr:nth-child(even) { background: var(--gc-surface-container-lowest); }
+    tr:hover { background: var(--gc-blue-50); }
+
+    /* Dependents grid */
+    .dep-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 12px;
+      margin: 12px 0;
+    }
+    .dep {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      border-top: 5px solid var(--gc-green);
+      font-size: 14px;
+    }
+    .dep.cond { border-top-color: var(--gc-yellow); }
+    .dep.ng { border-top-color: var(--gc-red); }
+    .dep .dep-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .dep .dep-head strong { color: var(--gc-on-surface); font-size: 15px; }
+    .status {
+      flex: 0 0 auto;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 12px;
+      white-space: nowrap;
+    }
+    .status.ok { background: var(--gc-green-tint); color: #137333; }
+    .status.cond { background: var(--gc-yellow-tint); color: #8A5A00; }
+    .status.ng { background: var(--gc-red-tint); color: #B3261E; }
+
+    /* ===== Code ===== */
+    .code-block {
+      background: #1E1E1E;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 14px 0;
+    }
+    .code-header {
+      background: #2D2D2D;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+    .code-lang {
+      color: #9CDCFE;
+      font-weight: bold;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .code-title { color: #AAAAAA; }
+    .code-block pre:not(.mermaid) {
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+      overflow-x: auto;
+      background: #1E1E1E;
+    }
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      color: #E8E8E8;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      overflow-x: auto;
+    }
+    .code-block code {
+      display: block;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 16px !important;
+      background: #1E1E1E !important;
+      color: #E8E8E8;
+    }
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 0.88em;
+      color: var(--gc-blue-900);
+      word-break: break-word;
+    }
+
+    .dialect-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .dialect-pair .code-block { margin: 6px 0; }
+    .dialect-tag {
+      display: inline-block;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 10px;
+      color: #FFFFFF;
+      background: var(--gc-blue-700);
+    }
+    .dialect-tag.pg { background: var(--pg-blue); }
+
+    /* ===== Steps ===== */
+    .flow-diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 16px 0 20px;
+    }
+    .flow-step {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 12px 14px;
+      text-align: center;
+      min-width: 150px;
+      flex: 1 1 150px;
+      max-width: 210px;
+      color: var(--gc-on-surface);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14px;
+    }
+    .flow-step .st-num {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gc-blue-700);
+      letter-spacing: 0.5px;
+    }
+    .flow-step strong { display: block; font-size: 15px; margin: 2px 0; }
+    .flow-step .st-ddl {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+    }
+    .flow-arrow {
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+    }
+    .prereq {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+    .prereq-item {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-left: 4px solid var(--gc-green);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 14px;
+    }
+    .prereq-item strong { color: var(--gc-on-surface); }
+    .step {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 14px 0;
+      border: 1px solid var(--gc-outline-variant);
+    }
+    .step h4 {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+    }
+    .step p { font-size: 14px; margin: 8px 0 0; }
+
+    /* ===== Boxes ===== */
+    .note-box, .warning-box, .error-box, .success-box, .ai-box {
+      padding: 14px 18px;
+      border-radius: 0 12px 12px 0;
+      margin: 14px 0;
+      font-size: 14px;
+    }
+    .note-box { background: var(--gc-blue-tint); border-left: 4px solid var(--gc-blue-600); }
+    .warning-box { background: var(--gc-yellow-tint); border-left: 4px solid var(--gc-yellow); }
+    .error-box { background: var(--gc-red-tint); border-left: 4px solid var(--gc-red); }
+    .success-box { background: var(--gc-green-tint); border-left: 4px solid var(--gc-green); }
+    .ai-box { background: var(--gc-purple-tint); border-left: 4px solid var(--gc-purple); }
+
+    /* ===== Merits ===== */
+    .merit-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .merit-col {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border-top: 4px solid var(--gc-green);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+    .merit-col.tech { border-top-color: var(--gc-blue-600); }
+    .merit-col h3 { margin-top: 0; }
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin: 10px 0;
+      font-size: 14px;
+    }
+    .check-icon {
+      color: var(--gc-green);
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.4;
+      flex: 0 0 auto;
+    }
+    .check-item strong { color: var(--gc-on-surface); }
+
+    /* ===== Limitations ===== */
+    .limit-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .limit {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      background: var(--gc-surface);
+      border: 1px solid rgba(234, 67, 53, 0.3);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 14px;
+    }
+    .limit .x {
+      color: var(--gc-red);
+      font-weight: 700;
+      font-size: 16px;
+      line-height: 1.5;
+      flex: 0 0 auto;
+    }
+    .limit .scope {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 0 8px;
+      border-radius: 8px;
+      margin-right: 4px;
+      color: #FFFFFF;
+      background: #5F6368;
+      vertical-align: middle;
+    }
+    .limit .scope.gsql { background: var(--gc-blue-700); }
+    .limit .scope.pg { background: var(--pg-blue); }
+    .consider {
+      background: var(--gc-yellow-tint);
+      border-left: 4px solid var(--gc-yellow);
+      border-radius: 0 12px 12px 0;
+      padding: 14px 18px;
+      margin: 10px 0;
+      font-size: 14px;
+    }
+    .consider strong { color: var(--gc-on-surface); }
+
+    /* ===== Use cases ===== */
+    .usecase {
+      background: var(--gc-blue-tint);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 14px 0;
+      border: 1px solid var(--gc-blue-100);
+    }
+    .usecase h3 {
+      margin-top: 0;
+      color: var(--gc-blue-900);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .uc-label {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gc-blue-800);
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-blue-200);
+      padding: 1px 10px;
+      border-radius: 10px;
+      margin-bottom: 4px;
+    }
+    .usecase p { font-size: 14px; }
+    .uc-effect {
+      background: var(--gc-surface);
+      border-left: 4px solid var(--gc-green);
+      border-radius: 0 10px 10px 0;
+      padding: 10px 14px;
+      font-size: 14px;
+    }
+
+    /* ===== Pricing ===== */
+    .price-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .price-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+    .price-card h4 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .price-card.ga { border-top: 4px solid var(--gc-green); }
+    .price-card.remote { border-top: 4px solid var(--gc-orange); }
+
+    /* ===== Related ===== */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .related {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+    .related strong { display: block; color: var(--gc-on-surface); font-size: 15px; margin-bottom: 4px; }
+
+    /* ===== Links ===== */
+    .link-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .link-list li {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin: 0;
+      font-size: 14px;
+    }
+    .link-list li span {
+      display: block;
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    /* ===== Summary ===== */
+    .summary-box {
+      background: linear-gradient(135deg, #FFF8E1, #E8F0FE);
+      border-radius: 12px;
+      padding: 20px 22px;
+      border: 1px solid var(--gc-blue-100);
+    }
+    .summary-steps {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .summary-step {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+    .summary-step .ss-title { display: block; font-weight: 700; color: var(--gc-on-surface); margin-bottom: 4px; }
+
+    /* ===== Footer ===== */
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+    footer ul { padding-left: 18px; }
+    footer li { margin: 3px 0; }
+    footer a { word-break: break-all; }
+    .tags { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .tag {
+      background: var(--gc-surface-container-low);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 2px 10px;
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 820px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .audience-row,
+      .ddl-row,
+      .col-hub-row,
+      .summary-steps { grid-template-columns: 1fr; }
+      .col-hub-arrows { display: none; }
+      .before-after { grid-template-columns: 1fr; }
+      .ba-arrow { justify-content: center; transform: rotate(90deg); }
+      .dialect-pair,
+      .merit-cols,
+      .limit-grid,
+      .price-row,
+      .related-grid,
+      .link-list,
+      .prereq { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      body { padding: 12px; }
+      h1 { font-size: 26px; }
+      h2 { font-size: 21px; }
+      .section { padding: 16px; }
+      .stat-value { font-size: 28px; }
+      .stat-label { font-size: 12px; }
+      .flow-arrow { display: none; }
+      .flow-step { max-width: none; }
+      .mermaid-container { padding: 14px; }
+      .mermaid-container svg { min-width: 620px; }
+      .scroll-hint { display: block; }
+      td.key { white-space: normal; }
+      .code-block code { font-size: 13px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- タイトルエリア -->
+    <header class="header">
+      <div class="header-top">
+        <div class="header-title">
+          <div class="eyebrow">🗄️ Spanner / スキーマ機能</div>
+          <h1>🧩 Spanner: GoogleSQL / PostgreSQL 両ダイアレクトでユーザー定義 SQL 関数 (SQL UDF) をサポート</h1>
+          <p class="subtitle">共通の計算・変換・検証ロジックをスカラー関数としてスキーマ内に定義し、クエリ・ビュー・カラム式から再利用できるようになった</p>
+        </div>
+        <div class="release-date">
+          リリース日
+          <strong>2026-12-09</strong>
+        </div>
+      </div>
+      <div class="meta-row">
+        <span class="badge badge-ga">一般提供 (GA)</span>
+        <span class="badge badge-amber">Spanner</span>
+        <span class="badge badge-gsql">GoogleSQL</span>
+        <span class="badge badge-pg">PostgreSQL</span>
+        <span class="badge badge-dark">CREATE FUNCTION</span>
+      </div>
+      <p class="meta-line"><strong>機能:</strong> ユーザー定義 SQL 関数 (User-defined SQL functions / SQL UDFs)</p>
+    </header>
+
+    <!-- 数字で見る -->
+    <div class="section">
+      <h2>📊 数字で見るアップデート</h2>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value">2<small> ダイアレクト</small></div>
+          <div class="stat-label">SQL UDF を利用できるダイアレクト<br>(GoogleSQL / PostgreSQL)</div>
+        </div>
+        <div class="stat-card amber">
+          <div class="stat-value">3<small> 種類</small></div>
+          <div class="stat-label">UDF を呼び出せるカラム式<br>(生成列 / チェック制約 / デフォルト値)</div>
+        </div>
+        <div class="stat-card pg">
+          <div class="stat-value">7<small> 種類</small></div>
+          <div class="stat-label">変更可否ルールが定義された<br>依存オブジェクト (UDF dependents)</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-value">4<small> ステップ</small></div>
+          <div class="stat-label">スキーマ作成から UDF 確認までの<br>導入手順</div>
+        </div>
+        <div class="stat-card red">
+          <div class="stat-value">12<small> 項目</small></div>
+          <div class="stat-label">押さえておきたい制限事項<br>(共通 + ダイアレクト固有)</div>
+        </div>
+        <div class="stat-card dark">
+          <div class="stat-value">0<small> 個</small></div>
+          <div class="stat-label">SQL で書けるロジックに必要な<br>外部エンドポイント</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📌 概要</h2>
+      <div class="lead-box">
+        <p>Spanner が <strong>GoogleSQL</strong> と <strong>PostgreSQL</strong> の両ダイアレクトで、<span class="highlight">ユーザー定義 SQL 関数 (SQL UDF)</span> をサポートしました。SQL UDF は SQL 式を呼び出すカスタム関数で、<strong>0 個以上のパラメータを受け取り、単一のスカラー値を返します</strong>。関数はスキーマ内で <code>CREATE FUNCTION</code> 文 (DDL) により定義し、以降のクエリやスキーマ定義 (ビュー、生成列、チェック制約、デフォルト値など) から呼び出せます。</p>
+        <p>SQL UDF はスキーマオブジェクトとしてデータベースに保存されるため、ボーナス計算や文字列の正規化、値の検証ロジックといった<strong>業務ロジックを 1 か所に定義し、複数のクエリやスキーマ要素から再利用</strong>できます。Spanner は SQL UDF の<strong>ベクトル化実行 (vectorized execution)</strong> にも対応しています。</p>
+        <p style="margin-bottom:0;">PostgreSQL ダイアレクトでは、標準 PostgreSQL より受け付ける構文は限定されるものの、<strong>サポートされる構文は標準 PostgreSQL と同一の挙動</strong>をするため、PostgreSQL から移行するワークロードでも既存の SQL 関数を移植しやすくなります。</p>
+      </div>
+
+      <h3>🧮 SQL UDF とは</h3>
+      <div class="udf-def">
+        <div class="io"><strong>📥 入力</strong>0 個以上のパラメータ<br>(<code>DEFAULT</code> で既定値も可)</div>
+        <span class="arr">→</span>
+        <div class="io core"><strong>🧩 SQL UDF</strong>SQL 式で定義した<br>関数本体</div>
+        <span class="arr">→</span>
+        <div class="io out"><strong>📤 出力</strong>単一のスカラー値</div>
+      </div>
+
+      <h3>👥 主な対象ユーザー</h3>
+      <div class="audience-row">
+        <div class="audience">
+          <span class="au-icon">💻</span>
+          <strong>アプリケーション開発者</strong>
+          Spanner 上でアプリケーションを開発するエンジニア
+        </div>
+        <div class="audience">
+          <span class="au-icon">🛠️</span>
+          <strong>データベース管理者</strong>
+          スキーマ設計を担当する DBA
+        </div>
+        <div class="audience">
+          <span class="au-icon">🐘</span>
+          <strong>移行検討チーム</strong>
+          PostgreSQL などから Spanner への移行を検討しているチーム
+        </div>
+      </div>
+
+      <h3>🔄 アップデート前後の比較</h3>
+      <div class="before-after">
+        <div class="before-col">
+          <h3>❌ アップデート前の課題</h3>
+          <ul>
+            <li>複数のクエリやビューで共通する計算・変換ロジックを関数として定義できず、<strong>同じ SQL 式を各所に重複して記述</strong>する必要があった</li>
+            <li>生成列、チェック制約、デフォルト値などのカラム式で使う共通ロジックを、<strong>ユーザー定義関数として切り出して再利用できなかった</strong></li>
+            <li>SQL 以外で関数を実装する手段として Cloud Run 上でホストするリモート関数 (Pre-GA) はあったが、<strong>SQL で完結するロジックにも外部エンドポイントのデプロイ・運用が必要</strong>になっていた</li>
+          </ul>
+        </div>
+        <div class="ba-arrow">→</div>
+        <div class="after-col">
+          <h3>✅ アップデート後の改善</h3>
+          <ul>
+            <li><code>CREATE FUNCTION</code> で SQL 式をスカラー関数として定義し、<strong>クエリやスキーマ定義から再利用</strong>できるようになった</li>
+            <li>生成列、チェック制約、デフォルト値の<strong>カラム式から UDF を呼び出せる</strong>ようになった (UDF の性質がカラム式の種類と互換である場合)</li>
+            <li>GoogleSQL と PostgreSQL のどちらのダイアレクトでも SQL UDF を利用でき、<strong>ロジックを Spanner 内の SQL だけで完結</strong>できるようになった</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    DBA([👤 開発者 / DBA]) -->|"DDL: CREATE SCHEMA"| SCH["📁 名前付きスキーマ<br/>(例: hr)"]
+    DBA -->|"DDL: CREATE [OR REPLACE] FUNCTION"| UDF["🧩 SQL UDF<br/>hr.calculate_bonus(...)<br/>スカラー値を返す SQL 式"]
+    SCH --- UDF
+    UDF -->|"参照"| REF["🔧 組み込み関数 / 他の SQL UDF / シーケンス"]
+    APP([💻 アプリケーション]) -->|"SELECT hr.calculate_bonus(...)"| Q["📝 クエリ"]
+    Q --> UDF
+    UDF --> V["👁️ ビュー"]
+    UDF --> COL["📐 カラム式<br/>生成列 / チェック制約 / デフォルト値"]
+    COL --> T[("🗄️ Spanner テーブル")]
+    UDF -.->|"メタデータ"| IS[("📚 INFORMATION_SCHEMA<br/>ROUTINES / PARAMETERS")]
+        </pre>
+      </div>
+      <p class="scroll-hint">↔ 画面が狭い場合は図を横にスクロールできます</p>
+      <p>SQL UDF は<span class="highlight">名前付きスキーマ内に DDL で作成するスキーマオブジェクト</span>です。クエリから呼び出せるほか、ビューやカラム式 (生成列、チェック制約、デフォルト値) からも参照でき、メタデータは INFORMATION_SCHEMA で確認できます。</p>
+      <div class="legend-row">
+        <span class="legend">📁 作成先: 名前付きスキーマのみ</span>
+        <span class="legend">🔧 本体から参照可: 組み込み関数 / 他の SQL UDF / シーケンス</span>
+        <span class="legend">📝 呼び出し元: クエリ / ビュー / カラム式</span>
+        <span class="legend">📚 メタデータ: ROUTINES / PARAMETERS</span>
+      </div>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>⚙️ 主要機能</h2>
+
+      <div class="feature-card">
+        <h3><span class="num">1</span> 🛠️ スカラー SQL UDF の作成・置換・削除</h3>
+        <ul>
+          <li><code>CREATE [OR REPLACE] FUNCTION</code> で SQL スカラー関数を定義し、<code>OR REPLACE</code> で既存の同名関数を置き換えられる</li>
+          <li><code>DROP FUNCTION [IF EXISTS]</code> で削除できる。<code>IF EXISTS</code> を指定すると、関数が存在しない場合もエラーにならない</li>
+          <li>パラメータには <code>DEFAULT</code> で既定値を設定でき、<strong>既定値を持つパラメータ以降のパラメータもすべて既定値を持つ必要がある</strong></li>
+        </ul>
+        <div class="ddl-row">
+          <div class="ddl"><span class="ddl-kw">CREATE [OR REPLACE] FUNCTION</span>新規作成 / 同名関数を置換</div>
+          <div class="ddl def"><span class="ddl-kw">param type DEFAULT value</span>既定値以降のパラメータはすべて既定値が必要</div>
+          <div class="ddl drop"><span class="ddl-kw">DROP FUNCTION [IF EXISTS]</span>存在しなくてもエラーにしない</div>
+        </div>
+      </div>
+
+      <div class="feature-card purple">
+        <h3><span class="num">2</span> ⚡ 関数の参照とベクトル化実行</h3>
+        <ul>
+          <li>UDF 本体からは<strong>組み込み関数、他の SQL UDF、シーケンス</strong>を参照できる (ただし、自分自身を呼び出す再帰は非対応)</li>
+          <li>Spanner は SQL UDF の<strong>ベクトル化実行</strong>をサポートしている</li>
+        </ul>
+        <div class="ref-row">
+          <span class="ref-chip">✓ 組み込み関数</span>
+          <span class="ref-chip">✓ 他の SQL UDF</span>
+          <span class="ref-chip">✓ シーケンス</span>
+          <span class="ref-chip no">✗ 自分自身 (再帰)</span>
+          <span class="ref-chip no">✗ テーブル / ビューへの依存</span>
+        </div>
+      </div>
+
+      <div class="feature-card amber">
+        <h3><span class="num">3</span> 📐 カラム式での UDF 呼び出し</h3>
+        <ul>
+          <li>生成列、チェック制約、デフォルト値のカラム式から UDF を呼び出せる</li>
+          <li>その場合、UDF 本体に<strong>スキャンやサブクエリを含めることはできず</strong>、戻り値の型を <code>TOKENLIST</code> にすることもできない</li>
+          <li>UDF の性質はカラム式の種類と互換である必要があり、たとえば STORED 生成列やチェック制約では、<strong>常に同じ結果を返す決定的 (deterministic) な UDF</strong> が必要</li>
+        </ul>
+        <div class="col-hub">
+          <div class="col-hub-top"><span class="hub">🧩 SQL UDF</span></div>
+          <div class="col-hub-arrows">↙ ↓ ↘</div>
+          <div class="col-hub-row">
+            <div class="col-item"><strong>🧮 生成列</strong>論理 / STORED / STORED VOLATILE<span class="req">STORED は決定的な UDF が必要</span></div>
+            <div class="col-item"><strong>🛡️ チェック制約</strong>値の検証ロジックを共通化<span class="req">決定的な UDF が必要</span></div>
+            <div class="col-item"><strong>🎯 デフォルト値</strong>既定値の算出ロジックを共通化<span class="req">カラム式共通の条件を満たすこと</span></div>
+          </div>
+          <div class="col-rules">⚠️ カラム式共通の条件: UDF 本体にスキャン / サブクエリを含めない、戻り値の型を <code>TOKENLIST</code> にしない、UDF の性質をカラム式の種類と互換にする</div>
+        </div>
+      </div>
+
+      <div class="feature-card red">
+        <h3><span class="num">4</span> 🔒 依存オブジェクト (UDF dependents) の保護</h3>
+        <ul>
+          <li>UDF の計算結果に依存するオブジェクト (UDF dependents) が<strong>正しく動作し続ける場合に限り</strong>、UDF を変更できる。依存オブジェクトが前提とする基本ルール (invariants、たとえば必要なデータ型) を壊す更新は失敗する</li>
+          <li>他の UDF、ビュー、カラム式、タスクから依存されている UDF は<strong>削除できず</strong>、依存オブジェクトの<strong>カスケード削除にも対応していない</strong></li>
+        </ul>
+      </div>
+
+      <div class="feature-card pg">
+        <h3><span class="num">5</span> 📚 INFORMATION_SCHEMA によるメタデータ参照</h3>
+        <ul>
+          <li>UDF のメタデータは <code>ROUTINES</code> や <code>PARAMETERS</code> などの INFORMATION_SCHEMA テーブルで参照できる</li>
+          <li>PostgreSQL ダイアレクトでは、ユーザーが指定した決定性 (<code>IMMUTABLE</code> / <code>STABLE</code> / <code>VOLATILE</code>) を示す <code>ROUTINES.SPANNER_DETERMINISM</code> 列が提供されている (インポート / エクスポートで必要となる情報)。DDL 互換の型名を示す <code>SPANNER_TYPE</code> などの Spanner 独自列が含まれる場合もある</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>🔧 技術仕様</h2>
+
+      <h3>🆚 GoogleSQL と PostgreSQL の構文比較</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>項目</th>
+              <th class="th-gsql">GoogleSQL</th>
+              <th class="th-pg">🐘 PostgreSQL</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="key">作成構文</td>
+              <td><code>CREATE [OR REPLACE] FUNCTION name(...) [RETURNS type] [SQL SECURITY INVOKER] AS (body)</code></td>
+              <td><code>CREATE [OR REPLACE] FUNCTION name(...) RETURNS type [IMMUTABLE | STABLE | VOLATILE] [SECURITY INVOKER] RETURN body</code></td>
+            </tr>
+            <tr>
+              <td class="key">関数本体</td>
+              <td>SQL 式</td>
+              <td>単一の式または SELECT 文</td>
+            </tr>
+            <tr>
+              <td class="key">戻り値の型</td>
+              <td>省略可能 (省略時は関数本体から推論)</td>
+              <td><strong>必須</strong></td>
+            </tr>
+            <tr>
+              <td class="key">パラメータ名</td>
+              <td>必須</td>
+              <td>必須 (標準 PostgreSQL と異なり、無名の位置引数は不可)</td>
+            </tr>
+            <tr>
+              <td class="key">パラメータの既定値</td>
+              <td>リテラルまたは <code>NULL</code></td>
+              <td>定数式 (DDL リファレンスでは、単一のキャストを伴うリテラルも可と記載)</td>
+            </tr>
+            <tr>
+              <td class="key">決定性 (volatility)</td>
+              <td>指定しない (関数本体から推論される)</td>
+              <td><code>IMMUTABLE</code> / <code>STABLE</code> / <code>VOLATILE</code> を指定可能 (STORED 生成列やチェック制約で使う場合は <code>IMMUTABLE</code> を宣言)</td>
+            </tr>
+            <tr>
+              <td class="key">セキュリティコンテキスト</td>
+              <td><code>SQL SECURITY INVOKER</code> のみ (デフォルト)</td>
+              <td><code>SECURITY INVOKER</code> のみ (デフォルト)</td>
+            </tr>
+            <tr>
+              <td class="key">作成先スキーマ</td>
+              <td>名前付きスキーマ (ユーザースキーマ) のみ</td>
+              <td>名前付きスキーマのみ (完全修飾名でのアクセスが必須)</td>
+            </tr>
+            <tr>
+              <td class="key">削除構文</td>
+              <td><code>DROP FUNCTION [IF EXISTS] name</code></td>
+              <td><code>DROP FUNCTION [IF EXISTS] name;</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🧷 UDF の変更可否 (依存オブジェクト別)</h3>
+      <div class="dep-grid">
+        <div class="dep cond">
+          <div class="dep-head"><strong>🧮 論理 (非 STORED) 生成列</strong><span class="status cond">⚠️ 条件付き可</span></div>
+          依存列が有効なままであれば変更可 (戻り値の型とパラメータシグネチャを維持し、volatile にしないこと)
+        </div>
+        <div class="dep cond">
+          <div class="dep-head"><strong>🧮 STORED VOLATILE 生成列</strong><span class="status cond">⚠️ 条件付き可</span></div>
+          依存列が有効なままであれば変更可 (戻り値の型とパラメータシグネチャを維持し、volatile にしないこと)
+        </div>
+        <div class="dep ng">
+          <div class="dep-head"><strong>💾 STORED 生成列</strong><span class="status ng">❌ ロジック変更不可</span></div>
+          書き込み時に計算・保存されるため、ロジックは変更できない。同一定義での <code>CREATE OR REPLACE FUNCTION</code> の再実行はエラーにならない
+        </div>
+        <div class="dep ng">
+          <div class="dep-head"><strong>🛡️ チェック制約</strong><span class="status ng">❌ 変更不可</span></div>
+          制約で検証済みデータの整合性を保証するため、変更できない
+        </div>
+        <div class="dep cond">
+          <div class="dep-head"><strong>🎯 デフォルト値</strong><span class="status cond">⚠️ 本体のみ可</span></div>
+          シグネチャなどの性質が同じであれば、関数本体のみ変更可
+        </div>
+        <div class="dep">
+          <div class="dep-head"><strong>👁️ ビュー</strong><span class="status ok">✅ 変更可</span></div>
+          ビューから参照されている UDF は変更できる
+        </div>
+        <div class="dep">
+          <div class="dep-head"><strong>🧩 他の SQL UDF</strong><span class="status ok">✅ 変更可</span></div>
+          他の UDF から参照されている UDF は変更できる
+        </div>
+      </div>
+
+      <p class="diagram-caption">🔁 補足: UDF の変更・削除時に Spanner が依存オブジェクトを保護する流れ</p>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+sequenceDiagram
+    participant D as 👤 開発者 / DBA
+    participant S as 🗄️ Spanner
+    participant O as 📐 UDF dependents
+    D->>S: CREATE OR REPLACE FUNCTION hr.calculate_bonus
+    S->>O: 依存オブジェクトの invariants を検証
+    alt 依存オブジェクトが正しく動作し続ける
+        S-->>D: ✅ 変更を適用
+    else 型やシグネチャが変わる / チェック制約や STORED 生成列のロジックが変わる
+        S-->>D: ❌ 変更を拒否
+    end
+    D->>S: DROP FUNCTION IF EXISTS hr.calculate_bonus
+    S->>O: 依存関係を確認
+    alt 依存オブジェクトなし
+        S-->>D: ✅ 削除完了
+    else UDF / ビュー / カラム式 / タスクが依存
+        S-->>D: ❌ エラー (カスケード削除は非対応)
+    end
+        </pre>
+      </div>
+      <p class="scroll-hint">↔ 画面が狭い場合は図を横にスクロールできます</p>
+
+      <h3>💻 作成と呼び出しの例</h3>
+      <p>公式ドキュメントに掲載されている、スキーマ <code>hr</code> に従業員のボーナス計算用 UDF を作成する例です。PostgreSQL ダイアレクトでは、名前付きスキーマに UDF を作成し、スキーマ修飾名で呼び出します (ドキュメントの構文定義 <code>RETURNS data_type ... RETURN function_body</code> に沿った形)。</p>
+      <div class="dialect-pair">
+        <div>
+          <span class="dialect-tag">GoogleSQL</span>
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-lang">SQL</span>
+              <span class="code-title">GoogleSQL: 作成と呼び出し</span>
+            </div>
+            <pre><code class="language-sql">-- GoogleSQL
+CREATE FUNCTION hr.calculate_bonus(salary INT64, bonus_percent FLOAT64) RETURNS INT64 AS (
+  CAST(salary * bonus_percent / 100 AS INT64)
+);
+
+SELECT hr.calculate_bonus(base_salary, 10.0) FROM Employees WHERE department = 'Sales';</code></pre>
+          </div>
+        </div>
+        <div>
+          <span class="dialect-tag pg">🐘 PostgreSQL</span>
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-lang">SQL</span>
+              <span class="code-title">PostgreSQL: 作成と呼び出し</span>
+            </div>
+            <pre><code class="language-sql">-- PostgreSQL
+CREATE FUNCTION hr.calculate_bonus(salary BIGINT, bonus_percent DECIMAL) RETURNS BIGINT
+RETURN (
+  SELECT (salary * bonus_percent / 100::BIGINT)::BIGINT
+);
+
+SELECT hr.calculate_bonus(e.base_salary, 10.0) FROM Employees e WHERE e.department = 'Sales';</code></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>🛠️ 設定方法</h2>
+
+      <h3>📋 前提条件</h3>
+      <div class="prereq">
+        <div class="prereq-item"><strong>1. Spanner データベース</strong><br>GoogleSQL 言語データベースまたは PostgreSQL 言語データベースがあること</div>
+        <div class="prereq-item"><strong>2. 名前付きスキーマ</strong><br>UDF を作成する名前付きスキーマがあること (UDF はデフォルトスキーマには作成できない)。名前付きスキーマの作成・管理には Database Admin (<code>roles/spanner.databaseAdmin</code>) ロールが必要</div>
+      </div>
+
+      <h3>🚀 導入の流れ</h3>
+      <div class="flow-diagram">
+        <div class="flow-step"><span class="st-num">STEP 1</span><strong>📁 スキーマ作成</strong><span class="st-ddl">CREATE SCHEMA</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="st-num">STEP 2</span><strong>🧩 UDF 作成</strong><span class="st-ddl">CREATE FUNCTION</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="st-num">STEP 3</span><strong>📝 クエリで呼び出し</strong><span class="st-ddl">schema.function()</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="st-num">STEP 4</span><strong>📚 UDF を確認</strong><span class="st-ddl">information_schema</span></div>
+      </div>
+
+      <div class="step">
+        <h4><span class="num">1</span> 名前付きスキーマの作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">gcloud CLI で CREATE SCHEMA を実行</span>
+          </div>
+          <pre><code class="language-bash">gcloud spanner databases ddl update DATABASE_ID \
+  --instance=INSTANCE_ID \
+  --ddl='CREATE SCHEMA hr'</code></pre>
+        </div>
+        <p>UDF は名前付きスキーマ内に作成する必要があるため、まず <code>CREATE SCHEMA</code> でスキーマを作成します。Google Cloud コンソールの <strong>Spanner Studio の SQL エディタ</strong>から DDL を実行することもできます。</p>
+      </div>
+
+      <div class="step">
+        <h4><span class="num">2</span> SQL UDF の作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">CREATE FUNCTION を DDL として実行 (GoogleSQL の例)</span>
+          </div>
+          <pre><code class="language-bash">gcloud spanner databases ddl update DATABASE_ID \
+  --instance=INSTANCE_ID \
+  --ddl='CREATE FUNCTION hr.calculate_bonus(salary INT64, bonus_percent FLOAT64) RETURNS INT64 AS (CAST(salary * bonus_percent / 100 AS INT64))'</code></pre>
+        </div>
+        <p><code>CREATE FUNCTION</code> は DDL 文として実行します (上記は GoogleSQL の例)。</p>
+      </div>
+
+      <div class="step">
+        <h4><span class="num">3</span> クエリから UDF を呼び出し</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">完全修飾名で UDF を呼び出す</span>
+          </div>
+          <pre><code class="language-bash">gcloud spanner databases execute-sql DATABASE_ID \
+  --instance=INSTANCE_ID \
+  --sql="SELECT hr.calculate_bonus(base_salary, 10.0) FROM Employees WHERE department = 'Sales'"</code></pre>
+        </div>
+        <p>UDF は<strong>完全修飾名 (<code>スキーマ名.関数名</code>)</strong> で呼び出します。</p>
+      </div>
+
+      <div class="step">
+        <h4><span class="num">4</span> 作成した UDF の確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">INFORMATION_SCHEMA.ROUTINES を参照</span>
+          </div>
+          <pre><code class="language-sql">SELECT routine_schema, routine_name, data_type, routine_definition
+FROM information_schema.routines;</code></pre>
+        </div>
+        <p>INFORMATION_SCHEMA の <code>ROUTINES</code> テーブルで、作成した UDF の戻り値の型や定義を確認できます。</p>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>✨ メリット</h2>
+      <div class="merit-cols">
+        <div class="merit-col">
+          <h3>💼 ビジネス面</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>業務ロジックの一元管理</strong>: 計算ルールや検証ルールをデータベース内の UDF として 1 か所に定義することで、ルール変更時の修正箇所を減らし、アプリケーション間での計算結果の不一致を防ぎやすくなる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>PostgreSQL からの移行容易性</strong>: PostgreSQL ダイアレクトでは、サポートされる構文が標準 PostgreSQL と同一の挙動をするため、既存の SQL 関数を活用した移行がしやすくなる</span></div>
+        </div>
+        <div class="merit-col tech">
+          <h3>⚙️ 技術面</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>SQL の再利用性と可読性の向上</strong>: 複雑な式を UDF として切り出すことで、クエリ、ビュー、カラム式の記述が簡潔になる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>外部依存のないロジック実装</strong>: SQL で表現できるロジックは、Cloud Run 上のリモート関数のような外部エンドポイントを用意せずに Spanner 内で完結できる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>スキーマ整合性の保護</strong>: 依存オブジェクトを壊す変更や、依存されている UDF の削除は Spanner によって拒否されるため、スキーマの整合性が保たれる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>ベクトル化実行への対応</strong>: Spanner は SQL UDF のベクトル化実行をサポートしている</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+
+      <h3>🚫 制限事項</h3>
+      <div class="limit-grid">
+        <div class="limit"><span class="x">✗</span><span><span class="scope">共通</span>スカラー UDF のみサポートされ、<strong>集計 UDF には対応していない</strong></span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope">共通</span><strong>オーバーロード</strong> (同名でシグネチャが異なる複数の関数の作成) はできない</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope">共通</span>SQL 以外の言語 (JavaScript など) は指定できない</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope">共通</span><strong>INVOKER 権限</strong> (呼び出し元のユーザーまたはロールの権限で実行) のみサポートされ、DEFINER 権限には対応していない</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope">共通</span><code>TABLE</code> 型 / <code>ANY TABLE</code> 型のパラメータ、および <code>ANY TYPE</code> パラメータには対応していない</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope">共通</span>複数ステートメントの関数本体や、関数本体内での DDL / DML は使用できない</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope">共通</span>テーブルやビューなど、<strong>関数以外のスキーマオブジェクトへの依存</strong>には対応していない</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope">共通</span><strong>再帰</strong> (UDF が自分自身を呼び出すこと) には対応していない</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope">共通</span>デフォルト (無名) スキーマには作成できず、<strong>名前付きスキーマ内に作成して完全修飾名で参照</strong>する必要がある</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope">共通</span>SQL UDF と<strong>変更ストリーム</strong>の間に直接の依存関係は作れない (変更ストリーム定義で UDF を参照したり、UDF 定義で変更ストリームを参照したりできない)</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope gsql">GoogleSQL</span><code>TEMPORARY</code>、<code>TEMP</code>、<code>PRIVATE</code>、<code>PUBLIC</code> キーワードに対応しておらず、<code>PENDING_COMMIT_TIMESTAMP()</code> を UDF 本体や UDF 呼び出しの引数に使用できない</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope pg">PostgreSQL</span>組み込み関数のシャドーイングを防ぐため、名前付きスキーマの UDF には<strong>完全修飾名</strong> (例: <code>my_schema.upper()</code>) でアクセスする必要がある</span></div>
+      </div>
+
+      <h3>🤔 考慮すべき点</h3>
+      <div class="consider"><strong>🔒 変更できない UDF を見越した設計</strong><br>チェック制約や STORED 生成列から参照される UDF はロジックを変更できないため、これらで使う UDF は将来の変更可能性も考慮して設計する必要がある</div>
+      <div class="consider"><strong>🗑️ 削除前の依存オブジェクト整理</strong><br>依存オブジェクトのカスケード削除はサポートされていないため、UDF を削除する前に、その UDF を使用している列やテーブル、ビューなどを先に削除・変更する必要がある</div>
+      <div class="consider"><strong>🐘 PostgreSQL の volatility 検証</strong><br>PostgreSQL ダイアレクトでは 3 種類の volatility キーワードをすべて受け付けるが、Spanner が検証するのは <code>IMMUTABLE</code> のみ (STORED 生成列で非決定的な関数を使えないようにするため) である。指定しない場合は Spanner が内部で判定する</div>
+      <div class="consider"><strong>🔎 PostgreSQL の厳密な名前解決</strong><br>PostgreSQL ダイアレクトの <code>CREATE FUNCTION</code> では厳密な名前解決が行われ、関数本体で使うスキーマオブジェクト名は単一のオブジェクトを一意に特定できるよう修飾する必要がある</div>
+      <div class="consider"><strong>🔐 Fine-grained access control 利用時</strong><br>fine-grained access control ユーザーの場合、INFORMATION_SCHEMA の <code>ROUTINES</code> / <code>PARAMETERS</code> には、現在のデータベースロールなどに <code>EXECUTE</code> 権限が付与された関数のみが表示される。また、名前付きスキーマ内のオブジェクトにアクセスするには、そのスキーマに対する <code>USAGE</code> 権限が必要</div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>💡 ユースケース</h2>
+
+      <div class="usecase">
+        <h3><span class="num">1</span> 🧮 共通の計算ロジックをクエリ間で再利用</h3>
+        <span class="uc-label">シナリオ</span>
+        <p>給与計算や売上レポートなど複数のクエリで同じボーナス計算式を使っており、計算ルールを 1 か所で管理したい。</p>
+        <span class="uc-label">実装例</span>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">GoogleSQL: 計算ロジックを UDF 化して各クエリから呼び出す</span>
+          </div>
+          <pre><code class="language-sql">-- GoogleSQL: 計算ロジックを UDF として定義
+CREATE FUNCTION hr.calculate_bonus(salary INT64, bonus_percent FLOAT64) RETURNS INT64 AS (
+  CAST(salary * bonus_percent / 100 AS INT64)
+);
+
+-- 各クエリから同じ UDF を呼び出す
+SELECT hr.calculate_bonus(base_salary, 10.0) FROM Employees WHERE department = 'Sales';</code></pre>
+        </div>
+        <div class="uc-effect"><strong>✅ 効果:</strong> 計算式の重複が解消され、ルール変更時は <code>CREATE OR REPLACE FUNCTION</code> で UDF を更新するだけで、UDF を使うクエリやビューに反映できる (UDF が依存オブジェクトの制約を満たす範囲で変更可能)。</div>
+      </div>
+
+      <div class="usecase">
+        <h3><span class="num">2</span> 📐 カラム式での共通ロジックの利用</h3>
+        <span class="uc-label">シナリオ</span>
+        <p>複数のテーブルで、正規化した値を生成列として保持したり、デフォルト値やチェック制約で同じ検証・変換ロジックを使ったりしたい。</p>
+        <div class="uc-effect"><strong>✅ 効果:</strong> 生成列、チェック制約、デフォルト値のカラム式から同じ UDF を呼び出せるため、スキーマ全体で一貫したロジックを適用できる。ただし、カラム式から呼び出す UDF の本体にはスキャンやサブクエリを含められず、STORED 生成列やチェック制約で使う場合は決定的な UDF である必要がある (PostgreSQL ダイアレクトでは <code>IMMUTABLE</code> を宣言する)。</div>
+      </div>
+
+      <div class="usecase">
+        <h3><span class="num">3</span> 🐘 PostgreSQL からの移行</h3>
+        <span class="uc-label">シナリオ</span>
+        <p>PostgreSQL で SQL 関数を利用しているアプリケーションを、Spanner の PostgreSQL ダイアレクトへ移行したい。</p>
+        <div class="uc-effect"><strong>✅ 効果:</strong> Spanner がサポートする構文の範囲では標準 PostgreSQL と同一の挙動をするため、既存の SQL 関数を移植しやすい。</div>
+        <div class="warning-box" style="margin-bottom:0;"><strong>⚠️ 移行前のチェックポイント:</strong> パラメータ名が必須であること、名前付きスキーマへの作成と完全修飾名での呼び出しが必須であること、<code>ANY TYPE</code> パラメータやオーバーロードに対応していないことなど、Spanner 固有の制限を確認したうえで移行する必要がある。</div>
+      </div>
+    </div>
+
+    <!-- 料金 -->
+    <div class="section">
+      <h2>💰 料金</h2>
+      <div class="price-row">
+        <div class="price-card ga">
+          <h4>🧩 SQL UDF <span class="badge badge-ga">GA</span></h4>
+          <p>ドキュメントでは、SQL UDF の利用に関する<strong>個別の料金は記載されていません</strong>。Spanner の料金体系 (コンピュート容量、ストレージ、ネットワークなど) の詳細は料金ページを参照してください。</p>
+        </div>
+        <div class="price-card remote">
+          <h4>☁️ 関連: リモート関数 <span class="badge badge-preview">Pre-GA</span></h4>
+          <p>Spanner の標準料金に加えて、<strong>Cloud Run functions / Cloud Run との間で送受信されるバイト数</strong>が課金対象となり、Cloud Run functions / Cloud Run 側の料金も発生する場合があります。</p>
+        </div>
+      </div>
+      <div class="note-box">💡 詳細は <a href="https://cloud.google.com/spanner/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">Spanner の料金ページ</a> を参照してください。</div>
+    </div>
+
+    <!-- 関連サービス・機能 -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+
+      <h3>🆚 SQL UDF とリモート関数の使い分け</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>項目</th>
+              <th>🧩 SQL UDF</th>
+              <th>☁️ リモート関数</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="key">ステータス</td><td>GA</td><td>Pre-GA</td></tr>
+            <tr><td class="key">実装</td><td>SQL 式 (Spanner 内で完結)</td><td>Cloud Run functions または Cloud Run でホストしたエンドポイント (SQL 以外の言語で実装可能)</td></tr>
+            <tr><td class="key">定義方法</td><td><code>CREATE FUNCTION ... AS (...)</code> / <code>RETURN ...</code></td><td><code>CREATE FUNCTION ... LANGUAGE REMOTE</code></td></tr>
+            <tr><td class="key">生成列の式</td><td>使用可 (カラム式の条件を満たす場合)</td><td>使用不可</td></tr>
+            <tr><td class="key">作成先</td><td>名前付きスキーマ</td><td>名前付きスキーマ</td></tr>
+            <tr><td class="key">向いているロジック</td><td>SQL で表現できるロジック</td><td>外部言語が必要な複雑なロジック</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="diagram-caption">🧭 補足: 関数の選び方と、呼び出し先ごとの条件</p>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    START(["🧩 実装したいロジック"]) --> Q1{"SQL 式で<br/>表現できる?"}
+    Q1 -->|"いいえ"| RF["☁️ リモート関数 Pre-GA<br/>CREATE FUNCTION ... LANGUAGE REMOTE<br/>Cloud Run functions / Cloud Run<br/>生成列の式では使用不可"]
+    Q1 -->|"はい"| UDF["🧩 SQL UDF GA<br/>名前付きスキーマに CREATE FUNCTION"]
+    UDF --> Q2{"どこから<br/>呼び出す?"}
+    Q2 -->|"クエリ / ビュー / 他の UDF"| OK["✅ 完全修飾名で呼び出し<br/>依存元を壊さない範囲で変更可"]
+    Q2 -->|"カラム式"| COL["📐 カラム式共通の条件<br/>スキャン / サブクエリ不可<br/>戻り値 TOKENLIST 不可"]
+    COL --> Q3{"STORED 生成列 または<br/>チェック制約?"}
+    Q3 -->|"はい"| DET["🔒 決定的な UDF が必要<br/>PostgreSQL は IMMUTABLE を宣言<br/>後からロジック変更不可"]
+    Q3 -->|"いいえ 論理生成列 / STORED VOLATILE 生成列 / デフォルト値"| FLEX["⚠️ 戻り値の型とシグネチャを<br/>維持すれば本体を変更可"]
+
+    classDef ga fill:#E6F4EA,stroke:#34A853,color:#202124
+    classDef remote fill:#FEF7E0,stroke:#FBBC04,color:#202124
+    classDef strict fill:#FCE8E6,stroke:#EA4335,color:#202124
+    classDef cond fill:#FFF4D6,stroke:#F4B400,color:#202124
+    class UDF,OK ga
+    class RF remote
+    class DET strict
+    class COL,FLEX cond
+        </pre>
+      </div>
+      <p class="scroll-hint">↔ 画面が狭い場合は図を横にスクロールできます</p>
+
+      <div class="related-grid">
+        <div class="related"><strong>☁️ Spanner リモート関数 (Pre-GA)</strong>Cloud Run functions または Cloud Run でホストしたエンドポイントを呼び出し、SQL 以外の言語で関数を実装できる。<code>CREATE FUNCTION ... LANGUAGE REMOTE</code> で定義し、生成列の式では使用できない。SQL で表現できるロジックは SQL UDF、外部言語が必要な複雑なロジックはリモート関数と使い分けられる</div>
+        <div class="related"><strong>📁 名前付きスキーマ</strong>UDF (リモート関数を含む) は名前付きスキーマ内に作成する必要がある。スキーマ単位でのオブジェクト整理や fine-grained access control の適用に利用できる</div>
+        <div class="related"><strong>📐 生成列 / チェック制約 / デフォルト値</strong>UDF を呼び出せるカラム式。関数の volatility (immutable / stable / volatile) によって使用できる場所が決まる</div>
+        <div class="related"><strong>👁️ ビュー</strong>UDF に依存するオブジェクト (UDF dependents) の 1 つ。ビューから参照されている UDF は変更可能</div>
+        <div class="related"><strong>📚 INFORMATION_SCHEMA</strong><code>ROUTINES</code>、<code>PARAMETERS</code> テーブルで UDF のメタデータを確認できる</div>
+        <div class="related"><strong>🔐 Fine-grained access control</strong>データベースロール単位のアクセス制御。名前付きスキーマへの <code>USAGE</code> 権限や、関数に対する <code>EXECUTE</code> 権限によって参照可能な範囲が制御される</div>
+      </div>
+    </div>
+
+    <!-- 参考リンク -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li><a href="https://docs.cloud.google.com/release-notes#December_09_2026" target="_blank" rel="noopener noreferrer" class="gc-link">公式リリースノート</a><span>Google Cloud release notes (2026-12-09)</span></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/user-defined-functions" target="_blank" rel="noopener noreferrer" class="gc-link">User-defined SQL functions overview</a><span>SQL UDF の概要・機能・制限事項</span></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/create-manage-user-defined-functions" target="_blank" rel="noopener noreferrer" class="gc-link">Create and manage user-defined SQL functions</a><span>作成・削除の構文と例</span></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/reference/standard-sql/data-definition-language" target="_blank" rel="noopener noreferrer" class="gc-link">GoogleSQL DDL リファレンス (CREATE FUNCTION)</a><span>GoogleSQL ダイアレクトの DDL</span></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/reference/postgresql/data-definition-language" target="_blank" rel="noopener noreferrer" class="gc-link">PostgreSQL DDL リファレンス (CREATE OR REPLACE FUNCTION)</a><span>PostgreSQL ダイアレクトの DDL</span></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/concepts/function-volatility" target="_blank" rel="noopener noreferrer" class="gc-link">関数の volatility</a><span>immutable / stable / volatile と使用可能な場所</span></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/cloud-run-remote-function" target="_blank" rel="noopener noreferrer" class="gc-link">Spanner リモート関数</a><span>Cloud Run 上の関数を呼び出す (Pre-GA)</span></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/named-schemas" target="_blank" rel="noopener noreferrer" class="gc-link">名前付きスキーマの作成と管理</a><span>UDF の作成先となるスキーマ</span></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/information-schema" target="_blank" rel="noopener noreferrer" class="gc-link">Information schema</a><span>ROUTINES / PARAMETERS テーブル</span></li>
+        <li><a href="https://cloud.google.com/spanner/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">料金ページ</a><span>Spanner の料金体系</span></li>
+      </ul>
+    </div>
+
+    <!-- まとめ -->
+    <div class="section">
+      <h2>📝 まとめ</h2>
+      <div class="summary-box">
+        <p>Spanner の SQL UDF サポートにより、<strong>GoogleSQL / PostgreSQL の両ダイアレクト</strong>で、共通の計算・変換・検証ロジックをスカラー関数としてスキーマ内に定義し、<span class="highlight">クエリ、ビュー、カラム式から再利用</span>できるようになりました。</p>
+        <p style="margin-bottom:0;">まずはクエリ間で重複している SQL 式を名前付きスキーマ内の UDF に切り出すことから始め、カラム式で利用する場合は、<strong>チェック制約や STORED 生成列から参照される UDF を後から変更できない</strong>点を踏まえて設計することを推奨します。</p>
+        <div class="summary-steps">
+          <div class="summary-step"><span class="ss-title">🔍 1. 重複を探す</span>クエリ間で重複している SQL 式を洗い出す</div>
+          <div class="summary-step"><span class="ss-title">🧩 2. UDF に切り出す</span>名前付きスキーマ内に <code>CREATE FUNCTION</code> で定義する</div>
+          <div class="summary-step"><span class="ss-title">🔒 3. 変更可否を設計</span>チェック制約・STORED 生成列で使う UDF は変更不可を前提にする</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- フッター -->
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://docs.cloud.google.com/release-notes#December_09_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#December_09_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/user-defined-functions" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/user-defined-functions</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/create-manage-user-defined-functions" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/create-manage-user-defined-functions</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/reference/standard-sql/data-definition-language" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/reference/standard-sql/data-definition-language</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/reference/postgresql/data-definition-language" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/reference/postgresql/data-definition-language</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/concepts/function-volatility" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/concepts/function-volatility</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/cloud-run-remote-function" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/cloud-run-remote-function</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/named-schemas" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/named-schemas</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/information-schema" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/information-schema</a></li>
+        <li><a href="https://cloud.google.com/spanner/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/spanner/pricing</a></li>
+      </ul>
+      <div class="tags">
+        <span class="tag">Spanner</span>
+        <span class="tag">GoogleSQL</span>
+        <span class="tag">PostgreSQL</span>
+        <span class="tag">SQL UDF</span>
+        <span class="tag">ユーザー定義関数</span>
+        <span class="tag">CREATE FUNCTION</span>
+        <span class="tag">名前付きスキーマ</span>
+        <span class="tag">生成列</span>
+        <span class="tag">チェック制約</span>
+        <span class="tag">GA</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124',
+        actorBkg: '#E8F0FE',
+        actorBorder: '#4285F4',
+        actorTextColor: '#202124',
+        signalColor: '#1A73E8',
+        signalTextColor: '#202124',
+        fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>
