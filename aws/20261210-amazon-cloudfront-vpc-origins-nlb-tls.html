@@ -1,0 +1,1768 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon CloudFront - VPC オリジンで TLS リスナー付き NLB をサポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.free {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+.service-badge.info {
+  background: rgba(0, 161, 201, 0.2);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+.service-badge.sec {
+  background: rgba(140, 79, 255, 0.2);
+  color: #D6C2FF;
+  border: 1px solid var(--aws-purple);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* キーメッセージ */
+.key-message {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: rgba(255, 153, 0, 0.1);
+  border: 2px dashed rgba(255, 153, 0, 0.7);
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin: 16px 0;
+  font-size: 15px;
+}
+
+.key-message .k-icon { font-size: 34px; flex-shrink: 0; }
+.key-message strong { color: var(--aws-white); font-size: 17px; display: block; }
+
+/* 対応オリジン */
+.origin-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.origin {
+  border-radius: 10px;
+  padding: 12px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  position: relative;
+}
+
+.origin .o-icon { font-size: 26px; display: block; }
+.origin strong { display: block; color: var(--aws-white); font-size: 14px; margin: 2px 0; }
+.origin .o-mark { font-weight: 700; font-size: 12px; }
+.origin.ok { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.6); }
+.origin.ok .o-mark { color: #A5E3A7; }
+.origin.new { background: rgba(255, 153, 0, 0.14); border: 2px solid var(--aws-orange); }
+.origin.new .o-mark { color: var(--aws-orange); }
+.origin.ng { background: rgba(209, 50, 18, 0.1); border: 2px dashed rgba(255, 107, 74, 0.7); }
+.origin.ng .o-mark { color: #FFB3A3; }
+.origin .new-tag {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+}
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* TLS 終端パターン比較 */
+.pattern-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.pattern {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pattern.old-a { background: rgba(209, 50, 18, 0.1); border: 2px solid rgba(255, 107, 74, 0.7); }
+.pattern.old-b { background: rgba(255, 152, 0, 0.07); border: 2px dashed rgba(255, 152, 0, 0.7); }
+.pattern.new { background: rgba(29, 129, 2, 0.12); border: 2px solid rgba(76, 175, 80, 0.85); }
+
+.pattern .p-tag {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+}
+
+.pattern.old-a .p-tag { background: rgba(255, 107, 74, 0.3); color: #FFB3A3; }
+.pattern.old-b .p-tag { background: rgba(255, 152, 0, 0.3); color: #FFCC80; }
+.pattern.new .p-tag { background: var(--aws-orange); color: var(--aws-squid-ink); }
+
+.pattern .p-title { color: var(--aws-white); font-weight: 700; font-size: 15px; line-height: 1.4; }
+
+.mini-flow { display: flex; flex-direction: column; gap: 4px; }
+
+.mini-node {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 6px 8px;
+  text-align: center;
+  color: var(--aws-white);
+  font-size: 13px;
+}
+
+.mini-node small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.mini-node.tls { border: 2px solid var(--aws-orange); background: rgba(255, 153, 0, 0.16); }
+.mini-node.pass { border-style: dashed; }
+
+.mini-zone {
+  border-radius: 8px;
+  padding: 18px 6px 6px 6px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mini-zone .z-label {
+  position: absolute;
+  top: 2px;
+  left: 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mini-zone.public { border: 1px dashed rgba(255, 107, 74, 0.8); }
+.mini-zone.public .z-label { color: #FFB3A3; }
+.mini-zone.private { border: 1px dashed rgba(76, 175, 80, 0.85); }
+.mini-zone.private .z-label { color: #A5E3A7; }
+
+.mini-arrow {
+  text-align: center;
+  color: var(--aws-orange);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.1;
+}
+
+.mini-arrow small { font-size: 11px; color: var(--aws-light-gray); font-weight: 400; margin-left: 4px; }
+
+.p-points { margin: 0; padding: 0; list-style: none; }
+.p-points li { display: flex; gap: 6px; margin: 4px 0; }
+.p-points .ok { color: #4CAF50; font-weight: 700; flex-shrink: 0; }
+.p-points .ng { color: #FF6B4A; font-weight: 700; flex-shrink: 0; }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  margin: 4px 0 0 0;
+}
+
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend .swatch { width: 18px; height: 12px; border-radius: 3px; display: inline-block; }
+.legend .swatch.tls { border: 2px solid var(--aws-orange); background: rgba(255, 153, 0, 0.16); }
+.legend .swatch.pass { border: 1px dashed rgba(255, 255, 255, 0.5); background: rgba(0, 0, 0, 0.25); }
+
+/* セキュリティグループの選択肢 */
+.option-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.option {
+  border-radius: 10px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.option .op-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.option .op-icon { font-size: 28px; }
+.option .op-num {
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+  display: inline-block;
+}
+.option strong { color: var(--aws-white); display: block; font-size: 15px; }
+.option .op-id {
+  display: block;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--aws-white);
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.option.o1 { background: rgba(0, 161, 201, 0.1); border: 2px solid rgba(0, 161, 201, 0.7); }
+.option.o1 .op-num { background: rgba(0, 161, 201, 0.3); color: #9EE3F5; }
+.option.o2 { background: rgba(140, 79, 255, 0.1); border: 2px solid rgba(140, 79, 255, 0.7); }
+.option.o2 .op-num { background: rgba(140, 79, 255, 0.3); color: #D6C2FF; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.gray { border-left-color: #9AA5B1; border-color: rgba(154, 165, 177, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+.card.wide { grid-column: 1 / -1; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .grid-3 > *, .before-after > *, .pattern-grid > *, .option-grid > *, .origin-row > *, .action-grid > *, .policy-row > *, .uc-steps > *, .region-row > * { min-width: 0; }
+
+/* セキュリティポリシーのデフォルト */
+.policy-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.policy {
+  border-radius: 10px;
+  padding: 14px 16px;
+  font-size: 13px;
+}
+
+.policy .pl-where { display: block; color: var(--aws-white); font-weight: 700; font-size: 15px; margin-bottom: 6px; }
+.policy .pl-name {
+  display: block;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 13px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.policy.recommended { background: rgba(29, 129, 2, 0.12); border: 2px solid rgba(76, 175, 80, 0.8); }
+.policy.recommended .pl-name { color: #A5E3A7; }
+.policy.legacy { background: rgba(255, 152, 0, 0.08); border: 2px dashed rgba(255, 152, 0, 0.75); }
+.policy.legacy .pl-name { color: #FFCC80; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+  white-space: nowrap;
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.sec { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+.chip.new { border-color: var(--aws-orange); color: var(--aws-squid-ink); background: var(--aws-orange); font-weight: 700; }
+
+.chip-group-label { font-size: 13px; color: var(--aws-white); font-weight: 600; margin: 12px 0 0 0; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+td .chip-row { margin: 0 0 6px 0; gap: 6px; }
+td .chip { font-size: 12px; padding: 1px 10px; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+td.nowrap { white-space: nowrap; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.alt { border-color: rgba(76, 175, 80, 0.85); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+.step-body .who {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.who.elb { background: rgba(0, 161, 201, 0.3); color: #9EE3F5; }
+.who.ec2 { background: rgba(140, 79, 255, 0.3); color: #D6C2FF; }
+.who.cf { background: rgba(255, 153, 0, 0.3); color: #FFD699; }
+
+.deploy-flow {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0;
+}
+
+.deploy-flow .df-step {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--aws-white);
+  height: 100%;
+}
+
+.deploy-flow .df-step small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.deploy-flow .df-step.last { border-color: rgba(76, 175, 80, 0.75); background: rgba(29, 129, 2, 0.12); }
+.deploy-flow .df-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; text-align: center; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.uc-step {
+  background: rgba(26, 36, 47, 0.8);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.uc-step .n {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 11px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* 料金・リージョン */
+.price-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(29, 129, 2, 0.12);
+  border: 2px solid rgba(76, 175, 80, 0.7);
+  margin: 12px 0;
+}
+
+.price-tag .p-value { font-size: 24px; font-weight: 700; color: #A5E3A7; display: block; }
+.price-tag small { font-size: 13px; }
+
+.price-list { margin: 8px 0 0 0; padding-left: 20px; font-size: 14px; }
+.price-list li { margin: 5px 0; }
+
+.region-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.region {
+  text-align: center;
+  padding: 12px 10px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.12);
+  border: 2px solid rgba(0, 161, 201, 0.7);
+  font-size: 13px;
+}
+
+.region .r-name { display: block; color: var(--aws-white); font-weight: 700; font-size: 14px; }
+.region .r-code { font-family: 'Courier New', monospace; color: #9EE3F5; font-weight: 700; }
+.region small { display: block; font-size: 12px; margin-top: 2px; }
+
+.region-total {
+  text-align: center;
+  font-size: 14px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px dashed rgba(255, 153, 0, 0.6);
+}
+
+.region-total strong { color: var(--aws-white); font-size: 22px; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 860px) {
+  .origin-row { grid-template-columns: repeat(3, 1fr); }
+  .uc-steps { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .action-grid, .pattern-grid, .option-grid, .policy-row { grid-template-columns: 1fr; }
+  .origin-row { grid-template-columns: 1fr 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 19px; }
+  .deploy-flow { grid-template-columns: 1fr; }
+  .deploy-flow .df-arrow { transform: rotate(90deg); }
+  .uc-steps { grid-template-columns: 1fr; }
+  .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+  .chip { white-space: normal; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon CloudFront</span>
+      <span class="service-badge sec">🌐 ネットワーキング / コンテンツ配信</span>
+      <span class="service-badge outline">VPC オリジン</span>
+      <span class="service-badge outline">Network Load Balancer</span>
+      <span class="service-badge outline">TLS リスナー</span>
+      <span class="service-badge free">💰 追加料金なし</span>
+      <span class="service-badge info">🌍 VPC オリジン対応の全商用リージョン</span>
+    </div>
+    <h1>🔐 Amazon CloudFront - VPC オリジンで TLS リスナー付き NLB をサポート</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 10 日</span> | Amazon CloudFront | TLS リスナーを持つ Network Load Balancer (NLB) の VPC オリジン対応
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon CloudFront の VPC オリジンで、<span class="highlight">TLS リスナーを持つ Network Load Balancer (NLB)</span> を使えるようになりました。TLS を終端する NLB をプライベートサブネットに置いたまま、インターネットに公開せずに CloudFront と接続できます。
+    </p>
+    <p>
+      VPC オリジンは、Application Load Balancer (ALB)、NLB、EC2 インスタンスを Amazon Virtual Private Cloud (Amazon VPC) のプライベートサブネットに置いたまま、CloudFront からコンテンツを配信する機能です。今回のアップデートで、<strong>レイヤー 4 で TLS を終端するアプリケーション</strong>も VPC オリジンの対象になりました。証明書の管理と復号はバックエンドのターゲットではなく NLB が担当します。
+    </p>
+    <p>
+      TLS 終端のために NLB をパブリックサブネットに置いていたユーザーは、CloudFront をアプリケーションの唯一の入口とする構成に移行できます。追加料金は発生しません。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">なし</div>
+        <div class="stat-label">TLS リスナー付き NLB を<br>VPC オリジンにする追加料金</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔒</div>
+        <div class="stat-value">L4</div>
+        <div class="stat-label">NLB がレイヤー 4 で<br>TLS を終端</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌍</div>
+        <div class="stat-value">34 <small>リージョン</small></div>
+        <div class="stat-label">ドキュメントに掲載された<br>VPC オリジン対応リージョン</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">最大 15 <small>分ほど</small></div>
+        <div class="stat-label">VPC オリジンのステータスが<br>Deployed になるまで</div>
+      </div>
+    </div>
+
+    <div class="key-message">
+      <span class="k-icon">🚪</span>
+      <div>
+        <strong>CloudFront をアプリケーションの唯一の入口に</strong>
+        TLS を終端する NLB をプライベートサブネットに置いたまま、CloudFront が作成するサービス管理 ENI 経由で接続できます。NLB をインターネットに公開する必要はありません。
+      </div>
+    </div>
+
+    <p class="diagram-caption">🎯 VPC オリジンにできるリソース</p>
+    <div class="origin-row">
+      <div class="origin ok"><span class="o-icon">⚖️</span><strong>ALB</strong><span class="o-mark">✓ 対応</span></div>
+      <div class="origin ok"><span class="o-icon">⚖️</span><strong>NLB</strong>TCP リスナー<br><span class="o-mark">✓ 対応</span></div>
+      <div class="origin new"><span class="new-tag">NEW</span><span class="o-icon">🔐</span><strong>NLB</strong>TLS リスナー<br><span class="o-mark">✓ 今回から対応</span></div>
+      <div class="origin ok"><span class="o-icon">🖥️</span><strong>EC2 インスタンス</strong><span class="o-mark">✓ 対応</span></div>
+      <div class="origin ng"><span class="o-icon">🚫</span><strong>Gateway Load Balancer</strong><span class="o-mark">✗ オリジンにできない</span></div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>VPC オリジンで使える NLB は TCP リスナーを持つものに限られていた</li>
+          <li>NLB で TLS を終端するには NLB をパブリックサブネットに置き、セキュリティグループやアクセスコントロールリスト (ACL) などでアクセスを制限する必要があった</li>
+          <li>パブリック構成のアクセス制御は継続的な保守が必要で、運用負荷と攻撃対象領域が大きくなっていた</li>
+          <li>NLB をプライベートに保つには TCP リスナーで暗号化トラフィックをそのままターゲットに渡すしかなく、証明書の管理と復号をターゲット側で行う必要があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>TLS リスナーを持つ NLB を、プライベートサブネットに置いたまま VPC オリジンとして使えるようになった</li>
+          <li>CloudFront をアプリケーションの唯一の入口にでき、攻撃対象領域が縮小し、セキュリティ管理がシンプルになった</li>
+          <li>証明書の管理と TLS の復号を NLB にオフロードでき、ターゲットはビジネスロジックに集中できるようになった</li>
+          <li>ほかの NLB と同じ手順で VPC オリジンとして追加でき、追加料金も発生しない</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption" style="margin-top: 0;">🔄 従来の構成と今回の構成</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Before["🔓 従来: TLS 終端 NLB はパブリックサブネットに配置"]
+        direction LR
+        V1(["👤 ビューワー"]) --> CF1["🌐 CloudFront"]
+        CF1 -->|インターネット経由| NLB1["⚖️ NLB TLS リスナー<br/>パブリックサブネット"]
+        NLB1 --> T1["🖥️ ターゲット"]
+        SG1["🛡️ SG や ACL による<br/>アクセス制限の維持"] -.-> NLB1
+    end
+
+    subgraph After["✅ 今回: TLS 終端 NLB を VPC オリジンとして利用"]
+        direction LR
+        V2(["👤 ビューワー"]) --> CF2["🌐 CloudFront"]
+        CF2 -->|プライベート接続| ENI["🔌 サービス管理 ENI"]
+        subgraph Private["🏠 プライベートサブネット"]
+            direction LR
+            ENI --> NLB2["⚖️ NLB TLS リスナー<br/>証明書管理と復号"]
+            NLB2 --> T2["🖥️ ターゲット"]
+        end
+    end
+
+    Before ~~~ After
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef cf fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef origin fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef eni fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef warn fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef boundary fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+
+    class V1,V2 user
+    class CF1,CF2 cf
+    class NLB1,NLB2 origin
+    class T1,T2 process
+    class ENI eni
+    class SG1 warn
+    class Before,After,Private boundary
+      </pre>
+    </div>
+    <div class="diagram-note">従来、TLS を終端する NLB はパブリックサブネットに置き、セキュリティグループや ACL でアクセスを制限し続ける必要がありました。今回のアップデートで、CloudFront が作成する<strong>サービス管理 ENI</strong> を経由して、プライベートサブネット内の TLS リスナー付き NLB に直接接続できるようになりました。</div>
+
+    <p class="diagram-caption">🧭 TLS の終端位置と NLB の配置パターン</p>
+    <div class="pattern-grid">
+      <div class="pattern old-a">
+        <span class="p-tag">従来 1</span>
+        <span class="p-title">パブリック NLB<br>+ TLS リスナー</span>
+        <div class="mini-flow">
+          <div class="mini-node">🌐 CloudFront</div>
+          <div class="mini-arrow">↓<small>インターネット経由</small></div>
+          <div class="mini-zone public">
+            <span class="z-label">🌍 パブリックサブネット</span>
+            <div class="mini-node tls">⚖️ NLB TLS リスナー<small>🔑 ここで TLS 終端</small></div>
+            <div class="mini-arrow">↓</div>
+            <div class="mini-node">🖥️ ターゲット</div>
+          </div>
+        </div>
+        <ul class="p-points">
+          <li><span class="ok">✓</span>NLB で TLS を終端できる</li>
+          <li><span class="ng">✗</span>NLB をインターネットに公開する</li>
+          <li><span class="ng">✗</span>SG や ACL によるアクセス制限を継続的に保守する</li>
+        </ul>
+      </div>
+      <div class="pattern old-b">
+        <span class="p-tag">従来 2</span>
+        <span class="p-title">VPC オリジン<br>+ TCP リスナーの NLB</span>
+        <div class="mini-flow">
+          <div class="mini-node">🌐 CloudFront</div>
+          <div class="mini-arrow">↓<small>プライベート接続</small></div>
+          <div class="mini-zone private">
+            <span class="z-label">🏠 プライベートサブネット</span>
+            <div class="mini-node">🔌 サービス管理 ENI</div>
+            <div class="mini-arrow">↓</div>
+            <div class="mini-node pass">⚖️ NLB TCP リスナー<small>暗号化トラフィックをそのまま転送</small></div>
+            <div class="mini-arrow">↓</div>
+            <div class="mini-node tls">🖥️ ターゲット<small>🔑 ここで TLS 終端</small></div>
+          </div>
+        </div>
+        <ul class="p-points">
+          <li><span class="ok">✓</span>NLB をプライベートに保てる</li>
+          <li><span class="ng">✗</span>証明書の管理と復号をターゲット側で行う</li>
+        </ul>
+      </div>
+      <div class="pattern new">
+        <span class="p-tag">今回</span>
+        <span class="p-title">VPC オリジン<br>+ TLS リスナーの NLB</span>
+        <div class="mini-flow">
+          <div class="mini-node">🌐 CloudFront</div>
+          <div class="mini-arrow">↓<small>プライベート接続</small></div>
+          <div class="mini-zone private">
+            <span class="z-label">🏠 プライベートサブネット</span>
+            <div class="mini-node">🔌 サービス管理 ENI</div>
+            <div class="mini-arrow">↓</div>
+            <div class="mini-node tls">⚖️ NLB TLS リスナー<small>🔑 ここで TLS 終端 (ACM 証明書)</small></div>
+            <div class="mini-arrow">↓</div>
+            <div class="mini-node">🖥️ ターゲット<small>ビジネスロジックに集中</small></div>
+          </div>
+        </div>
+        <ul class="p-points">
+          <li><span class="ok">✓</span>NLB をプライベートに保てる</li>
+          <li><span class="ok">✓</span>証明書の管理と復号を NLB にオフロード</li>
+          <li><span class="ok">✓</span>ACM の証明書は自動で更新できる</li>
+        </ul>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="swatch tls"></i>TLS を終端するコンポーネント</span>
+      <span><i class="swatch pass"></i>暗号化トラフィックをそのまま転送</span>
+    </div>
+
+    <p class="diagram-caption">🛡️ NLB のセキュリティグループで許可するアクセス元</p>
+    <div class="option-grid">
+      <div class="option o1">
+        <div class="op-head">
+          <span class="op-icon">📜</span>
+          <div><span class="op-num">選択肢 1</span><strong>CloudFront マネージドプレフィックスリスト</strong></div>
+        </div>
+        <span class="op-id">com.amazonaws.global.cloudfront.origin-facing</span>
+        CloudFront のオリジン向けマネージドプレフィックスリストから、TLS リスナーのポートへのインバウンドトラフィックを許可します。
+      </div>
+      <div class="option o2">
+        <div class="op-head">
+          <span class="op-icon">🔒</span>
+          <div><span class="op-num">選択肢 2</span><strong>サービス管理セキュリティグループ</strong></div>
+        </div>
+        <span class="op-id">CloudFront-VPCOrigins-Service-SG</span>
+        VPC オリジンの作成時に自動作成されます。アクセス元を<strong style="display: inline; font-size: 14px;">自分の CloudFront ディストリビューションだけ</strong>に絞りたい場合は、VPC オリジンの作成後にこのセキュリティグループを許可します。
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+    <div class="grid-3">
+      <div class="card">
+        <span class="card-icon">🔐</span>
+        <h4><span class="card-num">1</span>TLS リスナー付き NLB の VPC オリジン対応</h4>
+        <ul>
+          <li>TLS リスナーを持つ NLB を、ほかの NLB と同じ手順で VPC オリジンとして追加できる</li>
+          <li>NLB はプライベートサブネットに置いたままでよく、インターネットへの公開は不要</li>
+          <li>CloudFront は、VPC オリジンの作成後に自身が作成するサービス管理の Elastic Network Interface (ENI) を通じてプライベートサブネットにルーティングする</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">🔑</span>
+        <h4><span class="card-num">2</span>レイヤー 4 での TLS 終端</h4>
+        <ul>
+          <li>NLB の TLS リスナーは、サーバー証明書でフロントエンドの接続を終端し、復号してからターゲットに転送する</li>
+          <li>証明書は AWS Certificate Manager (ACM) で作成することが推奨されており、ACM が発行して NLB にデプロイした証明書は自動で更新できる</li>
+          <li>Server Name Indication (SNI) による証明書リストに対応しており、1 つのリスナーで複数のドメインに別々の証明書を使える</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <span class="card-icon">🛡️</span>
+        <h4><span class="card-num">3</span>セキュリティ管理の簡素化</h4>
+        <ul>
+          <li>パブリックサブネット構成で必要だったセキュリティグループや ACL などのアクセス制御を、継続的に維持する必要がなくなる</li>
+          <li>オリジン側のセキュリティグループでは、CloudFront マネージドプレフィックスリスト、または VPC オリジン作成時に自動作成されるサービス管理セキュリティグループ <code class="inline">CloudFront-VPCOrigins-Service-SG</code> からのトラフィックを許可する</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📐 TLS リスナー付き NLB を VPC オリジンとして使う際の要件</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="nowrap">対応オリジン</td>
+            <td>
+              <div class="chip-row">
+                <span class="chip ok">✓ ALB</span>
+                <span class="chip ok">✓ NLB TCP リスナー</span>
+                <span class="chip new">✓ NLB TLS リスナー</span>
+                <span class="chip ok">✓ EC2 インスタンス</span>
+                <span class="chip ng">✗ Gateway Load Balancer</span>
+              </div>
+              ALB、NLB (TCP リスナーまたは TLS リスナー)、EC2 インスタンス。Gateway Load Balancer はオリジンにできない
+            </td>
+          </tr>
+          <tr class="focus">
+            <td class="nowrap">NLB のセキュリティグループ</td>
+            <td>VPC オリジンとして使うには、セキュリティグループのアタッチが<strong>必須</strong>。NLB 作成時に関連付けなかった場合、<strong>後から関連付けることはできない</strong></td>
+          </tr>
+          <tr>
+            <td class="nowrap">サブネット</td>
+            <td>プライベートサブネットに、利用可能な IPv4 アドレスが 1 つ以上必要 (デュアルスタックの場合は IPv6 アドレスも 1 つ以上必要)</td>
+          </tr>
+          <tr>
+            <td class="nowrap">VPC</td>
+            <td>インターネットゲートウェイのアタッチが必要 (オリジンへのルーティングには使われない)</td>
+          </tr>
+          <tr>
+            <td class="nowrap">TLS リスナーの証明書</td>
+            <td>X.509 のサーバー証明書が 1 つ以上必要。ACM を推奨。ACM へのインポートや IAM へのアップロードも可能</td>
+          </tr>
+          <tr>
+            <td class="nowrap">対応キーアルゴリズム</td>
+            <td>RSA 1024 / 2048 / 3072 ビット、ECDSA 256 / 384 / 521 ビット</td>
+          </tr>
+          <tr class="focus">
+            <td class="nowrap">セキュリティポリシー</td>
+            <td>TLS リスナーに必須。未指定時のデフォルトは、コンソールでは <code class="inline">ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09</code>、AWS CLI、AWS CloudFormation、AWS CDK では <code class="inline">ELBSecurityPolicy-2016-08</code></td>
+          </tr>
+          <tr>
+            <td class="nowrap">ターゲットグループ</td>
+            <td>TLS リスナーのルールでは、TCP ターゲットグループと TLS ターゲットグループを混在できない</td>
+          </tr>
+          <tr>
+            <td class="nowrap">追加料金</td>
+            <td><span class="chip ok">💰 なし</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔑 TLS リスナーで使える証明書のキー</h3>
+    <p class="chip-group-label">RSA</p>
+    <div class="chip-row">
+      <span class="chip ok">✓ RSA 1,024 ビット</span>
+      <span class="chip ok">✓ RSA 2,048 ビット</span>
+      <span class="chip ok">✓ RSA 3,072 ビット (最大)</span>
+      <span class="chip ng">✗ RSA 4,096 ビット (非対応の例)</span>
+    </div>
+    <p class="chip-group-label">ECDSA</p>
+    <div class="chip-row">
+      <span class="chip ok">✓ ECDSA 256 ビット</span>
+      <span class="chip ok">✓ ECDSA 384 ビット</span>
+      <span class="chip ok">✓ ECDSA 521 ビット</span>
+    </div>
+
+    <h3>🛡️ セキュリティポリシーのデフォルト値</h3>
+    <div class="policy-row">
+      <div class="policy recommended">
+        <span class="pl-where">🖥️ コンソール</span>
+        <span class="pl-name">ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09</span>
+        AWS が推奨するポスト量子 TLS 対応のポリシー
+      </div>
+      <div class="policy legacy">
+        <span class="pl-where">⌨️ AWS CLI / AWS CloudFormation / AWS CDK</span>
+        <span class="pl-name">ELBSecurityPolicy-2016-08</span>
+        要件に合ったポリシーを明示的に指定することが重要
+      </div>
+    </div>
+
+    <h3>🔀 NLB TLS リスナーの ALPN ポリシー</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ポリシー</th><th>ALPN 優先リスト</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">HTTP1Only</code></td><td>http/1.1, http/1.0</td></tr>
+          <tr><td><code class="inline">HTTP2Only</code></td><td>h2</td></tr>
+          <tr><td><code class="inline">HTTP2Optional</code></td><td>http/1.1, http/1.0, h2</td></tr>
+          <tr><td><code class="inline">HTTP2Preferred</code></td><td>h2, http/1.1, http/1.0</td></tr>
+          <tr class="focus"><td><code class="inline">None</code></td><td>ALPN をネゴシエートしない (デフォルト)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📜 API 変更履歴</h3>
+    <p style="font-size: 14px;">AWS API Changes では、今回のアップデートに対応する CloudFront の API 変更は見つかりませんでした。公式発表のとおり、VPC オリジンの追加手順はほかの NLB と同じで、既存の <code class="inline">CreateVpcOrigin</code> API で NLB の ARN を指定します。参考として、直近の CloudFront の API 変更を以下に示します。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="nowrap">2026/11/20</td>
+            <td><a href="https://awsapichanges.com/archive/changes/e9d2b3-cloudfront.html" target="_blank" rel="noopener noreferrer" class="aws-link">cloudfront</a></td>
+            <td>14 updated api methods - カスタムオリジンと VPC オリジンへの HTTP/2 接続をサポート (今回のアップデートとは別の変更)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧩 VPC オリジン設定の例</h3>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">VpcOriginEndpointConfig</span>
+      </div>
+      <pre><code class="language-json">{
+  "VpcOriginEndpointConfig": {
+    "Name": "my-nlb-tls-vpc-origin",
+    "Arn": "arn:aws:elasticloadbalancing:ap-northeast-1:123456789012:loadbalancer/net/my-private-nlb/abcdef1234567890",
+    "HTTPPort": 80,
+    "HTTPSPort": 443,
+    "OriginProtocolPolicy": "https-only",
+    "OriginSslProtocols": {
+      "Quantity": 1,
+      "Items": ["TLSv1.2"]
+    }
+  }
+}</code></pre>
+    </div>
+    <p class="chip-group-label">必須のフィールド</p>
+    <div class="chip-row">
+      <span class="chip code">Arn</span>
+      <span class="chip code">HTTPPort</span>
+      <span class="chip code">HTTPSPort</span>
+      <span class="chip code">Name</span>
+      <span class="chip code">OriginProtocolPolicy</span>
+    </div>
+    <p class="chip-group-label">OriginProtocolPolicy に指定できる値</p>
+    <div class="chip-row">
+      <span class="chip">http-only</span>
+      <span class="chip">match-viewer</span>
+      <span class="chip new">https-only (この例で使用)</span>
+    </div>
+    <div class="info-box">この例では、NLB の TLS リスナー (ポート 443) に HTTPS で接続する想定で <code class="inline">https-only</code> を指定しています。</div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>VPC オリジンに対応したリージョンに VPC があり、インターネットゲートウェイがアタッチされていること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>プライベートサブネットに、利用可能な IPv4 アドレスが 1 つ以上あること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>NLB を作成するときにセキュリティグループを関連付けていること (後から関連付けることはできない)</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>TLS リスナー用のサーバー証明書を ACM で用意していること (CloudFront とオリジンの間で HTTPS を使い、オリジンが Elastic Load Balancing のロードバランサーである場合、ACM の証明書は任意のリージョンでリクエストまたはインポートできる)</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">⚖️ 1. NLB を作成<small>internal + SG 必須</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔐 2. TLS リスナー作成<small>ACM 証明書 / ポート 443</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🛡️ 3. SG で許可<small>CloudFront からの HTTPS</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🌐 4. VPC オリジン作成<small>最大 15 分ほど</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip alt">✅ 5. ディストリビューションに関連付け<small>検証後に本番へ</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>プライベートサブネットに NLB を作成 <span class="who elb">Elastic Load Balancing</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">内部スキームの NLB を作成</span>
+          </div>
+          <pre><code class="language-bash">aws elbv2 create-load-balancer \
+  --name my-private-nlb \
+  --type network \
+  --scheme internal \
+  --subnets subnet-0123456789abcdef0 subnet-0fedcba9876543210 \
+  --security-groups sg-0123456789abcdef0</code></pre>
+        </div>
+        <p>プライベートサブネットに内部 (internal) スキームの NLB を作成し、作成時にセキュリティグループを関連付けます。</p>
+        <div class="warn-box">⚠️ VPC オリジンとして使う NLB には<strong>セキュリティグループが必須</strong>で、作成時に関連付けなかった場合は<strong>後から追加できません</strong>。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>TLS リスナーを作成 <span class="who elb">Elastic Load Balancing</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">ACM の証明書でポート 443 に TLS リスナーを作成</span>
+          </div>
+          <pre><code class="language-bash">aws elbv2 create-listener \
+  --load-balancer-arn arn:aws:elasticloadbalancing:ap-northeast-1:123456789012:loadbalancer/net/my-private-nlb/abcdef1234567890 \
+  --protocol TLS \
+  --port 443 \
+  --certificates CertificateArn=arn:aws:acm:ap-northeast-1:123456789012:certificate/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx \
+  --ssl-policy ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09 \
+  --default-actions Type=forward,TargetGroupArn=arn:aws:elasticloadbalancing:ap-northeast-1:123456789012:targetgroup/my-targets/1234567890abcdef</code></pre>
+        </div>
+        <p>ACM の証明書をデフォルト証明書として、ポート 443 に TLS リスナーを作成します。AWS CLI でセキュリティポリシーを指定しない場合、デフォルトは <code class="inline">ELBSecurityPolicy-2016-08</code> になります。この例では、AWS が推奨するポスト量子 TLS 対応のポリシー <code class="inline">ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09</code> を明示的に指定しています。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>NLB のセキュリティグループで CloudFront からのトラフィックを許可 <span class="who ec2">Amazon EC2</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">プレフィックスリストからの HTTPS を許可</span>
+          </div>
+          <pre><code class="language-bash"># CloudFront のオリジン向けマネージドプレフィックスリストの ID を確認
+aws ec2 describe-managed-prefix-lists \
+  --filters Name=prefix-list-name,Values=com.amazonaws.global.cloudfront.origin-facing
+
+# NLB のセキュリティグループでプレフィックスリストからの HTTPS を許可
+aws ec2 authorize-security-group-ingress \
+  --group-id sg-0123456789abcdef0 \
+  --ip-permissions '[{"IpProtocol": "tcp", "FromPort": 443, "ToPort": 443, "PrefixListIds": [{"PrefixListId": "pl-xxxxxxxx", "Description": "CloudFront origin-facing"}]}]'</code></pre>
+        </div>
+        <p>1 つ目のコマンドで CloudFront のオリジン向けマネージドプレフィックスリスト (<code class="inline">com.amazonaws.global.cloudfront.origin-facing</code>) の ID を確認します。2 つ目のコマンドで、そのプレフィックスリストから TLS リスナーのポートへのインバウンドトラフィックを許可します。</p>
+        <div class="info-box">🔒 アクセス元を自分の CloudFront ディストリビューションだけに絞りたい場合は、VPC オリジンの作成後に、自動作成されるサービス管理セキュリティグループ <code class="inline">CloudFront-VPCOrigins-Service-SG</code> を許可します。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>VPC オリジンを作成 <span class="who cf">Amazon CloudFront</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">TLS リスナー付き NLB の ARN で VPC オリジンを作成</span>
+          </div>
+          <pre><code class="language-bash">aws cloudfront create-vpc-origin \
+  --vpc-origin-endpoint-config '{
+    "Name": "my-nlb-tls-vpc-origin",
+    "Arn": "arn:aws:elasticloadbalancing:ap-northeast-1:123456789012:loadbalancer/net/my-private-nlb/abcdef1234567890",
+    "HTTPPort": 80,
+    "HTTPSPort": 443,
+    "OriginProtocolPolicy": "https-only",
+    "OriginSslProtocols": {"Quantity": 1, "Items": ["TLSv1.2"]}
+  }'</code></pre>
+        </div>
+        <p>TLS リスナー付き NLB の ARN を指定して VPC オリジンを作成します。手順は TCP リスナーの NLB を追加する場合と同じです。コンソールでは [VPC origins] - [Create VPC origin] で Origin ARN に NLB を選択します。</p>
+        <div class="info-box">⏱️ ステータスが <strong>Deployed</strong> になるまで最大 15 分ほどかかります。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>ディストリビューションに関連付け <span class="who cf">Amazon CloudFront</span></h4>
+        <p>ディストリビューションのオリジン設定の Origin domain で、作成した VPC オリジンを選択します。既存のディストリビューションに追加する場合は、継続的デプロイのステージングディストリビューションでテストしてから、本番の設定に昇格する手順がドキュメントで紹介されています。</p>
+        <div class="deploy-flow">
+          <div class="df-step">🧪 ステージングディストリビューション<small>VPC オリジンをテスト</small></div>
+          <div class="df-arrow">→</div>
+          <div class="df-step">🚀 本番の設定に昇格<small>継続的デプロイ</small></div>
+          <div class="df-arrow">→</div>
+          <div class="df-step last">🔒 パブリックアクセスを削除<small>移行完了後に NLB から取り除く</small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div>
+        <h3 style="margin-top: 0;">💼 ビジネス面</h3>
+        <div class="card" style="margin-bottom: 12px;">
+          <h4>🎯 攻撃対象領域の縮小</h4>
+          <p>CloudFront をアプリケーションの唯一の入口にでき、NLB をインターネットに公開せずに済みます</p>
+        </div>
+        <div class="card" style="margin-bottom: 12px;">
+          <h4>🧹 運用負荷の軽減</h4>
+          <p>パブリックサブネット構成で必要だったセキュリティグループや ACL の継続的な保守が不要になります</p>
+        </div>
+        <div class="card">
+          <h4>💰 追加コストなし</h4>
+          <p>TLS リスナー付き NLB を VPC オリジンとして使っても追加料金は発生しません</p>
+        </div>
+      </div>
+      <div>
+        <h3 style="margin-top: 0;">⚙️ 技術面</h3>
+        <div class="card teal" style="margin-bottom: 12px;">
+          <h4>🔓 TLS 処理のオフロード</h4>
+          <p>暗号化と復号を NLB に任せられ、ターゲットはアプリケーションの処理に集中できます</p>
+        </div>
+        <div class="card teal" style="margin-bottom: 12px;">
+          <h4>📜 証明書管理の一元化</h4>
+          <p>ACM の証明書を NLB にデプロイすることで、ターゲットごとの証明書配布が不要になり、自動更新も利用できます</p>
+        </div>
+        <div class="card teal">
+          <h4>🔁 既存の手順で導入できる</h4>
+          <p>VPC オリジンの追加方法は TCP リスナーの NLB と同じで、新しい API や設定項目を覚える必要がありません</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚧 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>Gateway Load Balancer は VPC オリジンにできない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>VPC オリジンとして使う NLB にはセキュリティグループが必須で、作成時に関連付けていない既存の NLB には後から追加できない (NLB の再作成が必要)</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>VPC オリジンでは gRPC トラフィックと、Lambda@Edge のオリジンリクエストおよびオリジンレスポンストリガーをサポートしない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>NLB の TLS リスナーでは、ターゲットグループのスティッキー性をサポートしない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>一部のリージョンでは、特定のアベイラビリティーゾーンが VPC オリジンの対象外 (例: 東京リージョンの apne1-az3)</span></div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="grid-2">
+      <div class="card red">
+        <h4>📜 オリジンの証明書の要件</h4>
+        <p>CloudFront のドキュメントによると、オリジンの TLS 証明書は Mozilla Included CA Certificate List に含まれる CA が発行したものである必要があります。また、カスタムオリジンでは、証明書のドメイン名のいずれかがオリジンドメイン名と一致しない場合、CloudFront はビューワーに 502 (Bad Gateway) を返します。NLB の TLS リスナーに設定する証明書がこれらの要件を満たすか、事前に確認してください</p>
+      </div>
+      <div class="card">
+        <h4>🔑 RSA キーサイズの上限</h4>
+        <p>NLB の TLS リスナーで使える RSA キーは最大 3,072 ビットです。IAM にインポートした証明書は関連付けた後に非同期で検証されるため、未対応のキーサイズ (例: RSA 4,096 ビット) を使うとリスナーが機能しなくなることがあります</p>
+      </div>
+      <div class="card purple">
+        <h4>🛡️ セキュリティポリシーのデフォルト</h4>
+        <p>AWS CLI や CloudFormation で TLS リスナーを作成すると、セキュリティポリシーのデフォルトは <code class="inline">ELBSecurityPolicy-2016-08</code> です。要件に合ったポリシーを明示的に指定してください</p>
+      </div>
+      <div class="card teal">
+        <h4>🔀 HTTP/2 と ALPN ポリシー</h4>
+        <p>CloudFront はカスタムオリジンと VPC オリジンへの HTTP/2 接続をサポートしています (2026 年 11 月 20 日の API 変更)。NLB の TLS リスナーの ALPN ポリシーはデフォルトで <code class="inline">None</code> (ALPN をネゴシエートしない) のため、オリジンへの HTTP/2 接続と組み合わせる場合は、ALPN ポリシーの設定と動作を事前に確認してください</p>
+      </div>
+      <div class="card gray wide">
+        <h4>🧱 NACL のルール</h4>
+        <p>NACL のインバウンドルールは CloudFront から VPC オリジンへのトラフィックには適用されません。一方、アウトバウンドルールは戻りの経路で適用されるため、エフェメラルポート (TCP 1024-65535) への通信を許可しておく必要があります</p>
+        <div class="chip-row">
+          <span class="chip info">インバウンド: CloudFront から VPC オリジンへのトラフィックには適用されない</span>
+          <span class="chip warn">アウトバウンド: TCP 1024-65535 を許可</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 1</span>🔒 パブリックサブネットに置いていた TLS 終端 NLB のプライベート化</h4>
+      <p><span class="uc-label">シナリオ:</span> NLB で TLS を終端するために、NLB をパブリックサブネットに置き、セキュリティグループとプレフィックスリストで CloudFront 以外からのアクセスを制限している。</p>
+      <p><span class="uc-label">実装例:</span></p>
+      <div class="uc-steps">
+        <div class="uc-step"><span class="n">1</span>プライベートサブネットに、セキュリティグループ付きの NLB と TLS リスナーを作成</div>
+        <div class="uc-step"><span class="n">2</span>TLS リスナー付き NLB を VPC オリジンとして作成</div>
+        <div class="uc-step"><span class="n">3</span>ステージングディストリビューションで VPC オリジンをテスト</div>
+        <div class="uc-step"><span class="n">4</span>本番のディストリビューションに昇格し、パブリックの NLB を廃止</div>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> NLB へのインターネットからの経路がなくなり、CloudFront が唯一の入口になります。パブリック構成のために維持していたアクセス制御も不要になります。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 2</span>🔓 ターゲットでの TLS 終端処理を NLB にオフロード</h4>
+      <p><span class="uc-label">シナリオ:</span> 従来は TCP リスナーの NLB を VPC オリジンとして使い、EC2 インスタンスやコンテナで TLS を終端していた。ターゲットごとの証明書の配布と更新が運用の負担になっている。</p>
+      <p><span class="uc-label">実装例:</span></p>
+      <div class="uc-steps">
+        <div class="uc-step"><span class="n">1</span>ACM でサーバー証明書を発行</div>
+        <div class="uc-step"><span class="n">2</span>プライベートの NLB に TLS リスナーを追加し、ACM の証明書を設定</div>
+        <div class="uc-step"><span class="n">3</span>ターゲットグループを TCP に変更し、ターゲットでの TLS 終端を廃止</div>
+        <div class="uc-step"><span class="n">4</span>VPC オリジンの HTTPSPort を TLS リスナーのポートに合わせる</div>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> 証明書の管理が NLB に集約され、ACM のマネージド更新を使えます。ターゲットは復号処理から解放され、アプリケーションの処理に集中できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 3</span>🏢 マルチアカウント構成での集中配信</h4>
+      <p><span class="uc-label">シナリオ:</span> CloudFront のディストリビューションを共通アカウントで管理し、各ワークロードアカウントのプライベートな TLS 終端 NLB をオリジンにしたい。</p>
+      <p><span class="uc-label">実装例:</span></p>
+      <div class="uc-steps">
+        <div class="uc-step"><span class="n">1</span>ワークロードアカウントでプライベートの NLB と TLS リスナーを作成</div>
+        <div class="uc-step"><span class="n">2</span>TLS リスナー付き NLB を VPC オリジンとして作成</div>
+        <div class="uc-step"><span class="n">3</span>AWS RAM または CloudFront コンソールで VPC オリジンを共通アカウントと共有</div>
+        <div class="uc-step"><span class="n">4</span>共通アカウントのディストリビューションで共有された VPC オリジンを使う</div>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> 各アカウントの NLB を公開せずに、CloudFront の配信を一元管理できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金とリージョン -->
+  <div class="grid-2" style="margin: 0 0 24px 0;">
+    <div class="section" style="margin-bottom: 0;">
+      <h2>💰 料金</h2>
+      <div class="price-tag">
+        <span class="p-value">追加料金なし</span>
+        <small>TLS リスナー付き NLB を VPC オリジンとして使う場合</small>
+      </div>
+      <ul class="price-list">
+        <li>CloudFront のデータ転送料金やリクエスト料金、NLB の料金は、それぞれのサービスの通常の料金体系に従う</li>
+        <li>CloudFront がサブネットに作成するサービス管理 ENI のプライベート IP アドレスにも、追加のコストは発生しない</li>
+      </ul>
+      <p style="font-size: 13px;">詳細は <a href="https://aws.amazon.com/cloudfront/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">CloudFront の料金ページ</a>と <a href="https://aws.amazon.com/elasticloadbalancing/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Elastic Load Balancing の料金ページ</a>を参照してください。</p>
+    </div>
+    <div class="section" style="margin-bottom: 0;">
+      <h2>🌎 利用可能リージョン</h2>
+      <p style="font-size: 14px;">VPC オリジンがサポートされているすべての AWS 商用リージョンで使えます。</p>
+      <div class="region-total">ドキュメントの対応リージョン一覧に <strong>34</strong> のリージョンを掲載</div>
+      <div class="region-row">
+        <div class="region"><span class="r-name">🗼 東京</span><span class="r-code">ap-northeast-1</span><small>apne1-az3 を除く</small></div>
+        <div class="region"><span class="r-name">🏯 大阪</span><span class="r-code">ap-northeast-3</span><small>対応</small></div>
+      </div>
+      <p style="font-size: 13px;">最新の一覧は<a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html#vpc-origins-supported-regions" target="_blank" rel="noopener noreferrer" class="aws-link">公式ドキュメント</a>を参照してください。</p>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <h4>⚖️ Elastic Load Balancing (NLB)</h4>
+        TLS リスナーで TLS を終端するロードバランサー。セキュリティポリシー、ALPN ポリシー、SNI による証明書リストを設定できる
+      </div>
+      <div class="related">
+        <h4>📜 AWS Certificate Manager (ACM)</h4>
+        NLB の TLS リスナーに設定するサーバー証明書の発行と自動更新を担う
+      </div>
+      <div class="related">
+        <h4>🏠 Amazon VPC</h4>
+        VPC オリジンの前提となるプライベートサブネットとインターネットゲートウェイを提供する
+      </div>
+      <div class="related">
+        <h4>🤝 AWS Resource Access Manager (AWS RAM)</h4>
+        VPC オリジンを AWS アカウント間で共有できる
+      </div>
+      <div class="related">
+        <h4>🧪 CloudFront 継続的デプロイ</h4>
+        既存のディストリビューションに VPC オリジンを追加するとき、ステージングディストリビューションで安全にテストできる
+      </div>
+      <div class="related">
+        <h4>📊 関連するインフォグラフィック</h4>
+        <a href="https://takech9203.github.io/news-summary/aws/20261123-amazon-cloudfront-http2-origins.html" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon CloudFront - オリジンへの接続における HTTP/2 サポート</a><br>
+        <a href="https://takech9203.github.io/news-summary/aws/20261015-cloudfront-vpc-origin-dualstack.html" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon CloudFront - VPC オリジンのデュアルスタック対応</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>CloudFront の VPC オリジンが TLS リスナー付き NLB に対応し、<span class="highlight">レイヤー 4 で TLS を終端するアプリケーションも、NLB を公開せずに CloudFront の背後に置ける</span>ようになりました。TLS 終端のために NLB をパブリックサブネットに置いている場合や、ターゲットで証明書を管理している場合は、追加料金なしでよりシンプルで安全な構成に移行できます。まずはステージングディストリビューションで、証明書の要件とセキュリティグループの設定を確認しながら移行を検証することをおすすめします。</p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">CHECK 1</span>
+        <strong>🔍 現在の構成を確認</strong>
+        パブリックサブネットの NLB で TLS を終端していないか、ターゲットで証明書を管理していないかを確認する
+      </div>
+      <div class="action">
+        <span class="a-num">CHECK 2</span>
+        <strong>📜 証明書と SG の要件を確認</strong>
+        証明書の CA とドメイン名、RSA キーサイズ (最大 3,072 ビット)、NLB 作成時のセキュリティグループの関連付けを確認する
+      </div>
+      <div class="action">
+        <span class="a-num">ACTION</span>
+        <strong>🧪 ステージングで検証して移行</strong>
+        ステージングディストリビューションで VPC オリジンをテストし、本番に昇格したあと NLB へのパブリックアクセスを取り除く
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-cloudfront-vpc-origins-nlb-tls/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-cloudfront-vpc-origins-nlb-tls/</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html" target="_blank" rel="noopener noreferrer" class="aws-link">Restrict access with VPC origins</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html" target="_blank" rel="noopener noreferrer" class="aws-link">Requirements for using SSL/TLS certificates with CloudFront</a></li>
+      <li><a href="https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-listeners.html" target="_blank" rel="noopener noreferrer" class="aws-link">Listeners for your Network Load Balancers</a></li>
+      <li><a href="https://docs.aws.amazon.com/elasticloadbalancing/latest/network/tls-listener-certificates.html" target="_blank" rel="noopener noreferrer" class="aws-link">Server certificates for your Network Load Balancer</a></li>
+      <li><a href="https://docs.aws.amazon.com/elasticloadbalancing/latest/network/describe-ssl-policies.html" target="_blank" rel="noopener noreferrer" class="aws-link">Security policies for your Network Load Balancer</a></li>
+      <li><a href="https://docs.aws.amazon.com/cloudfront/latest/APIReference/API_VpcOriginEndpointConfig.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: VpcOriginEndpointConfig</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/e9d2b3-cloudfront.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: Amazon CloudFront (2026/11/20)</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/cloudfront/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon CloudFront の料金</a></li>
+      <li><a href="https://aws.amazon.com/elasticloadbalancing/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Elastic Load Balancing の料金</a></li>
+    </ul>
+    <h4>関連するインフォグラフィック</h4>
+    <ul>
+      <li><a href="https://takech9203.github.io/news-summary/aws/20261123-amazon-cloudfront-http2-origins.html" target="_blank" rel="noopener noreferrer" class="aws-link">📊 Amazon CloudFront - オリジンへの接続における HTTP/2 サポート</a></li>
+      <li><a href="https://takech9203.github.io/news-summary/aws/20261015-cloudfront-vpc-origin-dualstack.html" target="_blank" rel="noopener noreferrer" class="aws-link">📊 Amazon CloudFront - VPC オリジンのデュアルスタック対応</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

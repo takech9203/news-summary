@@ -1,0 +1,2171 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Aurora DSQL - ポイントインタイムリカバリ (PITR) のサポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+.ui {
+  font-weight: 600;
+  color: var(--aws-white);
+  white-space: nowrap;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* タイムライン図 */
+.tl-wrap { overflow-x: auto; margin: 12px 0 4px 0; }
+.tl-inner { min-width: 700px; padding: 4px 4px 0 4px; }
+
+.tl-row {
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.tl-label {
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.35;
+  padding-top: 30px;
+}
+
+.tl-label small {
+  display: block;
+  font-weight: 400;
+  color: var(--aws-light-gray);
+  font-size: 12px;
+}
+
+.tl-track {
+  position: relative;
+  height: 34px;
+  margin: 26px 0 50px 0;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 6px;
+}
+
+.tl-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-white);
+  white-space: nowrap;
+  overflow: hidden;
+  border-radius: 4px;
+  padding: 0 6px;
+}
+
+.tl-seg.safe { background: rgba(29, 129, 2, 0.35); border: 1px solid rgba(76, 175, 80, 0.75); }
+.tl-seg.commit { background: repeating-linear-gradient(90deg, rgba(76, 175, 80, 0.6) 0 2px, rgba(29, 129, 2, 0.3) 2px 9px); border: 1px solid rgba(76, 175, 80, 0.75); }
+.tl-seg.lost { background: repeating-linear-gradient(45deg, rgba(209, 50, 18, 0.55) 0 6px, rgba(209, 50, 18, 0.25) 6px 12px); border: 1px solid rgba(255, 107, 74, 0.85); }
+.tl-seg.out { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.22); color: #8A9599; font-weight: 400; }
+.tl-seg.keep { background: repeating-linear-gradient(45deg, rgba(255, 173, 51, 0.45) 0 6px, rgba(255, 173, 51, 0.18) 6px 12px); border: 1px solid var(--aws-smile-orange); }
+.tl-seg.eff { background: rgba(255, 153, 0, 0.45); border: 1px solid var(--aws-orange); }
+
+.tl-pin {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 0;
+  border-left: 2px solid var(--aws-white);
+}
+
+.tl-pin.snap { border-left-color: var(--aws-teal); }
+.tl-pin.bad { border-left-color: #FF6B4A; border-left-width: 3px; }
+
+.tl-pin .pin-below, .tl-pin .pin-above {
+  position: absolute;
+  left: 0;
+  transform: translateX(-50%);
+  font-size: 11px;
+  white-space: nowrap;
+  text-align: center;
+  line-height: 1.3;
+  color: var(--aws-light-gray);
+}
+
+.tl-pin .pin-below { top: 46px; }
+.tl-pin .pin-above { bottom: 44px; font-weight: 700; color: #FFB3A3; font-size: 12px; }
+.tl-pin .pin-below b { color: var(--aws-white); }
+.tl-pin .pin-below code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.tl-pin.start .pin-below, .tl-pin.start .pin-above { transform: none; text-align: left; }
+.tl-pin.end .pin-below, .tl-pin.end .pin-above { transform: translateX(-100%); text-align: right; }
+
+.tl-brace {
+  position: absolute;
+  top: -22px;
+  height: 14px;
+  border: 1px solid rgba(255, 173, 51, 0.8);
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  font-size: 11px;
+  color: var(--aws-smile-orange);
+  text-align: center;
+  line-height: 1;
+}
+
+.tl-brace span {
+  position: relative;
+  top: -8px;
+  background: var(--aws-dark-squid);
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+.tl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  margin: 0 0 8px 0;
+}
+
+.tl-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.tl-legend i { display: inline-block; width: 18px; height: 12px; border-radius: 3px; }
+.tl-legend i.safe { background: rgba(29, 129, 2, 0.5); border: 1px solid rgba(76, 175, 80, 0.75); }
+.tl-legend i.lost { background: repeating-linear-gradient(45deg, rgba(209, 50, 18, 0.6) 0 3px, rgba(209, 50, 18, 0.25) 3px 6px); border: 1px solid rgba(255, 107, 74, 0.85); }
+.tl-legend i.out { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.35); }
+.tl-legend i.keep { background: repeating-linear-gradient(45deg, rgba(255, 173, 51, 0.6) 0 3px, rgba(255, 173, 51, 0.2) 3px 6px); border: 1px solid var(--aws-smile-orange); }
+.tl-legend i.eff { background: rgba(255, 153, 0, 0.5); border: 1px solid var(--aws-orange); }
+
+/* 計算式ボックス */
+.calc-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  background: rgba(209, 50, 18, 0.08);
+  border: 1px solid rgba(255, 107, 74, 0.45);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 8px 0 14px 0;
+  font-size: 14px;
+}
+
+.calc-box .calc-term {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 4px 12px;
+  color: var(--aws-white);
+  font-weight: 700;
+}
+
+.calc-box .calc-op { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+.calc-box .calc-result { background: rgba(209, 50, 18, 0.3); border: 1px solid #FF6B4A; border-radius: 6px; padding: 4px 12px; color: #FFD3C9; font-weight: 700; font-size: 16px; }
+.calc-box small { width: 100%; text-align: center; font-size: 12px; }
+
+/* 保護範囲比較 */
+.protect-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.protect-card {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.protect-card h4 { margin: 0 0 8px 0; font-size: 15px; color: var(--aws-white); }
+.protect-card.ha { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.protect-card.pitr { background: rgba(29, 129, 2, 0.1); border: 1px solid rgba(76, 175, 80, 0.55); }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.wide { grid-column: 1 / -1; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0 4px 0;
+}
+
+/* 指定方法カード */
+.spec-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.spec-card .sc-name { font-family: 'Courier New', monospace; font-weight: 700; color: var(--aws-smile-orange); font-size: 16px; }
+.spec-card .sc-prec { display: inline-block; font-weight: 700; padding: 1px 10px; border-radius: 10px; margin: 6px 0; font-size: 12px; }
+.spec-card .sc-prec.ms { background: rgba(0, 161, 201, 0.2); color: #9EE3F5; border: 1px solid var(--aws-teal); }
+.spec-card .sc-prec.ns { background: rgba(76, 175, 80, 0.25); color: #C8F0CA; border: 1px solid #4CAF50; }
+.spec-card .sc-ex { display: block; font-family: 'Courier New', monospace; color: var(--aws-white); background: rgba(0, 0, 0, 0.25); border-radius: 4px; padding: 4px 8px; margin-top: 6px; word-break: break-all; font-size: 12px; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.sec { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+.chip.warn { border-color: rgba(255, 173, 51, 0.8); color: #FFD08A; background: rgba(255, 173, 51, 0.1); }
+
+/* フロー */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 16px;
+  text-align: center;
+  min-width: 120px;
+  max-width: 210px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.red { border-color: #FF6B4A; }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+th.pitr-col { background: rgba(29, 129, 2, 0.25); color: #A5E3A7; }
+th.backup-col { background: rgba(0, 161, 201, 0.2); color: #9EE3F5; }
+
+.tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+  margin-right: 4px;
+}
+
+.tag.single { background: rgba(0, 161, 201, 0.2); color: #9EE3F5; border: 1px solid rgba(0, 161, 201, 0.6); }
+.tag.multi { background: rgba(140, 79, 255, 0.25); color: #D6C2FF; border: 1px solid rgba(140, 79, 255, 0.7); }
+.tag.support { background: rgba(209, 50, 18, 0.2); color: #FFB3A3; border: 1px solid rgba(255, 107, 74, 0.6); }
+
+/* ウィンドウの変化カード */
+.change-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.change-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: 3px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.change-card .cc-icon { font-size: 22px; display: block; }
+.change-card strong { color: var(--aws-white); display: block; margin: 2px 0 4px 0; font-size: 14px; }
+.change-card.ok { border-top-color: #4CAF50; }
+.change-card.teal { border-top-color: var(--aws-teal); }
+.change-card.ng { border-top-color: #FF6B4A; }
+.change-card.gray { border-top-color: #8A9599; }
+
+/* 設定の引き継ぎ */
+.inherit-flow {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 14px 0;
+}
+
+.inherit-box {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.inherit-box.src { background: rgba(0, 161, 201, 0.1); border: 2px solid var(--aws-teal); }
+.inherit-box.dst { background: rgba(76, 175, 80, 0.1); border: 2px solid #4CAF50; }
+.inherit-box strong { color: var(--aws-white); display: block; font-size: 15px; }
+.inherit-arrow { color: var(--aws-orange); font-weight: 700; text-align: center; font-size: 13px; line-height: 1.3; }
+.inherit-arrow .ia { font-size: 26px; display: block; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 110px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.optional { border-style: dashed; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+.step-body ol, .step-body ul { margin: 6px 0; padding-left: 22px; font-size: 14px; }
+.step-body li { margin: 5px 0; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.limit-group h4 { margin: 0 0 8px 0; color: #FF8F75; font-size: 15px; }
+.limit-group .check-item { font-size: 14px; margin: 7px 0; }
+.limit-group.wide { grid-column: 1 / -1; }
+
+/* 復元チェーン */
+.chain {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0 6px 0;
+}
+
+.chain-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 86px;
+}
+
+.chain-node small { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.chain-node.src { background: rgba(0, 161, 201, 0.15); border: 2px solid var(--aws-teal); }
+.chain-node.rst { background: rgba(76, 175, 80, 0.12); border: 2px solid #4CAF50; }
+.chain-node.limit { background: rgba(209, 50, 18, 0.15); border: 2px solid #FF6B4A; }
+.chain-node.dots { border: 1px dashed rgba(255, 255, 255, 0.3); color: var(--aws-light-gray); min-width: 50px; }
+.chain-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+.key-bar {
+  margin: 4px auto 0 auto;
+  max-width: 760px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #D6C2FF;
+  background: rgba(140, 79, 255, 0.15);
+  border: 1px solid rgba(140, 79, 255, 0.6);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.region-trio {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.region-chip {
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.region-chip code { display: block; font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.region-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.region-chip.peer { background: rgba(0, 161, 201, 0.12); border: 1px solid var(--aws-teal); }
+.region-chip.witness { background: rgba(140, 79, 255, 0.12); border: 1px dashed var(--aws-purple); }
+
+/* 料金 */
+.price-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.price-part {
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.16), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.price-part .pp-head { display: flex; align-items: center; gap: 10px; color: var(--aws-white); font-weight: 700; font-size: 16px; margin-bottom: 6px; }
+.price-part .pp-head span { font-size: 26px; }
+
+.ex-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.ex-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+}
+
+.ex-card .ex-region { font-size: 12px; color: var(--aws-smile-orange); font-weight: 700; }
+.ex-card .ex-title { color: var(--aws-white); font-weight: 600; margin: 4px 0 8px 0; font-size: 14px; }
+.ex-card .ex-line { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dashed rgba(255, 255, 255, 0.15); padding: 4px 0; }
+.ex-card .ex-line span:last-child { color: var(--aws-white); white-space: nowrap; }
+.ex-card .ex-total { margin-top: auto; padding-top: 10px; text-align: right; color: var(--aws-white); font-size: 13px; }
+.ex-card .ex-total b { font-size: 24px; color: #A5E3A7; margin-left: 6px; }
+
+/* リージョン */
+.region-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.region-box .rb-icon { font-size: 36px; }
+.region-box .rb-main { color: var(--aws-white); font-weight: 700; font-size: 17px; }
+.region-box .rb-sub { font-size: 14px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .consider-grid, .limit-grid, .protect-grid, .price-grid, .ex-grid, .region-trio { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .inherit-flow { grid-template-columns: 1fr; }
+  .inherit-arrow .ia { transform: rotate(90deg); }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon Aurora DSQL</span>
+      <span class="service-badge outline">Point-in-time recovery</span>
+      <span class="service-badge outline">継続的バックアップ</span>
+      <span class="service-badge ok">RPO ゼロ</span>
+      <span class="service-badge outline">全リージョン</span>
+    </div>
+    <h1>⏪ Amazon Aurora DSQL - ポイントインタイムリカバリ (PITR) のサポート</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 10 日</span> | Amazon Aurora DSQL | Point-in-time recovery (PITR)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon Aurora DSQL がポイントインタイムリカバリ (PITR) をサポートしました。Aurora DSQL は、最高レベルの可用性と事実上無制限のスケールを目的に構築されたサーバーレスの分散 SQL データベースです。PITR を有効にすると、Aurora DSQL はクラスターへの<strong>すべての変更をコミット時に継続的にバックアップ</strong>し、1 から 35 日の範囲で設定した復旧期間内の任意の時点に<span class="highlight">ナノ秒単位の精度</span>でデータを復元できます。
+    </p>
+    <p>
+      復元を実行すると、指定した時点のデータを持つ<strong>新しいクラスター</strong>が作成され、ソースクラスターは変更されません。日時を指定するだけで復元できるため、誤ったデプロイ、誤った <code class="inline">DROP TABLE</code>、クラスターの誤削除といった人為的ミスやアプリケーションのエラーによる不要なデータ変更から復旧できます。AWS Database Blog によると、<span class="highlight">1 TB のクラスターの復元は約 5 分</span>で完了します。
+    </p>
+    <p>
+      PITR は Aurora DSQL が利用可能なすべての AWS リージョンで提供され、Aurora DSQL コンソール、AWS CLI、AWS SDK から設定できます。
+    </p>
+    <div class="warn-box">
+      <strong>⚠️ PITR はデフォルトでオフ</strong>: 本番環境のクラスターを運用しているユーザーは、復旧期間を設定して明示的に有効化する必要があります。有効化する前の時点には復元できません。
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🎯</div>
+        <div class="stat-value">RPO ゼロ</div>
+        <div class="stat-label">コミットされたすべての変更を<br>継続的にバックアップ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📅</div>
+        <div class="stat-value">最大 35 <small>日</small></div>
+        <div class="stat-label">復旧期間は 1 から 35 日<br>(クラスターごとに設定)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔬</div>
+        <div class="stat-value">ナノ秒精度</div>
+        <div class="stat-label"><code class="inline">timespec</code> 指定時<br>(<code class="inline">timestamp</code> はミリ秒)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⚡</div>
+        <div class="stat-value">約 5 <small>分</small></div>
+        <div class="stat-label">1 TB のクラスターの復元<br>(AWS Database Blog)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🆕</div>
+        <div class="stat-value">新しいクラスター</div>
+        <div class="stat-label">復元先は常に新しいクラスター<br>ソースクラスターは変更されない</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🗑️</div>
+        <div class="stat-value">削除後も復元</div>
+        <div class="stat-label">誤って削除したクラスターも<br>復旧期間内なら復元可能</div>
+      </div>
+    </div>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>定期的なスナップショットによるバックアップでは、バックアップとバックアップの間に書き込まれたデータを復旧できず、復旧範囲にギャップが生じていた</li>
+          <li>1 分あたり 10,000 件のトランザクションを処理し 1 時間ごとにバックアップを取得する決済システムの場合、次のバックアップ直前にデータ破損が発生すると最大 600,000 件のトランザクションが失われる (AWS Database Blog の例)</li>
+          <li>マルチリージョン構成の高可用性はインフラストラクチャ障害からは保護するものの、誤った書き込みや削除も有効な書き込みと同様にコミットされレプリケートされるため、人為的ミスやアプリケーションのエラーからは保護できなかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>コミットされたすべての変更が継続的にバックアップされ、目標復旧時点 (RPO) ゼロでデータを保護できるようになった</li>
+          <li>最大 35 日間の復旧期間内で、任意の時点にナノ秒単位の精度で復元できるようになった</li>
+          <li>誤って削除したクラスターも、削除時刻に復旧期間を加えた時刻まで復元できるようになった</li>
+          <li>マルチリージョンクラスターの両ピアを同じ時点に復元し、新しいマルチリージョンクラスターとして再構成できるようになった</li>
+          <li>IAM とリソースベースポリシーで、復元元にできるクラスターや復旧設定を変更できるユーザーを制御できるようになった</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">📸 定期バックアップと PITR の復旧範囲の違い</p>
+    <div class="tl-wrap">
+      <div class="tl-inner">
+        <div class="tl-legend">
+          <span><i class="safe"></i>復元できる範囲</span>
+          <span><i class="lost"></i>失われる範囲</span>
+          <span><i class="out"></i>対象外</span>
+        </div>
+        <div class="tl-row">
+          <div class="tl-label">📸 定期バックアップ<small>1 時間ごとに取得</small></div>
+          <div class="tl-track">
+            <div class="tl-seg safe" style="left: 0%; width: 50%;">バックアップで保護</div>
+            <div class="tl-seg lost" style="left: 50%; width: 45%;">⚠️ 失われる範囲 最大 1 時間分</div>
+            <div class="tl-seg out" style="left: 95%; width: 5%;"></div>
+            <div class="tl-pin snap start" style="left: 0%;"><span class="pin-below">📸 バックアップ</span></div>
+            <div class="tl-pin snap" style="left: 50%;"><span class="pin-below">📸 バックアップ<br>ここまでしか戻せない</span></div>
+            <div class="tl-pin bad" style="left: 95%;"><span class="pin-above" style="transform: translateX(-100%); text-align: right;">⚡ 次のバックアップ直前にデータ破損</span></div>
+            <div class="tl-pin snap end" style="left: 100%;"><span class="pin-below">📸 次のバックアップ</span></div>
+          </div>
+        </div>
+        <div class="tl-row">
+          <div class="tl-label">⏪ PITR<small>コミットごとに継続保存</small></div>
+          <div class="tl-track">
+            <div class="tl-seg commit" style="left: 0%; width: 95%;">✅ コミットされたすべての変更を継続的にバックアップ</div>
+            <div class="tl-seg out" style="left: 95%; width: 5%;"></div>
+            <div class="tl-pin bad" style="left: 95%;"><span class="pin-above" style="transform: translateX(-100%); text-align: right;">⚡ データ破損</span><span class="pin-below" style="transform: translateX(-100%); text-align: right;"><b>⏪ 破損直前の時点に復元</b><br>RPO ゼロ</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="calc-box">
+      <span>💳 決済システムの例</span>
+      <span class="calc-term">10,000 件 / 分</span>
+      <span class="calc-op">×</span>
+      <span class="calc-term">60 分</span>
+      <span class="calc-op">=</span>
+      <span class="calc-result">最大 600,000 件が消失</span>
+      <small>1 時間ごとのバックアップで、次のバックアップ直前にデータ破損が発生した場合 (AWS Database Blog の例)</small>
+    </div>
+
+    <p class="diagram-caption">🛡️ 高可用性と PITR が保護する範囲</p>
+    <div class="protect-grid">
+      <div class="protect-card ha">
+        <h4>🌐 マルチリージョン構成の高可用性</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span>インフラストラクチャ障害からの保護</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>誤った書き込みや削除は、有効な書き込みと同様にコミットされレプリケートされる</span></div>
+      </div>
+      <div class="protect-card pitr">
+        <h4>⏪ ポイントインタイムリカバリ (PITR)</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span>誤ったデプロイ、誤った <code class="inline">DROP TABLE</code> からの復旧</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>クラスターの誤削除からの復旧</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>アプリケーションのエラーによる不要なデータ変更からの復旧</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption">PITR による復元の全体像</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    User(["👤 アプリケーション / オペレーター"])
+
+    subgraph Region["☁️ AWS リージョン 同一アカウント内"]
+        subgraph Protect["🛡️ 継続的バックアップ"]
+            direction LR
+            Source["🗄️ ソースクラスター<br/>復元後も変更されない"]
+            PITR[("💾 PITR バックアップ<br/>コミットごとのすべての変更<br/>復旧期間 1 から 35 日")]
+            Deleted["🗑️ 削除済みクラスター<br/>DELETED<br/>recoverableUntil まで保持"]
+            Source ~~~ PITR ~~~ Deleted
+        end
+        Restore["⚙️ CreateCluster<br/>source.pointInTime<br/>timestamp または timespec"]
+        NewCluster["🆕 新しいクラスター<br/>新しい ID とエンドポイント"]
+    end
+
+    User -->|読み取りと書き込み| Source
+    Source -->|コミット時に継続保存| PITR
+    User -.->|誤った DROP TABLE などが発生| Source
+    User -->|誤操作直前の日時を指定| Restore
+    PITR -->|指定時点のデータ| Restore
+    Deleted -.->|削除時刻まで復元可能| Restore
+    Restore --> NewCluster
+    User -.->|ACTIVE になった後に接続| NewCluster
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class Region container
+    class Protect layer
+    class User user
+    class Source database
+    class PITR storage
+    class Deleted warning
+    class Restore process
+    class NewCluster input
+      </pre>
+    </div>
+    <div class="diagram-note">
+      PITR を有効にしたクラスターでは、コミットされたすべての変更が継続的にバックアップされます。復元時は <code class="inline">CreateCluster</code> にソースクラスターと時点を指定し、<strong>その時点のデータを持つ新しいクラスター</strong>を作成します。削除済みのクラスターも <code class="inline">recoverableUntil</code> までは復元元として指定できます。
+    </div>
+
+    <p class="diagram-caption">マルチリージョンクラスターの復元フロー</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 ユーザー
+    participant R1 as 🌎 us-east-1 ピア 1
+    participant R2 as 🌎 us-east-2 ピア 2
+    Note over R1,R2: ウィットネスリージョンは us-west-2
+
+    U->>R1: get-cluster で earliestRecoverableTime を確認
+    U->>R2: get-cluster で earliestRecoverableTime を確認
+    Note over U: 遅い方の時刻より後の時点を選択
+    U->>R1: create-cluster でピア 1 を指定時点に復元
+    R1-->>U: 新クラスター 1 は PENDING_SETUP
+    U->>R2: create-cluster でピア 2 を同じ時点に復元し新クラスター 1 を指定
+    U->>R1: update-cluster で新クラスター 2 とピアリング
+    Note over R1,R2: ピアリング後に両リージョンで復元を実行
+    R1-->>U: 新クラスター 1 が ACTIVE
+    R2-->>U: 新クラスター 2 が ACTIVE
+      </pre>
+    </div>
+    <div class="diagram-note">
+      マルチリージョンクラスターを復元する場合は、<strong>両ピアを同じ時点に復元してから新しいクラスター同士をピアリング</strong>します。新しいクラスターはソースと同じリージョンと同じウィットネスリージョンを使用する必要があります。
+    </div>
+
+    <p class="diagram-caption">復元したクラスターのステータスの流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart LR
+    Req(["▶️ create-cluster<br/>source.pointInTime を指定"])
+    Prog["⚙️ 復元中<br/>creationProgressPercent 0 から 100"]
+    Check{"🔍 復元結果"}
+    Active["✅ ACTIVE<br/>通常のクラスターと同じ方法で接続"]
+    Failed["❌ FAILED<br/>statusReason.error で原因を確認"]
+    Cleanup["🗑️ 削除が必要<br/>削除するまでクラスタークォータを消費"]
+    Bill["💰 復元料金が発生<br/>ACTIVE になった場合のみ"]
+
+    Req --> Prog --> Check
+    Check -->|成功| Active
+    Check -->|失敗| Failed
+    Failed --> Cleanup
+    Active -.-> Bill
+
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+
+    class Req,Active input
+    class Prog internal
+    class Check decision
+    class Failed error
+    class Cleanup warning
+    class Bill process
+      </pre>
+    </div>
+    <div class="diagram-note">
+      技術仕様と設定方法の記載をもとに、復元したクラスターのステータスの流れを補足として図示しています。進捗は <code class="inline">get-cluster</code> の <code class="inline">creationProgressPercent</code> で確認でき、完了待機には <code class="inline">aws dsql wait cluster-active</code> を使用します。<strong>FAILED のクラスターは削除するまで残り、クラスタークォータを消費</strong>します。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4><span class="card-num">1</span>コミット単位の継続的バックアップ<span class="card-en">Continuous backup</span></h4>
+        <ul>
+          <li>PITR を有効にすると、Aurora DSQL はクラスターへのすべての変更をコミット時に継続的にバックアップする</li>
+          <li>復旧期間はクラスターごとに 1 から 35 日で設定でき、0 を設定すると PITR は無効になる</li>
+          <li>PITR はデフォルトでオフで、クラスター作成時、または既存クラスターに対して後から有効化できる</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip ok">1 から 35 日 = 有効</span>
+          <span class="chip ng">0 = 無効</span>
+          <span class="chip warn">デフォルト: オフ</span>
+        </div>
+      </div>
+
+      <div class="card teal">
+        <h4><span class="card-num">2</span>任意の時点への復元<span class="card-en">Restore to a point in time</span></h4>
+        <ul>
+          <li>ソースクラスターと復旧ウィンドウ内の時点を指定して新しいクラスターを作成し、新しい ID とエンドポイントが割り当てられる</li>
+          <li>コンソールでは <span class="ui">[Latest]</span> (最新の復旧可能なデータ) または <span class="ui">[Specify date and time]</span> (指定した日時) を選択できる</li>
+          <li>AWS Database Blog によると、新しいクラスターが利用可能になる前にすべてのデータをコピーするわけではないため、<strong>データが増えても復元は高速</strong>に保たれる</li>
+        </ul>
+      </div>
+
+      <div class="card wide teal">
+        <h4>🕒 復元先の時点の指定方法</h4>
+        <div class="grid-2" style="margin: 8px 0 0 0;">
+          <div class="spec-card">
+            <span class="sc-name">timestamp</span><br>
+            <span class="sc-prec ms">ミリ秒精度</span>
+            <div>ISO 8601 形式の日時で指定する</div>
+            <span class="sc-ex">"timestamp": "2026-11-05T10:30:00.000Z"</span>
+          </div>
+          <div class="spec-card">
+            <span class="sc-name">timespec</span><br>
+            <span class="sc-prec ns">ナノ秒精度</span>
+            <div>Unix エポックからの秒数とナノ秒で指定する</div>
+            <span class="sc-ex">"timespec": { "seconds": 1793961000, "nanoseconds": 123456789 }</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card wide">
+        <h4><span class="card-num">3</span>削除済みクラスターの復元<span class="card-en">Restore deleted clusters</span></h4>
+        <ul>
+          <li>PITR が有効なクラスターを削除すると、削除時刻に復旧期間を加えた時刻 (<code class="inline">recoverableUntil</code>) まで <code class="inline">DELETED</code> ステータスで保持され、その間は新しいクラスターとして復元できる</li>
+          <li><code class="inline">get-cluster</code> と <code class="inline">list-clusters</code> に <code class="inline">--include-deleted</code> を指定すると、削除済みクラスターを確認できる</li>
+          <li>PITR が無効な状態でクラスターを削除した場合は、即座に完全削除される</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip ok">PITR 有効で削除 → DELETED で保持し復元可能</span>
+          <span class="chip ng">PITR 無効で削除 → 即座に完全削除</span>
+        </div>
+      </div>
+
+      <div class="card wide">
+        <h4><span class="card-num">4</span>マルチリージョンクラスターの復元<span class="card-en">Multi-Region cluster restore</span></h4>
+        <ul>
+          <li>マルチリージョンクラスターの各ピアは、それぞれ独自の復旧期間と復旧ウィンドウを持つ</li>
+          <li>1 つのピアを単一リージョンクラスターとして復元する方法と、両ピアを同じ時点に復元してピアリングし直す方法がある</li>
+          <li>マルチリージョンとして復元する場合、実質的な最も古い復旧可能時刻は両ピアの <code class="inline">earliestRecoverableTime</code> のうち<strong>遅い方</strong>となる</li>
+        </ul>
+        <div class="tl-wrap">
+          <div class="tl-inner">
+            <div class="tl-row">
+              <div class="tl-label">🌎 ピア 1<small>最も古い復旧可能時刻が早い</small></div>
+              <div class="tl-track">
+                <div class="tl-seg out" style="left: 0%; width: 15%;"></div>
+                <div class="tl-seg safe" style="left: 15%; width: 85%;">ピア 1 の復旧ウィンドウ</div>
+                <div class="tl-pin" style="left: 15%;"><span class="pin-below"><code>earliestRecoverableTime</code></span></div>
+                <div class="tl-pin end" style="left: 100%;"><span class="pin-below">現在時刻</span></div>
+              </div>
+            </div>
+            <div class="tl-row">
+              <div class="tl-label">🌎 ピア 2<small>最も古い復旧可能時刻が遅い</small></div>
+              <div class="tl-track">
+                <div class="tl-seg out" style="left: 0%; width: 55%;"></div>
+                <div class="tl-seg safe" style="left: 55%; width: 45%;">ピア 2 の復旧ウィンドウ</div>
+                <div class="tl-pin" style="left: 55%;"><span class="pin-below"><code>earliestRecoverableTime</code></span></div>
+                <div class="tl-pin end" style="left: 100%;"><span class="pin-below">現在時刻</span></div>
+              </div>
+            </div>
+            <div class="tl-row">
+              <div class="tl-label">🔀 マルチリージョン復元<small>両ピアで共通の範囲</small></div>
+              <div class="tl-track">
+                <div class="tl-seg out" style="left: 0%; width: 55%;">ピア 2 が対象外のため復元不可</div>
+                <div class="tl-seg eff" style="left: 55%; width: 45%;">実質的な復旧ウィンドウ</div>
+                <div class="tl-pin" style="left: 55%;"><span class="pin-below"><b>遅い方の earliestRecoverableTime</b></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card purple wide">
+        <h4><span class="card-num">5</span>アクセス制御<span class="card-en">Access control</span></h4>
+        <ul>
+          <li><code class="inline">dsql:CreateClusterFromSource</code> で復元元にできるクラスターを制御する</li>
+          <li><code class="inline">dsql:UpdateClusterRecoveryConfiguration</code> で復旧設定を変更できるユーザーを制御する</li>
+          <li>リソースベースポリシーで <code class="inline">dsql:UpdateClusterRecoveryConfiguration</code> を拒否すると、PITR の無効化や復旧期間の変更を防止できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📊 主な仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>復旧期間 (<code class="inline">recoveryPeriodInDays</code>)</td><td>1 から 35 日 (クラスターごとに設定、0 で無効化)。デフォルトはオフ</td></tr>
+          <tr class="focus"><td>目標復旧時点 (RPO)</td><td>ゼロ (コミットされたすべての変更をバックアップ)</td></tr>
+          <tr><td>復元の精度</td><td><code class="inline">timespec</code> 指定時はナノ秒、<code class="inline">timestamp</code> 指定時はミリ秒</td></tr>
+          <tr><td>復元時間の目安</td><td>1 TB のクラスターで約 5 分 (実際の時間はデータとワークロードによって異なる)</td></tr>
+          <tr><td>復元先</td><td>常に新しいクラスター (新しい ID とエンドポイント)。ソースクラスターは変更されない</td></tr>
+          <tr><td>復元元にできるステータス</td><td>
+            <div class="chip-row" style="margin: 0;">
+              <span class="chip code">ACTIVE</span>
+              <span class="chip code">IDLE</span>
+              <span class="chip code">INACTIVE</span>
+              <span class="chip code">PENDING_DELETE</span>
+              <span class="chip code">DELETING</span>
+              <span class="chip code">DELETED</span>
+            </div>
+          </td></tr>
+          <tr><td>復元元の条件</td><td>同じ AWS アカウントかつ同じリージョンのクラスター</td></tr>
+          <tr><td>連続復元の上限</td><td>復元チェーンあたり 25 回 (デフォルト値。AWS Support への申請で引き上げ可能)</td></tr>
+          <tr><td>クォータ</td><td>復元はリージョンのクラスタークォータを消費する。復旧期間内の削除済みクラスターや <code class="inline">FAILED</code> のクラスターもカウントされる</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🪟 復旧期間と復旧ウィンドウ</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>用語</th><th>API フィールド</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>復旧期間 (Recovery period)</td><td><code class="inline">recoveryPeriodInDays</code></td><td>遡って復元できる日数 (1 から 35)。0 で PITR を無効化</td></tr>
+          <tr><td>復旧ウィンドウ (Recovery window)</td><td>-</td><td>現時点で復元可能な時刻の範囲。最も古い復旧可能時刻から現在時刻まで (削除済みクラスターは削除時刻まで)</td></tr>
+          <tr><td>最も古い復旧可能時刻</td><td><code class="inline">recoveryDetails.earliestRecoverableTime</code></td><td>復元できる最も古い時点。PITR が無効な間やクラスターの作成中は存在しない</td></tr>
+          <tr><td>削除時刻</td><td><code class="inline">deletionTime</code></td><td>クラスターのデータが保持される最後の時点。<code class="inline">DELETING</code> または <code class="inline">DELETED</code> のクラスターのみが持つ</td></tr>
+          <tr><td>復元可能期限</td><td><code class="inline">recoveryDetails.recoverableUntil</code></td><td>削除済みクラスターを復元できる期限 (削除時刻 + 復旧期間)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="tl-wrap">
+      <div class="tl-inner">
+        <div class="tl-legend">
+          <span><i class="safe"></i>復旧ウィンドウ</span>
+          <span><i class="keep"></i>DELETED で保持 (復元可能)</span>
+          <span><i class="out"></i>復元できない</span>
+        </div>
+        <div class="tl-row">
+          <div class="tl-label">🟢 稼働中のクラスター<small>ACTIVE、IDLE など</small></div>
+          <div class="tl-track">
+            <div class="tl-seg out" style="left: 0%; width: 60%;">復旧期間より前の時点には復元できない</div>
+            <div class="tl-seg safe" style="left: 60%; width: 40%;">復旧ウィンドウ</div>
+            <div class="tl-brace" style="left: 60%; width: 40%;"><span>復旧期間 recoveryPeriodInDays</span></div>
+            <div class="tl-pin" style="left: 60%;"><span class="pin-below"><b>最も古い復旧可能時刻</b><br><code>earliestRecoverableTime</code></span></div>
+            <div class="tl-pin end" style="left: 100%;"><span class="pin-below"><b>現在時刻</b></span></div>
+          </div>
+        </div>
+        <div class="tl-row">
+          <div class="tl-label">🗑️ 削除済みのクラスター<small>削除した時点のイメージ</small></div>
+          <div class="tl-track">
+            <div class="tl-seg out" style="left: 0%; width: 20%;"></div>
+            <div class="tl-seg safe" style="left: 20%; width: 40%;">復旧ウィンドウ (削除時刻まで)</div>
+            <div class="tl-seg keep" style="left: 60%; width: 40%;">DELETED で保持</div>
+            <div class="tl-brace" style="left: 60%; width: 40%;"><span>削除時刻 + 復旧期間</span></div>
+            <div class="tl-pin start" style="left: 20%;"><span class="pin-below"><b>最も古い復旧可能時刻</b></span></div>
+            <div class="tl-pin" style="left: 60%;"><span class="pin-below"><b>削除時刻</b><br><code>deletionTime</code></span></div>
+            <div class="tl-pin end" style="left: 100%;"><span class="pin-below"><b>復元可能期限</b><br><code>recoverableUntil</code></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <p style="font-size: 14px;">復旧ウィンドウは以下のように変化します。</p>
+    <div class="change-grid">
+      <div class="change-card ok">
+        <span class="cc-icon">🟢</span>
+        <strong>PITR を有効化</strong>
+        有効にした時点から開始し、復旧期間に達するまで拡大する (新規クラスターの場合はクラスターがアクティブになった時点から開始)
+      </div>
+      <div class="change-card teal">
+        <span class="cc-icon">↔️</span>
+        <strong>復旧期間を延長</strong>
+        最も古い復旧可能時刻はそのままで、ウィンドウが時間とともに新しい復旧期間まで拡大する
+      </div>
+      <div class="change-card ng">
+        <span class="cc-icon">✂️</span>
+        <strong>復旧期間を短縮</strong>
+        最も古い復旧可能時刻が即座に前進し、それより前の時点には復元できなくなる (再度延長しても戻らない)
+      </div>
+      <div class="change-card gray">
+        <span class="cc-icon">⏸️</span>
+        <strong>PITR を無効化</strong>
+        復元できなくなる。後で再度有効にすると、その時点から新しい復旧ウィンドウが開始する
+      </div>
+      <div class="change-card ng">
+        <span class="cc-icon">🗑️</span>
+        <strong>DELETING / DELETED</strong>
+        復旧期間の短縮のみ可能で、延長はできない
+      </div>
+    </div>
+
+    <h3>📦 復元時に引き継がれる設定</h3>
+    <div class="inherit-flow">
+      <div class="inherit-box src">
+        <strong>🗄️ ソースクラスター</strong>
+        設定の「現在の」値
+      </div>
+      <div class="inherit-arrow"><span class="ia">➡️</span>リクエストで<br>指定しない場合</div>
+      <div class="inherit-box dst">
+        <strong>🆕 新しいクラスター</strong>
+        データ + 以下の設定
+      </div>
+    </div>
+    <div class="chip-row">
+      <span class="chip info">📈 高度なモニタリングのメトリクスグループ</span>
+      <span class="chip info">🔒 削除保護</span>
+      <span class="chip info">🔑 暗号化キー</span>
+      <span class="chip info">📅 復旧期間</span>
+      <span class="chip info">📜 リソースベースポリシー</span>
+      <span class="chip info">🏷️ タグ (ユーザー定義タグのみ)</span>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ 復元時点の値ではない点に注意</strong>: 新しいクラスターには、ソースクラスターの<strong>「現在の」値</strong>が引き継がれます。タグは <code class="inline">aws:cloudformation:stack-name</code> などの AWS システムタグはコピーされません。
+    </div>
+    <ul style="font-size: 14px; margin: 8px 0; padding-left: 22px;">
+      <li>復元でコピーされるのはデータと上記の設定のみです。その他の設定やリソースが必要な場合は、新しいクラスターで個別に設定します</li>
+      <li>エフェメラルクラスターに復元した場合、エフェメラルクラスターでは PITR がオフのため復旧期間はコピーされません</li>
+      <li>AWS Backup のバックアップから復元したクラスターでは、これらの設定はソースの値ではなくデフォルト値となります</li>
+    </ul>
+
+    <h3>⚖️ PITR と AWS Backup の比較</h3>
+    <p style="font-size: 14px;">PITR は AWS Backup を置き換えるものではなく、<strong>両者を併用</strong>できます。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th class="pitr-col">⏪ PITR</th><th class="backup-col">📦 AWS Backup</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>バックアップ方式</td><td>すべての変更の履歴を継続的に保持</td><td>スケジュールに基づくフルバックアップ</td></tr>
+          <tr><td>保持期間</td><td>最大 35 日</td><td>長期間の保持が可能</td></tr>
+          <tr><td>復元できる時点</td><td>復旧ウィンドウ内の任意の時点 (ナノ秒精度)</td><td>バックアップを取得した時点</td></tr>
+          <tr><td>リージョン間、アカウント間</td><td>同じアカウント、同じリージョン内で復元</td><td>他のリージョンやアカウントへバックアップをコピー可能</td></tr>
+          <tr class="focus"><td>主な用途</td><td>誤ったデプロイの直前など、特定の時点への精密な復旧</td><td>長期保管、ディザスタリカバリ、コンプライアンス</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>2026/12/10</td>
+            <td><a href="https://awsapichanges.com/archive/changes/67aa5e-dsql.html" target="_blank" rel="noopener noreferrer" class="aws-link">dsql</a></td>
+            <td>4 updated api methods - <code class="inline">CreateCluster</code> に <code class="inline">recoveryPeriodInDays</code> と <code class="inline">source.pointInTime</code> を追加、<code class="inline">UpdateCluster</code> に <code class="inline">recoveryPeriodInDays</code> を追加、<code class="inline">GetCluster</code> と <code class="inline">ListClusters</code> に <code class="inline">includeDeleted</code> を追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size: 14px;"><code class="inline">GetCluster</code> のレスポンスには、以下のフィールドが追加されています。</p>
+    <div class="chip-row">
+      <span class="chip code">recoveryDetails.earliestRecoverableTime</span>
+      <span class="chip code">recoveryDetails.recoveryPeriodInDays</span>
+      <span class="chip code">recoveryDetails.recoverableUntil</span>
+      <span class="chip code">deletionTime</span>
+      <span class="chip code">source.pointInTime.sourceClusterArn</span>
+      <span class="chip code">creationProgressPercent</span>
+      <span class="chip code">statusReason.error</span>
+    </div>
+
+    <h3>🚨 復元失敗時の理由コード</h3>
+    <p style="font-size: 14px;">復元を完了できない場合、新しいクラスターのステータスは <code class="inline">FAILED</code> となり、<code class="inline">get-cluster</code> の <code class="inline">statusReason.error</code> で原因を確認できます。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>理由コード</th><th>対象</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">SOURCE_CMK_INACCESSIBLE</code></td><td><span class="tag single">共通</span></td><td>ソースクラスターのカスタマーマネージド AWS KMS キーを使用できない</td></tr>
+          <tr><td><code class="inline">CLUSTER_CMK_INACCESSIBLE</code></td><td><span class="tag single">共通</span></td><td>新しいクラスターに指定したカスタマーマネージドキーを使用できない</td></tr>
+          <tr><td><code class="inline">SOURCE_TIME_OUT_OF_RANGE</code></td><td><span class="tag single">共通</span></td><td>指定した時点がソースクラスターの復旧ウィンドウ外</td></tr>
+          <tr><td><code class="inline">REMOTE_CLUSTER_SOURCE_CMK_INACCESSIBLE</code></td><td><span class="tag multi">マルチリージョン</span></td><td>ピアリージョンのソースクラスターのカスタマーマネージドキーを使用できない</td></tr>
+          <tr><td><code class="inline">REMOTE_CLUSTER_CMK_INACCESSIBLE</code></td><td><span class="tag multi">マルチリージョン</span></td><td>ピアリージョンの新しいクラスターのカスタマーマネージドキーを使用できない</td></tr>
+          <tr><td><code class="inline">REMOTE_CLUSTER_SOURCE_TIME_OUT_OF_RANGE</code></td><td><span class="tag multi">マルチリージョン</span></td><td>指定した時点がピアリージョンのソースクラスターの復旧ウィンドウ外</td></tr>
+          <tr><td><code class="inline">REMOTE_SOURCE_CLUSTER_ID_MISMATCH</code></td><td><span class="tag multi">マルチリージョン</span></td><td>2 つのリージョンのソースクラスターが同じマルチリージョンクラスターのピアではない</td></tr>
+          <tr><td><code class="inline">REMOTE_SOURCE_TIME_MISMATCH</code></td><td><span class="tag multi">マルチリージョン</span></td><td>2 つの復元リクエストで異なる時点を指定している</td></tr>
+          <tr><td><code class="inline">REMOTE_SOURCE_PRESENCE_MISMATCH</code></td><td><span class="tag multi">マルチリージョン</span></td><td>一方を復元として作成し、もう一方を空の新規クラスターとして作成した</td></tr>
+          <tr><td><code class="inline">INTERNAL_ERROR</code></td><td><span class="tag support">AWS Support</span></td><td>内部エラーにより復元を完了できなかった。AWS Support への問い合わせが必要</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔑 IAM 権限</h3>
+    <p style="font-size: 14px;">PITR では以下の IAM アクションを使用します。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>アクション</th><th>リソース</th><th>必要となる場面</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">dsql:CreateCluster</code></td><td>新しいクラスター</td><td>すべての復元</td></tr>
+          <tr class="focus"><td><code class="inline">dsql:CreateClusterFromSource</code></td><td>ソースクラスター</td><td>すべての復元。この権限があれば、ソースクラスターに対する <code class="inline">dsql:GetCluster</code> などの読み取り権限は不要</td></tr>
+          <tr><td><code class="inline">dsql:TagResource</code></td><td>新しいクラスター</td><td>ソースからタグをコピーする場合、またはタグを指定する場合</td></tr>
+          <tr><td><code class="inline">dsql:PutClusterPolicy</code></td><td>新しいクラスター</td><td>ソースからリソースベースポリシーをコピーする場合、またはポリシーを指定する場合</td></tr>
+          <tr><td><code class="inline">dsql:PutMultiRegionProperties</code>、<code class="inline">dsql:AddPeerCluster</code></td><td>新しいクラスター</td><td>マルチリージョンの復元 (AWS Database Blog では <code class="inline">dsql:PutWitnessRegion</code> も必要と記載)</td></tr>
+          <tr class="focus"><td><code class="inline">dsql:UpdateClusterRecoveryConfiguration</code></td><td>クラスター</td><td><code class="inline">CreateCluster</code> または <code class="inline">UpdateCluster</code> で復旧期間を設定する場合。復元時に新しいクラスターの復旧期間が 0 以外となる場合 (ソースの値を引き継ぐ場合を含む) も必要</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      <strong>🔐 カスタマーマネージド AWS KMS キーを使用する場合</strong>: キーの使用権限も必要です。AWS Database Blog によると、ソースクラスターのキーには <code class="inline">kms:Decrypt</code>、新しいクラスターのキーには <code class="inline">kms:DescribeKey</code>、<code class="inline">kms:GenerateDataKey</code>、<code class="inline">kms:Encrypt</code>、<code class="inline">kms:Decrypt</code> が必要です。
+    </div>
+    <p style="font-size: 14px;">以下は、クラスターにアタッチすると、すべてのプリンシパルに対して復旧設定の変更を拒否するリソースベースポリシーの例です。このポリシーがアタッチされている間は、<strong>誰も PITR を無効化したり復旧期間を変更したりできません</strong>。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">復旧設定の変更を拒否するリソースベースポリシー</span>
+      </div>
+      <pre><code class="language-json">{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "DenyChangesToRecoveryConfiguration",
+            "Effect": "Deny",
+            "Principal": "*",
+            "Action": "dsql:UpdateClusterRecoveryConfiguration",
+            "Resource": "*"
+        }
+    ]
+}</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📌 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Aurora DSQL クラスターの作成と管理、および PITR に必要な IAM 権限があること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>AWS CLI バージョン 2.37.2 以降がインストールされていること (それより前のバージョンでは、<code class="inline">timestamp</code> 形式の復元先から小数秒が切り捨てられる)</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>復元したクラスターに接続するための PostgreSQL クライアント (<code class="inline">psql</code> など) があること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">🟢 PITR を有効化<small>復旧期間を設定</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔍 復旧設定を確認<small>recoveryDetails</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">⏪ 特定の時点に復元<small>create-cluster --source</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📈 進捗を監視<small>wait cluster-active</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip optional">🗑️ 削除済みを復元<small>必要な場合</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>PITR を有効化する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">新規作成時と既存クラスターで復旧期間を設定</span>
+          </div>
+          <pre><code class="language-bash"># 復旧期間 7 日で新しいクラスターを作成
+aws dsql create-cluster --recovery-period-in-days 7
+
+# 既存クラスターの PITR を有効化、または復旧期間を 14 日に変更
+aws dsql update-cluster \
+    --identifier cluster-id \
+    --recovery-period-in-days 14</code></pre>
+        </div>
+        <p>1 つ目のコマンドは、復旧期間を 7 日に設定した新しいクラスターを作成します。2 つ目のコマンドは、既存クラスター (<code class="inline">cluster-id</code> を実際のクラスター ID に置き換え) の PITR を有効化するか、復旧期間を 14 日に変更します。<code class="inline">--recovery-period-in-days 0</code> を指定すると PITR は無効になります。</p>
+        <p>コンソールでは、クラスター作成時に Point-in-time recovery の設定で復旧期間を指定するか、既存クラスターの設定タブにある Point-in-time recovery セクションから変更できます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>復旧設定を確認する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">復旧設定と最も古い復旧可能時刻を表示</span>
+          </div>
+          <pre><code class="language-bash">aws dsql get-cluster \
+    --identifier cluster-id \
+    --query recoveryDetails</code></pre>
+        </div>
+        <p>クラスターの復旧設定と、復元できる最も古い時刻を表示します。レスポンスの例は以下のとおりです。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">JSON</span>
+            <span class="code-title">レスポンスの例</span>
+          </div>
+          <pre><code class="language-json">{
+    "earliestRecoverableTime": "2026-11-05T17:42:10.512000+00:00",
+    "recoveryPeriodInDays": 14
+}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>特定の時点に復元する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">timestamp (ミリ秒) と timespec (ナノ秒) で復元</span>
+          </div>
+          <pre><code class="language-bash"># ミリ秒精度で復元 (ISO 8601 形式の timestamp)
+aws dsql create-cluster \
+    --source '{
+        "pointInTime": {
+            "sourceClusterIdentifier": "source-cluster-id",
+            "target": { "timestamp": "2026-11-05T10:30:00.000Z" }
+        }
+    }'
+
+# ナノ秒精度で復元 (Unix エポックからの秒数とナノ秒を指定する timespec)
+aws dsql create-cluster \
+    --source '{
+        "pointInTime": {
+            "sourceClusterIdentifier": "source-cluster-id",
+            "target": { "timespec": { "seconds": 1793961000, "nanoseconds": 123456789 } }
+        }
+    }'</code></pre>
+        </div>
+        <p>1 つ目のコマンドは、ソースクラスター (<code class="inline">source-cluster-id</code> に ID または ARN を指定) のデータを 2026 年 11 月 5 日 10:30 (UTC) の状態で新しいクラスターとして復元します。2 つ目のコマンドは、<code class="inline">timespec</code> を使用してナノ秒単位で復元先の時点を指定します。</p>
+        <p>ソースから引き継ぐ設定を変更したい場合は、<code class="inline">--tags</code>、<code class="inline">--kms-encryption-key</code>、<code class="inline">--recovery-period-in-days</code>、<code class="inline">--metric-groups</code>、<code class="inline">--deletion-protection-enabled</code> などの通常の <code class="inline">create-cluster</code> パラメータを追加します。コンソールの場合は、ソースクラスターを選択して <span class="ui">[Actions]</span> から <span class="ui">[Restore to a point in time]</span> を選択します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>復元の進捗を監視する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">ステータスと進捗率を確認し、ACTIVE まで待機</span>
+          </div>
+          <pre><code class="language-bash"># 復元中のステータスと進捗率を確認
+aws dsql get-cluster \
+    --identifier new-cluster-id \
+    --query '{status: status, progress: creationProgressPercent, source: source}'
+
+# 復元が完了してクラスターが ACTIVE になるまで待機
+aws dsql wait cluster-active --identifier new-cluster-id</code></pre>
+        </div>
+        <p>1 つ目のコマンドは、新しいクラスターのステータス、0 から 100 の進捗率 (<code class="inline">creationProgressPercent</code>)、復元元のクラスター ARN (<code class="inline">source</code>) を表示します。2 つ目のコマンドは、新しいクラスターが <code class="inline">ACTIVE</code> になるまで待機します。<code class="inline">ACTIVE</code> になった後は、通常の Aurora DSQL クラスターと同じ方法で接続できます。</p>
+        <div class="info-box">
+          <strong>📜 復元時刻の確認</strong>: <code class="inline">source</code> フィールドには復元時刻が含まれないため、復元時刻は AWS CloudTrail の <code class="inline">CreateCluster</code> イベントで確認します。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>削除済みクラスターを復元する (必要な場合)</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">削除済みクラスターを一覧表示して詳細を確認</span>
+          </div>
+          <pre><code class="language-bash"># 削除済みクラスターを含めてクラスターを一覧表示
+aws dsql list-clusters --include-deleted
+
+# 削除済みクラスターの詳細 (deletionTime、recoverableUntil など) を確認
+aws dsql get-cluster --identifier cluster-id --include-deleted</code></pre>
+        </div>
+        <p>1 つ目のコマンドは、削除済みクラスターを含むクラスターの一覧を表示します。2 つ目のコマンドは、削除済みクラスターの削除時刻 (<code class="inline">deletionTime</code>) や復元可能期限 (<code class="inline">recoveryDetails.recoverableUntil</code>) を表示します。復元はステップ 3 と同じ手順で、削除済みクラスターをソースとして指定し、削除時刻までの任意の時点に復元できます。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>🎯 データ損失リスクの最小化</strong>コミットされたすべての変更がバックアップされるため RPO はゼロとなり、定期バックアップの間に発生する損失のギャップを解消できる</div>
+        <div class="merit-item"><strong>⚡ 迅速な業務復旧</strong>1 TB のクラスターの復元が約 5 分で完了するため、誤操作やデータ破損からの復旧時間を短縮できる</div>
+        <div class="merit-item"><strong>🗑️ クラスター誤削除への備え</strong>PITR が有効であれば、誤って削除したクラスターも復旧期間内に復元できる</div>
+        <div class="merit-item"><strong>💰 使用量に応じた料金</strong>前払いや最低料金はなく、PITR ストレージと復元したデータ量に応じて課金される</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>🔬 ナノ秒精度の復元</strong><code class="inline">timespec</code> を使用すると、問題が発生する直前の時点をナノ秒単位で指定できる</div>
+        <div class="merit-item"><strong>🛡️ ソースクラスターに影響しない復元</strong>復元は常に新しいクラスターとして作成されるため、ソースクラスターは変更されない</div>
+        <div class="merit-item"><strong>🔐 きめ細かなアクセス制御</strong>復元元にできるクラスターをクラスター ARN や <code class="inline">aws:ResourceTag</code> 条件キーで制限でき、復旧設定の変更も IAM アクション単位で制御できる</div>
+        <div class="merit-item"><strong>🤖 自動化しやすい API</strong><code class="inline">creationProgressPercent</code> による進捗確認や <code class="inline">wait cluster-active</code> による完了待機をスクリプトに組み込める</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-grid">
+      <div class="limit-group">
+        <h4>⏪ 復元の基本的な制約</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>PITR はデフォルトでオフであり、有効化する前の時点には復元できない</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>復元先は常に新しいクラスター (新しい ID とエンドポイント) となるため、既存クラスターをその場で巻き戻すことはできない</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>復元元は同じ AWS アカウントかつ同じリージョンのクラスターに限られる。他のリージョンやアカウントへのコピーには AWS Backup を使用する</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>エフェメラルクラスターでは PITR がオフのため、エフェメラルクラスターに復元したクラスターはさらに過去の時点に復元できない</span></div>
+      </div>
+      <div class="limit-group">
+        <h4>📅 復旧期間の変更</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>復旧期間を短縮すると、それより前の時点は即座に復元できなくなり、再度延長しても戻らない</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>削除済みクラスターの復旧期間は延長できない</span></div>
+        <h4 style="margin-top: 14px;">📜 リソースベースポリシー</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>ソースクラスターのリソースベースポリシーの <code class="inline">Resource</code> 要素に特定のクラスター ARN が記載されている場合、復元は拒否される</span></div>
+        <div class="check-item"><span class="check-icon">→</span><span><code class="inline">"Resource": "*"</code> や <code class="inline">arn:aws:dsql:region:account-id:cluster/*</code> を使用するか、復元リクエストで新しいクラスター用のポリシーを指定する</span></div>
+      </div>
+      <div class="limit-group wide">
+        <h4>🌎 マルチリージョンの復元</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>両リージョンで PITR が有効であり、時点が両ピアの復旧ウィンドウ内である必要がある</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>復元したクラスターは同じマルチリージョンソースから復元したクラスターとのみピアリングでき、既存のマルチリージョンクラスターには追加できない</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>復元で戻るのはデータのみで、削除したピアなどマルチリージョン構成に対する過去の変更は戻らない</span></div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔗 復元チェーンと暗号化キーの共有</p>
+    <div class="chain">
+      <div class="chain-node src">🗄️ ソース<small>元のクラスター</small></div>
+      <span class="chain-arrow">→</span>
+      <div class="chain-node rst">🆕 復元 1</div>
+      <span class="chain-arrow">→</span>
+      <div class="chain-node rst">🆕 復元 2</div>
+      <span class="chain-arrow">→</span>
+      <div class="chain-node dots">…</div>
+      <span class="chain-arrow">→</span>
+      <div class="chain-node limit">🛑 復元 25<small>デフォルトの上限</small></div>
+    </div>
+    <div class="key-bar">🔑 データ暗号化キーは復元チェーン全体で共有される</div>
+    <div class="diagram-note">
+      復元チェーンはデフォルトで<strong>最大 25 回の連続復元</strong>に制限されます (AWS Support への申請で引き上げ可能)。前のクラスターを削除してもカウントは継続します。
+    </div>
+
+    <h3>💡 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card wide">
+        <h4>🔑 暗号化キーの共有</h4>
+        <p>復元したクラスターはソースクラスターとデータ暗号化キーを共有し、この共有は復元チェーン全体に及ぶ。カスタマーマネージドキーへのアクセスを完全に取り消す場合は、<strong>復元系譜にあるすべてのクラスターのキーを取り消す</strong>必要がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>❌ 復元失敗時のクラスター</h4>
+        <p>暗号化キーへのアクセス喪失や、時点が復旧ウィンドウ外になった場合などに復元が途中で失敗すると、<code class="inline">FAILED</code> のクラスターは削除するまで残り、クラスタークォータを消費する</p>
+      </div>
+      <div class="consider-card">
+        <h4>⚙️ 進行中の復元と設定変更</h4>
+        <p>PITR の無効化や復旧期間の短縮は進行中の復元をキャンセルしないが、時点が復旧ウィンドウ外になると復元が失敗する可能性がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>💤 アイドルまたは非アクティブのソース</h4>
+        <p>ソースクラスターがアイドルまたは非アクティブの場合、復元の一環として起動されるため、復元に時間がかかる場合がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>💰 削除済みクラスターの料金</h4>
+        <p>削除済みクラスターでも復元可能期限まで PITR ストレージの料金が発生する。料金を止めるには、削除済みクラスターの PITR を無効化 (復旧期間を 0 に設定) する。<strong>この操作でクラスターは完全に削除される</strong></p>
+      </div>
+      <div class="consider-card">
+        <h4>📡 CDC ストリームの削除</h4>
+        <p>クラスターを削除すると、そのクラスターにアタッチされた変更データキャプチャ (CDC) ストリームもすべて削除される</p>
+      </div>
+      <div class="consider-card">
+        <h4>📦 AWS CloudFormation での削除</h4>
+        <p>テンプレートからクラスターを削除すると、クラスターは <code class="inline">DELETED</code> に移行し CloudFormation の管理対象外となるため、復元には AWS CLI または API を使用する</p>
+      </div>
+      <div class="consider-card wide">
+        <h4>🔍 復元後のセキュリティ設定の確認</h4>
+        <p>復元後は、新しいクラスターのタグ、リソースベースポリシー、暗号化キーが期待どおりのセキュリティ設定になっているか確認することが推奨されている</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🧯 ユースケース 1: 誤った DROP TABLE や不正なデプロイからの復旧</h4>
+      <p><span class="label">シナリオ</span>: オペレーターが本番クラスターで誤って <code class="inline">DROP TABLE</code> を実行した、または不具合のあるデプロイによりレコードが破損した。問題が発生する直前の状態にデータを戻したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">問題発生直前の時点を指定して復元</span>
+        </div>
+        <pre><code class="language-bash"># 問題発生直前の時点を指定して新しいクラスターに復元
+aws dsql create-cluster \
+    --source '{
+        "pointInTime": {
+            "sourceClusterIdentifier": "prod-cluster-id",
+            "target": { "timestamp": "2026-11-05T10:29:59.000Z" }
+        }
+    }'
+
+# 復元完了まで待機
+aws dsql wait cluster-active --identifier new-cluster-id</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: ソースクラスターを変更せずに、問題発生直前の状態のデータを持つクラスターを作成できます。AWS Database Blog によると 1 TB のクラスターの復元は約 5 分で完了するため、迅速に復旧作業を進められます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🗑️ ユースケース 2: 誤って削除したクラスターの復旧</h4>
+      <p><span class="label">シナリオ</span>: PITR を有効にしていたクラスターを誤って削除してしまった。削除直前のデータを取り戻したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">削除済みクラスターをソースとして復元</span>
+        </div>
+        <pre><code class="language-bash"># 削除済みクラスターと復元可能期限を確認
+aws dsql get-cluster --identifier deleted-cluster-id --include-deleted
+
+# 削除済みクラスターをソースとして復元
+aws dsql create-cluster \
+    --source '{
+        "pointInTime": {
+            "sourceClusterIdentifier": "deleted-cluster-id",
+            "target": { "timestamp": "2026-11-04T23:59:00.000Z" }
+        }
+    }'</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: 削除時刻に復旧期間を加えた <code class="inline">recoverableUntil</code> までは、削除時刻までの任意の時点に復元できます。コンソールでは、削除済みクラスターがクラスター一覧にステータス <span class="ui">[Deleted]</span> として表示されます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🌎 ユースケース 3: マルチリージョンクラスターの特定時点への復元</h4>
+      <p><span class="label">シナリオ</span>: 米国東部 (バージニア北部) と米国東部 (オハイオ) のピア、米国西部 (オレゴン) のウィットネスリージョンで構成されたマルチリージョンクラスターで、アプリケーションの不具合によるデータ破損が発生した。マルチリージョン構成のまま、破損前の時点に戻したい。</p>
+      <div class="region-trio">
+        <div class="region-chip peer">🌎 ピア 1<code>us-east-1</code><small>米国東部 (バージニア北部)</small></div>
+        <div class="region-chip peer">🌎 ピア 2<code>us-east-2</code><small>米国東部 (オハイオ)</small></div>
+        <div class="region-chip witness">👁️ ウィットネス<code>us-west-2</code><small>米国西部 (オレゴン)</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">両ピアを同じ時点に復元してピアリング</span>
+        </div>
+        <pre><code class="language-bash"># ステップ 1: 1 つ目のリージョンでピア 1 から復元
+aws dsql create-cluster \
+    --region us-east-1 \
+    --multi-region-properties '{"witnessRegion":"us-west-2"}' \
+    --source '{
+        "pointInTime": {
+            "sourceClusterIdentifier": "source-peer-1-id",
+            "target": { "timestamp": "2026-11-05T10:30:00.000Z" }
+        }
+    }'
+
+# ステップ 2: 2 つ目のリージョンでピア 2 から同じ時点に復元し、ステップ 1 のクラスターを指定
+aws dsql create-cluster \
+    --region us-east-2 \
+    --multi-region-properties '{"witnessRegion":"us-west-2","clusters":["arn:aws:dsql:us-east-1:111122223333:cluster/new-cluster-1-id"]}' \
+    --source '{
+        "pointInTime": {
+            "sourceClusterIdentifier": "source-peer-2-id",
+            "target": { "timestamp": "2026-11-05T10:30:00.000Z" }
+        }
+    }'
+
+# ステップ 3: 1 つ目のクラスターを 2 つ目のクラスターとピアリング
+aws dsql update-cluster \
+    --region us-east-1 \
+    --identifier new-cluster-1-id \
+    --multi-region-properties '{"witnessRegion":"us-west-2","clusters":["arn:aws:dsql:us-east-2:111122223333:cluster/new-cluster-2-id"]}'</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: ピアリング後に両リージョンで復元が実行され、完了すると両クラスターが <code class="inline">ACTIVE</code> になります。2 つのリクエストで異なる時点を指定すると <code class="inline">REMOTE_SOURCE_TIME_MISMATCH</code> で失敗するため、同じ時点を指定する必要があります。復旧期間が短い方のピアがマルチリージョン復元で遡れる範囲を決めるため、<strong>両リージョンで復旧期間をそろえておく</strong>ことが有効です。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p style="font-size: 14px;">PITR の料金は以下の 2 つで構成されます。<strong>前払いや最低料金はありません</strong>。</p>
+    <div class="price-grid">
+      <div class="price-part">
+        <div class="pp-head"><span>💾</span>PITR ストレージ</div>
+        GB-month 単位で課金されます。課金対象は、<strong>クラスターの平均サイズに復旧期間内に保持される変更 (ジャーナル書き込み) を加えた量</strong>です。AWS Database Blog によると、PITR ストレージは 1 時間ごとに測定され、月単位で平均されます。
+      </div>
+      <div class="price-part">
+        <div class="pp-head"><span>⏪</span>復元</div>
+        復元したデータ量 (GB) に応じて課金されます。復元料金は、<strong>復元したクラスターがアクティブになった場合にのみ</strong>発生します。
+      </div>
+    </div>
+
+    <p style="font-size: 14px;">その他の注意点は以下のとおりです。</p>
+    <ul style="font-size: 14px; margin: 8px 0; padding-left: 22px;">
+      <li>復元した新しいクラスターには、通常の Aurora DSQL 料金 (DPU とストレージ) が適用される</li>
+      <li>マルチリージョンクラスターでは、PITR ストレージと復元の料金は発生した各リージョンで課金される</li>
+      <li>PITR ストレージと復元は Aurora DSQL の無料利用枠の対象外</li>
+      <li>削除済みクラスターでは、クラスターのストレージやコンピューティングではなく PITR ストレージのみが課金される</li>
+    </ul>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>リージョン</th><th>PITR ストレージ</th><th>復元</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>米国東部 (バージニア北部)</td><td>$0.10 / GB-month</td><td>$0.02 / GB</td></tr>
+          <tr><td>欧州 (フランクフルト)</td><td>$0.135 / GB-month</td><td>$0.027 / GB</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧮 料金例</h3>
+    <p style="font-size: 14px;">以下は PITR 部分のみの料金で、クラスター自体の DPU とストレージの料金は別途発生します。</p>
+    <div class="ex-grid">
+      <div class="ex-card">
+        <span class="ex-region">📍 米国東部 (バージニア北部)</span>
+        <span class="ex-title">平均サイズ 100 GB、1 日あたり 1 GB の変更、復旧期間 7 日</span>
+        <div class="ex-line"><span>平均サイズ</span><span>100 GB</span></div>
+        <div class="ex-line"><span>変更 1 GB × 7 日</span><span>7 GB</span></div>
+        <div class="ex-line"><span>PITR ストレージ</span><span>107 GB-month</span></div>
+        <div class="ex-total">月額 (概算)<b>$10.70</b></div>
+      </div>
+      <div class="ex-card">
+        <span class="ex-region">📍 米国東部 (バージニア北部)</span>
+        <span class="ex-title">PITR ストレージ 100 GB-month と 500 GB の復元</span>
+        <div class="ex-line"><span>100 GB-month × $0.10</span><span>$10.00</span></div>
+        <div class="ex-line"><span>500 GB × $0.02</span><span>$10.00</span></div>
+        <div class="ex-total">月額 (概算)<b>$20.00</b></div>
+      </div>
+      <div class="ex-card">
+        <span class="ex-region">📍 欧州 (フランクフルト)</span>
+        <span class="ex-title">PITR ストレージ 100 GB-month と 500 GB の復元</span>
+        <div class="ex-line"><span>100 GB-month × $0.135</span><span>$13.50</span></div>
+        <div class="ex-line"><span>500 GB × $0.027</span><span>$13.50</span></div>
+        <div class="ex-total">月額 (概算)<b>$27.00</b></div>
+      </div>
+    </div>
+    <p style="font-size: 13px;">料金例は AWS Database Blog と Aurora DSQL 料金ページに記載された例に基づいています。最新の料金は <a href="https://aws.amazon.com/rds/aurora/dsql/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Aurora DSQL 料金ページ</a> を参照してください。</p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-box">
+      <span class="rb-icon">🌐</span>
+      <div>
+        <div class="rb-main">Amazon Aurora DSQL が利用可能なすべての AWS リージョン</div>
+        <div class="rb-sub">リージョンの一覧は <a href="https://aws.amazon.com/about-aws/global-infrastructure/regional-product-services/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS リージョン別のサービス</a> を参照してください。</div>
+      </div>
+    </div>
+    <div class="warn-box">
+      <strong>📍 復元の範囲</strong>: 復元元は同じ AWS アカウントかつ同じリージョンのクラスターに限られます。他のリージョンやアカウントへバックアップをコピーする場合は AWS Backup を使用します。
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>📦 AWS Backup</strong>スケジュールに基づくフルバックアップを長期間保持し、他のリージョンやアカウントへコピーできる。PITR と併用することで、短期の精密な復旧と長期保管やディザスタリカバリを両立できる</div>
+      <div class="related-card"><strong>🔑 AWS KMS</strong>復元したクラスターはソースクラスターとデータ暗号化キーを共有するため、カスタマーマネージドキーを取り消す際は復元系譜全体を考慮する必要がある</div>
+      <div class="related-card"><strong>🪪 AWS IAM</strong><code class="inline">dsql:CreateClusterFromSource</code> と <code class="inline">dsql:UpdateClusterRecoveryConfiguration</code> により、復元元と復旧設定の変更を制御する</div>
+      <div class="related-card"><strong>📜 AWS CloudTrail</strong><code class="inline">CreateCluster</code> イベントから復元時刻を確認できる</div>
+      <div class="related-card"><strong>🏗️ AWS CloudFormation</strong>テンプレートからクラスターを削除すると <code class="inline">DELETED</code> に移行し、CloudFormation の管理対象外となる</div>
+      <div class="related-card"><strong>📡 Aurora DSQL 変更データキャプチャ (CDC) ストリーム</strong>クラスターを削除すると、アタッチされた CDC ストリームもすべて削除される</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Aurora DSQL に、コミットされたすべての変更を継続的にバックアップし、最大 35 日間の任意の時点にナノ秒精度で復元できる PITR が追加されました。高可用性だけでは防げない誤った <code class="inline">DROP TABLE</code>、不正なデプロイ、クラスターの誤削除から <span class="highlight">RPO ゼロで復旧</span>できる点は、本番ワークロードにとって重要なデータ保護機能です。PITR はデフォルトでオフのため、本番クラスターで復旧期間を設定して有効化し、リソースベースポリシーを復元後のクラスターでも機能する形式に見直したうえで、復元手順と IAM 権限を事前に検証しておくことを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🟢 本番クラスターで PITR を有効化</strong>
+        復旧期間を設定して有効化する。マルチリージョンでは両リージョンの復旧期間をそろえる
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>📜 リソースベースポリシーを見直す</strong>
+        <code class="inline">Resource</code> 要素を復元後のクラスターでも機能する形式にし、必要に応じて復旧設定の変更を拒否する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🧪 復元手順と IAM 権限を事前検証</strong>
+        復元、進捗監視、削除済みクラスターの復元を試し、必要な IAM と KMS の権限を確認する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表・ブログ</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/aurora-dsql-point-in-time-recovery/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/database/protect-aurora-dsql-clusters-with-point-in-time-recovery/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Protect Aurora DSQL clusters with point-in-time recovery</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/point-in-time-recovery.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Point-in-time recovery for Amazon Aurora DSQL</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/data-encryption.html#pitr-cmk-revocation" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Revoking customer managed keys for clusters restored with point-in-time recovery</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Cluster quotas and database limits in Amazon Aurora DSQL</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/backup-aurora-dsql.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Using AWS Backup with Amazon Aurora DSQL</a></li>
+    </ul>
+    <h4>API と料金</h4>
+    <ul>
+      <li><a href="https://awsapichanges.com/archive/changes/67aa5e-dsql.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes - dsql</a></li>
+      <li><a href="https://aws.amazon.com/rds/aurora/dsql/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/global-infrastructure/regional-product-services/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS リージョン別のサービス</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
