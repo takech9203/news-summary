@@ -1,0 +1,1709 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI で分子構造を再構成: クライオ電顕解析ベンチマーク CryoAnalysisBench と GPT-6.2 Astra による自律的な構造解析 - OpenAI News</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&family=Yomogi&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            /* OpenAI Brand Colors */
+            --openai-green: #10A37F;
+            --openai-dark: #343541;
+            --openai-light: #F7F7F8;
+            --openai-gray: #ECECF1;
+
+            /* Semantic Colors */
+            --text-primary: #343541;
+            --text-secondary: #565869;
+            --text-muted: #8E8EA0;
+            --success: #10A37F;
+            --warning: #F59E0B;
+            --info: #3B82F6;
+
+            /* Gradients */
+            --gradient-header: linear-gradient(135deg, #343541 0%, #444654 100%);
+            --gradient-accent: linear-gradient(135deg, #10A37F 0%, #1DB791 100%);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Zen Maru Gothic', sans-serif;
+            background: var(--openai-light);
+            background-image: radial-gradient(rgba(16, 163, 127, 0.08) 1px, transparent 1px);
+            background-size: 22px 22px;
+            color: var(--text-primary);
+            line-height: 1.7;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 40px 24px;
+        }
+
+        .hand {
+            font-family: 'Yomogi', 'Zen Maru Gothic', cursive;
+        }
+
+        .marker {
+            background: linear-gradient(transparent 60%, rgba(16, 163, 127, 0.28) 60%);
+            padding: 0 2px;
+            font-weight: 700;
+        }
+
+        .marker-yellow {
+            background: linear-gradient(transparent 60%, rgba(245, 158, 11, 0.35) 60%);
+            padding: 0 2px;
+            font-weight: 700;
+        }
+
+        .body-text {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-bottom: 14px;
+        }
+
+        /* Header */
+        .header {
+            background: var(--gradient-header);
+            color: white;
+            padding: 48px 32px;
+            border-radius: 24px;
+            margin-bottom: 32px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .header::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            right: -20%;
+            width: 400px;
+            height: 400px;
+            background: radial-gradient(circle, rgba(16, 163, 127, 0.15) 0%, transparent 70%);
+            border-radius: 50%;
+        }
+
+        .header::after {
+            content: '';
+            position: absolute;
+            left: 24px;
+            right: 24px;
+            bottom: 16px;
+            border-bottom: 2px dashed rgba(16, 163, 127, 0.45);
+        }
+
+        .header-content {
+            position: relative;
+            z-index: 1;
+        }
+
+        .badges {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+
+        .category-badge {
+            display: inline-block;
+            background: var(--openai-green);
+            color: white;
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .category-badge.outline {
+            background: transparent;
+            border: 1.5px solid var(--openai-green);
+            color: #7CE0C3;
+        }
+
+        .header h1 {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 12px;
+            line-height: 1.4;
+        }
+
+        .header h1 .sub {
+            display: block;
+            font-size: 1.2rem;
+            font-weight: 500;
+            color: #B9F0DF;
+            margin-top: 6px;
+        }
+
+        .header .date {
+            font-size: 14px;
+            opacity: 0.8;
+        }
+
+        .header-doodle {
+            position: absolute;
+            right: 28px;
+            top: 28px;
+            z-index: 1;
+            font-size: 15px;
+            color: #FDE68A;
+            transform: rotate(6deg);
+            border: 2px dashed rgba(253, 230, 138, 0.7);
+            border-radius: 14px;
+            padding: 6px 12px;
+        }
+
+        /* Section */
+        .section {
+            background: white;
+            border-radius: 20px;
+            padding: 32px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+            border: 1px solid rgba(16, 163, 127, 0.1);
+            position: relative;
+        }
+
+        .section-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .section-title::before {
+            content: '';
+            width: 4px;
+            height: 24px;
+            background: var(--openai-green);
+            border-radius: 2px;
+            flex-shrink: 0;
+        }
+
+        .section-num {
+            position: absolute;
+            top: -14px;
+            right: 24px;
+            background: white;
+            border: 2px solid var(--openai-green);
+            color: var(--openai-green);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Yomogi', cursive;
+            font-size: 18px;
+            transform: rotate(-8deg);
+        }
+
+        .sub-title {
+            font-size: 1.05rem;
+            font-weight: 700;
+            margin: 32px 0 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--openai-dark);
+            padding-bottom: 6px;
+            border-bottom: 2px dashed rgba(16, 163, 127, 0.3);
+        }
+
+        .sub-title:first-of-type {
+            margin-top: 0;
+        }
+
+        .lead {
+            background: var(--openai-light);
+            border: 2px dashed rgba(16, 163, 127, 0.35);
+            border-radius: 14px;
+            padding: 18px 22px;
+            margin-bottom: 22px;
+            font-size: 15px;
+            color: var(--text-secondary);
+        }
+
+        .lead p + p {
+            margin-top: 10px;
+        }
+
+        /* Key Points */
+        .key-points {
+            display: grid;
+            gap: 16px;
+        }
+
+        .key-point {
+            display: flex;
+            align-items: flex-start;
+            gap: 16px;
+            padding: 20px;
+            background: var(--openai-gray);
+            border-radius: 12px;
+        }
+
+        .key-point-icon {
+            width: 48px;
+            height: 48px;
+            background: var(--gradient-accent);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            flex-shrink: 0;
+        }
+
+        .key-point-content h3 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+
+        .key-point-content p {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        /* Stats */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 20px;
+        }
+
+        .stat-card {
+            background: var(--gradient-header);
+            color: white;
+            padding: 24px 16px;
+            border-radius: 16px;
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 2.2rem;
+            font-weight: 700;
+            color: var(--openai-green);
+            margin-bottom: 6px;
+            line-height: 1.2;
+        }
+
+        .stat-value small {
+            font-size: 1rem;
+            color: #B9F0DF;
+        }
+
+        .stat-label {
+            font-size: 14px;
+            opacity: 0.95;
+        }
+
+        .stat-note {
+            font-size: 12px;
+            opacity: 0.7;
+            margin-top: 6px;
+        }
+
+        /* Journey */
+        .journey {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr auto 1fr;
+            gap: 10px;
+            align-items: stretch;
+            margin-bottom: 8px;
+        }
+
+        .journey-step {
+            background: linear-gradient(135deg, #FFFFFF 0%, var(--openai-gray) 100%);
+            border: 2px solid rgba(16, 163, 127, 0.3);
+            border-radius: 16px;
+            padding: 16px 14px;
+            text-align: center;
+        }
+
+        .journey-step .step-no {
+            font-family: 'Yomogi', cursive;
+            color: var(--openai-green);
+            font-size: 14px;
+        }
+
+        .journey-step .step-icon {
+            font-size: 28px;
+            display: block;
+            margin: 4px 0;
+        }
+
+        .journey-step h4 {
+            font-size: 14px;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+
+        .journey-step p {
+            font-size: 13px;
+            color: var(--text-secondary);
+            line-height: 1.5;
+        }
+
+        .journey-arrow {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Yomogi', cursive;
+            font-size: 26px;
+            color: var(--openai-green);
+        }
+
+        @media (max-width: 700px) {
+            .journey {
+                grid-template-columns: 1fr;
+            }
+
+            .journey-arrow {
+                transform: rotate(90deg);
+            }
+        }
+
+        /* Table */
+        .table-wrap {
+            overflow-x: auto;
+            margin-bottom: 16px;
+        }
+
+        .info-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            font-size: 14px;
+            border: 2px solid rgba(16, 163, 127, 0.25);
+            border-radius: 14px;
+            overflow: hidden;
+        }
+
+        .info-table th,
+        .info-table td {
+            padding: 12px 16px;
+            text-align: left;
+            vertical-align: middle;
+            border-bottom: 1px dashed rgba(16, 163, 127, 0.25);
+        }
+
+        .info-table tr:last-child th,
+        .info-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        .info-table th {
+            background: rgba(16, 163, 127, 0.08);
+            color: var(--openai-dark);
+            width: 28%;
+            white-space: nowrap;
+            font-weight: 700;
+        }
+
+        .info-table thead th {
+            background: var(--openai-dark);
+            color: white;
+            width: auto;
+        }
+
+        .info-table td.num {
+            white-space: nowrap;
+            font-weight: 700;
+        }
+
+        .info-table a {
+            color: var(--openai-green);
+            word-break: break-all;
+        }
+
+        .row-tag {
+            display: inline-block;
+            margin-left: 2px;
+            font-family: 'Yomogi', cursive;
+            font-size: 11px;
+            font-weight: 400;
+            color: var(--openai-green);
+            border: 1.5px dashed var(--openai-green);
+            border-radius: 6px;
+            padding: 0 6px;
+            vertical-align: middle;
+        }
+
+        /* Inline bars (single series, value shown as text in the same row) */
+        .breakdown {
+            table-layout: fixed;
+        }
+
+        .breakdown th:first-child {
+            width: 42%;
+            white-space: normal;
+        }
+
+        .breakdown th:nth-child(2),
+        .breakdown td.num {
+            width: 14%;
+        }
+
+        .bar-cell {
+            width: 44%;
+        }
+
+        .mini-track {
+            background: var(--openai-gray);
+            border-radius: 4px;
+            height: 14px;
+            position: relative;
+        }
+
+        .mini-fill {
+            height: 100%;
+            border-radius: 4px;
+            background: var(--openai-green);
+        }
+
+        .mini-track:hover .mini-fill {
+            background: #0D8A6A;
+        }
+
+        .reward-cell {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 160px;
+        }
+
+        .reward-cell .num {
+            font-weight: 700;
+            width: 3em;
+            flex-shrink: 0;
+        }
+
+        .reward-cell .mini-track {
+            flex: 1;
+        }
+
+        .chart-caption {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: -8px;
+            margin-bottom: 14px;
+        }
+
+        /* Range */
+        .range {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+            margin: 8px 0 4px;
+        }
+
+        .range-end {
+            background: var(--openai-dark);
+            color: white;
+            font-weight: 700;
+            border-radius: 10px;
+            padding: 6px 14px;
+            font-size: 14px;
+            white-space: nowrap;
+        }
+
+        .range-line {
+            flex: 1;
+            min-width: 60px;
+            height: 0;
+            border-top: 3px dashed var(--openai-green);
+            position: relative;
+        }
+
+        .range-line::after {
+            content: '▶';
+            position: absolute;
+            right: -6px;
+            top: -13px;
+            color: var(--openai-green);
+            font-size: 14px;
+        }
+
+        .range-plus {
+            font-family: 'Yomogi', cursive;
+            font-size: 14px;
+            color: var(--openai-dark);
+            background: #FEF9C3;
+            border-radius: 6px 14px 6px 12px;
+            padding: 4px 12px;
+            box-shadow: 2px 3px 0 rgba(52, 53, 65, 0.12);
+            transform: rotate(-1.5deg);
+        }
+
+        /* Chips */
+        .chip-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 10px 0 18px;
+        }
+
+        .chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: var(--openai-gray);
+            border: 1.5px solid rgba(52, 53, 65, 0.25);
+            font-size: 13px;
+            font-weight: 500;
+        }
+
+        .chip.green {
+            background: var(--openai-green);
+            border-color: #0D8A6A;
+            color: white;
+        }
+
+        .chip.dark {
+            background: var(--openai-dark);
+            border-color: #444654;
+            color: white;
+        }
+
+        .chip.light {
+            background: var(--openai-light);
+            border-color: #C5C5D2;
+            color: var(--openai-dark);
+        }
+
+        .chip.no {
+            background: #FEF2F2;
+            border: 1.5px dashed #F87171;
+            color: #B91C1C;
+        }
+
+        /* Pipeline */
+        .pipeline {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+            margin: 10px 0;
+        }
+
+        .pipeline .chip {
+            font-size: 12px;
+        }
+
+        .pipeline .arrow {
+            color: var(--openai-green);
+            font-family: 'Yomogi', cursive;
+            font-size: 16px;
+        }
+
+        /* Process tiles */
+        .proc-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .proc-tile {
+            border: 2px dashed var(--openai-green);
+            border-radius: 14px;
+            padding: 14px 10px;
+            text-align: center;
+            background: rgba(16, 163, 127, 0.05);
+        }
+
+        .proc-tile .icon {
+            font-size: 26px;
+            display: block;
+            margin-bottom: 4px;
+        }
+
+        .proc-tile p {
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--openai-dark);
+            line-height: 1.5;
+        }
+
+        @media (max-width: 760px) {
+            .proc-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        /* Feature Cards */
+        .feature-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 20px;
+        }
+
+        .feature-card {
+            background: linear-gradient(135deg, #FFFFFF 0%, var(--openai-gray) 100%);
+            border: 2px solid rgba(16, 163, 127, 0.2);
+            border-radius: 16px;
+            padding: 24px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .feature-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 30px rgba(16, 163, 127, 0.15);
+        }
+
+        .feature-card h3 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .feature-card p {
+            font-size: 14px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+        }
+
+        .feature-card .tag {
+            display: inline-block;
+            font-family: 'Yomogi', cursive;
+            font-size: 13px;
+            color: var(--openai-green);
+            border: 1.5px dashed var(--openai-green);
+            border-radius: 8px;
+            padding: 1px 8px;
+            margin-bottom: 10px;
+            transform: rotate(-2deg);
+        }
+
+        .feature-card .chip-row {
+            margin: 10px 0 0;
+        }
+
+        .result-badge {
+            display: inline-block;
+            background: var(--openai-dark);
+            color: white;
+            border-radius: 10px;
+            padding: 8px 14px;
+            font-size: 13px;
+            margin-top: 10px;
+        }
+
+        .result-badge strong {
+            color: #7CE0C3;
+            font-size: 1.1rem;
+        }
+
+        /* Callout */
+        .callout {
+            display: flex;
+            gap: 14px;
+            align-items: flex-start;
+            background: #FFFBEB;
+            border: 2px dashed #F59E0B;
+            border-radius: 14px;
+            padding: 16px 20px;
+            margin: 16px 0;
+            font-size: 14px;
+            color: var(--text-primary);
+        }
+
+        .callout .callout-icon {
+            font-size: 22px;
+            flex-shrink: 0;
+        }
+
+        .callout.info {
+            background: #EFF6FF;
+            border-color: #3B82F6;
+        }
+
+        .callout ul {
+            padding-left: 20px;
+            margin-top: 6px;
+        }
+
+        .callout li {
+            margin-bottom: 4px;
+        }
+
+        /* Quote */
+        .quote {
+            display: flex;
+            gap: 16px;
+            align-items: flex-start;
+            margin: 12px 0 4px;
+        }
+
+        .quote-avatar {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            background: var(--openai-dark);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            flex-shrink: 0;
+            border: 3px solid var(--openai-green);
+        }
+
+        .quote-bubble {
+            background: white;
+            border: 2px solid var(--openai-dark);
+            border-radius: 18px 18px 18px 4px;
+            padding: 14px 18px;
+            font-size: 14px;
+            box-shadow: 3px 4px 0 rgba(245, 158, 11, 0.3);
+        }
+
+        .quote-bubble .en {
+            font-size: 14px;
+            color: var(--openai-dark);
+            font-style: italic;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+
+        .quote-bubble .ja {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        /* Mermaid */
+        .mermaid-container {
+            background: #FFFFFF;
+            border-radius: 12px;
+            padding: 24px;
+            margin: 20px 0;
+            border: 2px solid rgba(16, 163, 127, 0.3);
+            overflow-x: auto;
+        }
+
+        .mermaid {
+            display: flex;
+            justify-content: center;
+            background: #FFFFFF;
+        }
+
+        .diagram-caption {
+            font-size: 13px;
+            color: var(--text-muted);
+            text-align: center;
+            margin-top: -8px;
+            margin-bottom: 8px;
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 16px;
+            font-size: 13px;
+            color: var(--text-secondary);
+            margin-top: 12px;
+        }
+
+        .legend span {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .legend i {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            border: 2px solid transparent;
+        }
+
+        /* Use Cases */
+        .use-case {
+            background: linear-gradient(135deg, var(--openai-gray) 0%, #F7F7F8 100%);
+            border-left: 4px solid var(--openai-green);
+            padding: 20px 24px;
+            border-radius: 0 12px 12px 0;
+            margin-bottom: 16px;
+        }
+
+        .use-case:last-child {
+            margin-bottom: 0;
+        }
+
+        .use-case h4 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 8px;
+            color: var(--openai-dark);
+        }
+
+        .use-case p {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .use-case p + p {
+            margin-top: 8px;
+        }
+
+        .use-case.caution {
+            border-left-color: var(--warning);
+            background: linear-gradient(135deg, #FFFBEB 0%, #F7F7F8 100%);
+        }
+
+        /* Summary */
+        .summary-note {
+            background: #FEF9C3;
+            border-radius: 4px 18px 6px 16px;
+            padding: 26px 28px;
+            box-shadow: 4px 6px 0 rgba(52, 53, 65, 0.12);
+            transform: rotate(-0.6deg);
+            position: relative;
+            font-size: 15px;
+        }
+
+        .summary-note::before {
+            content: '';
+            position: absolute;
+            top: -12px;
+            left: 50%;
+            width: 110px;
+            height: 24px;
+            transform: translateX(-50%) rotate(2deg);
+            background: rgba(16, 163, 127, 0.35);
+            border-radius: 3px;
+        }
+
+        .summary-note h3 {
+            font-family: 'Yomogi', cursive;
+            font-size: 1.3rem;
+            color: var(--openai-dark);
+            margin-bottom: 10px;
+        }
+
+        /* Footer */
+        .footer {
+            margin-top: 40px;
+            padding: 24px 32px;
+            background: var(--openai-gray);
+            border-radius: 16px;
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+
+        .footer a {
+            color: var(--openai-green);
+            text-decoration: none;
+            word-break: break-all;
+        }
+
+        .footer a:hover {
+            text-decoration: underline;
+        }
+
+        .footer ul {
+            padding-left: 20px;
+            margin-top: 6px;
+        }
+
+        .footer li {
+            margin-bottom: 4px;
+        }
+
+        /* Responsive */
+        @media (max-width: 600px) {
+            .header {
+                padding: 32px 24px 40px;
+            }
+
+            .header h1 {
+                font-size: 1.5rem;
+            }
+
+            .header h1 .sub {
+                font-size: 1rem;
+            }
+
+            .header-doodle {
+                position: static;
+                display: inline-block;
+                margin-bottom: 14px;
+            }
+
+            .section {
+                padding: 24px;
+            }
+
+            .feature-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .info-table th {
+                white-space: normal;
+            }
+
+            .info-table th,
+            .info-table td {
+                padding: 10px 12px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-doodle hand">🔬 Cryo-EM × Astra</div>
+            <div class="header-content">
+                <div class="badges">
+                    <span class="category-badge">Research</span>
+                    <span class="category-badge outline">Publication</span>
+                    <span class="category-badge outline">CryoAnalysisBench</span>
+                    <span class="category-badge outline">OpenAI News</span>
+                </div>
+                <h1>AI で分子構造を再構成 <span class="sub">クライオ電顕解析ベンチマーク CryoAnalysisBench と GPT-6.2 Astra による自律的な構造解析</span></h1>
+                <p class="date">📅 発表日: 2026-12-10</p>
+            </div>
+        </header>
+
+        <!-- 1. Overview -->
+        <section class="section">
+            <span class="section-num">1</span>
+            <h2 class="section-title">概要</h2>
+            <div class="lead">
+                <p>OpenAI は 2026 年 12 月 10 日、クライオ電子顕微鏡 (cryo-EM) によるタンパク質構造解析を AI エージェントが実行できるかを測るベンチマーク <span class="marker">CryoAnalysisBench</span> を発表し、プレプリントを公開した。ベンチマークは Ligo Biosciences と共同で構築され、マップ再構成、原子モデル構築、生ムービーから原子モデルまでのエンドツーエンド解析、局所解像度改善の 4 種類、計 <span class="marker">100 タスク</span>で構成される。</p>
+                <p>あわせて OpenAI は、GPT-6.2 Astra がインターネット接続のない標準の Codex ハーネス上で、RELION や Coot といった専門ソフトウェアを使わずに、<span class="marker">自ら書いたコード</span>で数千本の生ムービーの処理から密度マップと原子モデルの精密化までを実行した結果を報告している。apoferritin、β-galactosidase、20S proteasome の 3 つの標準的な試料では、登録構造の解像度との差が <span class="marker">0.1 Å 以内</span>に収まった。一方で、Astra が専門家レベルの性能を示したのは主に比較的容易な複合体であり、初期の判断ミスが後続の解析全体を損なう失敗例もあったと明記されている。</p>
+            </div>
+
+            <div class="table-wrap">
+                <table class="info-table">
+                    <tbody>
+                        <tr>
+                            <th>発表日</th>
+                            <td>2026-12-10</td>
+                        </tr>
+                        <tr>
+                            <th>ソース</th>
+                            <td>OpenAI News (Research / Publication)</td>
+                        </tr>
+                        <tr>
+                            <th>カテゴリ</th>
+                            <td>Research (研究成果)</td>
+                        </tr>
+                        <tr>
+                            <th>公式リンク</th>
+                            <td><a href="https://openai.com/index/reconstructing-molecular-structures-with-ai/" target="_blank" rel="noopener noreferrer">https://openai.com/index/reconstructing-molecular-structures-with-ai/</a></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="key-points">
+                <div class="key-point">
+                    <div class="key-point-icon">🧪</div>
+                    <div class="key-point-content">
+                        <h3>100 タスクのベンチマーク CryoAnalysisBench</h3>
+                        <p>Ligo Biosciences と共同で構築。マップ再構成、原子モデル構築、エンドツーエンド解析、局所解像度改善の 4 種類で構成され、プレプリントも公開された</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">💻</div>
+                    <div class="key-point-content">
+                        <h3>専門ソフトを使わず自作コードで解析</h3>
+                        <p>GPT-6.2 Astra は、インターネット接続のない標準の Codex ハーネス上で、RELION や Coot を使わずに生ムービーの処理から密度マップと原子モデルの精密化までを実行した</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">🎯</div>
+                    <div class="key-point-content">
+                        <h3>標準的な 3 試料で登録構造との差が 0.1 Å 以内</h3>
+                        <p>apoferritin、β-galactosidase、20S proteasome のマップ再構成で、登録構造の解像度との差が 0.1 Å 以内に収まった</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">🧬</div>
+                    <div class="key-point-content">
+                        <h3>原子モデル構築でも高い一致度</h3>
+                        <p>80% を超える複合体で、骨格が登録構造とよく一致した (Cα lDDT 0.85 以上)</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">⚠️</div>
+                    <div class="key-point-content">
+                        <h3>適用範囲には制限がある</h3>
+                        <p>専門家レベルの性能は主に比較的容易な複合体で示されたもので、初期の判断ミスが後続の解析全体を損なう失敗例もあった</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. Stats -->
+        <section class="section">
+            <span class="section-num">2</span>
+            <h2 class="section-title">数字で見る成果</h2>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-value">100<small> タスク</small></div>
+                    <div class="stat-label">CryoAnalysisBench の全タスク数</div>
+                    <div class="stat-note">4 種類のタスク種別で構成</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">0.1<small> Å 以内</small></div>
+                    <div class="stat-label">登録構造の解像度との差</div>
+                    <div class="stat-note">標準的な 3 試料 (apoferritin、β-galactosidase、20S proteasome)</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">3.17<small> Å</small></div>
+                    <div class="stat-label">Influenza hemagglutinin で到達した解像度</div>
+                    <div class="stat-note">150 kDa の三量体</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">80<small>% 超</small></div>
+                    <div class="stat-label">骨格が登録構造とよく一致した複合体</div>
+                    <div class="stat-note">Cα lDDT 0.85 以上</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">約半分</div>
+                    <div class="stat-label">マップ再構成の平均所要時間</div>
+                    <div class="stat-note">専門ツールなしの条件</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value" style="font-size: 1.6rem;">40<small> kDa - </small>3.4<small> MDa</small></div>
+                    <div class="stat-label">ベンチマーク対象の質量</div>
+                    <div class="stat-note">加えてアデノウイルス粒子全体も含む</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. CryoAnalysisBench Overview -->
+        <section class="section">
+            <span class="section-num">3</span>
+            <h2 class="section-title">CryoAnalysisBench の概要</h2>
+            <p class="body-text">CryoAnalysisBench は、エージェントにクライオ電顕解析を自律的に実行させ、その出力を専門家が作成した構造と照合して採点するベンチマークである。評価の流れは次のとおり。</p>
+            <div class="journey">
+                <div class="journey-step">
+                    <span class="step-no">STEP 1</span>
+                    <span class="step-icon">📦</span>
+                    <h4>タスクの受け渡し</h4>
+                    <p>各タスクで、エージェントに指示、データ、科学ツール一式を渡す</p>
+                </div>
+                <div class="journey-arrow">➜</div>
+                <div class="journey-step">
+                    <span class="step-no">STEP 2</span>
+                    <span class="step-icon">🔒</span>
+                    <h4>隔離コンテナで自律実行</h4>
+                    <p>エージェントはインターネット接続のない隔離コンテナ内で自律的にタスクを実行する</p>
+                </div>
+                <div class="journey-arrow">➜</div>
+                <div class="journey-step">
+                    <span class="step-no">STEP 3</span>
+                    <span class="step-icon">📏</span>
+                    <h4>専門家の構造と照合して採点</h4>
+                    <p>出力を専門家が作成した構造と照合して採点する</p>
+                </div>
+            </div>
+
+            <h3 class="sub-title" style="margin-top: 28px;">🎛️ 評価条件の 2 つの軸</h3>
+            <p class="body-text">評価条件は次の 2 点で変えている。</p>
+            <div class="feature-grid">
+                <div class="feature-card">
+                    <span class="tag">軸 1</span>
+                    <h3>🧰 専門ソフトウェアの有無</h3>
+                    <p>RELION などの専門ソフトを使えるかどうか</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">軸 2</span>
+                    <h3>📚 科学的文脈の量</h3>
+                    <p>エージェントに与える科学的な背景情報の多さ</p>
+                </div>
+            </div>
+            <div class="callout info">
+                <span class="callout-icon">📐</span>
+                <div><strong>解像度の評価指標:</strong> FSC 0.143 における補正済みハーフマップ解像度が使われている</div>
+            </div>
+        </section>
+
+        <!-- 4. Benchmark Composition -->
+        <section class="section">
+            <span class="section-num">4</span>
+            <h2 class="section-title">ベンチマークの構成</h2>
+            <p class="body-text">全 100 タスクの内訳は以下のとおり。</p>
+
+            <h3 class="sub-title">📋 タスク種別</h3>
+            <div class="table-wrap">
+                <table class="info-table breakdown">
+                    <thead>
+                        <tr>
+                            <th>タスク種別</th>
+                            <th>タスク数</th>
+                            <th class="bar-cell">全 100 タスクに占める割合</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th>マップ再構成</th>
+                            <td class="num">50</td>
+                            <td class="bar-cell"><div class="mini-track" title="マップ再構成: 50 タスク"><div class="mini-fill" style="width: 50%;"></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>モデル構築</th>
+                            <td class="num">30</td>
+                            <td class="bar-cell"><div class="mini-track" title="モデル構築: 30 タスク"><div class="mini-fill" style="width: 30%;"></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>ムービーから原子モデルまで (エンドツーエンド)</th>
+                            <td class="num">10</td>
+                            <td class="bar-cell"><div class="mini-track" title="ムービーから原子モデルまで (エンドツーエンド): 10 タスク"><div class="mini-fill" style="width: 10%;"></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>局所解像度改善</th>
+                            <td class="num">10</td>
+                            <td class="bar-cell"><div class="mini-track" title="局所解像度改善: 10 タスク"><div class="mini-fill" style="width: 10%;"></div></div></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3 class="sub-title">🔄 対称性</h3>
+            <div class="table-wrap">
+                <table class="info-table breakdown">
+                    <thead>
+                        <tr>
+                            <th>対称性</th>
+                            <th>タスク数</th>
+                            <th class="bar-cell">全 100 タスクに占める割合</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th>C1</th>
+                            <td class="num">49</td>
+                            <td class="bar-cell"><div class="mini-track" title="C1: 49 タスク"><div class="mini-fill" style="width: 49%;"></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>Cn (C2–C11)</th>
+                            <td class="num">30</td>
+                            <td class="bar-cell"><div class="mini-track" title="Cn (C2–C11): 30 タスク"><div class="mini-fill" style="width: 30%;"></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>Dn (D2–D7)</th>
+                            <td class="num">6</td>
+                            <td class="bar-cell"><div class="mini-track" title="Dn (D2–D7): 6 タスク"><div class="mini-fill" style="width: 6%;"></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>T / O / I</th>
+                            <td class="num">7</td>
+                            <td class="bar-cell"><div class="mini-track" title="T / O / I: 7 タスク"><div class="mini-fill" style="width: 7%;"></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>らせん</th>
+                            <td class="num">8</td>
+                            <td class="bar-cell"><div class="mini-track" title="らせん: 8 タスク"><div class="mini-fill" style="width: 8%;"></div></div></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3 class="sub-title">🧫 複合体の種類</h3>
+            <div class="table-wrap">
+                <table class="info-table breakdown">
+                    <thead>
+                        <tr>
+                            <th>種類</th>
+                            <th>タスク数</th>
+                            <th class="bar-cell">全 100 タスクに占める割合</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th>膜タンパク質</th>
+                            <td class="num">40</td>
+                            <td class="bar-cell"><div class="mini-track" title="膜タンパク質: 40 タスク"><div class="mini-fill" style="width: 40%;"></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>フィラメント</th>
+                            <td class="num">8</td>
+                            <td class="bar-cell"><div class="mini-track" title="フィラメント: 8 タスク"><div class="mini-fill" style="width: 8%;"></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>タンパク質ケージ</th>
+                            <td class="num">6</td>
+                            <td class="bar-cell"><div class="mini-track" title="タンパク質ケージ: 6 タスク"><div class="mini-fill" style="width: 6%;"></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>ウイルス</th>
+                            <td class="num">4</td>
+                            <td class="bar-cell"><div class="mini-track" title="ウイルス: 4 タスク"><div class="mini-fill" style="width: 4%;"></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>リボソーム</th>
+                            <td class="num">4</td>
+                            <td class="bar-cell"><div class="mini-track" title="リボソーム: 4 タスク"><div class="mini-fill" style="width: 4%;"></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>その他</th>
+                            <td class="num">38</td>
+                            <td class="bar-cell"><div class="mini-track" title="その他: 38 タスク"><div class="mini-fill" style="width: 38%;"></div></div></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p class="chart-caption">バーの長さはタスク数 (全 100 タスク中) に比例</p>
+
+            <h3 class="sub-title">⚖️ 対象の質量</h3>
+            <div class="range">
+                <span class="range-end">40 kDa</span>
+                <div class="range-line"></div>
+                <span class="range-end">3.4 MDa</span>
+                <span class="range-plus">+ アデノウイルス粒子全体</span>
+            </div>
+            <p class="body-text" style="margin-top: 10px; margin-bottom: 0;">対象の質量は 40 kDa から 3.4 MDa までで、これに加えてアデノウイルス粒子全体も含まれる。</p>
+        </section>
+
+        <!-- 5. GPT-6.2 Astra -->
+        <section class="section">
+            <span class="section-num">5</span>
+            <h2 class="section-title">GPT-6.2 Astra によるエージェント型クライオ電顕解析</h2>
+            <p class="body-text">GPT-6.2 Astra は、インターネット接続も専門ツールもない標準の Codex ハーネスで解析を行った。</p>
+            <div class="chip-row">
+                <span class="chip green">🧑‍💻 標準の Codex ハーネス</span>
+                <span class="chip dark">🌐 インターネット接続なし</span>
+                <span class="chip dark">🧰 専門ツールなし</span>
+                <span class="chip no">🚫 RELION 不使用</span>
+                <span class="chip no">🚫 Coot 不使用</span>
+            </div>
+
+            <h3 class="sub-title">🛠️ 自ら書いたコードで実行した処理</h3>
+            <p class="body-text">RELION や Coot は使用せず、次の処理を自ら書いたコードで実行している。</p>
+            <div class="proc-grid">
+                <div class="proc-tile">
+                    <span class="icon">🎞️</span>
+                    <p>数千本の生ムービーの処理</p>
+                </div>
+                <div class="proc-tile">
+                    <span class="icon">🌀</span>
+                    <p>モーション補正</p>
+                </div>
+                <div class="proc-tile">
+                    <span class="icon">🎯</span>
+                    <p>粒子のピッキングと分類</p>
+                </div>
+                <div class="proc-tile">
+                    <span class="icon">🧊</span>
+                    <p>密度マップと原子モデルの精密化</p>
+                </div>
+                <div class="proc-tile">
+                    <span class="icon">⚙️</span>
+                    <p>GPU ネイティブの解析ソフトウェアの自作</p>
+                </div>
+            </div>
+
+            <h3 class="sub-title">✨ 解析の主な特徴</h3>
+            <div class="feature-grid">
+                <div class="feature-card">
+                    <span class="tag">Code</span>
+                    <h3>💻 専門ソフトに頼らない解析</h3>
+                    <p>RELION や Coot を使わず、生ムービーの処理から密度マップと原子モデルの精密化までを<span class="marker">自作コード</span>で実行した。</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">Decide</span>
+                    <h3>🧠 中間結果に基づく判断</h3>
+                    <p>解析の途中では、Astra が中間結果をもとに以下について判断した。</p>
+                    <div class="chip-row">
+                        <span class="chip green">粒子選択</span>
+                        <span class="chip green">対称性</span>
+                        <span class="chip green">精密化</span>
+                    </div>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">Build</span>
+                    <h3>🧬 原子モデル構築</h3>
+                    <p>マップとタンパク質配列を入力として、鎖を密度に配置し、ジオメトリを検証している。</p>
+                    <div class="pipeline">
+                        <span class="chip light">マップ + 配列</span>
+                        <span class="arrow">→</span>
+                        <span class="chip green">鎖を密度に配置</span>
+                        <span class="arrow">→</span>
+                        <span class="chip dark">ジオメトリ検証</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 6. Results -->
+        <section class="section">
+            <span class="section-num">6</span>
+            <h2 class="section-title">結果</h2>
+
+            <h3 class="sub-title">🗺️ マップ再構成</h3>
+            <p class="body-text">主な試料における Astra の解像度、登録構造 (deposited) の解像度、報酬 (reward) は以下のとおり。</p>
+            <div class="table-wrap">
+                <table class="info-table">
+                    <thead>
+                        <tr>
+                            <th>試料</th>
+                            <th>Astra</th>
+                            <th>登録構造</th>
+                            <th>報酬</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th>Nitrite reductase (110 kDa)</th>
+                            <td class="num">3.09 Å</td>
+                            <td class="num">2.99 Å</td>
+                            <td><div class="reward-cell"><span class="num">89%</span><div class="mini-track" title="Nitrite reductase: 報酬 89%"><div class="mini-fill" style="width: 89%;"></div></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>Apoferritin <span class="row-tag">標準試料</span></th>
+                            <td class="num">1.50 Å</td>
+                            <td class="num">1.54 Å</td>
+                            <td><div class="reward-cell"><span class="num">80%</span><div class="mini-track" title="Apoferritin: 報酬 80%"><div class="mini-fill" style="width: 80%;"></div></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>20S proteasome <span class="row-tag">標準試料</span></th>
+                            <td class="num">2.03 Å</td>
+                            <td class="num">2.1 Å</td>
+                            <td><div class="reward-cell"><span class="num">93%</span><div class="mini-track" title="20S proteasome: 報酬 93%"><div class="mini-fill" style="width: 93%;"></div></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>β-galactosidase <span class="row-tag">標準試料</span></th>
+                            <td class="num">1.76 Å</td>
+                            <td class="num">1.8 Å</td>
+                            <td><div class="reward-cell"><span class="num">80%</span><div class="mini-track" title="β-galactosidase: 報酬 80%"><div class="mini-fill" style="width: 80%;"></div></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>70S ribosome</th>
+                            <td class="num">2.68 Å</td>
+                            <td class="num">2.9 Å</td>
+                            <td><div class="reward-cell"><span class="num">94%</span><div class="mini-track" title="70S ribosome: 報酬 94%"><div class="mini-fill" style="width: 94%;"></div></div></div></td>
+                        </tr>
+                        <tr>
+                            <th>MAVS CARD filament</th>
+                            <td class="num">2.10 Å</td>
+                            <td class="num">4.2 Å</td>
+                            <td><div class="reward-cell"><span class="num">97%</span><div class="mini-track" title="MAVS CARD filament: 報酬 97%"><div class="mini-fill" style="width: 97%;"></div></div></div></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p class="chart-caption">報酬のバーは 0 - 100% の目盛り。「標準試料」は記事で標準的な 3 試料とされたもの</p>
+
+            <div class="feature-grid">
+                <div class="feature-card">
+                    <span class="tag">標準試料</span>
+                    <h3>🎯 標準的な 3 試料</h3>
+                    <p>apoferritin、β-galactosidase、20S proteasome では、登録構造の解像度との差が <span class="marker">0.1 Å 以内</span>だった。</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">150 kDa</span>
+                    <h3>🦠 Influenza hemagglutinin</h3>
+                    <p>150 kDa の三量体で 3.17 Å に到達した。</p>
+                    <div class="result-badge">到達解像度: <strong>3.17 Å</strong></div>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">比較</span>
+                    <h3>📉 比較対象モデル</h3>
+                    <p>GPT-6.2 Sol との比較が解像度の散布図で示されているが、本文に具体的な数値は記載されていない。</p>
+                </div>
+            </div>
+
+            <div class="callout">
+                <span class="callout-icon">📝</span>
+                <div>
+                    <strong>表記に関する注記:</strong> 記事内では一部の数値に表記の違いがある。
+                    <ul>
+                        <li><strong>20S proteasome:</strong> ワークフロー図のキャプションに「2.2 Å map」、結果セクションには 2.03 Å と記載されている</li>
+                        <li><strong>MAVS CARD filament:</strong> ページ末尾のキャプションに「The 4.16 Å value for MAVS CARD filament is measured against the deposited map at FSC 0.5」とあり、登録構造側の値が FSC 0.5 基準で測定されたものであることが示されている</li>
+                    </ul>
+                </div>
+            </div>
+
+            <h3 class="sub-title" style="margin-top: 32px;">🧬 原子モデル構築</h3>
+            <div class="feature-grid">
+                <div class="feature-card">
+                    <span class="tag">一致度</span>
+                    <h3>🦴 骨格の一致度</h3>
+                    <p><span class="marker">80% を超える複合体</span>で、骨格が登録構造とよく一致した (Cα lDDT 0.85 以上)。</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">対象範囲</span>
+                    <h3>📏 対象範囲</h3>
+                    <p>60 kDa の輸送タンパク質から、360 kDa の ATP synthase 触媒頭部まで。</p>
+                    <div class="pipeline">
+                        <span class="chip dark">60 kDa 輸送タンパク質</span>
+                        <span class="arrow">→</span>
+                        <span class="chip dark">360 kDa ATP synthase 触媒頭部</span>
+                    </div>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">登録構造超え</span>
+                    <h3>🏅 登録構造を上回った例</h3>
+                    <p>huntingtin–HAP40 と SPT–ORM1 では、登録構造より<span class="marker">立体衝突が少なく</span>、MolProbity スコアも良好だった。</p>
+                </div>
+            </div>
+
+            <h3 class="sub-title" style="margin-top: 32px;">⏱️ 所要時間と専門ツールの有無</h3>
+            <div class="feature-grid">
+                <div class="feature-card">
+                    <span class="tag">平均所要時間</span>
+                    <h3>⏱️ 平均所要時間は約半分</h3>
+                    <p>専門ツールなしの条件の方が、マップ再構成の平均所要時間は<span class="marker">約半分</span>だった。</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">数時間</span>
+                    <h3>🕐 数時間で完了</h3>
+                    <p>一部のデータセットでは数時間で解析を完了した。</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">30 件</span>
+                    <h3>📊 RELION の有無による比較</h3>
+                    <p>RELION の有無による 30 件のマップ再構成タスクの報酬と所要時間の比較図が掲載されているが、本文に数値は記載されていない。</p>
+                </div>
+            </div>
+
+            <h3 class="sub-title" style="margin-top: 32px;">📈 クライオ電顕の指数関数的な成長</h3>
+            <div class="callout info" style="margin-bottom: 0;">
+                <span class="callout-icon">📚</span>
+                <div>記事の最終セクション「Continuing the exponential growth in cryo-EM」では、RCSB PDB における 2000 年から 2025 年までの累計登録数のグラフが示されている。</div>
+            </div>
+        </section>
+
+        <!-- 7. Technical Details: Workflow -->
+        <section class="section">
+            <span class="section-num">7</span>
+            <h2 class="section-title">技術詳細: 解析ワークフロー</h2>
+            <p class="body-text">記事に記載された CryoAnalysisBench の評価の流れと、Astra が実行した解析手順を示す。</p>
+            <div class="mermaid-container">
+                <pre class="mermaid">
+flowchart TD
+    subgraph Input["タスク入力"]
+        Inst["指示"]
+        Data["データ<br/>(数千本の生ムービー)"]
+        Tools["科学ツール一式<br/>(条件により専門ソフトの有無を変更)"]
+    end
+
+    subgraph Env["隔離コンテナ (インターネット接続なし / Codex ハーネス)"]
+        subgraph Astra["GPT-6.2 Astra (自作コードで実行)"]
+            Motion["モーション補正"]
+            Pick["粒子のピッキングと分類"]
+            Decide["中間結果に基づく判断<br/>粒子選択 / 対称性 / 精密化"]
+            MapRef["密度マップの精密化"]
+            Build["原子モデル構築<br/>マップ + 配列から鎖を配置"]
+            Geo["ジオメトリ検証"]
+        end
+    end
+
+    subgraph Grade["採点"]
+        Ref["専門家が作成した構造と照合<br/>FSC 0.143 補正済みハーフマップ解像度"]
+    end
+
+    Inst --> Motion
+    Data --> Motion
+    Tools --> Motion
+    Motion --> Pick
+    Pick --> Decide
+    Decide --> MapRef
+    MapRef --> Build
+    Build --> Geo
+    Geo --> Ref
+
+    classDef openai fill:#10A37F,stroke:#0D8A6A,stroke-width:2px,color:white
+    classDef dark fill:#343541,stroke:#444654,stroke-width:2px,color:white
+    classDef light fill:#F7F7F8,stroke:#ECECF1,stroke-width:2px,color:#343541
+
+    class Motion,Pick,Decide,MapRef,Build,Geo openai
+    class Ref dark
+    class Inst,Data,Tools light
+                </pre>
+            </div>
+            <p class="diagram-caption">図 1: CryoAnalysisBench の評価の流れと Astra の解析手順</p>
+            <div class="legend">
+                <span><i style="background: #F7F7F8; border-color: #C5C5D2;"></i>タスク入力</span>
+                <span><i style="background: #10A37F; border-color: #0D8A6A;"></i>Astra が自作コードで実行する処理</span>
+                <span><i style="background: #343541; border-color: #444654;"></i>採点</span>
+            </div>
+        </section>
+
+        <!-- 8. Limitations -->
+        <section class="section">
+            <span class="section-num">8</span>
+            <h2 class="section-title">制限事項</h2>
+            <p class="body-text">記事では以下の制限が明示されている。</p>
+            <div class="use-case caution">
+                <h4>🔗 初期判断の誤りの波及</h4>
+                <p>失敗例では、解析初期の判断ミスがその後の解析全体の性能を損なった。</p>
+            </div>
+            <div class="use-case caution">
+                <h4>📉 難易度による差</h4>
+                <div class="quote">
+                    <div class="quote-avatar">💬</div>
+                    <div class="quote-bubble">
+                        <p class="en">"Astra has mainly shown expert-level performance on easier complexes"</p>
+                        <p class="ja">原文ではこのように述べられており、専門家レベルの性能は<span class="marker-yellow">主に比較的容易な複合体</span>で示されたものである。</p>
+                    </div>
+                </div>
+            </div>
+            <div class="use-case caution">
+                <h4>🛡️ 信頼性の向上が課題</h4>
+                <p>中間結果を評価し、過去の判断を見直す能力を高めて信頼性を上げる必要があるとしている。</p>
+            </div>
+        </section>
+
+        <!-- 9. Future Directions -->
+        <section class="section">
+            <span class="section-num">9</span>
+            <h2 class="section-title">今後の方向性</h2>
+            <div class="feature-grid">
+                <div class="feature-card">
+                    <span class="tag">Delegate</span>
+                    <h3>🤝 解析の委任</h3>
+                    <p>時間のかかるクライオ電顕解析の多くを、研究者がエージェントに<span class="marker">委任できる将来像</span>を示している。</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">Improve</span>
+                    <h3>🔧 解析手法そのものへの貢献</h3>
+                    <p>エージェントが解析手法の改善に貢献する可能性にも触れている。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 10. Use Cases -->
+        <section class="section">
+            <span class="section-num">10</span>
+            <h2 class="section-title">ユースケース</h2>
+            <p class="body-text">記事に記載された内容から、以下の活用の方向性が示されている。</p>
+            <div class="use-case">
+                <h4>🔬 時間のかかるクライオ電顕解析の委任</h4>
+                <p>記事は、時間のかかるクライオ電顕解析の多くを研究者がエージェントに委任できる将来像を示している。</p>
+                <p><strong>前提:</strong> 専門家レベルの性能は主に比較的容易な複合体で示されたもので、初期判断の誤りが後続の解析全体に波及する失敗例も報告されている。</p>
+            </div>
+            <div class="use-case">
+                <h4>💻 汎用のコーディング環境での構造解析</h4>
+                <p>RELION や Coot を使わず、汎用のコーディング環境 (Codex ハーネス) 上で自作コードにより生ムービーから原子モデルまでの処理を実行できることが示された。専門ツールなしの条件では、マップ再構成の平均所要時間が約半分となった。</p>
+            </div>
+            <div class="use-case">
+                <h4>🧪 科学分野におけるエージェント評価</h4>
+                <p>専門ソフトの有無と科学的文脈の量という 2 軸で条件を変え、専門家作成の構造と照合して採点する CryoAnalysisBench の設計は、科学分野におけるエージェント評価の一例となる。</p>
+            </div>
+        </section>
+
+        <!-- 11. Impact -->
+        <section class="section">
+            <span class="section-num">11</span>
+            <h2 class="section-title">開発者・研究者への影響</h2>
+            <p class="body-text">記事に記載された事実から、以下の点が読み取れる。</p>
+            <div class="key-points">
+                <div class="key-point">
+                    <div class="key-point-icon">💻</div>
+                    <div class="key-point-content">
+                        <h3>専門ソフトに依存しない解析の実証</h3>
+                        <p>RELION や Coot を使わず、汎用のコーディング環境 (Codex ハーネス) 上で自作コードにより生ムービーから原子モデルまでの処理を実行できることが示された</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">🧪</div>
+                    <div class="key-point-content">
+                        <h3>評価設計の参考</h3>
+                        <p>専門ソフトの有無と科学的文脈の量という 2 軸で条件を変え、専門家作成の構造と照合して採点する設計は、科学分野におけるエージェント評価の一例となる</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">⏱️</div>
+                    <div class="key-point-content">
+                        <h3>所要時間の短縮</h3>
+                        <p>専門ツールなしの条件でマップ再構成の平均所要時間が約半分となり、一部のデータセットでは数時間で解析が完了した</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">⚠️</div>
+                    <div class="key-point-content">
+                        <h3>適用範囲の見極めが必要</h3>
+                        <p>専門家レベルの性能は主に比較的容易な複合体で示されたもので、初期判断の誤りが後続の解析全体に波及する失敗例も報告されている。どの試料に適用できるかは、これらの制限を踏まえて判断する必要がある</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">📦</div>
+                    <div class="key-point-content">
+                        <h3>提供状況</h3>
+                        <p>プレプリントは公開されているが、コード、ベンチマークデータの公開、モデルの提供については記事中に記載がない</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 12. Summary -->
+        <section class="section">
+            <span class="section-num">12</span>
+            <h2 class="section-title">まとめ</h2>
+            <div class="summary-note">
+                <h3>✏️ ひとことで言うと</h3>
+                <p>OpenAI は Ligo Biosciences と共同で、クライオ電顕解析の 100 タスクからなるベンチマーク <span class="marker">CryoAnalysisBench</span> を構築し、プレプリントを公開した。GPT-6.2 Astra は、インターネット接続のない Codex ハーネス上で RELION や Coot を使わず、自作コードでモーション補正から密度マップと原子モデルの精密化までを実行した。マップ再構成では apoferritin (1.50 Å)、β-galactosidase (1.76 Å)、20S proteasome (2.03 Å) で登録構造との差が <span class="marker">0.1 Å 以内</span>となり、原子モデル構築では 80% を超える複合体で Cα lDDT 0.85 以上の一致を示した。専門ツールなしの条件ではマップ再構成の平均所要時間が約半分になった。一方で、専門家レベルの性能は主に比較的容易な複合体に限られ、初期判断の誤りが解析全体に波及する失敗例もあることから、OpenAI は<span class="marker-yellow">中間結果の評価と判断の見直し能力を高めて信頼性を上げること</span>を今後の課題としている。</p>
+            </div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p><strong>出典:</strong> <a href="https://openai.com/index/reconstructing-molecular-structures-with-ai/" target="_blank" rel="noopener noreferrer">https://openai.com/index/reconstructing-molecular-structures-with-ai/</a></p>
+            <p style="margin-top: 12px;"><strong>関連リンク:</strong></p>
+            <ul>
+                <li><a href="https://openai.com/index/reconstructing-molecular-structures-with-ai/" target="_blank" rel="noopener noreferrer">Reconstructing molecular structures with AI (OpenAI 公式)</a></li>
+                <li><a href="https://cdn.openai.com/pdf/cryoanalysisbench.pdf" target="_blank" rel="noopener noreferrer">プレプリント: CryoAnalysisBench (PDF)</a></li>
+                <li><a href="https://openai.com/index/introducing-gpt-6-2-astra-sol" target="_blank" rel="noopener noreferrer">GPT-6.2 の紹介 (OpenAI)</a></li>
+                <li><a href="https://openai.com/index/measuring-how-ai-agents-handle-wet-lab-science/" target="_blank" rel="noopener noreferrer">Measuring how AI agents handle everyday wet-lab science (2026-11-06)</a></li>
+                <li><a href="https://openai.com/index/science-at-the-frontier/" target="_blank" rel="noopener noreferrer">Science at the Frontier (2026-11-16)</a></li>
+                <li><a href="https://openai.com/index/expanding-chatgpt-for-academic-researchers/" target="_blank" rel="noopener noreferrer">Broadening access to AI for scientists (2026-11-16)</a></li>
+                <li><a href="https://openai.com/news" target="_blank" rel="noopener noreferrer">OpenAI News</a></li>
+            </ul>
+        </footer>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script>
+        mermaid.initialize({
+            startOnLoad: true,
+            theme: 'base',
+            themeVariables: {
+                primaryColor: '#10A37F',
+                primaryTextColor: '#343541',
+                primaryBorderColor: '#10A37F',
+                lineColor: '#10A37F',
+                secondaryColor: '#F5F5F5',
+                tertiaryColor: '#FAFAFA',
+                background: '#FFFFFF',
+                mainBkg: '#F7F7F8',
+                nodeBorder: '#10A37F',
+                clusterBkg: '#F7F7F8',
+                clusterBorder: '#10A37F',
+                edgeLabelBackground: '#FFFFFF',
+                textColor: '#343541'
+            }
+        });
+    </script>
+</body>
+</html>
