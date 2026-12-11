@@ -1,0 +1,1692 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AlloyDB for PostgreSQL: ScaNN インデックス構築メモリ推定 UDF、遅延インデックス作成 GA、Stable recall Preview</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+
+      --gc-purple: #A142F4;
+      --gc-teal: #00BCD4;
+      --gc-orange: #FF6D00;
+
+      --db-amber: #F4B400;
+      --db-amber-dark: #B06000;
+      --db-amber-tint: #FFF4D6;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ===== Header ===== */
+    .header {
+      margin-bottom: 32px;
+      padding-bottom: 20px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .header-title { flex: 1 1 560px; }
+    .eyebrow {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--db-amber-dark);
+      letter-spacing: 0.4px;
+      margin-bottom: 6px;
+    }
+    h1 {
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 0 0 8px;
+      line-height: 1.4;
+    }
+    .subtitle {
+      font-size: 16px;
+      color: var(--gc-outline);
+      margin: 0;
+    }
+    .release-date {
+      flex: 0 0 auto;
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-100);
+      border-radius: 12px;
+      padding: 12px 18px;
+      font-size: 13px;
+      color: var(--gc-blue-900);
+      text-align: center;
+    }
+    .release-date strong {
+      display: block;
+      font-size: 20px;
+      color: var(--gc-blue-800);
+    }
+    .meta-row { margin-top: 16px; }
+    .meta-line {
+      margin: 8px 0 0;
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* ===== Badges ===== */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+    .badge { background: var(--gc-blue-600); }
+    .badge-ga { background: var(--gc-green); color: #FFFFFF; }
+    .badge-preview { background: var(--gc-orange); color: #FFFFFF; }
+    .badge-deprecated { background: var(--gc-red); color: #FFFFFF; }
+    .badge-amber { background: var(--db-amber-dark); }
+    .badge-dark { background: #3C4043; }
+    .badge-purple { background: #8430CE; }
+
+    /* ===== Section ===== */
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+    h2 {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 12px;
+    }
+    h3:first-child { margin-top: 0; }
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 8px;
+    }
+    p { margin: 0 0 12px; }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    .gc-link {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+    .gc-link:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    ul { margin: 0; padding-left: 22px; }
+    li { margin: 6px 0; }
+
+    /* ===== Stats ===== */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px 16px;
+      text-align: center;
+    }
+    .stat-card.amber { background: linear-gradient(135deg, #E37400, #B06000); }
+    .stat-card.green { background: linear-gradient(135deg, #34A853, #1E7E34); }
+    .stat-card.purple { background: linear-gradient(135deg, #A142F4, #7627BB); }
+    .stat-card.red { background: linear-gradient(135deg, #E8574A, #B3261E); }
+    .stat-card.dark { background: linear-gradient(135deg, #5F6368, #3C4043); }
+    .stat-value {
+      font-size: 36px;
+      font-weight: 700;
+      line-height: 1.2;
+      margin-bottom: 4px;
+    }
+    .stat-value small { font-size: 16px; font-weight: 600; }
+    .stat-label {
+      font-size: 13px;
+      opacity: 0.95;
+      line-height: 1.5;
+    }
+
+    /* ===== Overview ===== */
+    .lead-box {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      border-left: 4px solid var(--db-amber);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+      margin-bottom: 16px;
+    }
+
+    .update-trio {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .update-tile {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px;
+      border: 1px solid var(--gc-outline-variant);
+      border-top: 5px solid var(--gc-blue-600);
+      font-size: 14px;
+    }
+    .update-tile.ga { border-top-color: var(--gc-green); }
+    .update-tile.preview { border-top-color: var(--gc-orange); }
+    .update-tile .ut-icon { font-size: 28px; display: block; line-height: 1.2; margin-bottom: 4px; }
+    .update-tile strong { display: block; color: var(--gc-on-surface); font-size: 15px; margin-bottom: 4px; }
+    .update-tile .badge,
+    .update-tile .badge-ga,
+    .update-tile .badge-preview { font-size: 12px; padding: 2px 10px; margin: 0 0 8px; }
+
+    .audience-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .audience {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 16px;
+      font-size: 14px;
+    }
+    .audience .au-icon { font-size: 26px; display: block; margin-bottom: 4px; }
+    .audience strong { display: block; color: var(--gc-on-surface); margin-bottom: 4px; font-size: 15px; }
+
+    .ba-table {
+      display: grid;
+      grid-template-columns: 170px 1fr auto 1fr;
+      gap: 10px 12px;
+      align-items: stretch;
+    }
+    .ba-head {
+      font-weight: 700;
+      font-size: 14px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      text-align: center;
+    }
+    .ba-head.before { background: #F6CFCB; color: #8C1D18; }
+    .ba-head.after { background: #C6E6CF; color: #0D652D; }
+    .ba-label {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ba-cell {
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 14px;
+    }
+    .ba-cell.before {
+      background: var(--gc-red-tint);
+      border: 2px solid rgba(234, 67, 53, 0.4);
+    }
+    .ba-cell.after {
+      background: var(--gc-green-tint);
+      border: 2px solid rgba(52, 168, 83, 0.45);
+    }
+    .ba-arrow {
+      display: flex;
+      align-items: center;
+      font-size: 26px;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+    }
+    .ba-spacer { visibility: hidden; }
+
+    /* ===== Mermaid ===== */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 16px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      margin: 0;
+      background: #FFFFFF;
+    }
+    .scroll-hint {
+      font-size: 12px;
+      color: var(--gc-outline);
+      text-align: right;
+      margin: -8px 0 12px;
+      display: none;
+    }
+    .diagram-caption {
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 4px;
+    }
+
+    .legend-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .legend {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 20px;
+      padding: 4px 12px;
+      font-size: 13px;
+      color: var(--gc-on-surface);
+    }
+
+    /* ===== Feature cards ===== */
+    .feature-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 14px 0;
+      border-left: 5px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+    .feature-card.green { border-left-color: var(--gc-green); }
+    .feature-card.orange { border-left-color: var(--gc-orange); }
+    .feature-card h3 {
+      margin: 0 0 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .feature-card li { font-size: 15px; }
+    .num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 700;
+      flex: 0 0 auto;
+    }
+    .feature-card.green .num { background: var(--gc-green); }
+    .feature-card.orange .num { background: var(--gc-orange); }
+
+    .io-flow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin: 16px 0 4px;
+    }
+    .io-flow .io {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 10px 16px;
+      text-align: center;
+      min-width: 150px;
+      color: var(--gc-on-surface);
+      font-size: 14px;
+    }
+    .io-flow .io strong { display: block; font-size: 15px; }
+    .io-flow .io.core { background: var(--db-amber-tint); border-color: var(--db-amber); }
+    .io-flow .io.out { background: var(--gc-green-tint); border-color: var(--gc-green); }
+    .io-flow .io.wait { background: var(--gc-yellow-tint); border-color: var(--gc-yellow); }
+    .io-flow .io.ai { background: var(--gc-purple-tint); border-color: var(--gc-purple); }
+    .io-flow .arr {
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: 700;
+    }
+
+    .chip-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .chip {
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-100);
+      color: var(--gc-blue-900);
+      border-radius: 20px;
+      padding: 4px 12px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .chip.ok { background: var(--gc-green-tint); border-color: rgba(52, 168, 83, 0.45); color: #137333; }
+    .chip.no { background: var(--gc-red-tint); border-color: rgba(234, 67, 53, 0.4); color: #B3261E; }
+    .chip.warn { background: var(--gc-yellow-tint); border-color: rgba(251, 188, 4, 0.7); color: #8A5A00; }
+
+    /* Leaf search comparison */
+    .leaf-compare {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin: 12px 0;
+    }
+    .leaf-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 18px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+    .leaf-card.before { border-top: 5px solid var(--gc-red); }
+    .leaf-card.after { border-top: 5px solid var(--gc-purple); }
+    .leaf-card h4 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .leaf-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 10px 0;
+    }
+    .leaf-row .lr-label {
+      flex: 0 0 120px;
+      font-size: 13px;
+      color: var(--gc-on-surface);
+      font-weight: 600;
+    }
+    .leaf-bar {
+      flex: 1;
+      height: 18px;
+      border-radius: 9px;
+      background: var(--gc-surface-container);
+      position: relative;
+      overflow: hidden;
+    }
+    .leaf-bar span {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      border-radius: 9px;
+    }
+    .leaf-bar span.fixed { background: var(--gc-red); }
+    .leaf-bar span.adapt { background: var(--gc-purple); }
+    .leaf-row .lr-note { flex: 0 0 auto; font-size: 12px; }
+    .leaf-row .lr-note.bad { color: #B3261E; }
+    .leaf-row .lr-note.good { color: #137333; }
+
+    /* ===== Tables ===== */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 12px 14px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+    }
+    td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      vertical-align: top;
+    }
+    td.key {
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      white-space: nowrap;
+    }
+    tr:nth-child(even) { background: var(--gc-surface-container-lowest); }
+    tr:hover { background: var(--gc-blue-50); }
+    .mode-tag {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 1px 8px;
+      border-radius: 8px;
+      color: #FFFFFF;
+      background: var(--gc-blue-700);
+      margin: 1px 2px 1px 0;
+      white-space: nowrap;
+    }
+    .mode-tag.manual { background: #5F6368; }
+    .mode-tag.opt { background: var(--gc-surface); color: var(--gc-on-surface-variant); border: 1px solid var(--gc-outline-variant); }
+    .restart {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 1px 8px;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+    .restart.no { background: var(--gc-green-tint); color: #137333; }
+    .restart.yes { background: var(--gc-red-tint); color: #B3261E; }
+
+    /* ===== Code ===== */
+    .code-block {
+      background: #1E1E1E;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 14px 0;
+    }
+    .code-header {
+      background: #2D2D2D;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+    .code-lang {
+      color: #9CDCFE;
+      font-weight: bold;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .code-title { color: #AAAAAA; }
+    .code-block pre:not(.mermaid) {
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+      overflow-x: auto;
+      background: #1E1E1E;
+    }
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      color: #E8E8E8;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      overflow-x: auto;
+    }
+    .code-block code {
+      display: block;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 16px !important;
+      background: #1E1E1E !important;
+      color: #E8E8E8;
+    }
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 0.88em;
+      color: var(--gc-blue-900);
+      word-break: break-word;
+    }
+
+    /* ===== Steps ===== */
+    .flow-diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 16px 0 20px;
+    }
+    .flow-step {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 12px 14px;
+      text-align: center;
+      min-width: 150px;
+      flex: 1 1 150px;
+      max-width: 210px;
+      color: var(--gc-on-surface);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14px;
+    }
+    .flow-step .st-num {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gc-blue-700);
+      letter-spacing: 0.5px;
+    }
+    .flow-step strong { display: block; font-size: 15px; margin: 2px 0; }
+    .flow-step .st-ddl {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+      word-break: break-all;
+    }
+    .flow-arrow {
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+    }
+    .prereq {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+    .prereq-item {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-left: 4px solid var(--gc-green);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 14px;
+    }
+    .prereq-item strong { color: var(--gc-on-surface); }
+    .step {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 14px 0;
+      border: 1px solid var(--gc-outline-variant);
+    }
+    .step.optional { border-style: dashed; }
+    .step h4 {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+      flex-wrap: wrap;
+    }
+    .step p { font-size: 14px; margin: 8px 0 0; }
+    .step .num.opt { background: var(--gc-outline); }
+
+    /* ===== Boxes ===== */
+    .note-box, .warning-box, .error-box, .success-box, .ai-box {
+      padding: 14px 18px;
+      border-radius: 0 12px 12px 0;
+      margin: 14px 0;
+      font-size: 14px;
+    }
+    .note-box { background: var(--gc-blue-tint); border-left: 4px solid var(--gc-blue-600); }
+    .warning-box { background: var(--gc-yellow-tint); border-left: 4px solid var(--gc-yellow); }
+    .error-box { background: var(--gc-red-tint); border-left: 4px solid var(--gc-red); }
+    .success-box { background: var(--gc-green-tint); border-left: 4px solid var(--gc-green); }
+    .ai-box { background: var(--gc-purple-tint); border-left: 4px solid var(--gc-purple); }
+
+    /* ===== Merits ===== */
+    .merit-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .merit-col {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border-top: 4px solid var(--gc-green);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+    .merit-col.tech { border-top-color: var(--gc-blue-600); }
+    .merit-col h3 { margin-top: 0; }
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin: 10px 0;
+      font-size: 14px;
+    }
+    .check-icon {
+      color: var(--gc-green);
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.4;
+      flex: 0 0 auto;
+    }
+    .check-item strong { color: var(--gc-on-surface); }
+
+    /* ===== Limitations ===== */
+    .limit-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .limit {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      background: var(--gc-surface);
+      border: 1px solid rgba(234, 67, 53, 0.3);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 14px;
+    }
+    .limit .x {
+      color: var(--gc-red);
+      font-weight: 700;
+      font-size: 16px;
+      line-height: 1.5;
+      flex: 0 0 auto;
+    }
+    .limit .scope {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 0 8px;
+      border-radius: 8px;
+      margin-right: 4px;
+      color: #FFFFFF;
+      background: #5F6368;
+      vertical-align: middle;
+    }
+    .limit .scope.udf { background: var(--gc-blue-700); }
+    .limit .scope.def { background: #137333; }
+    .limit .scope.sr { background: #8430CE; }
+    .consider {
+      background: var(--gc-yellow-tint);
+      border-left: 4px solid var(--gc-yellow);
+      border-radius: 0 12px 12px 0;
+      padding: 14px 18px;
+      margin: 10px 0;
+      font-size: 14px;
+    }
+    .consider strong { color: var(--gc-on-surface); }
+
+    /* ===== Use cases ===== */
+    .usecase {
+      background: var(--gc-blue-tint);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 14px 0;
+      border: 1px solid var(--gc-blue-100);
+    }
+    .usecase h3 {
+      margin-top: 0;
+      color: var(--gc-blue-900);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .uc-label {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gc-blue-800);
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-blue-200);
+      padding: 1px 10px;
+      border-radius: 10px;
+      margin-bottom: 4px;
+    }
+    .usecase p { font-size: 14px; }
+    .uc-effect {
+      background: var(--gc-surface);
+      border-left: 4px solid var(--gc-green);
+      border-radius: 0 10px 10px 0;
+      padding: 10px 14px;
+      font-size: 14px;
+    }
+
+    /* ===== Pricing / Regions ===== */
+    .price-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .price-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+    .price-card h4 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .price-card.price { border-top: 4px solid var(--db-amber); }
+    .price-card.region { border-top: 4px solid var(--gc-teal); }
+    .price-card p:last-child { margin-bottom: 0; }
+
+    /* ===== Related ===== */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .related {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+    .related strong { display: block; color: var(--gc-on-surface); font-size: 15px; margin-bottom: 4px; }
+
+    /* ===== Links ===== */
+    .link-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .link-list li {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin: 0;
+      font-size: 14px;
+    }
+    .link-list li span {
+      display: block;
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    /* ===== Summary ===== */
+    .summary-box {
+      background: linear-gradient(135deg, #FFF8E1, #E8F0FE);
+      border-radius: 12px;
+      padding: 20px 22px;
+      border: 1px solid var(--gc-blue-100);
+    }
+    .summary-steps {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .summary-step {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+    .summary-step .ss-title { display: block; font-weight: 700; color: var(--gc-on-surface); margin-bottom: 4px; }
+
+    /* ===== Footer ===== */
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+    footer ul { padding-left: 18px; }
+    footer li { margin: 3px 0; }
+    footer a { word-break: break-all; }
+    .tags { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .tag {
+      background: var(--gc-surface-container-low);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 2px 10px;
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 820px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .update-trio,
+      .summary-steps,
+      .prereq { grid-template-columns: 1fr; }
+      .ba-table { grid-template-columns: 1fr; }
+      .ba-head,
+      .ba-spacer { display: none; }
+      .ba-arrow { justify-content: center; transform: rotate(90deg); }
+      .ba-cell.before::before { content: '❌ Before: '; font-weight: 700; color: #B3261E; }
+      .ba-cell.after::before { content: '✅ After: '; font-weight: 700; color: #137333; }
+      .ba-label { margin-top: 10px; }
+      .audience-row,
+      .leaf-compare,
+      .merit-cols,
+      .limit-grid,
+      .price-row,
+      .related-grid,
+      .link-list { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      body { padding: 12px; }
+      h1 { font-size: 24px; }
+      h2 { font-size: 21px; }
+      .section { padding: 16px; }
+      .stat-value { font-size: 28px; }
+      .stat-label { font-size: 12px; }
+      .flow-arrow { display: none; }
+      .flow-step { max-width: none; }
+      .io-flow .arr { transform: rotate(90deg); }
+      .mermaid-container { padding: 14px; }
+      .mermaid-container svg { min-width: 620px; }
+      .scroll-hint { display: block; }
+      td.key { white-space: normal; }
+      .code-block code { font-size: 13px; }
+      .leaf-row .lr-label { flex-basis: 90px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- タイトルエリア -->
+    <header class="header">
+      <div class="header-top">
+        <div class="header-title">
+          <div class="eyebrow">🗄️ AlloyDB for PostgreSQL / ベクトル検索 (ScaNN)</div>
+          <h1>🧭 AlloyDB for PostgreSQL: ScaNN インデックス構築メモリ推定 UDF、遅延インデックス作成 GA、Stable recall Preview</h1>
+          <p class="subtitle">構築前のメモリ見積もり、データが少ない段階からのインデックス定義、構築後の安定した recall 維持まで、ScaNN インデックスのライフサイクル全体が扱いやすくなった</p>
+        </div>
+        <div class="release-date">
+          リリース日
+          <strong>2026-12-10</strong>
+        </div>
+      </div>
+      <div class="meta-row">
+        <span class="badge">メモリ推定 UDF: 提供開始</span>
+        <span class="badge badge-ga">遅延インデックス作成: GA (デフォルト有効)</span>
+        <span class="badge badge-preview">Stable recall: Preview</span>
+        <span class="badge badge-amber">AlloyDB for PostgreSQL</span>
+        <span class="badge badge-dark">ScaNN</span>
+        <span class="badge badge-dark">PostgreSQL 17+</span>
+      </div>
+      <p class="meta-line"><strong>機能:</strong> ScaNN ベクトルインデックスの 3 つの機能強化 (構築メモリ推定 UDF <code>google_vector.estimate_scann_min_build_mem()</code>、空テーブル / 行数不足テーブルでの遅延インデックス作成、Stable recall)</p>
+    </header>
+
+    <!-- 数字で見る -->
+    <div class="section">
+      <h2>📊 数字で見るアップデート</h2>
+      <div class="stats-grid">
+        <div class="stat-card amber">
+          <div class="stat-value">3<small> 機能</small></div>
+          <div class="stat-label">ScaNN ベクトルインデックスの機能強化<br>(メモリ推定 / 遅延作成 / Stable recall)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">10,000<small> 行</small></div>
+          <div class="stat-label">AUTO モードの遅延構築しきい値<br>= Stable recall の最小行数</div>
+        </div>
+        <div class="stat-card purple">
+          <div class="stat-value">1%<small> → 適応</small></div>
+          <div class="stat-label">固定のリーフ検索率 (デフォルト) を<br>学習済みモデルの早期停止に置き換え</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-value">17<small> 以降</small></div>
+          <div class="stat-label">メモリ推定 UDF と Stable recall に<br>必要な PostgreSQL バージョン</div>
+        </div>
+        <div class="stat-card red">
+          <div class="stat-value">100<small> 万</small></div>
+          <div class="stat-label">MANUAL モードでこの <code style="background:transparent;border:none;color:#fff;padding:0;">num_leaves</code> 以上だと<br>遅延インデックス作成が失敗</div>
+        </div>
+        <div class="stat-card dark">
+          <div class="stat-value">1<small> 億行</small></div>
+          <div class="stat-label">AUTO モードでこの行数に達すると<br>自動バックグラウンド再構築をスキップ</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📌 概要</h2>
+      <div class="lead-box">
+        <p>2026 年 12 月 10 日、AlloyDB for PostgreSQL の <strong>Scalable Nearest Neighbors (ScaNN)</strong> ベクトルインデックスについて、3 つのアップデートが発表されました。</p>
+        <p>1 つ目は、ScaNN インデックス構築時のピークメモリを推定する UDF <span class="highlight">google_vector.estimate_scann_min_build_mem()</span> の提供開始です。この UDF は <code>maintenance_work_mem</code> パラメータに設定すべき最小値を <strong>kB 単位</strong>で返し、メモリ不足による <strong>Out-of-Memory (OOM) エラーやインデックス構築の失敗を事前に防げます</strong>。PostgreSQL 17 以降で、<code>google_vector</code> 拡張機能と <code>alloydb_scann</code> 拡張機能がインストールされたデータベースで利用できます。</p>
+        <p>2 つ目は、空のテーブルや行数が不足しているテーブルに ScaNN インデックスを作成したときの<span class="highlight">遅延インデックス作成 (Deferred index creation)</span> の一般提供 (GA) です。この機能はデフォルトで有効になり、<code>scann.enable_index_with_insufficient_data</code> フラグのデフォルト値は <code>on</code> です (2026 年 4 月 16 日に Preview として発表済み)。テーブルが必要な行数に達すると、AlloyDB がバックグラウンドでインデックスを自動構築します。</p>
+        <p style="margin-bottom:0;">3 つ目は、PostgreSQL 17 以降で利用できる <span class="highlight">Stable recall</span> の Preview 提供です。AUTO モードの ScaNN インデックスと、SQ8 または FLAT 量子化器を使う MANUAL モードのインデックスに対応します。インデックス作成時にデータで学習した<strong>組み込みの機械学習モデルが検索中の recall を予測</strong>し、目標の recall しきい値に達した時点でスキャンを早期に打ち切るため、<strong>手動でパラメータを調整しなくても安定した recall を維持</strong>できます。</p>
+      </div>
+
+      <h3>🧩 3 つのアップデート</h3>
+      <div class="update-trio">
+        <div class="update-tile">
+          <span class="ut-icon">🧮</span>
+          <span class="badge">提供開始</span>
+          <strong>構築メモリ推定 UDF</strong>
+          インデックス構成 (JSONB) から、推奨される <code>maintenance_work_mem</code> の最小値を kB 単位で返す
+        </div>
+        <div class="update-tile ga">
+          <span class="ut-icon">⏳</span>
+          <span class="badge-ga">GA / デフォルト有効</span>
+          <strong>遅延インデックス作成</strong>
+          空 / 行数不足のテーブルにもインデックスを定義でき、しきい値到達後にバックグラウンドで自動構築
+        </div>
+        <div class="update-tile preview">
+          <span class="ut-icon">🤖</span>
+          <span class="badge-preview">Preview</span>
+          <strong>Stable recall</strong>
+          学習済みモデルが recall を予測し、目標しきい値で検索を適応的に早期停止
+        </div>
+      </div>
+
+      <h3>👥 主な対象ユーザー</h3>
+      <div class="audience-row">
+        <div class="audience">
+          <span class="au-icon">🛠️</span>
+          <strong>データベース管理者</strong>
+          RAG や類似検索などのベクトル検索ワークロードを AlloyDB 上で運用する DBA
+        </div>
+        <div class="audience">
+          <span class="au-icon">🤖</span>
+          <strong>AI アプリケーション開発者</strong>
+          AlloyDB 上でベクトル検索を使う AI アプリケーションを構築する開発者
+        </div>
+      </div>
+
+      <h3>🔄 アップデート前後の比較</h3>
+      <div class="ba-table">
+        <div class="ba-spacer"></div>
+        <div class="ba-head before">❌ アップデート前の課題</div>
+        <div class="ba-spacer"></div>
+        <div class="ba-head after">✅ アップデート後の改善</div>
+
+        <div class="ba-label">🧮 構築メモリ</div>
+        <div class="ba-cell before">OOM を避けるには <code>maintenance_work_mem</code> と <code>shared_buffers</code> をマシンの総メモリより小さく設定することが推奨されていたが、<strong>インデックス構成に応じて必要な最小メモリを事前に見積もる専用の手段はなかった</strong></div>
+        <div class="ba-arrow">→</div>
+        <div class="ba-cell after"><code>google_vector.estimate_scann_min_build_mem()</code> にインデックスの構成を JSONB で渡すと、推奨される <code>maintenance_work_mem</code> の最小値が kB 単位で返され、<strong>構築前にメモリ設定を決められる</strong></div>
+
+        <div class="ba-label">⏳ 行数不足のテーブル</div>
+        <div class="ba-cell before">空のテーブルや行数が少ないテーブル (AUTO モードで 10,000 行未満、MANUAL モードで <code>num_leaves</code> 未満) では、ScaNN インデックスの作成が<strong>バリデーションで阻止</strong>されていた。データの投入が終わるのを待ってから作成する必要があり、遅延インデックス作成は Preview だった</div>
+        <div class="ba-arrow">→</div>
+        <div class="ba-cell after">遅延インデックス作成が <strong>GA となりデフォルトで有効</strong>に。空 / 行数不足のテーブルにも、特別なフラグ設定なしで ScaNN インデックスを定義でき、しきい値に達すると<strong>バックグラウンドで自動構築</strong>される</div>
+
+        <div class="ba-label">🎯 検索の recall</div>
+        <div class="ba-cell before">デフォルトでリーフパーティションの<strong>固定 1%</strong> を検索するため、選択性の高いフィルタ付きクエリ (WHERE 句) では目標の recall を下回り、大規模データセットでは目標を上回る範囲まで検索して性能が落ちることがあった。クエリごとに選択性が異なり、<strong>実行時パラメータの手動調整も困難</strong>だった</div>
+        <div class="ba-arrow">→</div>
+        <div class="ba-cell after">Stable recall (Preview) により、固定のリーフ検索上限が<strong>組み込みの機械学習モデルによる適応的な早期停止</strong>に置き換わった。フィルタの有無や選択性が異なるクエリでも、<strong>手動調整なしで安定した recall</strong> を維持できる</div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    U([👤 DB 管理者 / 開発者])
+    U --> E["🧮 google_vector.estimate_scann_min_build_mem()<br/>必要メモリを kB で推定"]
+    E --> M["⚙️ SET maintenance_work_mem"]
+    M --> C["🔨 CREATE INDEX ... USING scann"]
+    C --> D{"📊 行数は十分か<br/>AUTO: 10,000 行以上<br/>MANUAL: num_leaves 以上"}
+    D -->|"空 / 行数不足"| F["⏳ 遅延インデックス作成 (GA)<br/>構築完了まではシーケンシャルスキャン"]
+    F -->|"しきい値到達後に<br/>バックグラウンドで自動構築"| I[("🗄️ ScaNN インデックス")]
+    D -->|"十分"| I
+    I --> S["🤖 Stable recall モデル (Preview)<br/>scann.enable_stable_recall = on で<br/>構築 / REINDEX 時に学習"]
+    S --> Q["🔍 ベクトル類似検索<br/>目標 recall 到達で早期停止"]
+        </pre>
+      </div>
+      <p class="scroll-hint">↔ 画面が狭い場合は図を横にスクロールできます</p>
+      <p>ScaNN インデックスのライフサイクルに沿って、今回の 3 つのアップデートの位置付けを示しています。<span class="highlight">構築前にメモリを推定</span>し、行数が不足している場合は<span class="highlight">遅延インデックス作成でバックグラウンド構築</span>に任せます。構築済みのインデックスでは、<span class="highlight">Stable recall が検索を適応的に早期停止</span>させます。</p>
+      <div class="legend-row">
+        <span class="legend">🧮 構築前: メモリ推定 UDF</span>
+        <span class="legend">⏳ 構築時: 遅延インデックス作成 (GA)</span>
+        <span class="legend">🤖 構築 / REINDEX 時: Stable recall モデル学習</span>
+        <span class="legend">🔍 検索時: 目標 recall で早期停止</span>
+      </div>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>⚙️ 主要機能</h2>
+
+      <div class="feature-card">
+        <h3><span class="num">1</span> 🧮 ScaNN インデックス構築メモリの推定 UDF <span class="badge">提供開始</span></h3>
+        <p style="font-size:14px;"><code>google_vector.estimate_scann_min_build_mem()</code></p>
+        <ul>
+          <li>インデックスの構成パラメータを <strong>JSONB オブジェクト</strong>で受け取り、構築プロセスのピークメモリを推定して、推奨される <code>maintenance_work_mem</code> の最小値を <strong>kB 単位</strong>で返す</li>
+          <li><strong>自動チューニング (AUTO)</strong> と<strong>手動チューニング (MANUAL)</strong> の両方のビルドモードに対応。部分インデックスのフィルタ条件 (<code>predicate</code>) も指定できる</li>
+          <li>AUTO ビルドモードでは、テーブルをスキャンせず、<strong>PostgreSQL が収集したテーブル統計</strong>から索引対象の行数を推定する</li>
+          <li>UDF は <code>google_vector</code> 拡張機能が提供。PostgreSQL 17 以降が必要で、<code>google_vector</code> と <code>alloydb_scann</code> を同じデータベースにインストールしておく必要がある</li>
+        </ul>
+        <div class="io-flow">
+          <div class="io"><strong>📥 入力 (JSONB)</strong>table / vector_column / mode<br>optimization / num_leaves<br>max_num_levels / predicate</div>
+          <span class="arr">→</span>
+          <div class="io core"><strong>🧮 推定 UDF</strong>構築プロセスの<br>ピークメモリを推定</div>
+          <span class="arr">→</span>
+          <div class="io out"><strong>📤 出力 (kB)</strong>推奨 maintenance_work_mem<br>の最小値 (例: 65536 kB)</div>
+        </div>
+      </div>
+
+      <div class="feature-card green">
+        <h3><span class="num">2</span> ⏳ 空テーブル / 行数不足テーブルでの遅延インデックス作成 <span class="badge-ga">GA</span></h3>
+        <ul>
+          <li>行数が不足するテーブルに ScaNN インデックスを作成すると、AlloyDB は<strong>必要な行数に達するまでインデックスの構築を延期</strong>する。行数不足とは、自動チューニングインデックスで <strong>10,000 行未満</strong>、手動チューニングインデックスで <strong><code>num_leaves</code> 未満</strong>の状態</li>
+          <li>しきい値に達すると、AlloyDB がバックグラウンドでインデックスを自動構築する。構築が完了するまで、クエリは<strong>シーケンシャルスキャンにフォールバック</strong>する</li>
+          <li>遅延処理は<strong>ノンブロッキング</strong>で、他の読み取り・書き込みは中断されない。少量のバッチで行を取り込むテーブルに適している</li>
+          <li>GA に伴いデフォルトで有効になり、<code>scann.enable_index_with_insufficient_data</code> フラグのデフォルト値は <code>on</code></li>
+        </ul>
+        <div class="io-flow">
+          <div class="io"><strong>🔨 CREATE INDEX</strong>空 / 行数不足の<br>テーブルに定義</div>
+          <span class="arr">→</span>
+          <div class="io wait"><strong>⏳ 構築を延期</strong>クエリは<br>シーケンシャルスキャン</div>
+          <span class="arr">→</span>
+          <div class="io core"><strong>📈 しきい値到達</strong>AUTO: 10,000 行<br>MANUAL: num_leaves</div>
+          <span class="arr">→</span>
+          <div class="io out"><strong>🗄️ 自動構築</strong>バックグラウンドで<br>ノンブロッキング</div>
+        </div>
+      </div>
+
+      <div class="feature-card orange">
+        <h3><span class="num">3</span> 🤖 Stable recall <span class="badge-preview">Preview</span></h3>
+        <ul>
+          <li>インデックスの<strong>作成時と再インデックス時</strong>に、データで学習した組み込みの機械学習モデルを生成・永続化する</li>
+          <li>クエリ処理中にさまざまな動的検索メトリクスと指標を評価して <strong>recall を予測</strong>し、予測値が目標の高 recall しきい値に達した時点で<strong>検索を早期に停止</strong>する</li>
+          <li>WHERE 句によるフィルタ付きクエリでは、<strong>フィルタの選択性を動的に検出</strong>し、recall を維持するために必要に応じて追加のパーティションを検索する</li>
+          <li>対象は、AUTO モードの ScaNN インデックスと、SQ8 または FLAT 量子化器を使う MANUAL モードの ScaNN インデックス。PostgreSQL 17 以降で利用できる</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip ok">✓ AUTO モード</span>
+          <span class="chip ok">✓ MANUAL + SQ8 量子化器</span>
+          <span class="chip ok">✓ MANUAL + FLAT 量子化器</span>
+          <span class="chip warn">⚠️ 10,000 行未満はモデル学習スキップ</span>
+          <span class="chip">🐘 PostgreSQL 17 以降</span>
+          <span class="chip">🏷️ 専用インデックスオプション不要</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>🔧 技術仕様</h2>
+
+      <h3>🧮 メモリ推定 UDF の概要</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>詳細</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="key">関数名</td><td><code>google_vector.estimate_scann_min_build_mem()</code></td></tr>
+            <tr><td class="key">提供元拡張機能</td><td><code>google_vector</code></td></tr>
+            <tr><td class="key">要件</td><td>PostgreSQL 17 以降、<code>google_vector</code> と <code>alloydb_scann</code> を同一データベースにインストール</td></tr>
+            <tr><td class="key">入力</td><td>インデックス構成パラメータ (JSONB)</td></tr>
+            <tr><td class="key">出力</td><td>推奨される <code>maintenance_work_mem</code> の最小値 (kB)</td></tr>
+            <tr><td class="key">必要な権限</td><td>対象テーブルに対する <code>SELECT</code> または <code>MAINTAIN</code> (<code>predicate</code> を指定する場合は <code>SELECT</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>📥 メモリ推定 UDF の JSONB パラメータ</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>パラメータ</th><th>ビルドモード</th><th>説明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="key"><code>table</code></td><td><span class="mode-tag">AUTO</span><span class="mode-tag manual">MANUAL</span></td><td>インデックスを追加するテーブル</td></tr>
+            <tr><td class="key"><code>vector_column</code></td><td><span class="mode-tag">AUTO</span><span class="mode-tag manual">MANUAL</span></td><td>ベクトルデータを格納する列</td></tr>
+            <tr><td class="key"><code>mode</code></td><td><span class="mode-tag">AUTO</span><span class="mode-tag manual">MANUAL</span></td><td><code>"AUTO"</code> または <code>"MANUAL"</code></td></tr>
+            <tr><td class="key"><code>optimization</code></td><td><span class="mode-tag">AUTO</span><span class="mode-tag opt">任意</span></td><td><code>SEARCH_OPTIMIZED</code> (デフォルト、recall とレイテンシを優先、構築時間は長くなる場合あり) または <code>BALANCED</code> (構築時間と検索性能のバランス)</td></tr>
+            <tr><td class="key"><code>num_leaves</code></td><td><span class="mode-tag manual">MANUAL</span><span class="mode-tag opt">必須</span></td><td>パーティション数。1 から 1 億の範囲</td></tr>
+            <tr><td class="key"><code>max_num_levels</code></td><td><span class="mode-tag manual">MANUAL</span><span class="mode-tag opt">任意</span></td><td>インデックスツリーの最大深さ。<code>1</code>、<code>2</code>、<code>3</code> のいずれか (デフォルト <code>1</code>)</td></tr>
+            <tr><td class="key"><code>predicate</code></td><td><span class="mode-tag">AUTO</span><span class="mode-tag manual">MANUAL</span><span class="mode-tag opt">任意</span></td><td>部分インデックスのフィルタ条件。<code>CREATE INDEX</code> の <code>WHERE</code> に続く式と同じもの (例: <code>price &gt; 100</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>⏳ 遅延インデックス作成の行数しきい値と関連フラグ</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>詳細</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="key">行数しきい値 (AUTO モード)</td><td><strong>10,000 行</strong></td></tr>
+            <tr><td class="key">行数しきい値 (MANUAL モード)</td><td><code>num_leaves</code> インデックスオプションの値</td></tr>
+            <tr><td class="key"><code>scann.enable_index_with_insufficient_data</code></td><td>遅延インデックス作成の有効 / 無効を制御。boolean、デフォルト <code>on</code> <span class="restart no">再起動なし</span></td></tr>
+            <tr><td class="key"><code>scann.enable_index_maintenance</code></td><td>自動ベクトルインデックスメンテナンスの有効 / 無効を制御。boolean、デフォルト <code>on</code> <span class="restart yes">変更時はインスタンス再起動あり</span></td></tr>
+            <tr><td class="key"><code>scann.allow_blocked_operations</code></td><td>インデックスの強制作成に使うセッションレベルのパラメータ。有効にすると、空テーブルの MANUAL モードでは遅延インデックス作成より優先される</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="diagram-caption">🔁 補足: 遅延インデックス作成のシーケンス</p>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 開発者 / アプリ
+    participant A as 🗄️ AlloyDB
+    participant B as ⚙️ バックグラウンド処理
+    U->>A: CREATE INDEX ... USING scann (空テーブル)
+    A-->>U: ✅ 作成を受け付け (構築は延期)
+    loop 少量のバッチで行を取り込み
+        U->>A: INSERT (エンベディング)
+        A-->>U: 書き込み継続 (ノンブロッキング)
+        U->>A: ベクトル検索クエリ
+        A-->>U: シーケンシャルスキャンで応答
+    end
+    Note over A: 行数しきい値に到達 (AUTO 10,000 行 / MANUAL num_leaves)
+    A->>B: インデックスの自動構築を開始
+    B-->>A: ScaNN インデックスの構築完了
+    U->>A: ベクトル検索クエリ
+    A-->>U: ScaNN インデックスで応答
+        </pre>
+      </div>
+      <p class="scroll-hint">↔ 画面が狭い場合は図を横にスクロールできます</p>
+
+      <h3>🤖 Stable recall の仕様</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>詳細</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="key">ステータス</td><td><span class="badge-preview" style="display:inline-block;padding:2px 10px;border-radius:12px;font-size:12px;">Preview</span></td></tr>
+            <tr><td class="key">対応バージョン</td><td>PostgreSQL 17 以降</td></tr>
+            <tr><td class="key">対応インデックス</td><td>AUTO モードの ScaNN インデックス、SQ8 または FLAT 量子化器を使う MANUAL モードの ScaNN インデックス</td></tr>
+            <tr><td class="key">最小行数</td><td>10,000 行 (未満の場合はモデル学習がスキップされ、デフォルトの検索設定にフォールバック)</td></tr>
+            <tr><td class="key">制御パラメータ</td><td><code>scann.enable_stable_recall</code> (インデックス構築 / 再構築時とクエリ実行セッションの<strong>両方で <code>on</code> が必要</strong>)</td></tr>
+            <tr><td class="key">一括有効化</td><td>インスタンスで <code>scann.enable_preview_features</code> データベースフラグを有効にすると、<code>scann.enable_stable_recall</code> が自動的に <code>on</code> になる <span class="restart yes">このフラグの変更にはインスタンス再起動が伴う</span></td></tr>
+            <tr><td class="key">専用インデックスオプション</td><td>不要</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🎯 リーフ検索の考え方: 固定 1% と適応的な早期停止</h3>
+      <div class="leaf-compare">
+        <div class="leaf-card before">
+          <h4>📏 デフォルト (固定 1%)</h4>
+          <div class="leaf-row"><span class="lr-label">選択性の高い<br>フィルタ付き</span><div class="leaf-bar"><span class="fixed" style="width:12%;"></span></div><span class="lr-note bad">recall 不足</span></div>
+          <div class="leaf-row"><span class="lr-label">大規模<br>データセット</span><div class="leaf-bar"><span class="fixed" style="width:12%;"></span></div><span class="lr-note bad">検索しすぎ</span></div>
+          <p style="margin:6px 0 0;">リーフパーティションの固定 1% を検索するため、クエリによって目標の recall を下回ったり、必要以上に検索して性能が落ちたりする。</p>
+        </div>
+        <div class="leaf-card after">
+          <h4>🤖 Stable recall <span class="badge-preview" style="font-size:11px;padding:1px 8px;margin:0;">Preview</span></h4>
+          <div class="leaf-row"><span class="lr-label">選択性の高い<br>フィルタ付き</span><div class="leaf-bar"><span class="adapt" style="width:38%;"></span></div><span class="lr-note good">追加検索</span></div>
+          <div class="leaf-row"><span class="lr-label">大規模<br>データセット</span><div class="leaf-bar"><span class="adapt" style="width:7%;"></span></div><span class="lr-note good">早期停止</span></div>
+          <p style="margin:6px 0 0;">学習済みモデルが recall を予測し、目標に達したら停止。選択性の高いクエリでは必要に応じてパーティションを追加で検索する。</p>
+        </div>
+      </div>
+      <p style="font-size:12px;color:var(--gc-outline);margin-top:-4px;">※ バーの長さは検索範囲の増減を示すイメージで、実測値ではありません。</p>
+
+      <p class="diagram-caption">🔁 補足: Stable recall によるクエリ処理の流れ</p>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+sequenceDiagram
+    participant Q as 🔍 クエリ
+    participant I as 🗄️ ScaNN インデックス
+    participant M as 🤖 Stable recall モデル
+    Q->>I: ベクトル類似検索 (WHERE 句付きの場合あり)
+    I->>M: 動的な検索メトリクスと指標を評価
+    Note over I,M: フィルタの選択性を動的に検出
+    loop リーフパーティションを順に検索
+        M-->>I: recall を予測
+    end
+    alt 予測 recall が目標しきい値に到達
+        I-->>Q: 早期停止して結果を返す
+    else 選択性が高く recall が不足
+        I->>I: 追加のパーティションを検索
+        I-->>Q: recall を維持した結果を返す
+    end
+        </pre>
+      </div>
+      <p class="scroll-hint">↔ 画面が狭い場合は図を横にスクロールできます</p>
+
+      <h3>📈 Stable recall の実行計画メトリクス</h3>
+      <p style="font-size:14px;"><code>EXPLAIN (ANALYZE TRUE, SCANN TRUE)</code> の <code>ScaNN Info</code> セクションで、以下のメトリクスを確認できます。</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>メトリクス</th><th>説明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="key"><code>stable_recall=true</code></td><td>Stable recall がクエリ実行を管理したことを示す</td></tr>
+            <tr><td class="key"><code>pct leaves searched</code></td><td>スキャン中に動的に検索したリーフパーティションの割合 (MANUAL モードでは件数を示す <code>num leaves searched</code>)</td></tr>
+            <tr><td class="key"><code>selected_k_for_model</code></td><td>クエリに対して選択された候補ターゲット k のモデル</td></tr>
+            <tr><td class="key"><code>early_stopped</code></td><td>目標の高 recall しきい値に達して早期停止したかどうか (<code>true</code> / <code>false</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>🛠️ 設定方法</h2>
+
+      <h3>📋 前提条件</h3>
+      <div class="prereq">
+        <div class="prereq-item"><strong>1. PostgreSQL 17 以降</strong><br>AlloyDB for PostgreSQL クラスタが PostgreSQL 17 以降で動作していること (メモリ推定 UDF と Stable recall の要件)</div>
+        <div class="prereq-item"><strong>2. 拡張機能</strong><br>データベースに <code>alloydb_scann</code> 拡張機能がインストールされていること (メモリ推定 UDF を使う場合は <code>google_vector</code> 拡張機能も同じデータベースに必要)</div>
+        <div class="prereq-item"><strong>3. データ量 (Stable recall)</strong><br>Stable recall を使う場合は、テーブルにベクトルエンベディングが格納され、10,000 行以上あること</div>
+      </div>
+
+      <h3>🚀 導入の流れ</h3>
+      <div class="flow-diagram">
+        <div class="flow-step"><span class="st-num">STEP 1</span><strong>🧩 拡張機能</strong><span class="st-ddl">CREATE EXTENSION</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="st-num">STEP 2</span><strong>🧮 メモリ推定</strong><span class="st-ddl">estimate_scann_min_build_mem()</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="st-num">STEP 3</span><strong>🔨 インデックス作成</strong><span class="st-ddl">SET + CREATE INDEX</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="st-num">STEP 4</span><strong>🔍 動作確認</strong><span class="st-ddl">ANALYZE + EXPLAIN</span></div>
+      </div>
+
+      <div class="step">
+        <h4><span class="num">1</span> 拡張機能のインストール</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">alloydb_scann と google_vector をインストール</span>
+          </div>
+          <pre><code class="language-sql">-- vector 拡張機能が未インストールの場合は CASCADE で自動インストール
+CREATE EXTENSION IF NOT EXISTS alloydb_scann CASCADE;
+
+-- メモリ推定 UDF を提供する拡張機能
+CREATE EXTENSION IF NOT EXISTS google_vector;</code></pre>
+        </div>
+        <p><code>alloydb_scann</code> をインストールすると、<code>vector</code> 拡張機能の有無が自動的に確認され、未インストールであればインストールされます。</p>
+      </div>
+
+      <div class="step">
+        <h4><span class="num">2</span> インデックス構築に必要なメモリを推定する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">AUTO / MANUAL ビルドモードでの推定</span>
+          </div>
+          <pre><code class="language-sql">-- 関数を実行するユーザーに権限を付与 (predicate を指定する場合は SELECT)
+GRANT SELECT ON TABLE products TO app_user;
+
+-- AUTO ビルドモードでの推定 (統計情報が古い場合は事前に ANALYZE を実行)
+ANALYZE products;
+SELECT google_vector.estimate_scann_min_build_mem('{
+  "table": "products",
+  "vector_column": "embedding",
+  "mode": "AUTO",
+  "optimization": "BALANCED"
+}'::jsonb);
+
+-- MANUAL ビルドモードでの推定
+SELECT google_vector.estimate_scann_min_build_mem('{
+  "table": "products",
+  "vector_column": "embedding",
+  "mode": "MANUAL",
+  "num_leaves": 200,
+  "max_num_levels": 2
+}'::jsonb);</code></pre>
+        </div>
+        <p>ドキュメントでは、出力例として <code>65536 kB</code> のような値が示されています。</p>
+      </div>
+
+      <div class="step">
+        <h4><span class="num">3</span> maintenance_work_mem を設定し、Stable recall を有効にしてインデックスを作成する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">推定値の設定と ScaNN インデックスの作成</span>
+          </div>
+          <pre><code class="language-sql">-- 推定値を単位付きで設定
+SET maintenance_work_mem = '65536 kB';
+
+-- Stable recall のモデルを学習・永続化するため、構築前に有効化
+SET scann.enable_stable_recall = on;
+
+CREATE INDEX products_embedding_idx ON products
+  USING scann (embedding cosine);</code></pre>
+        </div>
+        <div class="warning-box" style="margin-bottom:0;"><strong>⚠️ 既存インデックスの場合:</strong> <code>scann.enable_stable_recall</code> を <code>off</code> のまま構築した既存のインデックスには、Stable recall のモデルが含まれません。パラメータを <code>on</code> にしてから <code>REINDEX INDEX</code> (または <code>REINDEX INDEX CONCURRENTLY</code>) で再構築します。</div>
+      </div>
+
+      <div class="step">
+        <h4><span class="num">4</span> 統計情報を更新し、Stable recall の動作を確認する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">EXPLAIN で ScaNN Info を確認</span>
+          </div>
+          <pre><code class="language-sql">ANALYZE products;
+
+SET scann.enable_stable_recall = on;
+
+EXPLAIN (ANALYZE TRUE, SCANN TRUE)
+SELECT id FROM products
+WHERE price &gt; 100
+ORDER BY embedding &lt;=&gt; '[0.1, 0.2, ...]'
+LIMIT 10;</code></pre>
+        </div>
+        <p>AlloyDB は、フィルタの選択性の推定と適応的早期停止の初期化にテーブル統計を使います。統計が古いと結果が最適にならない場合があるため、データが大きく変わったら <code>ANALYZE</code> を再実行してください。<code>ScaNN Info</code> に <code>stable_recall=true</code> が表示されれば、Stable recall がクエリを管理しています。</p>
+      </div>
+
+      <div class="step optional">
+        <h4><span class="num opt">+</span> (任意) 遅延インデックス作成のフラグを再度有効にする</h4>
+        <p style="margin-top:0;">遅延インデックス作成はデフォルトで有効なため、通常は追加の設定は不要です。過去にフラグを無効化していた場合のみ、以下のように再度有効にします。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">gcloud CLI でデータベースフラグを更新</span>
+          </div>
+          <pre><code class="language-bash">gcloud alloydb instances update INSTANCE_ID \
+  --database-flags=scann.enable_index_with_insufficient_data=on \
+  --region=REGION_ID \
+  --cluster=CLUSTER_ID \
+  --project=PROJECT_ID</code></pre>
+        </div>
+        <div class="warning-box" style="margin-bottom:0;">
+          <strong>⚠️ フラグ更新時の注意:</strong>
+          <ul style="margin-top:6px;">
+            <li><code>--database-flags</code> を指定すると、コマンドで省略した既存のデータベースフラグは<strong>上書き</strong>されます。残したいカスタムフラグもあわせて指定してください</li>
+            <li><code>scann.enable_index_with_insufficient_data=on</code> だけを渡す場合、インスタンスは<strong>再起動されません</strong></li>
+            <li><code>scann.enable_index_maintenance=on</code> を渡すと、すでに有効でも<strong>インスタンスが再起動されます</strong></li>
+            <li>手動チューニングインデックスで遅延作成を使う場合は、<code>auto_maintenance</code> パラメータを <code>on</code> に設定します</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>✨ メリット</h2>
+      <div class="merit-cols">
+        <div class="merit-col">
+          <h3>💼 ビジネス面</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>インデックス構築失敗による手戻りの削減</strong>: 構築前に必要メモリを把握できるため、OOM による構築失敗とやり直しにかかる時間を減らせる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>アプリケーション立ち上げの簡素化</strong>: 空のテーブルにも先にインデックスを定義できるため、データの投入完了を待ってインデックスを作る運用手順が不要になる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>検索品質の安定化</strong>: Stable recall により、クエリの種類やフィルタ条件にかかわらず、安定した検索の recall を維持しやすくなる</span></div>
+        </div>
+        <div class="merit-col tech">
+          <h3>⚙️ 技術面</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>メモリ設定の根拠を得られる</strong>: <code>maintenance_work_mem</code> を経験則ではなく、UDF が返す推奨最小値に基づいて設定できる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>ノンブロッキングなバックグラウンド構築</strong>: 遅延インデックスはしきい値到達後にバックグラウンドで構築され、その間も読み取り・書き込みは継続できる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>実行時パラメータの手動調整が不要</strong>: Stable recall は、固定のリーフ検索率 (デフォルト 1%) を学習済みモデルによる適応的な早期停止に置き換える。フィルタ付きクエリでは選択性に応じて検索範囲を自動で広げる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>可観測性</strong>: <code>EXPLAIN (ANALYZE TRUE, SCANN TRUE)</code> で、Stable recall の適用有無、検索したリーフの割合、早期停止の有無を確認できる</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+
+      <h3>🚫 制限事項</h3>
+      <div class="limit-grid">
+        <div class="limit"><span class="x">✗</span><span><span class="scope">共通</span>メモリ推定 UDF と Stable recall は <strong>PostgreSQL 17 以降</strong>でのみ利用できる</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope udf">メモリ推定</span>AUTO ビルドモードはテーブル統計から行数を推定するため、大量の行の挿入・削除の後など<strong>統計が古いと推定が不正確</strong>になる場合がある (事前に <code>ANALYZE</code> を実行)</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope def">遅延作成</span>空のテーブルへ <strong>1 トランザクションで大量のデータを投入する用途には向かない</strong>。投入を複数のトランザクションに分割するか、データを先に投入してからインデックスを作成する</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope def">遅延作成</span>MANUAL モードで <code>num_leaves</code> を <strong>100 万以上</strong>に設定すると遅延インデックス作成が失敗する。データを先に投入し、通常の ScaNN インデックスを作成する</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope def">遅延作成</span>AUTO モードでは、テーブルが <strong>1 億行以上</strong>に達すると自動バックグラウンド再構築がスキップされる。遅延インデックスを削除し、通常の ScaNN インデックスを作成する</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope sr">Stable recall</span><strong>Preview</strong> で、Pre-GA Offerings Terms が適用される</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope sr">Stable recall</span><strong>10,000 行以上</strong>が必要。満たない場合はモデル学習がスキップされ、デフォルトの検索設定が使われる</span></div>
+        <div class="limit"><span class="x">✗</span><span><span class="scope sr">Stable recall</span><code>scann.num_leaves_to_search</code>、<code>scann.pct_leaves_to_search</code>、<code>scann.pre_reordering_num_neighbors</code> を明示的に設定すると、そのクエリでは <strong>Stable recall がバイパス</strong>され、手動の値が使われる</span></div>
+      </div>
+
+      <h3>🤔 考慮すべき点</h3>
+      <div class="consider"><strong>🐢 構築完了まではシーケンシャルスキャン</strong><br>遅延インデックスの構築が完了するまで、クエリはインデックスを使わずシーケンシャルスキャンで処理される。データ量が増える過程でのクエリ性能を考慮しておく必要がある</div>
+      <div class="consider"><strong>🔀 scann.allow_blocked_operations の扱い</strong><br>空テーブルの MANUAL モードインデックスで遅延作成を使う場合は、<code>scann.allow_blocked_operations</code> を <code>off</code> のままにする (有効にすると遅延作成より強制作成が優先される)</div>
+      <div class="consider"><strong>📉 QPS とレイテンシの変動</strong><br>Stable recall の QPS とレイテンシは、デフォルト設定や手動チューニングと比べて上下する場合がある。選択性の高いクエリや複雑なクエリでは、recall を維持するために検索するパーティションが増減することがある。本番適用前にワークロードでの計測を推奨</div>
+      <div class="consider"><strong>⏱️ 構築・再構築時間の増加</strong><br>Stable recall のモデル学習により、インデックスの構築・再構築時間が長くなる</div>
+      <div class="consider"><strong>🔁 既存インデックスには REINDEX が必要</strong><br>既存のインデックスで Stable recall を使うには、<code>scann.enable_stable_recall = on</code> の状態で <code>REINDEX</code> する必要がある。大規模なインデックスでは、再構築の時間とリソースを計画しておく必要がある</div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>💡 ユースケース</h2>
+
+      <div class="usecase">
+        <h3><span class="num">1</span> 📐 大規模なベクトルインデックス構築前のキャパシティプランニング</h3>
+        <span class="uc-label">シナリオ</span>
+        <p>商品カタログのエンベディングに対して、部分インデックス (例: <code>price &gt; 100</code>) を含む ScaNN インデックスを構築する前に、必要なメモリを見積もりたい。</p>
+        <span class="uc-label">実装例</span>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">部分インデックスの構築メモリを推定</span>
+          </div>
+          <pre><code class="language-sql">SELECT google_vector.estimate_scann_min_build_mem('{
+  "table": "products",
+  "vector_column": "embedding",
+  "mode": "AUTO",
+  "predicate": "price &gt; 100"
+}'::jsonb);</code></pre>
+        </div>
+        <div class="uc-effect"><strong>✅ 効果:</strong> 構築前に推奨される <code>maintenance_work_mem</code> が分かるため、OOM エラーやメモリ不足による構築失敗を防げる。</div>
+      </div>
+
+      <div class="usecase">
+        <h3><span class="num">2</span> 🌱 少量のバッチでデータを取り込む新規テーブルへのインデックス定義</h3>
+        <span class="uc-label">シナリオ</span>
+        <p>新しく立ち上げるアプリケーションのテーブルは空の状態から始まり、エンベディングが少量ずつ継続的に追加される。スキーマ定義の段階でインデックスも作成しておきたい。</p>
+        <span class="uc-label">実装例</span>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">空テーブルに ScaNN インデックスを先に定義</span>
+          </div>
+          <pre><code class="language-sql">CREATE INDEX docs_embedding_idx ON documents
+  USING scann (embedding cosine);
+-- 10,000 行に達するまで構築は延期され、到達後にバックグラウンドで自動構築される</code></pre>
+        </div>
+        <div class="uc-effect"><strong>✅ 効果:</strong> データの蓄積を待ってからインデックスを手動作成する作業が不要になる。構築はノンブロッキングで行われ、読み書きは中断されない。</div>
+      </div>
+
+      <div class="usecase">
+        <h3><span class="num">3</span> 🎯 選択性が変動するフィルタ付きベクトル検索</h3>
+        <span class="uc-label">シナリオ</span>
+        <p>カテゴリや価格などの WHERE 句を組み合わせたベクトル検索で、クエリごとにフィルタの選択性が大きく異なる。固定のリーフ検索率では recall が不安定になる。</p>
+        <div class="uc-effect"><strong>✅ 効果:</strong> Stable recall がフィルタの選択性を動的に検出し、必要に応じて追加のパーティションを検索する。そのため、<code>scann.num_leaves_to_search</code> などをクエリごとに調整しなくても安定した recall を維持できる。</div>
+      </div>
+    </div>
+
+    <!-- 料金・リージョン -->
+    <div class="section">
+      <h2>💰 料金と 🌏 利用可能リージョン</h2>
+      <div class="price-row">
+        <div class="price-card price">
+          <h4>💰 料金</h4>
+          <p>リリースノートとドキュメントには、今回のアップデートに関する<strong>個別の料金情報の記載はありません</strong>。AlloyDB for PostgreSQL の料金体系は <a href="https://cloud.google.com/alloydb/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">AlloyDB 料金ページ</a> を参照してください。</p>
+          <p>なお、Stable recall を有効にすると、<strong>モデル学習のためインデックスの構築・再構築時間が長くなる</strong>とドキュメントに記載されています。</p>
+        </div>
+        <div class="price-card region">
+          <h4>🌏 利用可能リージョン</h4>
+          <p>リリースノートとドキュメントには、<strong>リージョン固有の制限についての記載はありません</strong>。</p>
+          <p>AlloyDB for PostgreSQL の提供リージョンは <a href="https://docs.cloud.google.com/alloydb/docs/locations" target="_blank" rel="noopener noreferrer" class="gc-link">AlloyDB のロケーション</a> を参照してください。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 関連サービス・機能 -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related"><strong>🧹 自動ベクトルインデックスメンテナンス</strong><code>scann.enable_index_maintenance</code> フラグで制御。データセットの成長に応じてセントロイドを更新し、大きな外れ値パーティションを分割する。手動チューニングインデックスで遅延作成を使う場合は <code>auto_maintenance = on</code> が必要</div>
+        <div class="related"><strong>📏 ベクトルクエリの recall 測定</strong>ANN インデックスの検索精度を KNN 検索と比較して評価する機能。Stable recall の効果検証に利用できる</div>
+        <div class="related"><strong>🧲 フィルタ付きベクトル検索 / Adaptive filtering</strong>WHERE 句を伴うベクトル検索の仕組み。Stable recall はフィルタの選択性を検出して検索範囲を調整する</div>
+        <div class="related"><strong>💻 AlloyDB Omni</strong>AlloyDB Omni のドキュメントでは、バージョン 18.4.0 以降で <code>scann.enable_index_with_insufficient_data</code> と <code>scann.enable_index_maintenance</code> がデフォルトで有効と記載されている</div>
+        <div class="related"><strong>🌳 ScaNN 4 レベルツリーインデックス</strong>最大 100 億ベクトル行に対応する大規模インデックス。メモリ推定 UDF の MANUAL モードでは、<code>max_num_levels</code> に最大 <code>3</code> を指定できる</div>
+      </div>
+    </div>
+
+    <!-- 参考リンク -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li><a href="https://docs.cloud.google.com/release-notes#December_10_2026" target="_blank" rel="noopener noreferrer" class="gc-link">公式リリースノート</a><span>Google Cloud release notes (2026-12-10)</span></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">AlloyDB for PostgreSQL リリースノート</a><span>AlloyDB の更新履歴</span></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/create-scann-index#estimate-scann-index-build-memory" target="_blank" rel="noopener noreferrer" class="gc-link">ScaNN インデックス構築メモリの推定</a><span>Estimate ScaNN index build memory</span></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/create-scann-index#deferred-index-creation-for-empty-tables-insufficient-rows" target="_blank" rel="noopener noreferrer" class="gc-link">遅延インデックスの作成</a><span>Create a deferred index</span></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/maintain-stable-vector-recall" target="_blank" rel="noopener noreferrer" class="gc-link">安定したベクトル検索 recall の維持</a><span>Maintain stable vector search recall</span></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/reference/alloydb-flags" target="_blank" rel="noopener noreferrer" class="gc-link">AlloyDB データベースフラグリファレンス</a><span>scann.* フラグの仕様</span></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/maintain-vector-indexes" target="_blank" rel="noopener noreferrer" class="gc-link">ベクトルインデックスのメンテナンス</a><span>自動メンテナンスと再構築</span></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/measure-vector-query-recall" target="_blank" rel="noopener noreferrer" class="gc-link">ベクトルクエリの recall 測定</a><span>ANN と KNN の比較評価</span></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/best-practices-tuning-scann" target="_blank" rel="noopener noreferrer" class="gc-link">ScaNN インデックスのチューニングのベストプラクティス</a><span>パラメータ調整の指針</span></li>
+        <li><a href="https://cloud.google.com/alloydb/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">料金ページ</a><span>AlloyDB の料金体系</span></li>
+      </ul>
+    </div>
+
+    <!-- まとめ -->
+    <div class="section">
+      <h2>📝 まとめ</h2>
+      <div class="summary-box">
+        <p>今回のアップデートで、AlloyDB の ScaNN インデックスは、<span class="highlight">構築前のメモリ見積もり</span>、<span class="highlight">データが少ない段階からのインデックス定義</span>、<span class="highlight">構築後の安定した recall 維持</span>という一連の運用を通して扱いやすくなりました。</p>
+        <p style="margin-bottom:0;">ベクトル検索を運用している場合は、まずメモリ推定 UDF で <code>maintenance_work_mem</code> の設定を見直し、遅延インデックス作成がデフォルトで有効になったことを踏まえてインデックス作成手順を確認することを推奨します。Stable recall は Preview のため、テスト環境で <code>EXPLAIN (ANALYZE TRUE, SCANN TRUE)</code> を使い、recall と QPS への影響を検証してから適用を検討してください。</p>
+        <div class="summary-steps">
+          <div class="summary-step"><span class="ss-title">🧮 1. メモリ設定を見直す</span>メモリ推定 UDF で <code>maintenance_work_mem</code> の推奨最小値を確認する</div>
+          <div class="summary-step"><span class="ss-title">⏳ 2. 作成手順を確認</span>遅延インデックス作成がデフォルト有効になった前提で、インデックス作成手順を見直す</div>
+          <div class="summary-step"><span class="ss-title">🤖 3. Stable recall を検証</span>テスト環境で EXPLAIN を使い、recall と QPS への影響を計測する</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- フッター -->
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://docs.cloud.google.com/release-notes#December_10_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#December_10_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/release-notes</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/create-scann-index#estimate-scann-index-build-memory" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/ai/create-scann-index#estimate-scann-index-build-memory</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/create-scann-index#deferred-index-creation-for-empty-tables-insufficient-rows" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/ai/create-scann-index#deferred-index-creation-for-empty-tables-insufficient-rows</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/maintain-stable-vector-recall" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/ai/maintain-stable-vector-recall</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/reference/alloydb-flags" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/reference/alloydb-flags</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/maintain-vector-indexes" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/ai/maintain-vector-indexes</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/measure-vector-query-recall" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/ai/measure-vector-query-recall</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/best-practices-tuning-scann" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/ai/best-practices-tuning-scann</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/locations" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/locations</a></li>
+        <li><a href="https://cloud.google.com/alloydb/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/alloydb/pricing</a></li>
+      </ul>
+      <div class="tags">
+        <span class="tag">AlloyDB</span>
+        <span class="tag">PostgreSQL</span>
+        <span class="tag">ScaNN</span>
+        <span class="tag">ベクトル検索</span>
+        <span class="tag">ベクトルインデックス</span>
+        <span class="tag">google_vector</span>
+        <span class="tag">maintenance_work_mem</span>
+        <span class="tag">OOM</span>
+        <span class="tag">遅延インデックス作成</span>
+        <span class="tag">Stable recall</span>
+        <span class="tag">GA</span>
+        <span class="tag">Preview</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124',
+        actorBkg: '#E8F0FE',
+        actorBorder: '#4285F4',
+        actorTextColor: '#202124',
+        signalColor: '#1A73E8',
+        signalTextColor: '#202124',
+        noteBkgColor: '#FEF7E0',
+        noteBorderColor: '#FBBC04',
+        noteTextColor: '#202124',
+        fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>
