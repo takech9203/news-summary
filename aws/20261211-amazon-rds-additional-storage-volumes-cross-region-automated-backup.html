@@ -1,0 +1,1678 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon RDS for SQL Server / Oracle - 追加ストレージボリュームでのクロスリージョン自動バックアップをサポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+h1 .h1-sub {
+  display: block;
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 10px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 13px; font-weight: 600; }
+.stat-card .stat-label { font-size: 12px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 概念フロー */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.concept-flow {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr;
+  gap: 8px;
+  align-items: stretch;
+  margin: 14px 0 8px 0;
+}
+
+.cf-node {
+  border-radius: 10px;
+  padding: 14px 10px;
+  text-align: center;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.cf-node .cf-icon { font-size: 28px; display: block; }
+.cf-node small { display: block; font-weight: 400; font-size: 12px; color: var(--aws-light-gray); margin-top: 4px; }
+.cf-node.src { background: rgba(76, 175, 80, 0.1); border: 2px solid #4CAF50; }
+.cf-node.bak { background: rgba(0, 161, 201, 0.12); border: 2px solid var(--aws-teal); }
+.cf-node.copy { background: rgba(255, 153, 0, 0.12); border: 2px solid var(--aws-orange); }
+.cf-node.rest { background: rgba(140, 79, 255, 0.12); border: 2px solid var(--aws-purple); }
+
+.cf-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.region-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+  align-self: center;
+}
+
+.region-tag.s { background: rgba(76, 175, 80, 0.25); color: #A5E3A7; }
+.region-tag.t { background: rgba(140, 79, 255, 0.25); color: #D1BAFF; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 173, 51, 0.8); color: #FFD08A; background: rgba(255, 173, 51, 0.1); }
+
+/* 注記ボックス */
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+/* ボリューム構成 */
+.volume-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.volume {
+  border-radius: 10px;
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.volume .v-icon { font-size: 28px; display: block; }
+.volume .v-title { color: var(--aws-white); font-weight: 700; font-size: 14px; display: block; margin-bottom: 8px; }
+.volume .v-map { display: flex; flex-direction: column; gap: 6px; }
+.volume .v-map span {
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 13px;
+}
+.volume .v-map .ora { background: rgba(209, 50, 18, 0.18); color: #FFB3A3; border: 1px solid rgba(255, 107, 74, 0.5); }
+.volume .v-map .sql { background: rgba(0, 161, 201, 0.15); color: #9EE3F5; border: 1px solid rgba(0, 161, 201, 0.5); }
+.volume.primary { background: rgba(255, 153, 0, 0.12); border: 2px solid var(--aws-orange); }
+.volume.extra { background: rgba(76, 175, 80, 0.08); border: 2px dashed #4CAF50; }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 13px;
+  margin: 4px 0 0 0;
+}
+
+.legend span::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.legend .lg-ora::before { background: rgba(255, 107, 74, 0.6); }
+.legend .lg-sql::before { background: rgba(0, 161, 201, 0.7); }
+
+/* リージョンペア */
+.region-pair {
+  display: grid;
+  grid-template-columns: 200px auto 1fr;
+  gap: 12px;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 14px;
+  margin: 12px 0;
+}
+
+.rp-src {
+  background: rgba(76, 175, 80, 0.1);
+  border: 2px solid #4CAF50;
+  border-radius: 10px;
+  padding: 10px;
+  text-align: center;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.rp-src small { display: block; font-size: 12px; font-weight: 400; color: var(--aws-light-gray); }
+.rp-arrow { color: var(--aws-orange); font-size: 24px; font-weight: 700; text-align: center; }
+.rp-dests { display: flex; flex-wrap: wrap; gap: 8px; }
+.rp-dests .chip.jp { border-color: var(--aws-orange); color: var(--aws-white); background: rgba(255, 153, 0, 0.18); font-weight: 700; }
+
+/* エンジン別 */
+.engine-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.engine-col h4 { margin: 0 0 10px 0; font-size: 16px; color: var(--aws-white); display: flex; align-items: center; gap: 8px; }
+.engine-col.sql { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.engine-col.ora { background: rgba(209, 50, 18, 0.08); border: 1px solid rgba(255, 107, 74, 0.45); }
+.engine-col ul { margin: 0; padding-left: 20px; }
+.engine-col li { margin: 6px 0; }
+.engine-col p { margin: 6px 0; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 128px;
+}
+
+.step-chip.opt { border-style: dashed; border-color: var(--aws-teal); }
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+.param-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.param-card {
+  background: rgba(140, 79, 255, 0.08);
+  border: 1px solid rgba(140, 79, 255, 0.45);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.param-card .pc-name { display: block; font-family: 'Courier New', monospace; font-weight: 700; color: var(--aws-smile-orange); font-size: 14px; margin-bottom: 2px; word-break: break-all; }
+
+.console-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.console-path .cp {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+  padding: 2px 8px;
+  color: var(--aws-white);
+}
+
+.console-path .sep { color: var(--aws-orange); font-weight: 700; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+/* ブラックアウトウィンドウ */
+.blackout {
+  display: grid;
+  grid-template-columns: 1fr auto 1.6fr auto 1fr;
+  gap: 8px;
+  align-items: stretch;
+  margin: 14px 0;
+}
+
+.bo-step {
+  border-radius: 8px;
+  padding: 12px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.bo-step small { display: block; color: var(--aws-light-gray); font-weight: 400; font-size: 12px; margin-top: 4px; }
+.bo-step.change { background: rgba(255, 173, 51, 0.1); border: 1px solid rgba(255, 173, 51, 0.7); }
+.bo-step.window {
+  background: repeating-linear-gradient(45deg, rgba(209, 50, 18, 0.18), rgba(209, 50, 18, 0.18) 10px, rgba(209, 50, 18, 0.08) 10px, rgba(209, 50, 18, 0.08) 20px);
+  border: 2px solid rgba(255, 107, 74, 0.8);
+}
+.bo-step.ok { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(76, 175, 80, 0.7); }
+.bo-arrow { display: flex; align-items: center; justify-content: center; color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* 料金 */
+.price-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.price-part {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.08));
+  border: 1px solid rgba(255, 153, 0, 0.5);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.price-part.store { background: linear-gradient(135deg, rgba(140, 79, 255, 0.16), rgba(0, 161, 201, 0.08)); border-color: rgba(140, 79, 255, 0.55); }
+.price-part .pp-head { display: flex; align-items: center; gap: 8px; color: var(--aws-white); font-weight: 700; font-size: 16px; margin-bottom: 6px; }
+.price-part .pp-head span { font-size: 26px; }
+.price-part p { margin: 6px 0 0 0; }
+
+/* リージョン */
+.region-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.region-card {
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 14px 12px;
+  text-align: center;
+}
+
+.region-card .rc-icon { font-size: 26px; display: block; }
+.region-card .rc-main { color: var(--aws-white); font-weight: 700; font-size: 15px; display: block; }
+.region-card .rc-sub { font-size: 13px; display: block; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 860px) {
+  .stat-row { grid-template-columns: repeat(3, 1fr); }
+  .volume-grid { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 760px) {
+  .before-after { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .concept-flow, .blackout { grid-template-columns: 1fr; }
+  .cf-arrow, .bo-arrow { transform: rotate(90deg); }
+  .grid-2, .grid-3, .consider-grid, .price-grid, .param-grid, .region-grid { grid-template-columns: 1fr; }
+  .region-pair { grid-template-columns: 1fr; }
+  .rp-arrow { transform: rotate(90deg); }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .consider-card.wide { grid-column: auto; }
+  .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon RDS for SQL Server</span>
+      <span class="service-badge">Amazon RDS for Oracle</span>
+      <span class="service-badge ok">利用可能</span>
+      <span class="service-badge outline">💾 追加ストレージボリューム</span>
+      <span class="service-badge outline">🌏 クロスリージョン自動バックアップ</span>
+      <span class="service-badge outline">🛡️ ディザスタリカバリ</span>
+    </div>
+    <h1>
+      <span class="h1-sub">🗄️ Amazon RDS for SQL Server / Oracle</span>
+      追加ストレージボリュームでのクロスリージョン自動バックアップをサポート
+    </h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 11 日</span> ・ 🔧 機能: 追加ストレージボリューム (Additional storage volumes) を使用する DB インスタンスのクロスリージョン自動バックアップ (Cross-Region automated backups)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      Amazon RDS for SQL Server と Amazon RDS for Oracle で、<span class="highlight">追加ストレージボリュームを使用する DB インスタンスのクロスリージョン自動バックアップ</span>がサポートされました。クロスリージョン自動バックアップは、自動スナップショットとトランザクションログを別の AWS リージョンにレプリケートする機能で、Amazon RDS におけるディザスタリカバリ (DR) の手段の 1 つです。
+    </p>
+    <p>
+      追加ストレージボリュームを使用すると、プライマリボリュームに加えて<span class="highlight">最大 3 つのボリューム</span>を追加し、DB インスタンスあたり<span class="highlight">合計 256 TiB</span> までストレージ容量を拡張できます。今回のアップデートにより、このような大容量構成の DB インスタンスでも、ソースリージョンと送信先リージョンの間でバックアップのレプリケーションを数ステップで設定できます。RDS は自動スナップショットとトランザクションログが準備でき次第、送信先リージョンにコピーするため、お客様がコピー処理を管理する必要はありません。
+    </p>
+    <p>
+      トランザクションログは送信先リージョンに頻繁にアップロードされるため、<span class="highlight">目標復旧時点 (RPO) を直近数分以内</span>に抑えられます。ソースリージョンの障害などが発生した場合は、送信先リージョンで数分以内にポイントインタイムリカバリ (PITR) を実行し、データ損失を最小限に抑えて DB インスタンスを復旧できます。
+    </p>
+    <div class="info-box">
+      🎯 <strong>主な対象:</strong> 大規模な基幹データベースを RDS for Oracle や RDS for SQL Server で運用し、リージョンレベルの DR を必要とするユーザー
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">💾</div>
+        <div class="stat-value">256 <small>TiB</small></div>
+        <div class="stat-label">全ボリューム合計の最大ストレージ容量</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">➕</div>
+        <div class="stat-value">最大 3 <small>つ</small></div>
+        <div class="stat-label">プライマリに加えて追加できるボリューム数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">数分以内</div>
+        <div class="stat-label">RPO (直近数分以内)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔄</div>
+        <div class="stat-value">PITR</div>
+        <div class="stat-label">送信先リージョンで数分以内に復旧</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔢</div>
+        <div class="stat-value">20 <small>個</small></div>
+        <div class="stat-label">AWS アカウントあたりのクロスリージョン自動バックアップ (デフォルト)</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>追加ストレージボリュームを使用する RDS for SQL Server / RDS for Oracle の DB インスタンスでは、クロスリージョン自動バックアップを利用できなかった</li>
+          <li>そのため、256 TiB 規模まで拡張した大容量インスタンスでは、RDS が管理するクロスリージョン自動バックアップを DR 手段として選択できなかった</li>
+          <li>ストレージ容量の拡張とマネージドなリージョン間 DR のどちらを優先するか、構成上の判断が必要だった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➜</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>追加ストレージボリュームを使用する DB インスタンスでも、クロスリージョン自動バックアップを有効化できるようになった</li>
+          <li>自動スナップショットとトランザクションログが RDS によって自動的にコピーされるため、コピー処理の管理が不要になった</li>
+          <li>送信先リージョンでの PITR により、RPO を直近数分以内に抑えた復旧が可能になった</li>
+          <li>復元した DB インスタンスは、復元時点のソース DB インスタンスと同じストレージボリューム構成で作成される</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔁 クロスリージョン自動バックアップの流れ</p>
+    <div class="concept-flow">
+      <div class="cf-node src">
+        <span class="region-tag s">ソースリージョン</span>
+        <span class="cf-icon">🗄️</span>
+        DB インスタンス
+        <small>プライマリ + 最大 3 つの追加ボリューム</small>
+      </div>
+      <div class="cf-arrow">→</div>
+      <div class="cf-node bak">
+        <span class="region-tag s">ソースリージョン</span>
+        <span class="cf-icon">📦</span>
+        自動バックアップ
+        <small>自動スナップショット / トランザクションログ</small>
+      </div>
+      <div class="cf-arrow">→</div>
+      <div class="cf-node copy">
+        <span class="region-tag t">送信先リージョン</span>
+        <span class="cf-icon">🚚</span>
+        RDS が自動コピー
+        <small>準備でき次第コピー、KMS キーで暗号化</small>
+      </div>
+      <div class="cf-arrow">→</div>
+      <div class="cf-node rest">
+        <span class="region-tag t">送信先リージョン</span>
+        <span class="cf-icon">🔄</span>
+        PITR で復元
+        <small>同じストレージボリューム構成</small>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart LR
+    subgraph Source["🌏 ソースリージョン 例: 東京"]
+        subgraph DB["🗄️ RDS for Oracle / SQL Server DB インスタンス"]
+            direction TB
+            Primary[("💾 プライマリボリューム")]
+            ASV2[("💾 rdsdbdata2 / H:")]
+            ASV3[("💾 rdsdbdata3 / I:")]
+            ASV4[("💾 rdsdbdata4 / J:")]
+            Primary ~~~ ASV2 ~~~ ASV3 ~~~ ASV4
+        end
+        LocalBackup[("📦 自動スナップショット<br/>トランザクションログ")]
+    end
+
+    subgraph Target["🌏 送信先リージョン 例: 大阪"]
+        KMS["🔑 送信先リージョンの<br/>KMS キー"]
+        Replicated[("📦 レプリケートされた<br/>自動バックアップ")]
+        Restored["🔄 復元された DB インスタンス<br/>同じボリューム構成"]
+    end
+
+    DB --> LocalBackup
+    LocalBackup -->|RDS が自動コピー| Replicated
+    KMS -.->|暗号化| Replicated
+    Replicated -->|PITR| Restored
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef dbgroup fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class Source,Target container
+    class DB dbgroup
+    class Primary,ASV2,ASV3,ASV4 storage
+    class LocalBackup,Replicated internal
+    class Restored process
+    class KMS warning
+      </pre>
+    </div>
+    <div class="diagram-note">
+      ソースリージョンの DB インスタンス (プライマリボリュームと最大 3 つの追加ストレージボリューム) の自動スナップショットとトランザクションログが、RDS によって送信先リージョンへ自動的にコピーされます。障害時には、送信先リージョンのレプリケートされたバックアップから PITR で DB インスタンスを復元します。
+    </div>
+
+    <p class="diagram-caption">🔁 設定から復旧までの流れ (シーケンス)</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 運用者
+    participant S as 🗄️ ソースリージョン RDS
+    participant T as 📦 送信先リージョン RDS
+
+    rect rgb(232,241,255)
+    Note over U,T: 設定
+    U->>T: describe-source-regions
+    T-->>U: レプリケーション可能なソースリージョン
+    U->>T: start-db-instance-automated-backups-replication
+    end
+
+    rect rgb(233,247,236)
+    Note over S,T: RDS が準備でき次第コピー
+    S->>T: 自動スナップショット
+    loop 頻繁にアップロード
+        S->>T: トランザクションログ
+    end
+    Note over T: RPO は直近数分以内
+    end
+
+    rect rgb(255,243,224)
+    Note over U,T: ソースリージョンの障害時
+    U->>T: describe-db-instance-automated-backups
+    T-->>U: Status と RestoreWindow
+    U->>T: restore-db-instance-to-point-in-time
+    T-->>U: 同じボリューム構成の DB インスタンス
+    end
+      </pre>
+    </div>
+    <div class="diagram-note">
+      送信先リージョンで <code class="inline">start-db-instance-automated-backups-replication</code> を実行すると、以降のコピーは RDS が管理します。復旧時は、<code class="inline">RestoreWindow</code> で復元可能な期間を確認してから、<code class="inline">restore-db-instance-to-point-in-time</code> で新しい DB インスタンスを作成します。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-3">
+      <div class="card">
+        <span class="card-icon">💾</span>
+        <h4><span class="card-num">1</span>追加ストレージボリューム構成でのクロスリージョン自動バックアップ</h4>
+        <ul>
+          <li>追加ストレージボリュームを使用する RDS for SQL Server / RDS for Oracle の DB インスタンスで、自動バックアップを別の AWS リージョンにレプリケートできる</li>
+          <li>RDS for Oracle のドキュメントでは、すべてのバックアップ操作にプライマリボリュームと追加ストレージボリュームの両方が含まれると説明されている</li>
+          <li>Multi-AZ DB インスタンス配置もサポート (Multi-AZ DB クラスターは非対応)</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">🚚</span>
+        <h4><span class="card-num">2</span>自動スナップショットとトランザクションログの自動コピー</h4>
+        <ul>
+          <li>バックアップのレプリケーションを設定すると、RDS はスナップショットとトランザクションログが準備でき次第、送信先リージョンへのコピーを開始する</li>
+          <li>コピー処理はマネージドで、お客様側でコピージョブを構築、運用する必要はない</li>
+          <li>トランザクションログが頻繁にアップロードされるため、RPO を直近数分以内に抑えられる</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <span class="card-icon">🔄</span>
+        <h4><span class="card-num">3</span>送信先リージョンでのポイントインタイムリカバリ</h4>
+        <ul>
+          <li>送信先リージョンのレプリケートされたバックアップから、指定した時刻または最新の復元可能時刻に DB インスタンスを復元できる</li>
+          <li>追加ストレージボリュームを持つ DB インスタンスの場合、復元された DB インスタンスは復元時点のソース DB インスタンスと同じストレージボリューム構成になる</li>
+          <li>ソースリージョンの障害時でも、数分以内に PITR を実行して復旧できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📋 追加ストレージボリュームとクロスリージョン自動バックアップの仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="width: 32%;">項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>対象エンジン</td><td>Amazon RDS for SQL Server, Amazon RDS for Oracle</td></tr>
+          <tr><td>対象バージョン</td><td>両エンジンとも、現在利用可能なすべてのバージョンでバックアップレプリケーションをサポート</td></tr>
+          <tr><td>追加ストレージボリューム数</td><td>DB インスタンスあたり最大 3 つ</td></tr>
+          <tr><td>合計ストレージ容量</td><td>全ボリューム合計で最大 256 TiB</td></tr>
+          <tr><td>追加ボリュームのストレージタイプ</td><td>General Purpose SSD (gp3), Provisioned IOPS SSD (io2)</td></tr>
+          <tr><td>レプリケート対象</td><td>自動スナップショットとトランザクションログ</td></tr>
+          <tr class="focus"><td>RPO</td><td>直近数分以内</td></tr>
+          <tr><td>クロスリージョン自動バックアップ数の上限</td><td>デフォルトで AWS アカウントあたり最大 20 個</td></tr>
+          <tr><td>Multi-AZ</td><td>Multi-AZ DB インスタンス配置はサポート、Multi-AZ DB クラスターは非対応</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🏷️ 追加ストレージボリュームの名前</h3>
+    <div class="volume-grid">
+      <div class="volume primary">
+        <span class="v-icon">💾</span>
+        <span class="v-title">プライマリボリューム</span>
+        <div class="v-map"><span style="font-family: inherit; color: var(--aws-light-gray); font-weight: 500;">既存のボリューム</span></div>
+      </div>
+      <div class="volume extra">
+        <span class="v-icon">➕</span>
+        <span class="v-title">追加ボリューム 1</span>
+        <div class="v-map"><span class="ora">rdsdbdata2</span><span class="sql">H:</span></div>
+      </div>
+      <div class="volume extra">
+        <span class="v-icon">➕</span>
+        <span class="v-title">追加ボリューム 2</span>
+        <div class="v-map"><span class="ora">rdsdbdata3</span><span class="sql">I:</span></div>
+      </div>
+      <div class="volume extra">
+        <span class="v-icon">➕</span>
+        <span class="v-title">追加ボリューム 3</span>
+        <div class="v-map"><span class="ora">rdsdbdata4</span><span class="sql">J:</span></div>
+      </div>
+    </div>
+    <div class="legend">
+      <span class="lg-ora">RDS for Oracle のボリューム名</span>
+      <span class="lg-sql">RDS for SQL Server のボリューム名</span>
+    </div>
+    <div class="chip-row" style="margin-top: 12px;">
+      <span class="chip info">追加ボリュームのストレージタイプ:</span>
+      <span class="chip code">gp3</span>
+      <span class="chip code">io2</span>
+      <span class="chip warn">合計最大 256 TiB</span>
+    </div>
+
+    <h3>🗾 日本のリージョンに関連するリージョンペア</h3>
+    <p style="font-size: 14px; margin: 6px 0;">ドキュメントに記載されたソースリージョンと送信先リージョンの組み合わせのうち、日本のリージョンに関連するものは以下のとおりです。</p>
+    <div class="region-pair">
+      <div class="rp-src">📍 アジアパシフィック (東京)<small>ソースリージョン</small></div>
+      <div class="rp-arrow">➜</div>
+      <div class="rp-dests">
+        <span class="chip">アジアパシフィック (香港)</span>
+        <span class="chip">アジアパシフィック (台北)</span>
+        <span class="chip jp">アジアパシフィック (大阪)</span>
+        <span class="chip">アジアパシフィック (ソウル)</span>
+        <span class="chip">アジアパシフィック (シンガポール)</span>
+        <span class="chip">米国東部 (バージニア北部)</span>
+        <span class="chip">米国東部 (オハイオ)</span>
+        <span class="chip">米国西部 (オレゴン)</span>
+      </div>
+    </div>
+    <div class="region-pair">
+      <div class="rp-src">📍 アジアパシフィック (大阪)<small>ソースリージョン</small></div>
+      <div class="rp-arrow">➜</div>
+      <div class="rp-dests">
+        <span class="chip jp">アジアパシフィック (東京)</span>
+      </div>
+    </div>
+    <div class="info-box">
+      その他のリージョンペアは <a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReplicateBackups.html" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon RDS ユーザーガイド</a> で確認できます。また、<code class="inline">describe-source-regions</code> コマンドでもレプリケーション可能なリージョンを確認できます。
+    </div>
+
+    <h3>🚫 クロスリージョン復元時にコピーされない設定</h3>
+    <div class="grid-2">
+      <div class="engine-col sql">
+        <h4>🟦 RDS for SQL Server</h4>
+        <div class="chip-row">
+          <span class="chip ng">オプショングループ</span>
+        </div>
+      </div>
+      <div class="engine-col ora">
+        <h4>🟥 RDS for Oracle</h4>
+        <div class="chip-row">
+          <span class="chip ng code">NATIVE_NETWORK_ENCRYPTION</span>
+          <span class="chip ng code">OEM</span>
+          <span class="chip ng code">OEM_AGENT</span>
+          <span class="chip ng code">SSL</span>
+        </div>
+      </div>
+    </div>
+    <div class="warn-box">
+      <strong>💡 対応:</strong> カスタムオプショングループを使用している場合は、送信先リージョンでオプショングループを再作成し、復元した DB インスタンスに関連付けます。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>ソース DB インスタンスで自動バックアップが有効になっていること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>ソース DB インスタンスが、クロスリージョン自動バックアップをサポートするリージョンペアに存在すること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>ソース DB インスタンスが暗号化されている場合、RDS がソースリージョンと送信先リージョンの両方の AWS KMS キーにアクセスできること</span></div>
+
+    <div class="step-flow">
+      <div class="step-chip">🔍 ステップ 1<small>レプリケーション可否を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip opt">💾 ステップ 2<small>追加ボリュームを構成 (未構成の場合)</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🌏 ステップ 3<small>クロスリージョン自動バックアップを有効化</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📋 ステップ 4<small>レプリケートされたバックアップを確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔄 ステップ 5<small>送信先リージョンで PITR</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>送信先リージョンへのレプリケーション可否を確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash">aws rds describe-source-regions --region ap-northeast-3</code></pre>
+        </div>
+        <p>送信先リージョン (この例では大阪リージョン) に対して、バックアップをレプリケートできるソースリージョンの一覧を取得します。出力の <code class="inline">SupportsDBInstanceAutomatedBackupsReplication</code> が <code class="inline">true</code> のリージョンから、レプリケーションを設定できます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>追加ストレージボリュームの構成 (未構成の場合)</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash">aws rds modify-db-instance \
+    --db-instance-identifier mydbinstance \
+    --additional-storage-volumes '[
+        {
+            "VolumeName": "rdsdbdata2",
+            "StorageType": "gp3",
+            "AllocatedStorage": 5000,
+            "StorageThroughput": 725,
+            "MaxAllocatedStorage": 10000
+        }
+    ]'</code></pre>
+        </div>
+        <p><code class="inline">mydbinstance</code> に、5,000 GiB の gp3 ストレージを持つ追加ストレージボリューム <code class="inline">rdsdbdata2</code> を追加します。</p>
+        <div class="param-grid">
+          <div class="param-card"><span class="pc-name">MaxAllocatedStorage</span>指定すると、このボリュームのストレージ自動スケーリングが有効になる</div>
+          <div class="param-card"><span class="pc-name">即時適用</span>追加ストレージボリュームの追加は、<code class="inline">--no-apply-immediately</code> の指定にかかわらず即時に適用される</div>
+          <div class="param-card"><span class="pc-name">rdsdbdata2 = H:</span>RDS for SQL Server では、ボリューム名 <code class="inline">rdsdbdata2</code> は <code class="inline">H:</code> ドライブにマッピングされる</div>
+          <div class="param-card"><span class="pc-name">StorageType</span>追加ボリュームでは gp3 または io2 を選択できる</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>クロスリージョン自動バックアップの有効化</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI - 東京から大阪へレプリケート</span>
+          </div>
+          <pre><code class="language-bash">aws rds start-db-instance-automated-backups-replication \
+    --region ap-northeast-3 \
+    --source-db-instance-arn "arn:aws:rds:ap-northeast-1:123456789012:db:mydbinstance" \
+    --kms-key-id "arn:aws:kms:ap-northeast-3:123456789012:key/your-key-id" \
+    --backup-retention-period 7</code></pre>
+        </div>
+        <p>東京リージョンの DB インスタンスの自動バックアップを、大阪リージョンにレプリケートします。</p>
+        <div class="param-grid">
+          <div class="param-card"><span class="pc-name">--region</span>送信先リージョン (この例では <code class="inline">ap-northeast-3</code>)</div>
+          <div class="param-card"><span class="pc-name">--source-db-instance-arn</span>ソースリージョンの DB インスタンスの ARN</div>
+          <div class="param-card"><span class="pc-name">--kms-key-id</span>送信先リージョンの KMS キー。レプリケートされたバックアップを暗号化する</div>
+          <div class="param-card"><span class="pc-name">--backup-retention-period</span>レプリケートされたバックアップの保持期間 (日数)</div>
+        </div>
+        <div class="warn-box">
+          <strong>⚠️ GovCloud の場合:</strong> AWS GovCloud (US-East) と AWS GovCloud (US-West) の間で暗号化してレプリケートする場合は、<code class="inline">--source-region</code> の指定が必須です。
+        </div>
+        <p><strong style="color: var(--aws-white);">🖱️ コンソールの場合</strong></p>
+        <div class="console-path">
+          <span class="cp">[自動バックアップ] ページ</span><span class="sep">›</span>
+          <span class="cp">[現在のリージョン] タブ</span><span class="sep">›</span>
+          <span class="cp">DB インスタンスを選択</span><span class="sep">›</span>
+          <span class="cp">[アクション]</span><span class="sep">›</span>
+          <span class="cp">[クロスリージョンレプリケーションの管理]</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>レプリケートされたバックアップの確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash">aws rds describe-db-instance-automated-backups \
+    --db-instance-automated-backups-arn "arn:aws:rds:ap-northeast-3:123456789012:auto-backup:ab-EXAMPLE"</code></pre>
+        </div>
+        <p>送信先リージョンのレプリケートされたバックアップの情報を取得します。</p>
+        <div class="param-grid">
+          <div class="param-card"><span class="pc-name">Status</span>レプリケーションの状態 (例: <code class="inline">replicating</code>)</div>
+          <div class="param-card"><span class="pc-name">RestoreWindow</span>復元可能な最も古い時刻と最新の時刻</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>送信先リージョンでのポイントインタイムリカバリ</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash">aws rds restore-db-instance-to-point-in-time \
+    --region ap-northeast-3 \
+    --source-db-instance-automated-backups-arn "arn:aws:rds:ap-northeast-3:123456789012:auto-backup:ab-EXAMPLE" \
+    --target-db-instance-identifier mytargetdbinstance \
+    --restore-time 2026-12-11T23:45:00.000Z</code></pre>
+        </div>
+        <p>レプリケートされたバックアップから、指定した時刻の状態で新しい DB インスタンス <code class="inline">mytargetdbinstance</code> を作成します。追加ストレージボリュームを持つ DB インスタンスの場合、復元された DB インスタンスは<span class="highlight">復元時点のソース DB インスタンスと同じストレージボリューム構成</span>になります。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>🌏 大容量データベースのリージョン DR</strong>
+          最大 256 TiB の DB インスタンスでも、RDS が管理するクロスリージョン自動バックアップで DR 体制を構築できる
+        </div>
+        <div class="merit-item">
+          <strong>🛡️ データ損失の最小化</strong>
+          RPO を直近数分以内に抑え、ソースリージョンの障害時にも数分以内に PITR で復旧できる
+        </div>
+        <div class="merit-item">
+          <strong>🙌 運用負荷の軽減</strong>
+          スナップショットとトランザクションログのコピーを RDS が自動で行うため、独自のコピー処理の構築や運用が不要
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item">
+          <strong>🧬 ストレージ構成の引き継ぎ</strong>
+          復元された DB インスタンスは、復元時点のソースと同じストレージボリューム構成で作成される
+        </div>
+        <div class="merit-item">
+          <strong>⚖️ ストレージ最適化と DR の両立</strong>
+          頻繁にアクセスするデータを io2、履歴データを gp3 に配置するといったボリューム構成を維持したまま、リージョン間のバックアップを取得できる
+        </div>
+        <div class="merit-item">
+          <strong>🧩 既存の手順で設定可能</strong>
+          コンソール、または <code class="inline">start-db-instance-automated-backups-replication</code> コマンドを使用する既存のクロスリージョン自動バックアップの手順で設定できる
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>Multi-AZ DB クラスターでは、自動バックアップのレプリケーションはサポートされない (Multi-AZ DB インスタンス配置はサポート)</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>クロスリージョン自動バックアップは、デフォルトで AWS アカウントあたり最大 20 個</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>利用できる送信先リージョンはソースリージョンごとに決まっている (例: 大阪リージョンの送信先は東京リージョンのみ)</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>RDS for SQL Server ではオプショングループが、RDS for Oracle では <code class="inline">NATIVE_NETWORK_ENCRYPTION</code>、<code class="inline">OEM</code>、<code class="inline">OEM_AGENT</code>、<code class="inline">SSL</code> オプションが送信先リージョンにコピーされない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>追加ストレージボリュームの追加または削除を行うと、次のバックアップが完了するまで PITR を実行できない期間 (ブラックアウトウィンドウ) が発生する。この期間は送信先リージョンのレプリケートされたバックアップにも適用される</span></div>
+    </div>
+
+    <p class="diagram-caption">⛔ ブラックアウトウィンドウのイメージ</p>
+    <div class="blackout">
+      <div class="bo-step change">🔧 ボリュームの追加 / 削除<small>追加ストレージボリュームを変更</small></div>
+      <div class="bo-arrow">→</div>
+      <div class="bo-step window">⛔ ブラックアウトウィンドウ<small>PITR を実行できない期間 (送信先リージョンのレプリケートされたバックアップにも適用)</small></div>
+      <div class="bo-arrow">→</div>
+      <div class="bo-step ok">✅ 次のバックアップ完了<small>PITR を再び実行可能</small></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>💸 データ量に応じたコスト</h4>
+        <p>DB スナップショットのコピーにはデータ転送料金がかかり、コピー後は送信先リージョンのストレージ料金が発生する。256 TiB 規模の DB インスタンスでは、データ量に応じたコストを事前に見積もることが推奨される</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔑 KMS キーへのアクセス</h4>
+        <p>ソース DB インスタンスが暗号化されている場合、RDS はソースリージョンと送信先リージョンの両方の AWS KMS キーへのアクセスを必要とする</p>
+      </div>
+      <div class="consider-card wide">
+        <h4>📅 ボリューム変更のタイミング</h4>
+        <p>ストレージボリュームの追加や削除は PITR のブラックアウトウィンドウを発生させるため、DR 要件に合わせて変更のタイミングを計画することが推奨される</p>
+      </div>
+    </div>
+
+    <h3>🧱 追加ストレージボリューム自体のエンジン別の制約</h3>
+    <div class="grid-2">
+      <div class="engine-col sql">
+        <h4>🟦 RDS for SQL Server</h4>
+        <ul>
+          <li>Standard Edition、Enterprise Edition、Developer Edition のみで追加できる</li>
+          <li>リードレプリカを持つインスタンスやリードレプリカへの追加はサポートされない</li>
+          <li>スナップショット復元や PITR の際に既存ボリュームのサイズを変更できない (新しいボリュームの追加は可能)</li>
+        </ul>
+      </div>
+      <div class="engine-col ora">
+        <h4>🟥 RDS for Oracle</h4>
+        <ul>
+          <li>メモリが 64 GiB 未満のインスタンスタイプには追加できない</li>
+          <li>追加ボリュームの最小サイズは 200 GiB</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🏢 ユースケース 1: 大容量の基幹 Oracle データベースの国内リージョン間 DR</h4>
+      <p><span class="label">シナリオ:</span> 東京リージョンの RDS for Oracle で、追加ストレージボリュームを使用して 64 TiB を超える基幹データベースを運用している。東京リージョンの障害に備えて、大阪リージョンで短時間に復旧できる体制を構築したい。</p>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">東京から大阪へのレプリケーション</span>
+        </div>
+        <pre><code class="language-bash"># 東京リージョンの DB インスタンスの自動バックアップを大阪リージョンへレプリケート
+aws rds start-db-instance-automated-backups-replication \
+    --region ap-northeast-3 \
+    --source-db-instance-arn "arn:aws:rds:ap-northeast-1:123456789012:db:erp-oracle" \
+    --kms-key-id "arn:aws:kms:ap-northeast-3:123456789012:key/your-key-id" \
+    --backup-retention-period 14</code></pre>
+      </div>
+      <div class="effect">✅ <strong style="color: var(--aws-white);">効果:</strong> 追加ストレージボリュームを含む大容量構成のまま、RPO を直近数分以内に抑えたリージョン間 DR を実現できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🗂️ ユースケース 2: SQL Server のストレージ階層化と DR の両立</h4>
+      <p><span class="label">シナリオ:</span> RDS for SQL Server で、アクセス頻度の高いデータを io2 の追加ボリューム (<code class="inline">H:</code> ドライブ)、パーティション分割した過去データを gp3 の追加ボリューム (<code class="inline">I:</code> ドライブ) に配置している。このストレージ構成を維持したまま、別リージョンへのバックアップを取得したい。</p>
+      <div class="chip-row">
+        <span class="chip info">⚡ H: ドライブ = io2 / ホットデータ</span>
+        <span class="chip ok">📚 I: ドライブ = gp3 / 過去データ</span>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">I: ドライブにアーカイブ用ファイルグループを作成</span>
+        </div>
+        <pre><code class="language-sql">-- gp3 の追加ボリューム (I: ドライブ) にアーカイブ用のファイルグループを作成
+ALTER DATABASE MyDatabase
+ADD FILEGROUP ArchiveFileGroup;
+
+ALTER DATABASE MyDatabase
+ADD FILE (
+    NAME = 'Archive_Data',
+    FILENAME = 'I:\rdsdbdata\data\Archive_Data.ndf',
+    SIZE = 1GB,
+    FILEGROWTH = 100MB
+) TO FILEGROUP ArchiveFileGroup;</code></pre>
+      </div>
+      <div class="effect">✅ <strong style="color: var(--aws-white);">効果:</strong> コストと性能を最適化したボリューム構成を維持しながら、クロスリージョン自動バックアップで DR に対応できます。復元時もソースと同じストレージボリューム構成で DB インスタンスが作成されます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🧪 ユースケース 3: 送信先リージョンでの定期的な復旧訓練</h4>
+      <p><span class="label">シナリオ:</span> DR 計画の実効性を確認するため、送信先リージョンで定期的に PITR を実行し、復旧手順と所要時間を検証したい。</p>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">復元可能時刻の確認と検証用インスタンスの復元</span>
+        </div>
+        <pre><code class="language-bash"># 送信先リージョンで最新の復元可能時刻を確認
+aws rds describe-db-instance-automated-backups \
+    --region ap-northeast-3 \
+    --db-instance-automated-backups-arn "arn:aws:rds:ap-northeast-3:123456789012:auto-backup:ab-EXAMPLE" \
+    --query "DBInstanceAutomatedBackups[0].RestoreWindow"
+
+# 検証用の DB インスタンスを復元
+aws rds restore-db-instance-to-point-in-time \
+    --region ap-northeast-3 \
+    --source-db-instance-automated-backups-arn "arn:aws:rds:ap-northeast-3:123456789012:auto-backup:ab-EXAMPLE" \
+    --target-db-instance-identifier dr-drill-instance \
+    --restore-time 2026-12-11T23:45:00.000Z</code></pre>
+      </div>
+      <div class="effect">✅ <strong style="color: var(--aws-white);">効果:</strong> 本番環境に影響を与えずに、送信先リージョンでの復旧手順を検証できます。追加ストレージボリュームを含む構成で復元されることも、訓練の中で確認できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>ドキュメントによると、クロスリージョン自動バックアップでは以下の料金が発生します。</p>
+    <div class="price-grid">
+      <div class="price-part">
+        <div class="pp-head"><span>🚚</span>データ転送</div>
+        <p>DB スナップショットのコピー料金がデータ転送に適用されます</p>
+      </div>
+      <div class="price-part store">
+        <div class="pp-head"><span>🗃️</span>送信先リージョンのストレージ</div>
+        <p>コピー後のスナップショットに対して、送信先リージョンの標準のストレージ料金が適用されます</p>
+      </div>
+    </div>
+    <div class="warn-box">
+      <strong>💡 注意:</strong> 256 TiB 規模の DB インスタンスでは、データ量に応じたコストを事前に見積もることが推奨されます。具体的な料金は <a href="https://aws.amazon.com/rds/oracle/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon RDS for Oracle の料金</a> および <a href="https://aws.amazon.com/rds/sqlserver/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon RDS for SQL Server の料金</a> ページで確認してください。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌎 利用可能リージョン</h2>
+    <p>クロスリージョン自動バックアップがサポートされている、以下のリージョンで利用できます。</p>
+    <div class="region-grid">
+      <div class="region-card">
+        <span class="rc-icon">🌐</span>
+        <span class="rc-main">すべての商用 AWS リージョン</span>
+        <span class="rc-sub">クロスリージョン自動バックアップをサポートするリージョン</span>
+      </div>
+      <div class="region-card">
+        <span class="rc-icon">🏛️</span>
+        <span class="rc-main">AWS GovCloud (US) リージョン</span>
+        <span class="rc-sub">クロスリージョン自動バックアップをサポートするリージョン</span>
+      </div>
+    </div>
+    <div class="info-box">
+      🗺️ 利用可能なソースリージョンと送信先リージョンの組み合わせは、<a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReplicateBackups.html" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon RDS ユーザーガイド</a> で確認できます。日本のリージョンに関連するペアは「技術仕様」セクションを参照してください。
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>💾 追加ストレージボリューム</strong>RDS for Oracle と RDS for SQL Server で最大 3 つのボリュームを追加し、合計 256 TiB まで容量を拡張する機能。今回のアップデートの対象となる構成</div>
+      <div class="related-card"><strong>📈 ストレージ自動スケーリング</strong>追加ストレージボリュームごとに最大ストレージしきい値を設定し、ボリュームを個別に自動拡張できる</div>
+      <div class="related-card"><strong>🔑 AWS Key Management Service (AWS KMS)</strong>暗号化された DB インスタンスのバックアップをレプリケートする際に、ソースリージョンと送信先リージョンの KMS キーが使用される</div>
+      <div class="related-card"><strong>🏢 Amazon RDS Multi-AZ DB インスタンス配置</strong>同一リージョン内の高可用性を提供する。クロスリージョン自動バックアップと組み合わせることで、AZ 障害とリージョン障害の両方に備えられる</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、追加ストレージボリュームで<span class="highlight">最大 256 TiB</span> まで拡張した RDS for SQL Server / RDS for Oracle の DB インスタンスでも、<span class="highlight">クロスリージョン自動バックアップを利用したリージョン間 DR</span> を構築できるようになりました。大容量の基幹データベースを運用しているお客様は、利用可能なリージョンペアと KMS キーの構成を確認したうえでレプリケーションを有効化し、送信先リージョンでの PITR による復旧訓練を実施することが推奨されます。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🗺️ リージョンペアと KMS キーを確認</strong>
+        <code class="inline">describe-source-regions</code> で利用可能なリージョンペアを確認し、送信先リージョンの KMS キーを準備する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🌏 レプリケーションを有効化</strong>
+        コンソールまたは <code class="inline">start-db-instance-automated-backups-replication</code> でクロスリージョン自動バックアップを有効化する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🧪 PITR で復旧訓練</strong>
+        送信先リージョンで定期的に PITR を実行し、復旧手順と所要時間、ボリューム構成を検証する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-rds-additional-storage-volumes-cross-region-automated-backup/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReplicateBackups.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: 自動バックアップの別の AWS リージョンへのレプリケーション</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/AutomatedBackups.Replicating.Enable.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: クロスリージョン自動バックアップの有効化</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/AutomatedBackups.PiTR.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: レプリケートされたバックアップからの指定時刻への復元</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIOPS.ModifyingExisting.AdditionalVolumes.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: ストレージボリュームの追加</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/User_Oracle_AdditionalStorage.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: RDS for Oracle のストレージの操作</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.SQLServer.CommonDBATasks.DatabaseStorage.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: RDS for SQL Server のストレージの操作</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/rds/oracle/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon RDS for Oracle</a></li>
+      <li><a href="https://aws.amazon.com/rds/sqlserver/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon RDS for SQL Server</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
