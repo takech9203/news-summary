@@ -1,0 +1,1696 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon DynamoDB - データを保持した単一リージョンテーブルのマルチリージョン強整合性 (MRSC) グローバルテーブルへの変換をサポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+h1 .h1-sub {
+  display: block;
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+strong.w { color: var(--aws-white); }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 10px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 13px; font-weight: 600; }
+.stat-card .stat-label { font-size: 12px; margin-top: 6px; }
+
+/* 用語 */
+.glossary {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.term {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.term .t-name {
+  display: block;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 15px;
+  margin-bottom: 2px;
+}
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 移行作業の比較 */
+.effort-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 16px 0 4px 0;
+}
+
+.effort {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 13px;
+}
+
+.effort.before { background: rgba(209, 50, 18, 0.08); border: 1px solid rgba(255, 107, 74, 0.5); }
+.effort.after { background: rgba(29, 129, 2, 0.08); border: 1px solid rgba(76, 175, 80, 0.55); }
+
+.effort .ef-title {
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 15px;
+  margin-bottom: 10px;
+}
+
+.effort-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.effort-steps .es {
+  border-radius: 6px;
+  padding: 4px 10px;
+  color: var(--aws-white);
+  font-size: 12px;
+}
+
+.effort.before .es { background: rgba(209, 50, 18, 0.2); border: 1px dashed #FF6B4A; }
+.effort.after .es { background: rgba(29, 129, 2, 0.28); border: 1px solid #4CAF50; }
+.effort-steps .ea { color: var(--aws-orange); font-weight: 700; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.jp {
+  border: 2px solid var(--aws-orange);
+  background: rgba(255, 153, 0, 0.22);
+  font-weight: 700;
+}
+
+/* リージョングループ */
+.geo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.geo-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.geo-card.focus {
+  border: 2px solid var(--aws-orange);
+  background: rgba(255, 153, 0, 0.06);
+}
+
+.geo-card .geo-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+
+.geo-card .geo-count {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-size: 12px;
+  padding: 0 8px;
+  border-radius: 10px;
+}
+
+.geo-card .chip-row { gap: 6px; }
+.geo-card .chip { font-size: 12px; padding: 2px 10px; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* 変換タイムライン */
+.phase-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 16px 0 8px 0;
+}
+
+.phase {
+  grid-row: 1;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: 4px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.phase.p1 { border-top-color: var(--aws-teal); }
+.phase.p2 { border-top-color: var(--aws-orange); }
+.phase.p3 { border-top-color: var(--aws-purple); }
+.phase.p4 { border-top-color: #4CAF50; }
+
+.phase .ph-time {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-smile-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+}
+
+.phase h4 { margin: 6px 0 6px 0; color: var(--aws-white); font-size: 15px; }
+.phase p { margin: 4px 0; }
+
+.span-bar {
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.bar-app { grid-column: 1 / 5; grid-row: 2; background: rgba(0, 161, 201, 0.2); border: 1px solid var(--aws-teal); }
+.bar-lat { grid-column: 2 / 5; grid-row: 3; background: rgba(255, 153, 0, 0.2); border: 1px solid var(--aws-orange); }
+.bar-abort { grid-column: 1 / 4; grid-row: 4; background: rgba(140, 79, 255, 0.18); border: 1px dashed var(--aws-purple); }
+.bar-norpo { grid-column: 1 / 4; grid-row: 5; background: rgba(209, 50, 18, 0.14); border: 1px dashed #FF6B4A; }
+.bar-rpo { grid-column: 4 / 5; grid-row: 5; background: rgba(29, 129, 2, 0.3); border: 1px solid #4CAF50; font-weight: 700; }
+
+/* 構成オプション */
+.uc-topology {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.uc-node {
+  border-radius: 8px;
+  padding: 8px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 130px;
+}
+
+.uc-node small { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.uc-node.src { background: rgba(0, 161, 201, 0.18); border: 2px solid var(--aws-teal); }
+.uc-node.peer { background: rgba(255, 153, 0, 0.18); border: 2px solid var(--aws-orange); }
+.uc-node.witness { background: rgba(29, 129, 2, 0.14); border: 2px dashed #4CAF50; }
+.uc-link { color: var(--aws-orange); font-weight: 700; font-size: 13px; text-align: center; }
+.uc-link.dotted { color: #4CAF50; }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; white-space: nowrap; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+.tag {
+  display: inline-block;
+  font-weight: 700;
+  font-size: 12px;
+  padding: 1px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.tag.ok { background: rgba(29, 129, 2, 0.25); border: 1px solid #4CAF50; color: #C8F0C9; }
+.tag.ng { background: rgba(209, 50, 18, 0.2); border: 1px solid #FF6B4A; color: #FFB3A3; }
+.tag.neutral { background: rgba(255, 173, 51, 0.12); border: 1px solid rgba(255, 173, 51, 0.8); color: #FFD08A; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+}
+
+.step-chip.optional { border-style: dashed; }
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+.ui-btn {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  padding: 0 6px;
+  color: var(--aws-white);
+  font-size: 0.92em;
+  font-weight: 500;
+}
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* 料金 */
+.price-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.price-part {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.08));
+  border: 1px solid rgba(255, 153, 0, 0.5);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 13px;
+}
+
+.price-part.free { background: linear-gradient(135deg, rgba(29, 129, 2, 0.2), rgba(0, 161, 201, 0.08)); border-color: rgba(76, 175, 80, 0.6); }
+.price-part.api { background: linear-gradient(135deg, rgba(0, 161, 201, 0.16), rgba(140, 79, 255, 0.08)); border-color: rgba(0, 161, 201, 0.55); }
+
+.price-part .pp-head { display: flex; align-items: center; gap: 8px; color: var(--aws-white); font-weight: 700; font-size: 15px; margin-bottom: 6px; }
+.price-part .pp-head span { font-size: 24px; }
+.price-part .pp-value { font-size: 20px; font-weight: 700; color: var(--aws-white); line-height: 1.3; }
+.price-part .pp-value small { font-size: 13px; font-weight: 600; color: var(--aws-light-gray); }
+.price-part p { margin: 6px 0 0 0; }
+
+/* リージョン */
+.region-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.region-banner .rb-icon { font-size: 40px; }
+.region-banner .rb-main { color: var(--aws-white); font-weight: 700; font-size: 20px; display: block; }
+.region-banner .rb-sub { font-size: 14px; display: block; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 860px) {
+  .stat-row { grid-template-columns: repeat(3, 1fr); }
+  .glossary { grid-template-columns: 1fr 1fr; }
+  .geo-grid { grid-template-columns: 1fr; }
+  .phase-grid { grid-template-columns: 1fr 1fr; }
+  .phase-grid > * { grid-column: auto !important; grid-row: auto !important; }
+  .phase-grid > .span-bar { grid-column: 1 / -1 !important; }
+}
+
+@media (max-width: 760px) {
+  .before-after, .effort-compare { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .grid-2, .price-grid, .glossary, .phase-grid { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  td:first-child { white-space: normal; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon DynamoDB</span>
+      <span class="service-badge outline">🌍 グローバルテーブル</span>
+      <span class="service-badge outline">🔒 マルチリージョン強整合性 MRSC</span>
+      <span class="service-badge ok">🛡️ RPO ゼロ</span>
+      <span class="service-badge outline">🗺️ 15 リージョン (東京、大阪を含む)</span>
+    </div>
+    <h1>
+      <span class="h1-sub">🗄️ Amazon DynamoDB</span>
+      データを保持した単一リージョンテーブルのマルチリージョン強整合性 (MRSC) グローバルテーブルへの変換をサポート
+    </h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 14 日</span> ・ 🔧 機能: データを含む既存の単一リージョンテーブルからマルチリージョン強整合性 (MRSC) グローバルテーブルへの変換
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      Amazon DynamoDB で、<span class="highlight">データが格納されている既存の単一リージョンテーブル</span>を、マルチリージョン強整合性 (MRSC: Multi-Region Strong Consistency) のグローバルテーブルへ変換できるようになりました。変換中、DynamoDB は既存データを新しいレプリカへコピーし、元のテーブルは読み取りと書き込みの処理を継続します。そのため、<span class="highlight">代替テーブルの作成、データ移行パイプラインの構築、アプリケーショントラフィックの切り替えを行わずに</span>、既存アプリケーションへ MRSC を導入できます。
+    </p>
+    <p>
+      変換完了後、MRSC はリージョン間での強整合性読み取りと、確認応答済みの書き込みに対する<span class="highlight">復旧時点目標 (RPO: Recovery Point Objective) ゼロ</span>を提供します。ユーザープロファイル管理、在庫追跡、注文状態管理など、リージョンをまたいだ強整合性と高可用性が求められるアプリケーションに適しています。なお、変換を開始した時点から、テーブルは MRSC グローバルテーブルの (より高い) 書き込みレイテンシーおよび強整合性読み取りレイテンシーで動作し始めます。これにより、変換完了前にアプリケーションが MRSC のレイテンシー特性で問題なく動作するかを検証できます。
+    </p>
+    <p>
+      本機能は、MRSC がサポートされている 15 の商用 AWS リージョン (東京、大阪を含む) で利用でき、AWS マネジメントコンソール、AWS CLI、DynamoDB API から操作できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🛡️</div>
+        <div class="stat-value">RPO 0</div>
+        <div class="stat-label">確認応答済みの書き込みに対する RPO (変換完了後)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🗺️</div>
+        <div class="stat-value">15 <small>リージョン</small></div>
+        <div class="stat-label">MRSC 対応の商用 AWS リージョン</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧱</div>
+        <div class="stat-value">3 <small>リージョン</small></div>
+        <div class="stat-label">固定の構成 (3 レプリカ、または 2 レプリカ + 1 witness)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">数分</div>
+        <div class="stat-label">変換リクエスト受理から MRSC のレイテンシー特性へ移行するまで</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🚫</div>
+        <div class="stat-value">不要</div>
+        <div class="stat-label">代替テーブル、データ移行パイプライン、トラフィック切り替え</div>
+      </div>
+    </div>
+
+    <div class="glossary">
+      <div class="term"><span class="t-name">🔒 MRSC</span>マルチリージョン強整合性 (Multi-Region Strong Consistency)。リージョン間で強整合性読み取りを提供するグローバルテーブルのモード</div>
+      <div class="term"><span class="t-name">🔁 MREC</span>マルチリージョン結果整合性。グローバルテーブルのデフォルトの整合性モード</div>
+      <div class="term"><span class="t-name">🛡️ RPO</span>復旧時点目標 (Recovery Point Objective)。MRSC では確認応答済みの書き込みに対してゼロ</div>
+      <div class="term"><span class="t-name">🪶 witness</span>3 リージョン構成で、レプリカの代わりに 1 リージョンを担う構成要素</div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>MRSC グローバルテーブルへ変換できるのは空のテーブルのみで、データが存在するテーブルは変換できなかった</li>
+          <li>既存アプリケーションに MRSC を導入するには、空の MRSC テーブルを別途作成し、既存データを移行する仕組みを構築する必要があった</li>
+          <li>移行後は、アプリケーションのトラフィックを新しいテーブルへ切り替える作業が必要だった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>データを含む既存の単一リージョンテーブルを、そのまま MRSC グローバルテーブルへ変換できるようになった</li>
+          <li>DynamoDB が元のテーブルを保持したまま新しいレプリカを作成して既存データをコピーするため、代替テーブルやデータ移行パイプラインが不要になった</li>
+          <li>変換中も元のテーブルが非トランザクションの読み取りと書き込みを処理し続けるため、アプリケーションのトラフィックを移動する必要がなくなった</li>
+          <li>変換開始から数分以内に MRSC のレイテンシー特性が適用されるため、変換完了前に本番トラフィックで MRSC のレイテンシーを検証できるようになった</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="effort-compare">
+      <div class="effort before">
+        <div class="ef-title">❌ 従来の MRSC 導入作業</div>
+        <div class="effort-steps">
+          <span class="es">🆕 空の MRSC テーブルを作成</span><span class="ea">→</span>
+          <span class="es">🔧 データ移行パイプライン構築</span><span class="ea">→</span>
+          <span class="es">🔀 トラフィック切り替え</span>
+        </div>
+      </div>
+      <div class="effort after">
+        <div class="ef-title">✅ 今回のアップデート後</div>
+        <div class="effort-steps">
+          <span class="es">⚡ 既存テーブルに UpdateTable (STRONG) を実行</span><span class="ea">→</span>
+          <span class="es">👀 ACTIVE まで監視</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">📦 アップデート前後の MRSC 導入フローの比較</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Before["📦 アップデート前"]
+        direction LR
+        B1[("📋 既存テーブル<br/>データあり")] --> B2["🔧 データ移行<br/>パイプライン構築"]
+        B2 --> B3[("🌍 新規 MRSC テーブル<br/>空のテーブルから作成")]
+        B3 --> B4["🔀 アプリケーション<br/>トラフィック切り替え"]
+    end
+
+    subgraph After["✨ アップデート後"]
+        direction LR
+        A1[("📋 既存テーブル<br/>データあり")] -->|UpdateTable STRONG| A2[("🌍 MRSC グローバルテーブル<br/>元のテーブルをそのまま利用")]
+        A2 ~~~ A3(["👤 アプリケーションは<br/>同じテーブルを継続利用"])
+    end
+
+    Before ~~~ After
+
+    classDef boundary fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class Before,After boundary
+    class B1,B3,A1,A2 database
+    class B2,B4 warning
+    class A3 user
+      </pre>
+    </div>
+    <div class="diagram-note">
+      従来は空のテーブルから MRSC グローバルテーブルを作成し、データ移行とトラフィック切り替えを行う必要がありました。今回のアップデートにより、既存テーブルに対して <code class="inline">UpdateTable</code> を実行するだけで MRSC へ変換できます。
+    </div>
+
+    <p class="diagram-caption">🔁 「2 レプリカ + 1 witness」構成へ変換する場合の処理の流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant Ops as 👤 運用者
+    participant App as 💻 アプリケーション
+    participant Src as 📋 元テーブル us-east-2
+    participant Rep as 📋 新規レプリカ us-east-1
+    participant Wit as 🪶 Witness us-west-2
+
+    Ops->>Src: UpdateTable で MultiRegionConsistency=STRONG を指定
+    Note over Src: 数分以内に MRSC のレイテンシー特性へ移行
+    App->>Src: 非トランザクションの読み書きを継続
+    Src->>Rep: DynamoDB が既存データをコピー
+    Src->>Wit: DynamoDB が Witness を準備
+    Note over Src,Rep: データ量と書き込み量により数時間かかる場合がある
+    Ops->>Src: DescribeTable で ReplicaStatus と WitnessStatus を確認
+    Rep-->>Ops: ReplicaStatus が ACTIVE
+    Note over Src,Wit: 変換完了後は RPO ゼロのリージョン間フェイルオーバーが可能
+      </pre>
+    </div>
+    <div class="diagram-note">
+      元テーブルのレイテンシー特性は変換リクエストの受理後すぐに MRSC へ移行しますが、<strong>新しいレプリカが <code class="inline">ACTIVE</code> になるまではアプリケーションリクエストの処理先やフェイルオーバー先として利用できません</strong>。
+    </div>
+
+    <h3>⏳ 変換のタイムライン</h3>
+    <p style="font-size: 14px;">変換リクエストから完了までの各フェーズで、何が有効になり、何ができるかを整理しています。</p>
+    <div class="phase-grid">
+      <div class="phase p1">
+        <span class="ph-time">T0</span>
+        <h4>⚡ 変換リクエスト</h4>
+        <p>元テーブルのリージョンで <code class="inline">UpdateTable</code> を実行し、<code class="inline">MultiRegionConsistency=STRONG</code> を指定</p>
+      </div>
+      <div class="phase p2">
+        <span class="ph-time">数分以内</span>
+        <h4>⏱️ レイテンシー特性の移行</h4>
+        <p>元テーブルが、選択した MRSC 構成の書き込みレイテンシーおよび強整合性読み取りレイテンシーで動作し始める</p>
+      </div>
+      <div class="phase p3">
+        <span class="ph-time">数時間かかる場合あり</span>
+        <h4>📦 データコピー</h4>
+        <p>既存データを新しいレプリカへコピーし、witness を準備。元テーブルの <code class="inline">TableStatus</code> は <code class="inline">UPDATING</code> と <code class="inline">ACTIVE</code> の間で変化する</p>
+      </div>
+      <div class="phase p4">
+        <span class="ph-time">変換完了</span>
+        <h4>✅ MRSC として稼働</h4>
+        <p>新しいレプリカの <code class="inline">ReplicaStatus</code> と witness の <code class="inline">WitnessStatus</code> が <code class="inline">ACTIVE</code></p>
+      </div>
+      <div class="span-bar bar-app">💻 元テーブルは非トランザクションの読み取りと書き込みを処理し続ける (トラフィック移動は不要)</div>
+      <div class="span-bar bar-lat">⏱️ MRSC のレイテンシー特性で動作 (変換完了後も継続)</div>
+      <div class="span-bar bar-abort">↩️ 新規レプリカが <code class="inline">CREATING</code> の間は変換を中止可能 (元のテーブルとデータはそのまま残る)</div>
+      <div class="span-bar bar-norpo">⚠️ RPO ゼロのリージョン間フェイルオーバー保証に依存しない</div>
+      <div class="span-bar bar-rpo">🛡️ RPO ゼロのフェイルオーバー</div>
+    </div>
+
+    <h3>🧭 変換のライフサイクル (成功、中止、失敗)</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart LR
+    S1[("📋 単一リージョンテーブル<br/>データあり")] -->|UpdateTable STRONG| C1["🔄 変換中<br/>新規レプリカ CREATING"]
+    C1 -->|データコピー完了| M1[("🌍 MRSC グローバルテーブル<br/>レプリカと witness が ACTIVE")]
+    C1 -.->|中止<br/>新規レプリカと witness を同時削除| S2[("📋 単一リージョンテーブル<br/>元のデータを保持")]
+    C1 -.->|変換失敗| F1["🧹 自動クリーンアップ<br/>部分的なレプリカと witness を削除"]
+    F1 -.->|単一リージョンに戻す| S2
+
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+    classDef success fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class S1,S2 database
+    class C1 warning
+    class F1 error
+    class M1 success
+      </pre>
+    </div>
+
+    <h3>🧱 選択できる 2 つの構成</h3>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>🅰️ 2 レプリカ + 1 witness</h4>
+        <div class="uc-topology">
+          <div class="uc-node src">📋 元テーブル<small>us-east-2</small></div>
+          <span class="uc-link">⇄</span>
+          <div class="uc-node peer">📋 新規レプリカ<small>us-east-1</small></div>
+          <span class="uc-link dotted">⋯</span>
+          <div class="uc-node witness">🪶 witness<small>us-west-2</small></div>
+        </div>
+        <ul>
+          <li><code class="inline">--replica-updates</code> に 1 リージョン、<code class="inline">--global-table-witness-updates</code> に 1 リージョンを指定</li>
+          <li>witness にはレプリケート書き込みユニット、ストレージ、レプリケーションのデータ転送の料金が発生しない</li>
+          <li>witness の作成には <code class="inline">dynamodb:CreateGlobalTableWitness</code> 権限が必要</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>🅱️ 3 レプリカ</h4>
+        <div class="uc-topology">
+          <div class="uc-node src">📋 元テーブル<small>リージョン A</small></div>
+          <span class="uc-link">⇄</span>
+          <div class="uc-node peer">📋 新規レプリカ 1<small>リージョン B</small></div>
+          <span class="uc-link">⇄</span>
+          <div class="uc-node peer">📋 新規レプリカ 2<small>リージョン C</small></div>
+        </div>
+        <ul>
+          <li><code class="inline">--global-table-witness-updates</code> の代わりに、<code class="inline">--replica-updates</code> へ 2 つのリージョンを指定</li>
+          <li>グローバルテーブルの書き込みとストレージは各レプリカのリージョンで課金される</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <span class="card-icon">🔄</span>
+        <h4><span class="card-num">1</span>データを含むテーブルのインプレース変換</h4>
+        <ul>
+          <li>空のテーブルだけでなく、データを含む既存の単一リージョンテーブルも MRSC グローバルテーブルへ変換できる</li>
+          <li>DynamoDB は元のテーブルを保持したまま新しいレプリカを作成し、既存データをコピーする</li>
+          <li>元のテーブルのリージョンから <code class="inline">UpdateTable</code> を呼び出し、<code class="inline">MultiRegionConsistency=STRONG</code> を指定して「2 つの新規レプリカ」または「1 つのレプリカと 1 つの witness」をリクエストする</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">💻</span>
+        <h4><span class="card-num">2</span>変換中の継続稼働</h4>
+        <ul>
+          <li>変換中も元のテーブルは非トランザクションの読み取りと書き込みを処理し続ける</li>
+          <li>データのコピーと新しいレプリカの準備には、テーブルサイズと書き込みアクティビティに応じて数時間かかる場合がある</li>
+          <li>変換の進捗は <code class="inline">DescribeTable</code> で確認する。元テーブルの <code class="inline">TableStatus</code> は変換中に <code class="inline">UPDATING</code> と <code class="inline">ACTIVE</code> の間で変化するため、<code class="inline">ACTIVE</code> だけでは完了を判断できない。新しいレプリカの <code class="inline">ReplicaStatus</code> と、<code class="inline">GlobalTableWitnesses</code> 配下の <code class="inline">WitnessStatus</code> を確認する</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <span class="card-icon">⏱️</span>
+        <h4><span class="card-num">3</span>変換完了前の MRSC レイテンシー検証</h4>
+        <ul>
+          <li>変換リクエストの受理から数分以内に、元のテーブルは選択した MRSC 構成の書き込みレイテンシーおよび強整合性読み取りレイテンシーで動作し始める</li>
+          <li>このレイテンシー特性は変換完了後も継続する</li>
+          <li>レイテンシーの増加は変換完了を意味しない。新しいレプリカが <code class="inline">ACTIVE</code> になるまでは、RPO ゼロのリージョン間フェイルオーバー保証に依存しないよう注意が必要</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <span class="card-icon">🧹</span>
+        <h4><span class="card-num">4</span>変換の中止と失敗時の自動クリーンアップ</h4>
+        <ul>
+          <li>新しいレプリカが <code class="inline">CREATING</code> の間は、元テーブルのリージョンで <code class="inline">UpdateTable</code> を実行し、新規追加したすべてのレプリカと witness を同じリクエストで削除することで変換を中止できる</li>
+          <li>中止した場合、新しいレプリケーション構成が削除され、元の単一リージョンテーブルとデータはそのまま残る</li>
+          <li>変換が失敗した場合、DynamoDB は部分的に作成されたレプリカと witness を削除し、元のテーブルを単一リージョンテーブルに戻す</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🔧 MRSC への変換の仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>📋 変換元</td><td>単一リージョンテーブル (空、またはデータあり)</td></tr>
+          <tr><td>⚡ 変換 API</td><td>元テーブルのリージョンで <code class="inline">UpdateTable</code> (<code class="inline">MultiRegionConsistency=STRONG</code>)</td></tr>
+          <tr><td>🧱 構成</td><td>3 リージョン固定 (3 レプリカ、または 2 レプリカ + 1 witness)</td></tr>
+          <tr><td>💻 変換中の元テーブル</td><td>非トランザクションの読み取りと書き込みを継続処理</td></tr>
+          <tr><td>⏱️ レイテンシー特性の切り替え</td><td>変換リクエスト受理後、数分以内に MRSC のレイテンシー特性へ移行</td></tr>
+          <tr><td>⌛ 所要時間</td><td>テーブルサイズと書き込みアクティビティにより数時間かかる場合がある</td></tr>
+          <tr><td>👀 進捗確認</td><td><code class="inline">DescribeTable</code> の <code class="inline">ReplicaStatus</code> と <code class="inline">WitnessStatus</code></td></tr>
+          <tr><td>↩️ 変換の中止</td><td>新規レプリカが <code class="inline">CREATING</code> の間に、新規レプリカと witness を同一リクエストで削除</td></tr>
+          <tr><td>🔁 MREC からの変換</td><td>直接の変換は不可 (レプリカを単一リージョンテーブルに戻してから変換)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>✅ 変換前の確認事項</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>確認項目</th><th>要件</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>🟢 テーブルのステータス</td><td><span class="tag ok">必須</span> <code class="inline">ACTIVE</code> であること</td></tr>
+          <tr><td>⏳ Time to Live (TTL)</td><td><span class="tag ng">無効にする</span> 無効であること (MRSC は TTL 非サポート)</td></tr>
+          <tr><td>🗂️ インデックス</td><td><span class="tag ng">LSI 不可</span> ローカルセカンダリインデックス (LSI) がないこと (グローバルセカンダリインデックス (GSI) はサポート)</td></tr>
+          <tr><td>🔀 トランザクション</td><td><span class="tag ng">使用不可</span> アプリケーションが <code class="inline">TransactWriteItems</code> / <code class="inline">TransactGetItems</code> を発行しないこと。変換開始時に実行中のトランザクションが検出された場合、変換はロールバックされる</td></tr>
+          <tr><td>🔐 権限とクォータ</td><td><span class="tag neutral">全リージョン</span> 全参加リージョンの IAM 権限、AWS KMS キーへのアクセス、スループットクォータを確認すること。witness の作成には <code class="inline">dynamodb:CreateGlobalTableWitness</code> が必要</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 API 変更履歴</h3>
+    <div class="info-box">
+      AWS API Changes では、本発表に対応する DynamoDB の<strong>新規 API や API 更新は確認できませんでした</strong>。変換には、既存の <code class="inline">UpdateTable</code> API のパラメーター (<code class="inline">MultiRegionConsistency</code>、<code class="inline">ReplicaUpdates</code>、<code class="inline">GlobalTableWitnessUpdates</code>) を使用します。
+    </div>
+
+    <h3>🔐 IAM ポリシーの例</h3>
+    <p style="font-size: 14px;">ドキュメントに掲載されている、米国東部 (オハイオ) のテーブル <code class="inline">MusicTable</code> に対し、米国東部 (バージニア北部) のレプリカと米国西部 (オレゴン) の witness を作成するためのサンプル IAM ポリシーです。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">MRSC への変換に必要な IAM ポリシー</span>
+      </div>
+      <pre><code class="language-json">{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Action": [
+                "dynamodb:CreateTable",
+                "dynamodb:CreateTableReplica",
+                "dynamodb:CreateGlobalTableWitness",
+                "dynamodb:DescribeTable",
+                "dynamodb:UpdateTable",
+                "dynamodb:DeleteTable",
+                "dynamodb:DeleteTableReplica",
+                "dynamodb:DeleteGlobalTableWitness",
+                "dynamodb:Scan",
+                "dynamodb:Query",
+                "dynamodb:UpdateItem",
+                "dynamodb:PutItem",
+                "dynamodb:GetItem",
+                "dynamodb:DeleteItem",
+                "dynamodb:BatchWriteItem"
+            ],
+            "Resource": [
+                "arn:aws:dynamodb:us-east-1:123456789012:table/MusicTable",
+                "arn:aws:dynamodb:us-east-2:123456789012:table/MusicTable",
+                "arn:aws:dynamodb:us-west-2:123456789012:table/MusicTable"
+            ]
+        },
+        {
+            "Effect": "Allow",
+            "Action": "iam:CreateServiceLinkedRole",
+            "Resource": "arn:aws:iam::*:role/aws-service-role/replication.dynamodb.amazonaws.com/AWSServiceRoleForDynamoDBReplication",
+            "Condition": {
+                "StringLike": {
+                    "iam:AWSServiceName": "replication.dynamodb.amazonaws.com"
+                }
+            }
+        }
+    ]
+}</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📋 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>変換元のテーブルが MRSC 対応の 15 リージョンのいずれかにあり、ステータスが <code class="inline">ACTIVE</code> であること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>TTL が無効で、LSI が存在せず、アプリケーションがトランザクション操作を使用していないこと</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>全参加リージョンで IAM 権限、AWS KMS キーへのアクセス、スループットのサービスクォータが揃っていること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>本番テーブルを変換する前に、予定しているリージョン構成の MRSC 環境で、代表的なトラフィック、書き込みピーク、タイムアウト、リトライ、下流サービス、リージョン障害を含めてアプリケーションをテストしていること</span></div>
+
+    <div class="step-flow">
+      <div class="step-chip">🔍 STEP 1<small>変換前の状態を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">⚡ STEP 2<small>MRSC への変換を開始</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">👀 STEP 3<small>変換の進捗を監視</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip optional">↩️ STEP 4<small>必要に応じて中止</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>変換前の状態を確認する</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">テーブルのステータス、LSI、TTL の確認</span></div>
+          <pre><code class="language-bash"># テーブルのステータスと LSI の有無を確認
+aws dynamodb describe-table \
+    --table-name MusicTable \
+    --region us-east-2 \
+    --query 'Table.{TableStatus:TableStatus,LocalSecondaryIndexes:LocalSecondaryIndexes}'
+
+# TTL の設定状態を確認
+aws dynamodb describe-time-to-live \
+    --table-name MusicTable \
+    --region us-east-2</code></pre>
+        </div>
+        <p>1 つ目のコマンドで、変換元テーブルが <code class="inline">ACTIVE</code> であり、LSI が設定されていないことを確認します。2 つ目のコマンドで、TTL が無効 (<code class="inline">DISABLED</code>) であることを確認します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>MRSC グローバルテーブルへの変換を開始する</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">1 レプリカ + 1 witness を追加して MRSC へ変換</span></div>
+          <pre><code class="language-bash"># 1 レプリカ + 1 witness を追加して MRSC へ変換
+aws dynamodb update-table \
+    --table-name MusicTable \
+    --replica-updates '[{"Create": {"RegionName": "us-east-1"}}]' \
+    --global-table-witness-updates '[{"Create": {"RegionName": "us-west-2"}}]' \
+    --multi-region-consistency STRONG \
+    --region us-east-2</code></pre>
+        </div>
+        <p>元テーブルのリージョン (米国東部 (オハイオ)) から <code class="inline">UpdateTable</code> を実行し、米国東部 (バージニア北部) にレプリカ、米国西部 (オレゴン) に witness を追加して、整合性モードに <code class="inline">STRONG</code> を指定しています。3 レプリカ構成にする場合は、<code class="inline">--global-table-witness-updates</code> の代わりに <code class="inline">--replica-updates</code> へ 2 つのリージョンを指定します。</p>
+        <div class="warn-box">
+          <strong>🖥️ AWS マネジメントコンソールの場合</strong>: 対象テーブルの <span class="ui-btn">Global tables</span> タブで <span class="ui-btn">Create replica</span> を選択し、<span class="ui-btn">Multi-Region Consistency</span> で <span class="ui-btn">Strong consistency</span> を選び、レプリケーション先リージョンを指定します (witness にするリージョンは <span class="ui-btn">Configure as Witness</span> をチェック)。最後に <span class="ui-btn">Create replicas</span> を選択します。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>変換の進捗を監視する</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">整合性モードとレプリカ、witness のステータスを確認</span></div>
+          <pre><code class="language-bash">aws dynamodb describe-table \
+    --table-name MusicTable \
+    --region us-east-2 \
+    --query 'Table.{TableStatus:TableStatus,MultiRegionConsistency:MultiRegionConsistency,Replicas:Replicas[*].{Region:RegionName,Status:ReplicaStatus},Witnesses:GlobalTableWitnesses[*].{Region:RegionName,Status:WitnessStatus}}'</code></pre>
+        </div>
+        <p>整合性モード、新しいレプリカの <code class="inline">ReplicaStatus</code>、witness の <code class="inline">WitnessStatus</code> を確認しています。元テーブルの <code class="inline">TableStatus</code> は変換中に <code class="inline">UPDATING</code> と <code class="inline">ACTIVE</code> を行き来するため、新しいレプリカと witness のステータスが <code class="inline">ACTIVE</code> になったことを確認してから、新しいレプリカへアプリケーショントラフィックを向けます。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ステータス</th><th>確認する場所</th><th>完了判断に使えるか</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code class="inline">TableStatus</code></td><td>元テーブル (変換中に <code class="inline">UPDATING</code> と <code class="inline">ACTIVE</code> を行き来する)</td><td><span class="tag ng">✗ 使えない</span></td></tr>
+              <tr class="focus"><td><code class="inline">ReplicaStatus</code></td><td>新しいレプリカ (<code class="inline">Replicas</code> 配下)</td><td><span class="tag ok">✓ ACTIVE を確認</span></td></tr>
+              <tr class="focus"><td><code class="inline">WitnessStatus</code></td><td>witness (<code class="inline">GlobalTableWitnesses</code> 配下)</td><td><span class="tag ok">✓ ACTIVE を確認</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>必要に応じて変換を中止する</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">新規レプリカと witness を同一リクエストで削除</span></div>
+          <pre><code class="language-bash"># 新規レプリカと witness を同一リクエストで削除して変換を中止
+aws dynamodb update-table \
+    --table-name MusicTable \
+    --replica-updates '[{"Delete": {"RegionName": "us-east-1"}}]' \
+    --global-table-witness-updates '[{"Delete": {"RegionName": "us-west-2"}}]' \
+    --region us-east-2</code></pre>
+        </div>
+        <p>新しいレプリカが <code class="inline">CREATING</code> の間であれば、新規追加したレプリカと witness を同じリクエストで削除することで変換を中止できます。元の単一リージョンテーブルとデータはそのまま残ります。</p>
+        <div class="danger-box">
+          <strong>⚠️ 注意</strong>: 変換完了後に同じ操作を行うと、他リージョンのレプリカテーブルとそのデータが削除され、元テーブルが単一リージョン運用に戻ります。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>📉 移行プロジェクトの削減</strong>
+          代替テーブルの作成、データ移行パイプラインの構築、トラフィック切り替えが不要になり、既存アプリケーションへの MRSC 導入にかかる工数とリスクを抑えられる
+        </div>
+        <div class="merit-item">
+          <strong>🟢 サービスを止めない導入</strong>
+          変換中も元のテーブルが読み書きを処理し続けるため、稼働中のサービスに対して MRSC を導入できる
+        </div>
+        <div class="merit-item">
+          <strong>🛡️ RPO ゼロの事業継続性</strong>
+          変換完了後は確認応答済みの書き込みに対して RPO ゼロとなり、在庫や注文状態など厳密な整合性が求められる業務データをリージョン障害時にも保護できる
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item">
+          <strong>📋 テーブルの同一性を維持</strong>
+          元のテーブルが保持されるため、アプリケーションの接続先テーブルを変更する必要がない
+        </div>
+        <div class="merit-item">
+          <strong>⏱️ 早期のレイテンシー検証</strong>
+          変換開始から数分以内に MRSC のレイテンシー特性が適用されるため、変換完了を待たずに実トラフィックで影響を評価できる
+        </div>
+        <div class="merit-item">
+          <strong>↩️ 安全な中止と自動ロールバック</strong>
+          新規レプリカが <code class="inline">CREATING</code> の間は変換を中止でき、失敗時は DynamoDB が部分的に作成されたリソースを削除して元テーブルを単一リージョンに戻す
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚧 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>MRSC グローバルテーブルは <strong class="w">3 リージョン構成</strong> (3 レプリカ、または 2 レプリカ + 1 witness) に限定される</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>既存の MREC (マルチリージョン結果整合性) グローバルテーブルは <strong class="w">MRSC へ直接変換できない</strong>。レプリカを単一リージョンテーブルに戻してから変換する必要がある</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>既存の MRSC グローバルテーブルへのレプリカ追加や、レプリカまたは witness の 1 つだけの削除はできない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>MRSC は <strong class="w">TTL、LSI、トランザクション操作</strong> (<code class="inline">TransactWriteItems</code> / <code class="inline">TransactGetItems</code>) をサポートしない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>GSI はサポートされるが、GSI からの読み取りは結果整合性となる</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>MRSC では <code class="inline">ReplicationLatency</code> メトリクスは発行されない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>全レプリカで AWS KMS キーの種類 (AWS 所有、AWS マネージド、カスタマーマネージド) を揃える必要がある</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>⏱️ レイテンシーの増加</h4>
+        <p>変換リクエストの受理から数分以内に書き込みと強整合性読み取りのレイテンシーが増加し、その状態は変換完了後も継続する。変換前にレイテンシー要件を満たせるかを検証することが推奨される。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🚦 完了の判断</h4>
+        <p>レイテンシーが増加しても変換は完了していない。新しいレプリカは <code class="inline">ACTIVE</code> になるまでアプリケーションリクエストの処理先やフェイルオーバー先として利用できない。</p>
+      </div>
+      <div class="consider-card">
+        <h4>📈 変換中の監視</h4>
+        <p>データのコピーには数時間かかる場合があるため、変換中はアプリケーションの可用性、エンドツーエンドのレイテンシー、タイムアウト、エラーを継続的に監視する。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🧮 プロビジョンドキャパシティ</h4>
+        <p>プロビジョンドキャパシティモードでは、レプリケーションも書き込みキャパシティを消費する。アプリケーションの書き込みとレプリケーションの書き込みの合計がプロビジョンド容量を超えるとスロットリングが発生する可能性がある。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔁 書き込み競合とリトライ</h4>
+        <p>他のリージョンで変更中の項目への書き込みは <code class="inline">ReplicatedWriteConflictException</code> で失敗する場合があるため、リトライ処理を実装しておく。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>👤 ユースケース 1: 稼働中のユーザープロファイル管理基盤の MRSC 化</h4>
+      <p><span class="label">シナリオ</span>: 単一リージョンで運用しているユーザープロファイルテーブルに大量のデータがあり、サービスを停止せずにリージョン間で強整合性を確保したい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">実装例</span><span class="code-title">手順</span></div>
+        <pre><code class="language-plaintext">1. 検証環境で予定リージョンの MRSC 構成を作成し、レイテンシーとリトライ動作をテスト
+2. 本番テーブルの TTL 無効、LSI なし、トランザクション未使用を確認
+3. 元テーブルのリージョンで UpdateTable (MultiRegionConsistency=STRONG) を実行
+4. DescribeTable で ReplicaStatus / WitnessStatus が ACTIVE になるまで監視</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果</strong>: 代替テーブルやデータ移行パイプラインを用意せずに、既存のプロファイルデータを保持したまま MRSC へ移行できる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>📦 ユースケース 2: 日本国内リージョンを中心とした在庫追跡システムの高可用性化</h4>
+      <p><span class="label">シナリオ</span>: 東京リージョンで稼働している在庫テーブルについて、リージョン障害時にも在庫数を失わずに運用を継続したい。</p>
+      <div class="uc-topology">
+        <div class="uc-node src">🗼 元テーブル<small>東京 ap-northeast-1</small></div>
+        <span class="uc-link">⇄<br>強整合性</span>
+        <div class="uc-node peer">🏯 追加レプリカ<small>大阪 ap-northeast-3</small></div>
+        <span class="uc-link dotted">⋯</span>
+        <div class="uc-node witness">🪶 witness<small>ソウル ap-northeast-2</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">実装例</span><span class="code-title">構成</span></div>
+        <pre><code class="language-plaintext">元テーブル: アジアパシフィック (東京) ap-northeast-1
+追加レプリカ: アジアパシフィック (大阪) ap-northeast-3
+witness: アジアパシフィック (ソウル) ap-northeast-2
+書き込み: 条件付き書き込みで在庫数を更新 (常に最新の項目に対して条件を評価)</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果</strong>: 既存の在庫データをそのまま引き継いで MRSC へ変換でき、変換完了後は確認応答済みの書き込みについて RPO ゼロで在庫データを保護できる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🧾 ユースケース 3: 注文状態管理テーブルの段階的な MRSC 導入</h4>
+      <p><span class="label">シナリオ</span>: 注文状態を管理するテーブルを MRSC 化したいが、書き込みレイテンシーの増加が下流システムに与える影響を本番トラフィックで確認しながら進めたい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">実装例</span><span class="code-title">手順</span></div>
+        <pre><code class="language-plaintext">1. 変換を開始し、数分以内に適用される MRSC のレイテンシー特性を監視
+2. 新規レプリカが CREATING の間に問題が見つかった場合は、
+   新規レプリカと witness を同一リクエストで削除して変換を中止
+3. 問題がなければ変換完了まで監視を継続</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果</strong>: 変換完了前に MRSC のレイテンシー特性でアプリケーションを検証でき、問題があれば元の単一リージョンテーブルとデータを保持したまま中止できる。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>データを含むテーブルにレプリカを追加する場合の料金の考え方は以下のとおりです。</p>
+    <div class="price-grid">
+      <div class="price-part">
+        <div class="pp-head"><span>📥</span>新しいレプリカのリージョン</div>
+        <div class="pp-value">リストア料金</div>
+        <p>データを含むテーブルにレプリカを追加する場合、新しいレプリカのリージョンでリストア料金が発生する。</p>
+      </div>
+      <div class="price-part api">
+        <div class="pp-head"><span>🌍</span>各レプリカのリージョン</div>
+        <div class="pp-value">書き込み + ストレージ</div>
+        <p>グローバルテーブルの書き込みとストレージは、各レプリカのリージョンで課金される。</p>
+      </div>
+      <div class="price-part free">
+        <div class="pp-head"><span>🪶</span>witness</div>
+        <div class="pp-value">料金なし <small>書き込み / ストレージ / 転送</small></div>
+        <p>レプリケート書き込みユニット、ストレージ、レプリケーションのデータ転送の料金は発生しない。</p>
+      </div>
+    </div>
+    <div class="info-box">
+      💡 具体的な単価はリージョンごとに異なるため、<a href="https://aws.amazon.com/dynamodb/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">DynamoDB の料金ページ</a>を参照してください。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🗺️ 利用可能リージョン</h2>
+
+    <div class="region-banner">
+      <span class="rb-icon">🌐</span>
+      <div>
+        <span class="rb-main">MRSC がサポートされている 15 の商用 AWS リージョン</span>
+        <span class="rb-sub">日本国内の東京と大阪を含みます。変換元のテーブルは、これらのいずれかのリージョンにある必要があります。</span>
+      </div>
+    </div>
+
+    <div class="geo-grid">
+      <div class="geo-card">
+        <div class="geo-head"><span>🌎 北米</span><span class="geo-count">4</span></div>
+        <div class="chip-row">
+          <span class="chip">米国東部 (バージニア北部)</span>
+          <span class="chip">米国東部 (オハイオ)</span>
+          <span class="chip">米国西部 (オレゴン)</span>
+          <span class="chip">カナダ (中部)</span>
+        </div>
+      </div>
+      <div class="geo-card">
+        <div class="geo-head"><span>🌍 欧州</span><span class="geo-count">6</span></div>
+        <div class="chip-row">
+          <span class="chip">欧州 (アイルランド)</span>
+          <span class="chip">欧州 (ロンドン)</span>
+          <span class="chip">欧州 (パリ)</span>
+          <span class="chip">欧州 (フランクフルト)</span>
+          <span class="chip">欧州 (ストックホルム)</span>
+          <span class="chip">欧州 (スペイン)</span>
+        </div>
+      </div>
+      <div class="geo-card focus">
+        <div class="geo-head"><span>🌏 アジアパシフィック</span><span class="geo-count">5</span></div>
+        <div class="chip-row">
+          <span class="chip jp">🗼 東京</span>
+          <span class="chip">ソウル</span>
+          <span class="chip jp">🏯 大阪</span>
+          <span class="chip">ムンバイ</span>
+          <span class="chip">シンガポール</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card">
+        <strong>🔁 DynamoDB グローバルテーブル (MREC)</strong>
+        デフォルトの結果整合性モード。MREC グローバルテーブルは MRSC へ直接変換できないため、MRSC 化する場合はレプリカを単一リージョンテーブルに戻してから変換する
+      </div>
+      <div class="related-card">
+        <strong>✂️ グローバルテーブルのレプリカ切り離し (Disassociate)</strong>
+        2026 年 10 月に発表された、MREC グローバルテーブルのレプリカを既存データを保持したまま単一リージョンテーブルとして切り離す機能
+      </div>
+      <div class="related-card">
+        <strong>💥 AWS Fault Injection Service (FIS)</strong>
+        選択したレプリカの分離をシミュレートし、MRSC グローバルテーブルのリージョン障害時の動作を検証できる
+      </div>
+      <div class="related-card">
+        <strong>🔑 AWS Key Management Service (AWS KMS)</strong>
+        レプリカのリージョンで設定した KMS キーでトランザクションログのデータキー階層を保護する。witness のリージョンには KMS キーは送信されない
+      </div>
+    </div>
+    <div class="info-box">
+      🧭 <strong>MREC から MRSC へ移行する流れ</strong>: MREC グローバルテーブル → レプリカを単一リージョンテーブルに戻す → <code class="inline">UpdateTable</code> (<code class="inline">MultiRegionConsistency=STRONG</code>) で MRSC へ変換
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      データを含む既存の単一リージョンテーブルを MRSC グローバルテーブルへ<span class="highlight">インプレースで変換</span>できるようになり、代替テーブルの作成、データ移行、トラフィック切り替えを行わずに RPO ゼロの強整合性アーキテクチャを導入できるようになりました。MRSC の導入を検討している場合は、TTL、LSI、トランザクションの使用状況を確認したうえで、予定するリージョン構成で書き込みと強整合性読み取りのレイテンシーを事前にテストし、変換中は新しいレプリカが <code class="inline">ACTIVE</code> になるまで監視を継続することを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>✅ 前提条件を確認</strong>
+        TTL、LSI、トランザクションの使用状況と、全参加リージョンの IAM 権限、KMS キー、クォータを確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>⏱️ レイテンシーを事前テスト</strong>
+        予定するリージョン構成で、書き込みと強整合性読み取りのレイテンシーを検証する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>👀 変換して ACTIVE まで監視</strong>
+        <code class="inline">UpdateTable</code> で変換を開始し、新しいレプリカと witness が <code class="inline">ACTIVE</code> になるまで監視を継続する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表・ブログ</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/dynamodb-mrsc-convert-tables-data/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/aws/build-the-highest-resilience-apps-with-multi-region-strong-consistency-in-amazon-dynamodb-global-tables/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Build the highest resilience apps with multi-Region strong consistency in Amazon DynamoDB global tables (2025 年 6 月、MRSC の一般提供開始時の記事)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/global-tables-mrsc.html#global-tables-mrsc.conversion" target="_blank" rel="noopener noreferrer" class="aws-link">Converting a single-Region table to MRSC</a></li>
+      <li><a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/global-tables-mrsc.html" target="_blank" rel="noopener noreferrer" class="aws-link">Multi-Region strong consistency (MRSC)</a></li>
+      <li><a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/V2globaltables.tutorial.html#create-gt-mrsc" target="_blank" rel="noopener noreferrer" class="aws-link">Tutorials: Creating global tables (MRSC)</a></li>
+      <li><a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html" target="_blank" rel="noopener noreferrer" class="aws-link">Quotas in Amazon DynamoDB</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/dynamodb/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon DynamoDB 料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

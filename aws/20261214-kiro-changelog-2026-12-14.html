@@ -1,0 +1,1687 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kiro - フックの指摘をモデルに返す機能とサブエージェントの同時実行 (Kiro CLI 3.10.3)</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --aws-squid-ink: #232F3E;
+      --aws-dark-squid: #1A242F;
+      --aws-orange: #FF9900;
+      --aws-smile-orange: #FFAD33;
+      --aws-white: #FFFFFF;
+      --aws-light-gray: #D5DBDB;
+      --aws-teal: #00A1C9;
+      --aws-purple: #8C4FFF;
+      --aws-green: #1D8102;
+      --aws-red: #D13212;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--aws-squid-ink);
+      font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--aws-light-gray);
+      font-size: 16px;
+      line-height: 1.6;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .header { margin-bottom: 32px; }
+
+    .badge {
+      display: inline-block;
+      font-weight: 700;
+      font-size: 14px;
+      padding: 4px 14px;
+      border-radius: 999px;
+      margin: 0 6px 12px 0;
+    }
+    .badge-service { background: var(--aws-orange); color: var(--aws-squid-ink); }
+    .badge-cli { background: var(--aws-green); color: var(--aws-white); }
+    .badge-patch { background: var(--aws-teal); color: var(--aws-white); }
+
+    h1 {
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--aws-white);
+      margin: 0 0 8px 0;
+      line-height: 1.45;
+    }
+
+    h2 {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--aws-orange);
+      margin-top: 0;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--aws-white);
+      margin: 24px 0 10px 0;
+    }
+
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--aws-smile-orange);
+      margin: 20px 0 8px 0;
+    }
+
+    .subtitle { font-size: 15px; color: var(--aws-light-gray); }
+
+    .section {
+      background: var(--aws-dark-squid);
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .section p { font-size: 15px; }
+
+    .highlight {
+      background-color: rgba(255, 153, 0, 0.2);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--aws-orange);
+    }
+
+    code.inline {
+      background: rgba(0, 161, 201, 0.15);
+      color: #7FD8F0;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-family: 'Courier New', monospace;
+      font-size: 0.92em;
+      word-break: break-all;
+    }
+
+    .ui {
+      display: inline-block;
+      background: rgba(140, 79, 255, 0.2);
+      border: 1px solid rgba(140, 79, 255, 0.6);
+      color: #D9C7FF;
+      padding: 0 6px;
+      border-radius: 4px;
+      font-size: 0.92em;
+      font-weight: 600;
+    }
+
+    /* 主要機能のヒーロー */
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin: 18px 0;
+    }
+
+    .hero-card {
+      background: var(--aws-squid-ink);
+      border: 2px solid rgba(255, 153, 0, 0.6);
+      border-radius: 12px;
+      padding: 16px;
+      min-width: 0;
+    }
+    .hero-card.parallel { border-color: rgba(0, 161, 201, 0.65); }
+
+    .hero-cat {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 1px 10px;
+      border-radius: 999px;
+      margin-bottom: 6px;
+      background: rgba(255, 153, 0, 0.25);
+      color: #FFD08A;
+    }
+    .hero-card.parallel .hero-cat { background: rgba(0, 161, 201, 0.25); color: #7FD8F0; }
+
+    .hero-icon { font-size: 32px; display: block; margin-bottom: 2px; }
+    .hero-name { color: var(--aws-white); font-weight: 700; font-size: 16px; margin-bottom: 4px; line-height: 1.45; }
+    .hero-en { font-size: 12px; color: #BFC8C8; font-style: italic; margin-bottom: 6px; }
+    .hero-card ul { padding-left: 18px; margin: 6px 0 0 0; }
+    .hero-card li { font-size: 13.5px; margin: 4px 0; }
+
+    /* パッチのタイムライン */
+    .timeline {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 20px 0;
+    }
+
+    .tl-step {
+      background: var(--aws-squid-ink);
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      border-radius: 10px;
+      padding: 10px 12px;
+      text-align: center;
+      min-width: 160px;
+      flex: 1;
+      max-width: 220px;
+    }
+    .tl-step.current {
+      border-color: var(--aws-orange);
+      background: rgba(255, 153, 0, 0.12);
+    }
+    .tl-ver { font-size: 19px; font-weight: 700; color: var(--aws-white); }
+    .tl-step.current .tl-ver { color: var(--aws-orange); }
+    .tl-date { font-size: 12px; color: #BFC8C8; }
+    .tl-title { font-size: 12px; margin-top: 4px; }
+    .tl-kind {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 0 8px;
+      border-radius: 999px;
+      margin-top: 6px;
+      background: rgba(0, 161, 201, 0.2);
+      color: #7FD8F0;
+    }
+    .tl-step.current .tl-kind { background: rgba(255, 153, 0, 0.3); color: #FFD08A; }
+    .tl-arrow {
+      color: var(--aws-orange);
+      font-size: 22px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+    }
+
+    /* 統計カード */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin: 20px 0;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, rgba(255, 153, 0, 0.18), rgba(140, 79, 255, 0.18));
+      border: 1px solid rgba(255, 153, 0, 0.4);
+      border-radius: 8px;
+      padding: 16px 10px;
+      text-align: center;
+    }
+
+    .stat-value {
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--aws-orange);
+      line-height: 1.2;
+    }
+
+    .stat-unit { font-size: 14px; color: var(--aws-smile-orange); margin-left: 2px; }
+    .stat-label { font-size: 12.5px; color: var(--aws-light-gray); margin-top: 6px; }
+
+    /* Before/After */
+    .before-after {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 20px 0;
+    }
+
+    .before-box, .after-box { border-radius: 8px; padding: 18px; min-width: 0; }
+    .before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+    .after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.5); }
+    .before-title { color: #FF6B4A; font-weight: 700; margin-bottom: 4px; font-size: 16px; }
+    .after-title { color: #4CAF50; font-weight: 700; margin-bottom: 10px; font-size: 16px; }
+    .before-note { font-size: 12.5px; color: #C9B5B0; margin-bottom: 8px; }
+
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin: 8px 0;
+      font-size: 14px;
+    }
+
+    .check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+    .cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+    .warn-icon { color: var(--aws-smile-orange); font-size: 16px; flex-shrink: 0; }
+    .arrow-icon { color: var(--aws-orange); font-size: 16px; flex-shrink: 0; font-weight: 700; }
+
+    /* 対象ユーザー */
+    .audience-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 16px 0 4px 0;
+    }
+
+    .audience-card {
+      background: var(--aws-squid-ink);
+      border: 1px dashed rgba(0, 161, 201, 0.6);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 13.5px;
+      text-align: center;
+    }
+
+    .audience-icon { font-size: 26px; display: block; margin-bottom: 4px; }
+
+    /* 順番 vs 同時 */
+    .lane-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin: 16px 0;
+    }
+    .lane-card { border-radius: 10px; padding: 14px 16px; min-width: 0; }
+    .lane-card.seq { background: rgba(255, 152, 0, 0.08); border: 1px solid rgba(255, 152, 0, 0.5); }
+    .lane-card.par { background: rgba(0, 161, 201, 0.1); border: 1px solid rgba(0, 161, 201, 0.55); }
+    .lane-title { font-weight: 700; color: var(--aws-white); margin-bottom: 10px; font-size: 15px; }
+    .lane-row { display: flex; align-items: center; gap: 6px; margin: 6px 0; font-size: 12.5px; }
+    .lane-label { width: 26px; flex-shrink: 0; color: #BFC8C8; font-weight: 700; }
+    .lane-track { position: relative; flex: 1; height: 22px; background: rgba(255, 255, 255, 0.05); border-radius: 4px; }
+    .lane-bar {
+      position: absolute;
+      top: 2px;
+      height: 18px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--aws-squid-ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+    }
+    .lane-card.seq .lane-bar { background: #FFB74D; }
+    .lane-card.par .lane-bar { background: #4FC3F7; }
+    .lane-caption { font-size: 12.5px; margin-top: 8px; color: #BFC8C8; }
+
+    /* 判定の結果 */
+    .tier-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 16px 0;
+    }
+    .tier-card { border-radius: 10px; padding: 14px; min-width: 0; font-size: 13.5px; }
+    .tier-card.refuse { background: rgba(244, 67, 54, 0.1); border: 1px solid rgba(244, 67, 54, 0.6); }
+    .tier-card.ask { background: rgba(255, 152, 0, 0.1); border: 1px solid rgba(255, 152, 0, 0.6); }
+    .tier-card.normal { background: rgba(74, 144, 226, 0.1); border: 1px solid rgba(74, 144, 226, 0.6); }
+    .tier-icon { font-size: 26px; display: block; margin-bottom: 4px; }
+    .tier-name { font-weight: 700; color: var(--aws-white); margin-bottom: 6px; font-size: 15px; }
+    .tier-card ul { padding-left: 18px; margin: 4px 0 0 0; }
+    .tier-card li { margin: 3px 0; }
+
+    /* フックの出力の行き先 */
+    .route-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 12px;
+      align-items: center;
+      margin: 16px 0;
+    }
+    .route-src {
+      background: #0F1620;
+      border: 2px solid rgba(255, 153, 0, 0.6);
+      border-radius: 10px;
+      padding: 14px;
+      text-align: center;
+      font-size: 13.5px;
+      min-width: 0;
+    }
+    .route-src .route-name { color: var(--aws-white); font-weight: 700; margin-bottom: 4px; }
+    .route-arrow { color: var(--aws-orange); font-size: 26px; font-weight: 700; text-align: center; }
+    .route-dest-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .route-dest { border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+    .route-dest.agent { background: rgba(76, 175, 80, 0.12); border: 1px solid rgba(76, 175, 80, 0.55); }
+    .route-dest.user { background: rgba(140, 79, 255, 0.12); border: 1px solid rgba(140, 79, 255, 0.55); }
+    .route-dest.ctx { background: rgba(0, 161, 201, 0.12); border: 1px solid rgba(0, 161, 201, 0.55); }
+    .route-dest strong { color: var(--aws-white); }
+
+    /* 改善カード */
+    .improve-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin: 14px 0;
+    }
+    .improve-card {
+      background: var(--aws-squid-ink);
+      border-top: 4px solid var(--aws-orange);
+      border-radius: 0 0 8px 8px;
+      padding: 14px 16px;
+      min-width: 0;
+      font-size: 13.5px;
+    }
+    .improve-card.security { border-top-color: #F44336; }
+    .improve-card.ux { border-top-color: var(--aws-teal); }
+    .improve-card.agent { border-top-color: var(--aws-purple); }
+    .improve-num {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      color: var(--aws-white);
+      margin-bottom: 4px;
+    }
+    .improve-icon { font-size: 24px; display: block; margin-bottom: 2px; }
+    .improve-title { color: var(--aws-white); font-weight: 700; font-size: 15px; line-height: 1.4; }
+    .improve-en { font-size: 11.5px; color: #BFC8C8; font-style: italic; margin-bottom: 6px; }
+    .improve-card ul { padding-left: 18px; margin: 6px 0 0 0; }
+    .improve-card li { margin: 4px 0; }
+    .improve-card li.doc { color: #BFC8C8; }
+
+    .term-line {
+      background: #0F1620;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-family: 'Courier New', monospace;
+      font-size: 12.5px;
+      color: #FFD08A;
+      word-break: break-all;
+      margin-top: 8px;
+    }
+    .term-label { font-size: 11.5px; color: #BFC8C8; margin-top: 8px; }
+
+    /* 機能カード */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+
+    .feature-card {
+      background: var(--aws-squid-ink);
+      border-left: 4px solid var(--aws-orange);
+      border-radius: 0 8px 8px 0;
+      padding: 16px;
+    }
+
+    .feature-card.teal { border-left-color: var(--aws-teal); }
+
+    .feature-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 8px;
+      border-radius: 999px;
+      margin: 0 4px 6px 0;
+    }
+    .tag-feature { background: rgba(255, 153, 0, 0.25); color: #FFD08A; }
+    .tag-v3 { background: rgba(0, 161, 201, 0.2); color: #7FD8F0; }
+
+    .feature-title { font-weight: 700; color: var(--aws-white); margin-bottom: 6px; font-size: 16px; }
+    .feature-en { font-size: 12.5px; color: #BFC8C8; font-style: italic; margin-bottom: 6px; }
+    .feature-card ul { padding-left: 18px; margin: 6px 0 0 0; }
+    .feature-card li { font-size: 13.5px; margin: 4px 0; }
+    .feature-card li.doc { color: #BFC8C8; }
+
+    /* テーブル */
+    .table-wrap { overflow-x: auto; }
+
+    .spec-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      font-size: 14px;
+    }
+
+    .spec-table th {
+      background: rgba(255, 153, 0, 0.15);
+      color: var(--aws-orange);
+      text-align: left;
+      padding: 10px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    .spec-table td {
+      padding: 10px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: var(--aws-light-gray);
+      vertical-align: top;
+    }
+
+    .spec-table td.label-cell { color: var(--aws-white); font-weight: 600; width: 28%; }
+    .spec-table td.num { text-align: center; color: var(--aws-orange); font-weight: 700; width: 40px; }
+    .spec-table td.center { text-align: center; white-space: nowrap; }
+    .spec-table td.cat-cell { white-space: nowrap; width: 150px; }
+
+    tr.focus td { background: rgba(255, 153, 0, 0.08); }
+
+    .cat-tag {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 1px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .cat-turn { background: rgba(255, 153, 0, 0.25); color: #FFD08A; }
+    .cat-ui { background: rgba(0, 161, 201, 0.2); color: #7FD8F0; }
+    .cat-sec { background: rgba(209, 50, 18, 0.25); color: #FFB3A3; }
+    .cat-agent { background: rgba(140, 79, 255, 0.25); color: #D9C7FF; }
+    .cat-net { background: rgba(76, 175, 80, 0.22); color: #C8E6C9; }
+    .cat-misc { background: rgba(213, 219, 219, 0.15); color: #E0E6E6; }
+
+    .notice {
+      background: rgba(0, 161, 201, 0.1);
+      border: 1px solid rgba(0, 161, 201, 0.45);
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-size: 14px;
+      margin: 12px 0;
+    }
+
+    .warn-notice {
+      background: rgba(255, 153, 0, 0.1);
+      border: 1px solid rgba(255, 153, 0, 0.45);
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-size: 14px;
+      margin: 12px 0;
+    }
+
+    .warn-notice .warn-head { color: var(--aws-smile-orange); font-weight: 700; margin-bottom: 4px; }
+    .warn-notice ul { padding-left: 20px; margin: 4px 0; }
+    .warn-notice li { margin: 4px 0; }
+
+    /* 手順 */
+    .step {
+      display: flex;
+      gap: 12px;
+      margin: 18px 0;
+    }
+
+    .step-num {
+      flex-shrink: 0;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--aws-orange);
+      color: var(--aws-squid-ink);
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+    }
+
+    .step-body { font-size: 14px; flex: 1; min-width: 0; }
+    .step-title { font-weight: 700; color: var(--aws-white); font-size: 15px; margin-bottom: 4px; }
+    .step-body ul, .step-body ol { padding-left: 20px; margin: 6px 0; }
+    .step-body li { margin: 4px 0; }
+    .step-body p { margin: 8px 0 0 0; font-size: 14px; }
+
+    .prereq-list { padding-left: 22px; margin: 8px 0; font-size: 14.5px; }
+    .prereq-list li { margin: 5px 0; }
+
+    /* コードブロック */
+    .code-block {
+      background: #1a1a2e;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 10px 0;
+      border: 1px solid rgba(255, 153, 0, 0.2);
+    }
+
+    .code-header {
+      background: #16213e;
+      padding: 6px 14px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      gap: 12px;
+    }
+
+    .code-lang { color: var(--aws-orange); font-weight: bold; }
+    .code-title { color: var(--aws-light-gray); }
+    .code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+    .code-block code {
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 14px !important;
+      display: block;
+    }
+
+    /* カード */
+    .card {
+      background: var(--aws-squid-ink);
+      border-radius: 8px;
+      padding: 16px;
+      margin: 12px 0;
+      border: 1px solid rgba(255, 153, 0, 0.3);
+    }
+
+    .card-title { color: var(--aws-white); font-weight: 700; margin-bottom: 4px; }
+
+    .pros-cons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .pros-cons > div { min-width: 0; }
+
+    /* ユースケース */
+    .usecase-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+
+    .usecase {
+      background: rgba(255, 153, 0, 0.1);
+      border: 1px solid rgba(255, 153, 0, 0.35);
+      border-radius: 8px;
+      padding: 16px;
+      min-width: 0;
+    }
+
+    .usecase-title { font-weight: 700; color: var(--aws-smile-orange); margin-bottom: 8px; font-size: 15.5px; }
+    .usecase p { margin: 6px 0; font-size: 13.5px; }
+    .usecase-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .usecase-cols > div { min-width: 0; }
+    .usecase-label { font-weight: 700; color: var(--aws-white); font-size: 13.5px; margin: 8px 0 4px 0; }
+    .usecase ol { padding-left: 20px; margin: 4px 0; font-size: 13.5px; }
+    .usecase li { margin: 3px 0; }
+
+    /* 関連サービス */
+    .related-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .related-card {
+      background: var(--aws-squid-ink);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 13.5px;
+      min-width: 0;
+    }
+    .related-name { color: var(--aws-white); font-weight: 700; margin-bottom: 4px; }
+
+    /* Mermaid コンテナ */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      border: 2px solid rgba(255, 153, 0, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid { display: flex; justify-content: center; }
+
+    .diagram-note { font-size: 13.5px; color: var(--aws-light-gray); margin-top: 8px; }
+
+    .aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+    .aws-link:hover { color: var(--aws-smile-orange); }
+
+    .link-list { padding-left: 20px; margin: 8px 0; font-size: 14px; }
+    .link-list li { margin: 5px 0; }
+
+    .link-group-title { color: var(--aws-white); font-weight: 700; font-size: 14.5px; margin: 14px 0 4px 0; }
+
+    .summary-box {
+      background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.12));
+      border: 1px solid rgba(255, 153, 0, 0.45);
+      border-radius: 10px;
+      padding: 18px 20px;
+    }
+
+    .action-list { list-style: none; padding: 0; margin: 12px 0 0 0; }
+    .action-list li {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      background: rgba(35, 47, 62, 0.8);
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin: 8px 0;
+      font-size: 14px;
+    }
+    .action-num {
+      flex-shrink: 0;
+      background: var(--aws-orange);
+      color: var(--aws-squid-ink);
+      font-weight: 700;
+      border-radius: 50%;
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+    }
+
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.2);
+      font-size: 12px;
+      color: var(--aws-light-gray);
+      word-break: break-all;
+    }
+
+    footer ul { padding-left: 20px; margin: 8px 0; }
+    footer li { margin: 4px 0; }
+
+    @media (max-width: 860px) {
+      .improve-grid { grid-template-columns: 1fr 1fr; }
+      .tier-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 760px) {
+      h1 { font-size: 24px; }
+      .hero-grid, .before-after, .pros-cons, .audience-grid, .lane-grid, .improve-grid, .usecase-cols, .related-grid { grid-template-columns: 1fr; }
+      .route-grid { grid-template-columns: 1fr; }
+      .route-arrow { transform: rotate(90deg); }
+      .tl-arrow { transform: rotate(90deg); justify-content: center; width: 100%; }
+      .tl-step { max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- ヘッダー -->
+    <div class="header">
+      <div>
+        <span class="badge badge-service">Kiro</span><span class="badge badge-cli">Kiro CLI 3.10.3</span><span class="badge badge-patch">Latest Patches of 3.10.0</span>
+      </div>
+      <h1>🪝 フックの指摘をモデルに返す機能と<br>⚡ サブエージェントの同時実行 (Kiro CLI 3.10.3)</h1>
+      <div class="subtitle">📅 リリース日: 2026 年 12 月 14 日 | サービス: Kiro | 機能: Hook Findings for the Model and Parallel Subagents (Kiro CLI 3.10.3)</div>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📝 概要</h2>
+      <p>
+        2026 年 12 月 14 日、AWS が提供する AI 搭載 IDE である Kiro の Changelog に、<span class="highlight">Kiro CLI 3.10.3</span> のリリース「Hook Findings for the Model and Parallel Subagents」が掲載されました。このリリースに対応するブログ記事はありません。Changelog の一覧では、3.10.3 は 2026 年 12 月 8 日付の Kiro CLI 3.10.0「Live Terminal Cards and Mouse Control in Fullscreen」のパッチ (Latest Patches) として、3.10.1 と 3.10.2 とともに表示されています。
+      </p>
+
+      <div class="timeline">
+        <div class="tl-step">
+          <div class="tl-ver">3.10.0</div>
+          <div class="tl-date">2026 年 12 月 8 日</div>
+          <div class="tl-title">Live Terminal Cards and Mouse Control in Fullscreen</div>
+          <span class="tl-kind">ベースのリリース</span>
+        </div>
+        <span class="tl-arrow">→</span>
+        <div class="tl-step">
+          <div class="tl-ver">3.10.1</div>
+          <div class="tl-date">2026 年 12 月 9 日</div>
+          <div class="tl-title">MCP Client Secrets and MCP Sign-In Without a Browser</div>
+          <span class="tl-kind">Latest Patches</span>
+        </div>
+        <span class="tl-arrow">→</span>
+        <div class="tl-step">
+          <div class="tl-ver">3.10.2</div>
+          <div class="tl-date">2026 年 12 月 10 日</div>
+          <div class="tl-title">Steering Size Warnings and Quicker Typed Text</div>
+          <span class="tl-kind">Latest Patches</span>
+        </div>
+        <span class="tl-arrow">→</span>
+        <div class="tl-step current">
+          <div class="tl-ver">3.10.3 🆕</div>
+          <div class="tl-date">2026 年 12 月 14 日</div>
+          <div class="tl-title">Hook Findings for the Model and Parallel Subagents</div>
+          <span class="tl-kind">Latest Patches (今回)</span>
+        </div>
+      </div>
+
+      <p>このリリースの主な機能は 2 つです。</p>
+
+      <div class="hero-grid">
+        <div class="hero-card">
+          <span class="hero-cat">主要機能 1 | V3 セッション</span>
+          <span class="hero-icon">🪝</span>
+          <div class="hero-name">フックの指摘をモデルに返す</div>
+          <div class="hero-en">Send hook findings back to the model</div>
+          <ul>
+            <li><code class="inline">postToolUse</code> フックが、ツール呼び出しの<strong>成功後</strong>に見つけた指摘 (finding) をモデルに返せる</li>
+            <li>モデルは<strong>次のステップ</strong>で指摘を読み、<strong>ターンを止めずに</strong>修正に向かえる</li>
+          </ul>
+        </div>
+        <div class="hero-card parallel">
+          <span class="hero-cat">主要機能 2 | V3 セッション</span>
+          <span class="hero-icon">⚡</span>
+          <div class="hero-name">サブエージェントの同時実行</div>
+          <div class="hero-en">Run subagents at the same time</div>
+          <ul>
+            <li>モデルが 1 つの応答の中で連続して呼び出した複数のサブエージェントが、<strong>順番にではなく同時に</strong>実行される</li>
+            <li>複数のサブエージェントに分担した調査やレビューが<strong>早く終わる</strong></li>
+          </ul>
+        </div>
+      </div>
+
+      <p>
+        このほか、<strong>9 件の改善 (Improvements)</strong> と <strong>19 件の修正 (Fixes)</strong> が含まれます。改善には、ファイルシステムのルートやホームフォルダを再帰的に削除するコマンドの拒否、常時読み込みのステアリングが大きすぎる場合のプロンプト上部での通知、サンドボックスの保護の強化などがあります。修正には、ターンの停止、サインインのエラー、Windows のバックグラウンド更新などに関する変更が含まれます。
+      </p>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value">2 <span class="stat-unit">件</span></div>
+          <div class="stat-label">主要機能</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">9 <span class="stat-unit">件</span></div>
+          <div class="stat-label">改善 (Improvements)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">19 <span class="stat-unit">件</span></div>
+          <div class="stat-label">修正 (Fixes)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">1/2</div>
+          <div class="stat-label"><code class="inline">file://</code> リソースに使える<br>コンテキストウィンドウ (最大)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">100,000</div>
+          <div class="stat-label">従来の <code class="inline">file://</code> リソースの<br>固定の上限 (文字)</div>
+        </div>
+      </div>
+
+      <h3>👥 確認しておきたいユーザー</h3>
+      <div class="audience-grid">
+        <div class="audience-card"><span class="audience-icon">🧪</span>リンターやテストをフックで実行している開発者</div>
+        <div class="audience-card"><span class="audience-icon">🔍</span>サブエージェントを使って調査やレビューを分担させている開発者</div>
+        <div class="audience-card"><span class="audience-icon">🛡️</span>エージェントにシェルコマンドを実行させる際の安全性を重視する開発者</div>
+      </div>
+
+      <div class="before-after">
+        <div class="before-box">
+          <div class="before-title">❌ アップデート前の課題</div>
+          <div class="before-note">Changelog の記載 (now、no longer、instead of など) から読み取れる以前の状態</div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>V3 セッションの <code class="inline">postToolUse</code> フックが、ツール呼び出しの成功後に見つけた指摘をモデルに伝えられなかった</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>モデルが 1 つの応答で連続して呼び出した複数のサブエージェントは、1 つずつ順番に実行されていた</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>ターンを停止した後、モデルが途中までの応答を参照せずに最初からやり直していた</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>ターンを停止しても、サーバーで実行中の MCP ツール呼び出しはキャンセルされなかった</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>エージェントが別のフォルダを対象にしたシェルコマンドが、ワークスペースのルートで実行されていた</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>エージェントの <code class="inline">file://</code> リソースは、固定の 100,000 文字までしか使用できなかった</span></div>
+          <div class="check-item"><span class="cross-icon">✗</span><span>Windows でターミナルウィンドウを閉じると、Kiro CLI の終了後にバックグラウンドの更新がインストールされない場合があった</span></div>
+        </div>
+        <div class="after-box">
+          <div class="after-title">✅ アップデート後の改善</div>
+          <div class="check-item"><span class="check-icon">✓</span><span>V3 セッションで、<code class="inline">postToolUse</code> フックが見つけた指摘をモデルが次のステップで読み、ターンを止めずに修正に向かえるようになった</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span>V3 セッションで、連続したサブエージェントの呼び出しが同時に実行され、複数のサブエージェントに分担した調査やレビューが早く終わるようになった</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span>権限の設定にかかわらず、ファイルシステムのルート、ドライブのルート、ホームフォルダを再帰的に削除するシェルコマンドが拒否されるようになった</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span>V3 セッションで、常時読み込みのステアリングが大きすぎる場合にプロンプトの上部に通知が表示されるようになった</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span>サンドボックスが有効な場合、シェルコマンドが Kiro CLI のサインイントークンを読み取れなくなった</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span>V3 セッションの <code class="inline">knowledge</code> ツールが、インデックスを作成する前にファイルの読み取りルールに従うようになった</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+
+      <h3>🪝 postToolUse フックの指摘をモデルに返す流れ</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+sequenceDiagram
+    participant M as 🤖 モデル
+    participant K as ⚙️ Kiro CLI V3 セッション
+    participant T as 🛠️ ツール
+    participant H as 🪝 PostToolUse フック
+
+    M->>K: ツールを呼び出す
+    K->>T: ツールを実行
+    T-->>K: 成功した結果
+    K->>H: リンターやテストのフックを実行
+    H-->>K: 見つけた指摘を返す
+    Note over K,H: ツール呼び出しは実行済みのため取り消されない
+    K-->>M: ツールの結果と指摘
+    Note over M: 次のステップで指摘を読む
+    M->>K: 指摘に沿った修正のツール呼び出し
+        </pre>
+      </div>
+      <p class="diagram-note">
+        Changelog によると、フックは実行済みのツール呼び出しについて報告するため、ツール呼び出しを取り消すことはできません。モデルは次のステップで指摘を読むため、リンターやテストのフックはターンを止めずにモデルを修正に向かわせることができます。
+      </p>
+
+      <h3>⚡ サブエージェントの同時実行</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    Prompt(["👤 3 つの独立したモジュールの<br/>レビューを依頼"])
+    Model["🤖 モデルが 1 つの応答で<br/>サブエージェントを連続して呼び出す"]
+
+    subgraph Before["⏳ 従来の動作"]
+        direction LR
+        B1["🔍 サブエージェント A"] --> B2["🔍 サブエージェント B"] --> B3["🔍 サブエージェント C"]
+    end
+
+    subgraph After["⚡ Kiro CLI 3.10.3 以降の V3 セッション"]
+        direction LR
+        A1["🔍 サブエージェント A"]
+        A2["🔍 サブエージェント B"]
+        A3["🔍 サブエージェント C"]
+        A1 ~~~ A2 ~~~ A3
+    end
+
+    Wait["⏸️ 他のツール呼び出しは<br/>サブエージェントが戻るまで待機"]
+    Result["📋 メインエージェントが<br/>結果を集約"]
+
+    Prompt --> Model
+    Model -.->|1 つずつ順番に実行| Before
+    Model -->|同時に実行| After
+    After -.-> Wait
+    After --> Result
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class Before,After container
+    class Prompt input
+    class Model,Result process
+    class A1,A2,A3 internal
+    class B1,B2,B3,Wait warning
+        </pre>
+      </div>
+      <p class="diagram-note">
+        ドキュメントによると、Kiro CLI 3.10.3 以降の V3 セッションでは、モデルが連続して並べたサブエージェントの呼び出しが同時に実行され、他のツール呼び出しはそれらが戻るまで待機します。各サブエージェントは独自のコンテキストで独立して動作し、メインエージェントは終了後に結果を集約します。
+      </p>
+
+      <h4>🕒 実行のイメージ (順番に実行と同時に実行の比較)</h4>
+      <div class="lane-grid">
+        <div class="lane-card seq">
+          <div class="lane-title">⏳ 従来の動作: 1 つずつ順番に実行</div>
+          <div class="lane-row"><span class="lane-label">A</span><div class="lane-track"><div class="lane-bar" style="left: 0; width: 33%;">A</div></div></div>
+          <div class="lane-row"><span class="lane-label">B</span><div class="lane-track"><div class="lane-bar" style="left: 33.5%; width: 33%;">B</div></div></div>
+          <div class="lane-row"><span class="lane-label">C</span><div class="lane-track"><div class="lane-bar" style="left: 67%; width: 33%;">C</div></div></div>
+          <div class="lane-caption">前のサブエージェントが終わるまで、次のサブエージェントは始まらない</div>
+        </div>
+        <div class="lane-card par">
+          <div class="lane-title">⚡ 3.10.3 以降の V3 セッション: 同時に実行</div>
+          <div class="lane-row"><span class="lane-label">A</span><div class="lane-track"><div class="lane-bar" style="left: 0; width: 33%;">A</div></div></div>
+          <div class="lane-row"><span class="lane-label">B</span><div class="lane-track"><div class="lane-bar" style="left: 0; width: 33%;">B</div></div></div>
+          <div class="lane-row"><span class="lane-label">C</span><div class="lane-track"><div class="lane-bar" style="left: 0; width: 33%;">C</div></div></div>
+          <div class="lane-caption">連続した呼び出しが同時に動き、分担した調査やレビューが早く終わる</div>
+        </div>
+      </div>
+      <p class="diagram-note">※ バーの長さは概念を示すためのイメージで、実際の所要時間を示すものではありません。</p>
+
+      <h3>🚫 再帰的な削除のチェック (Kiro CLI 3.10.3 以降の V3 セッション)</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    Cmd(["🤖 エージェントがシェルコマンドを実行しようとする"])
+    Deny{"🚫 お客様の deny ルールに<br/>一致するか"}
+    Denied["🚫 deny ルールで拒否"]
+    Target{"🔍 再帰的な削除の対象"}
+    Refuse["⛔ 拒否<br/>ドライブのルート、ファイルシステムのルート、<br/>ホームフォルダ<br/>allow ルールや保存済みの承認があっても拒否"]
+    Ask["🙋 お客様に確認<br/>ワークスペースまたはホームフォルダを含むフォルダ<br/>1 回限りの許可または拒否のみ"]
+    Normal["✅ 通常の権限の評価へ"]
+
+    Cmd --> Deny
+    Deny -->|はい| Denied
+    Deny -->|いいえ| Target
+    Target -->|ルートまたはホームフォルダ| Refuse
+    Target -->|ワークスペースなどを含むフォルダ| Ask
+    Target -->|該当しない| Normal
+
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef critical fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+
+    class Cmd input
+    class Normal process
+    class Deny,Target decision
+    class Ask warning
+    class Refuse,Denied critical
+        </pre>
+      </div>
+      <p class="diagram-note">
+        ドキュメントによると、このチェックはすべての権限の設定で適用され、お客様の deny ルールが先に判定されます。拒否された場合、エージェントは理由を読み、プロンプトは表示されません。確認のプロンプトでは対象が示され、回答はルールとして保存されません。
+      </p>
+
+      <div class="tier-grid">
+        <div class="tier-card refuse">
+          <span class="tier-icon">⛔</span>
+          <div class="tier-name">拒否</div>
+          <ul>
+            <li>ドライブのルート、ファイルシステムのルート、ホームフォルダの再帰的な削除</li>
+            <li>allow ルール、すべてのシェルコマンドを許可するルール、保存済みの承認が一致しても拒否</li>
+            <li>プロンプトは表示されず、エージェントは理由を読む</li>
+          </ul>
+        </div>
+        <div class="tier-card ask">
+          <span class="tier-icon">🙋</span>
+          <div class="tier-name">確認</div>
+          <ul>
+            <li>ワークスペースまたはホームフォルダを含むフォルダの再帰的な削除</li>
+            <li>プロンプトで対象が示される</li>
+            <li>1 回限りの許可または拒否のみで、回答はルールとして保存されない</li>
+          </ul>
+        </div>
+        <div class="tier-card normal">
+          <span class="tier-icon">✅</span>
+          <div class="tier-name">通常の権限の評価</div>
+          <ul>
+            <li>上記に該当しない場合</li>
+            <li>通常の権限の設定に従って評価される</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>✨ 主要機能</h2>
+      <div class="feature-grid">
+        <div class="feature-card">
+          <span class="feature-tag tag-feature">主要機能 1</span><span class="feature-tag tag-v3">V3 セッション</span>
+          <div class="feature-title">🪝 フックの指摘をモデルに返す</div>
+          <div class="feature-en">Send hook findings back to the model</div>
+          <ul>
+            <li>V3 セッションで、<code class="inline">postToolUse</code> フックがツール呼び出しの成功後に、見つけた内容をモデルに伝えられるようになった</li>
+            <li>モデルは次のステップで指摘を読むため、リンターやテストのフックがターンを止めずにモデルを修正に向かわせることができる</li>
+            <li>フックは実行済みのツール呼び出しについて報告するため、ツール呼び出しを取り消すことはできない</li>
+            <li class="doc">📖 ドキュメントの Hook types には、終了コード 0 で STDOUT に JSON オブジェクトを 1 つ出力して指摘を報告する形式が記載されている (同ドキュメントでは Kiro IDE 1.7.25 以降の Run Command Hook の動作として説明されている)</li>
+          </ul>
+        </div>
+        <div class="feature-card teal">
+          <span class="feature-tag tag-feature">主要機能 2</span><span class="feature-tag tag-v3">V3 セッション</span>
+          <div class="feature-title">⚡ サブエージェントの同時実行</div>
+          <div class="feature-en">Run subagents at the same time</div>
+          <ul>
+            <li>V3 セッションで、モデルが 1 つの応答の中で複数のサブエージェントを連続して呼び出すと、1 つずつではなく同時に実行される</li>
+            <li>複数のサブエージェントに分担した調査やレビューが早く終わる</li>
+            <li>活用するには、3 つの別々のモジュールのように、独立した複数の対象の調査やレビューを一度に Kiro に依頼する</li>
+            <li class="doc">📖 ドキュメントによると、他のツール呼び出しはサブエージェントが戻るまで待機する</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 改善 -->
+    <div class="section">
+      <h2>🔧 改善 (Improvements) 9 件</h2>
+      <div class="improve-grid">
+        <div class="improve-card security">
+          <span class="improve-num">1</span>
+          <span class="improve-icon">🗑️</span>
+          <div class="improve-title">より安全な再帰的な削除</div>
+          <div class="improve-en">Safer recursive deletes</div>
+          <ul>
+            <li>権限の設定にかかわらず、ファイルシステムのルート、ドライブのルート、ホームフォルダを再帰的に削除するシェルコマンドを拒否する</li>
+            <li>ワークスペースを含むフォルダを削除する前には確認を求める</li>
+            <li class="doc">📖 allow ルール、すべてのシェルコマンドを許可するルール、保存済みの承認がコマンドに一致する場合でも拒否される</li>
+          </ul>
+        </div>
+        <div class="improve-card ux">
+          <span class="improve-num">2</span>
+          <span class="improve-icon">📏</span>
+          <div class="improve-title">短くなった使用量の行</div>
+          <div class="improve-en">Shorter usage line</div>
+          <ul>
+            <li>デフォルトのテーマでは、各ターンの最後に短い使用量の行が表示される</li>
+          </ul>
+          <div class="term-label">表示の例</div>
+          <div class="term-line">turn 0.30 credits · session 0.30 credits · 7s</div>
+        </div>
+        <div class="improve-card ux">
+          <span class="improve-num">3</span>
+          <span class="improve-icon">⚠️</span>
+          <div class="improve-title">プロンプト上部でのステアリングのサイズ警告</div>
+          <div class="improve-en">Steering size warning above the prompt</div>
+          <ul>
+            <li>V3 セッションで、常時読み込みのステアリングが大きすぎる場合に、プロンプトの上部に通知が表示される</li>
+            <li class="doc">📖 ファイル名は示されないため、<code class="inline">/context show</code> で上限を超えているファイルを確認する</li>
+          </ul>
+          <div class="term-label">通知の文言 (ドキュメントより)</div>
+          <div class="term-line">Always-on steering may be too large. Shrink it or set inclusion: auto.</div>
+        </div>
+        <div class="improve-card security">
+          <span class="improve-num">4</span>
+          <span class="improve-icon">🧱</span>
+          <div class="improve-title">サンドボックスの保護</div>
+          <div class="improve-en">Sandbox protections</div>
+          <ul>
+            <li>サンドボックスが有効な場合、シェルコマンドは Kiro CLI のサインイントークンを読み取れない</li>
+            <li>macOS と Linux では、他のセッションの保存済みファイルを読み取ったり変更したりできない</li>
+            <li>WSL2 では、Windows ホストに到達できない</li>
+          </ul>
+        </div>
+        <div class="improve-card agent">
+          <span class="improve-num">5</span>
+          <span class="improve-icon">💬</span>
+          <div class="improve-title"><span class="ui">Approve for me</span> の理由の表示</div>
+          <div class="improve-en">Approve for me explains itself</div>
+          <ul>
+            <li>Approve for me がアクションをお客様に戻す場合、承認カードにその理由が表示される</li>
+          </ul>
+          <div class="term-label">1 行の例 (ドキュメントより)</div>
+          <div class="term-line">Kiro couldn't approve. The action was too large to review.</div>
+        </div>
+        <div class="improve-card security">
+          <span class="improve-num">6</span>
+          <span class="improve-icon">📚</span>
+          <div class="improve-title">knowledge ツールの読み取りルールへの準拠</div>
+          <div class="improve-en">Knowledge follows read rules</div>
+          <ul>
+            <li>V3 セッションで、<code class="inline">knowledge</code> ツールがパスのインデックスを作成する前に、お客様のファイルの読み取りルールに従う</li>
+            <li>このリリースより前に作成したナレッジベースをエージェントに検索させるには、そのナレッジベースに対して <code class="inline">/knowledge update &lt;path&gt;</code> を実行する</li>
+          </ul>
+        </div>
+        <div class="improve-card agent">
+          <span class="improve-num">7</span>
+          <span class="improve-icon">📦</span>
+          <div class="improve-title">エージェントのリソースの上限の拡大</div>
+          <div class="improve-en">More room for agent resources</div>
+          <ul>
+            <li>エージェントの <code class="inline">file://</code> リソースは、固定の 100,000 文字ではなく、モデルのコンテキストウィンドウの<strong>最大半分</strong>まで使用できる</li>
+          </ul>
+        </div>
+        <div class="improve-card">
+          <span class="improve-num">8</span>
+          <span class="improve-icon">📈</span>
+          <div class="improve-title">Amazon Q Developer Pro の上限</div>
+          <div class="improve-en">Amazon Q Developer Pro limit</div>
+          <ul>
+            <li>月間の上限に達した Amazon Q Developer Pro のユーザーに、Kiro のサブスクリプションで使用量を増やす方法が表示される</li>
+          </ul>
+        </div>
+        <div class="improve-card agent">
+          <span class="improve-num">9</span>
+          <span class="improve-icon">🔌</span>
+          <div class="improve-title">ACP のセッションオプション</div>
+          <div class="improve-en">ACP session options</div>
+          <ul>
+            <li>V3 の ACP クライアントが、コンパクションの実行方法を選択して通知を受け取れるようになった</li>
+            <li>1 つのセッションに対して、サンドボックスをオンまたはオフにできる</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 修正 -->
+    <div class="section">
+      <h2>🩹 修正 (Fixes) 19 件</h2>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>#</th><th>分類</th><th>修正内容</th></tr>
+          <tr><td class="num">1</td><td class="cat-cell"><span class="cat-tag cat-turn">⏹️ ターンの停止</span></td><td>ターンを停止した後、モデルは途中までの応答を参照し、最初からやり直さずに続行する</td></tr>
+          <tr><td class="num">2</td><td class="cat-cell"><span class="cat-tag cat-turn">⏹️ ターンの停止</span></td><td>ターンを停止すると、サーバーで実行中の MCP ツール呼び出しもキャンセルされる</td></tr>
+          <tr><td class="num">3</td><td class="cat-cell"><span class="cat-tag cat-ui">🖥️ 画面表示</span></td><td><code class="inline">/clear</code> の実行後に、以前のプロンプトが画面に残らなくなった</td></tr>
+          <tr><td class="num">4</td><td class="cat-cell"><span class="cat-tag cat-ui">🖥️ 画面表示</span></td><td><code class="inline">/hooks</code> の表示が、幅の狭いターミナルの端に収まるようになった</td></tr>
+          <tr><td class="num">5</td><td class="cat-cell"><span class="cat-tag cat-agent">🪝 フック</span></td><td>ホームフォルダにシンボリックリンク経由でアクセスする場合に、<code class="inline">~/.kiro/hooks</code> のフックが 2 回ではなく 1 回だけ実行される</td></tr>
+          <tr><td class="num">6</td><td class="cat-cell"><span class="cat-tag cat-sec">🔐 権限</span></td><td>長い <code class="inline">exclude</code> リストを持つ権限ルールが、すべてのツール呼び出しを拒否しなくなった</td></tr>
+          <tr><td class="num">7</td><td class="cat-cell"><span class="cat-tag cat-sec">🧱 サンドボックス</span></td><td><code class="inline">.env.*</code> のようなワイルドカードの名前に対するサンドボックスの deny または ask ルールが、ワークスペース全体を隠さなくなった</td></tr>
+          <tr><td class="num">8</td><td class="cat-cell"><span class="cat-tag cat-agent">🔄 エージェントの移行</span></td><td><code class="inline">/upgrade-agent</code> の通知に、維持されたファイルルールが不足しているものとして表示されなくなった</td></tr>
+          <tr><td class="num">9</td><td class="cat-cell"><span class="cat-tag cat-sec">🐚 シェル</span></td><td>エージェントが別のフォルダを対象にしたシェルコマンドは、ワークスペースのルートで実行されずに拒否される</td></tr>
+          <tr><td class="num">10</td><td class="cat-cell"><span class="cat-tag cat-misc">🔎 検索</span></td><td>近くの行が非常に長い場合でも、<code class="inline">grep_search</code> が一致した結果を保持する</td></tr>
+          <tr><td class="num">11</td><td class="cat-cell"><span class="cat-tag cat-misc">🤖 モデル</span></td><td>API キーのセッションで、キーの所有者が選択したフォールバックモデルが使用される</td></tr>
+          <tr><td class="num">12</td><td class="cat-cell"><span class="cat-tag cat-net">🔑 サインイン</span></td><td>Kiro のエンドポイントに到達できない場合、<code class="inline">kiro-cli login</code> が信頼されていない証明書などの実際のエラーを表示する</td></tr>
+          <tr><td class="num">13</td><td class="cat-cell"><span class="cat-tag cat-net">📜 証明書</span></td><td>Wi-Fi のサインインページなど、別のホスト名の証明書で失敗したターンが、証明書のエラーで終了する</td></tr>
+          <tr><td class="num">14</td><td class="cat-cell"><span class="cat-tag cat-agent">🔌 ACP</span></td><td><code class="inline">kiro-cli acp</code> が、<code class="inline">initialize</code> にサポートするプロトコルバージョンで応答する</td></tr>
+          <tr><td class="num">15</td><td class="cat-cell"><span class="cat-tag cat-agent">🔌 ACP</span></td><td>画像に <code class="inline">uri</code> が含まれる場合でも、<code class="inline">kiro-cli acp</code> が画像のデータを保持する</td></tr>
+          <tr><td class="num">16</td><td class="cat-cell"><span class="cat-tag cat-net">🌐 MCP</span></td><td>Linux のシステムストアにある社内の認証局が署名した MCP サーバーに、RHEL 8 などの古いディストリビューションでも接続できる</td></tr>
+          <tr><td class="num">17</td><td class="cat-cell"><span class="cat-tag cat-misc">🚪 終了</span></td><td>別のプログラムがターミナルを引き継いだ場合に、Application Error を表示せずに Kiro CLI が正常に終了する</td></tr>
+          <tr><td class="num">18</td><td class="cat-cell"><span class="cat-tag cat-misc">🪟 Windows</span></td><td>ターミナルウィンドウを閉じた場合でも、Kiro CLI の終了後にバックグラウンドの更新がインストールされる</td></tr>
+          <tr><td class="num">19</td><td class="cat-cell"><span class="cat-tag cat-agent">🧩 V2 ハーネス</span></td><td>V2 のエージェントハーネスで、失敗した、または空のスラッシュプロンプトが、再起動するまで以降のプロンプトをブロックしなくなった</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>📐 技術仕様</h2>
+
+      <h3>📋 リリース情報</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>項目</th><th>内容</th></tr>
+          <tr><td class="label-cell">Changelog のタイトル</td><td>Hook Findings for the Model and Parallel Subagents</td></tr>
+          <tr><td class="label-cell">製品</td><td>Kiro CLI</td></tr>
+          <tr><td class="label-cell">バージョン</td><td>3.10.3</td></tr>
+          <tr><td class="label-cell">リリース日</td><td>2026 年 12 月 14 日</td></tr>
+          <tr><td class="label-cell">変更の構成</td><td>主要機能 2 件、Improvements 9 件、Fixes 19 件</td></tr>
+          <tr><td class="label-cell">Changelog での位置付け</td><td>Kiro CLI 3.10.0 の Latest Patches として、3.10.1、3.10.2 とともに表示</td></tr>
+          <tr><td class="label-cell">Changelog</td><td><a href="https://kiro.dev/changelog/cli/3-10-3/" target="_blank" rel="noopener noreferrer" class="aws-link">cli/3-10-3</a></td></tr>
+        </table>
+      </div>
+
+      <h3>🗂️ Kiro CLI 3.10 系のリリース</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>バージョン</th><th>Changelog のタイトル</th><th>日付</th><th>インフォグラフィック</th></tr>
+          <tr><td class="center">3.10.0</td><td><a href="https://kiro.dev/changelog/cli/3-10/" target="_blank" rel="noopener noreferrer" class="aws-link">Live Terminal Cards and Mouse Control in Fullscreen</a></td><td class="center">2026 年 12 月 8 日</td><td><a href="https://takech9203.github.io/news-summary/aws/20261208-kiro-changelog-2026-12-08.html" target="_blank" rel="noopener noreferrer" class="aws-link">2026 年 12 月 8 日のインフォグラフィック</a></td></tr>
+          <tr><td class="center">3.10.1</td><td><a href="https://kiro.dev/changelog/cli/3-10-1/" target="_blank" rel="noopener noreferrer" class="aws-link">MCP Client Secrets and MCP Sign-In Without a Browser</a></td><td class="center">2026 年 12 月 9 日</td><td><a href="https://takech9203.github.io/news-summary/aws/20261209-kiro-changelog-2026-12-09.html" target="_blank" rel="noopener noreferrer" class="aws-link">2026 年 12 月 9 日のインフォグラフィック</a></td></tr>
+          <tr><td class="center">3.10.2</td><td><a href="https://kiro.dev/changelog/cli/3-10-2/" target="_blank" rel="noopener noreferrer" class="aws-link">Steering Size Warnings and Quicker Typed Text</a></td><td class="center">2026 年 12 月 10 日</td><td><a href="https://takech9203.github.io/news-summary/aws/20261210-kiro-changelog-2026-12-10.html" target="_blank" rel="noopener noreferrer" class="aws-link">2026 年 12 月 10 日のインフォグラフィック</a></td></tr>
+          <tr class="focus"><td class="center">3.10.3</td><td><a href="https://kiro.dev/changelog/cli/3-10-3/" target="_blank" rel="noopener noreferrer" class="aws-link">Hook Findings for the Model and Parallel Subagents</a></td><td class="center">2026 年 12 月 14 日</td><td>本インフォグラフィック</td></tr>
+        </table>
+      </div>
+
+      <h3>🪝 Post Tool Use フックの出力 (ドキュメントより)</h3>
+      <p>
+        Hook types のドキュメントには、Kiro IDE 1.7.25 以降の Run Command Hook が、終了コード 0 で STDOUT に以下のような JSON オブジェクトを 1 つ出力して、ツールの実行後に指摘を報告できると記載されています。
+      </p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">指摘を報告する出力 (block の判定)</span>
+        </div>
+        <pre><code class="language-json">{"decision": "block", "reason": "Fix the invalid JSON in config.json.", "systemMessage": "config.json failed validation."}</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>フィールド</th><th>説明</th></tr>
+          <tr><td class="label-cell"><code class="inline">decision</code></td><td><code class="inline">block</code> を指定した場合にのみ、Kiro は <code class="inline">reason</code> を読み取る</td></tr>
+          <tr><td class="label-cell"><code class="inline">reason</code></td><td>ツールの結果とともにエージェントに届き、エージェントが指摘に対応できる</td></tr>
+          <tr><td class="label-cell"><code class="inline">systemMessage</code></td><td>フックのカードにお客様向けに表示される。エージェントには届かない</td></tr>
+          <tr><td class="label-cell"><code class="inline">hookSpecificOutput.additionalContext</code></td><td>block の判定なしでエージェントにコンテキストを渡す場合に使用する</td></tr>
+        </table>
+      </div>
+
+      <h4>📨 出力の各フィールドが届く先</h4>
+      <div class="route-grid">
+        <div class="route-src">
+          <div class="route-name">🪝 フックのスクリプト</div>
+          終了コード 0 で<br>STDOUT に JSON を 1 つ出力
+        </div>
+        <div class="route-arrow">→</div>
+        <div class="route-dest-col">
+          <div class="route-dest agent">🤖 <strong>reason</strong> (decision が block の場合): ツールの結果とともにエージェントに届く</div>
+          <div class="route-dest ctx">🤖 <strong>hookSpecificOutput.additionalContext</strong>: block の判定なしでエージェントにコンテキストを渡す</div>
+          <div class="route-dest user">👤 <strong>systemMessage</strong>: フックのカードにお客様向けに表示される (エージェントには届かない)</div>
+        </div>
+      </div>
+
+      <p>block の判定を行わずにコンテキストのみを渡す場合は、以下の形式を出力します。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">コンテキストのみを渡す出力</span>
+        </div>
+        <pre><code class="language-json">{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "Use npm test to check this file."}}</code></pre>
+      </div>
+      <div class="warn-notice">
+        <div class="warn-head">⚠️ 注意点</div>
+        ドキュメントによると、ツールはすでに実行されているため、block の判定によってツール呼び出しが取り消されることはありません。上記の出力形式はドキュメントで Kiro IDE 1.7.25 以降の動作として説明されているため、Kiro CLI の V3 セッションでフックを作成する際は、<a href="https://kiro.dev/docs/hooks/types/#post-tool-use" target="_blank" rel="noopener noreferrer" class="aws-link">Hook types</a> の最新の記載を確認することを推奨します。
+      </div>
+
+      <h3>⚡ サブエージェントの同時実行 (ドキュメントより)</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>項目</th><th>内容</th></tr>
+          <tr><td class="label-cell">対象</td><td>Kiro CLI 3.10.3 以降の V3 セッション</td></tr>
+          <tr><td class="label-cell">同時に実行される呼び出し</td><td>モデルが連続して並べたサブエージェントの呼び出し</td></tr>
+          <tr><td class="label-cell">他のツール呼び出し</td><td>サブエージェントが戻るまで待機する</td></tr>
+          <tr><td class="label-cell">サブエージェントのコンテキスト</td><td>各サブエージェントは独自のコンテキストで独立して動作する</td></tr>
+          <tr><td class="label-cell">有効な用途</td><td>複数のファイルの同時のリファクタリング、複数のトピックの並行した調査、独立した分析の実行</td></tr>
+        </table>
+      </div>
+
+      <h3>🚫 再帰的な削除のチェック (ドキュメントより)</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>項目</th><th>内容</th></tr>
+          <tr><td class="label-cell">対象</td><td>Kiro IDE 1.7.25 以降、Kiro CLI 3.10.3 以降の V3 セッション</td></tr>
+          <tr><td class="label-cell">適用範囲</td><td>すべての権限の設定で適用される</td></tr>
+          <tr><td class="label-cell">拒否される操作</td><td>ドライブのルート、ファイルシステムのルート、ホームフォルダの再帰的な削除。allow ルール、すべてのシェルコマンドを許可するルール、保存済みの承認が一致しても拒否され、プロンプトは表示されない</td></tr>
+          <tr><td class="label-cell">確認される操作</td><td>ワークスペースまたはホームフォルダを含むフォルダの再帰的な削除。プロンプトでは対象が示され、1 回限りの許可または拒否のみが選択できる。回答はルールとして保存されない</td></tr>
+          <tr><td class="label-cell">判定の順序</td><td>お客様の deny ルールが先に判定される</td></tr>
+          <tr><td class="label-cell">検出できない場合</td><td>チェックはコマンドのテキストを読み取るため、変数のパス、コマンド置換、ネストしたシェル、<code class="inline">cd</code> の後の相対パスなど、実行時に組み立てられる対象を見逃す可能性がある</td></tr>
+          <tr><td class="label-cell">対象外</td><td>fish で実行されるコマンドはチェックされない</td></tr>
+        </table>
+      </div>
+
+      <h3>🧱 サンドボックスの追加の制限 (ドキュメントより)</h3>
+      <p>ドキュメントによると、Kiro IDE 1.7.25 以降と Kiro CLI 3.10.3 以降では、サンドボックスに以下の制限が追加されます。</p>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>対象</th><th>制限</th></tr>
+          <tr><td class="label-cell">共通</td><td>サンドボックス内のコマンドは、Kiro CLI のサインインデータベースを読み取ったり変更したりできない。ただし、そのファイルを対象とする permission の allow ルールがある場合を除く</td></tr>
+          <tr><td class="label-cell">macOS と Linux</td><td>サンドボックス内のコマンドは、他のセッションの保存済みファイルを読み取ったり変更したりできない。現在のセッションのファイルは読み取れるが変更はできない。組み込みのファイルツールは、権限のプロンプトの後に他のセッションのファイルにアクセスできる</td></tr>
+          <tr><td class="label-cell">Linux</td><td>サンドボックス内のコマンドは、仮想マシンのソケット (AF_VSOCK) を開けない</td></tr>
+          <tr><td class="label-cell">WSL2</td><td>上記により、サンドボックス内のコマンドはこれらのソケットを経由して Windows ホストに到達できない</td></tr>
+        </table>
+      </div>
+      <div class="notice">ℹ️ ドキュメントによると、ローカルコマンドのサンドボックスは<strong>デフォルトでオフ</strong>です。</div>
+
+      <h3>⚠️ ステアリングのサイズ警告の通知 (ドキュメントより)</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>項目</th><th>内容</th></tr>
+          <tr><td class="label-cell">対象</td><td>対話型の V3 セッション</td></tr>
+          <tr><td class="label-cell">表示される条件</td><td>常時読み込みのステアリングが、1 つのファイルで 40,000 文字、または合計で 100,000 文字の上限を超えた場合</td></tr>
+          <tr><td class="label-cell">通知の文言</td><td><code class="inline">Always-on steering may be too large. Shrink it or set inclusion: auto.</code></td></tr>
+          <tr><td class="label-cell">ファイルの特定</td><td>通知にはファイル名が示されないため、<code class="inline">/context show</code> で上限を超えているファイルを確認する</td></tr>
+          <tr><td class="label-cell">表示の頻度</td><td>ファイルまたは合計の現在のサイズごとに 1 回表示され、以降のセッションも含めて同じサイズでは再表示されない。サイズが変わると再び表示される</td></tr>
+          <tr><td class="label-cell">Lite チャット</td><td>通知はトランスクリプトの行として表示される</td></tr>
+        </table>
+      </div>
+      <p class="diagram-note">
+        <code class="inline">/context show</code> での警告マークの表示は、Kiro CLI 3.10.2 で追加されました (<a href="https://takech9203.github.io/news-summary/aws/20261210-kiro-changelog-2026-12-10.html" target="_blank" rel="noopener noreferrer" class="aws-link">2026 年 12 月 10 日のインフォグラフィック</a>)。
+      </p>
+
+      <h3>📦 エージェントの file:// リソースの上限 (ドキュメントより)</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>項目</th><th>Kiro CLI 3.10.3 以降</th></tr>
+          <tr><td class="label-cell">ファイル数</td><td>最大 128 ファイル</td></tr>
+          <tr><td class="label-cell">合計の文字数</td><td>選択したモデルの入力コンテキストウィンドウの最大半分 (1 トークンを 4 文字として計算)。Kiro がウィンドウのサイズを把握していない場合は 100,000 文字</td></tr>
+          <tr><td class="label-cell">1 ファイルの文字数</td><td>最大 500,000 文字。それより長いファイルは切り詰められる</td></tr>
+          <tr><td class="label-cell">ファイルサイズ</td><td>1 MiB を超えるファイルはスキップされる</td></tr>
+          <tr><td class="label-cell">上限に達した場合</td><td>以降のリソースファイルの読み込みを停止する</td></tr>
+        </table>
+      </div>
+
+      <h3>📚 knowledge ツールの読み取りルール (ドキュメントより)</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>項目</th><th>内容</th></tr>
+          <tr><td class="label-cell">対象</td><td>Kiro CLI 3.10.3 以降の V3 セッション</td></tr>
+          <tr><td class="label-cell">パスの追加と更新</td><td>エージェントがパスを追加または更新する前に、Kiro はファイルの読み取りと同様にチェックする。read の deny ルールは呼び出しを拒否し、承認が必要なパスは事前に確認を求める</td></tr>
+          <tr><td class="label-cell">フォルダのインデックス作成</td><td>許可されたフォルダのインデックスを作成する際に、read の deny ルールの対象のファイルはスキップされ、エージェントの検索結果からも除外される</td></tr>
+          <tr><td class="label-cell">以前のナレッジベース</td><td>以前のバージョンで作成したナレッジベースは、<code class="inline">/knowledge update &lt;path&gt;</code> で再作成するまでエージェントの検索の対象外になる</td></tr>
+          <tr><td class="label-cell">お客様が入力するコマンド</td><td><code class="inline">/knowledge add</code> と <code class="inline">/knowledge update</code> は deny ルールをチェックしないが、エージェントの検索では deny ルールの対象のファイルが除外される</td></tr>
+        </table>
+      </div>
+
+      <h3>🔌 ACP のセッションオプション (ドキュメントより)</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <tr><th>オプション</th><th>内容</th></tr>
+          <tr><td class="label-cell">セッションごとのサンドボックス</td><td><code class="inline">session/new</code> で <code class="inline">_meta.kiro.localSandbox</code> を送信する。<code class="inline">true</code> の場合はセッションのシェルコマンドをローカルコマンドのサンドボックスで実行する。値はセッションの期間中は固定で、サブエージェントのセッションなどにも同じ値が適用される。<code class="inline">agentCapabilities._meta.kiro.sessionSandbox</code> が <code class="inline">true</code> の場合にのみ送信する</td></tr>
+          <tr><td class="label-cell">要約の指示</td><td><code class="inline">session/new</code> または <code class="inline">session/load</code> で、<code class="inline">enabled: true</code> と <code class="inline">instructions</code> (最大 4,000 文字) を含む <code class="inline">_meta.kiro.settings.compaction</code> を送信する</td></tr>
+          <tr><td class="label-cell">コンパクションの通知</td><td><code class="inline">initialize</code> で <code class="inline">clientCapabilities.session.compaction</code> または <code class="inline">clientCapabilities._meta.kiro.compactionUpdates: true</code> を宣言すると、ACP 標準の <code class="inline">compaction_update</code> 通知を受け取れる</td></tr>
+          <tr><td class="label-cell">クライアントによるコンパクションの選択 (試験的)</td><td><code class="inline">initialize</code> で <code class="inline">clientCapabilities._meta.kiro.compactionSelect</code> を宣言する。このメソッドの形式は変更される可能性がある</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>⚙️ 設定方法</h2>
+
+      <h3>✅ 前提条件</h3>
+      <ol class="prereq-list">
+        <li>Kiro CLI 3.10.3 以降を利用していること</li>
+        <li>フックの指摘とサブエージェントの同時実行を利用する場合は、V3 セッションで作業していること</li>
+        <li>サンドボックスの保護を利用する場合は、ローカルコマンドのサンドボックスを有効にしていること (デフォルトはオフ)</li>
+      </ol>
+
+      <h3>🧭 手順</h3>
+
+      <div class="step">
+        <div class="step-num">1</div>
+        <div class="step-body">
+          <div class="step-title">Kiro CLI を 3.10.3 以降に更新</div>
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-lang">Bash</span>
+              <span class="code-title">更新とバージョンの確認</span>
+            </div>
+            <pre><code class="language-bash"># Kiro CLI を最新バージョンに更新
+kiro-cli update
+
+# バージョン情報を表示して 3.10.3 以降であることを確認
+kiro-cli version</code></pre>
+          </div>
+          <p>1 つ目のコマンドは、Kiro CLI を最新バージョンに更新します。ドキュメントによると、deb や rpm などのパッケージマネージャーで Kiro CLI をインストールした場合は、パッケージマネージャーでの更新方法が表示され、何もインストールされません。2 つ目のコマンドは、バージョン情報を表示します。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">2</div>
+        <div class="step-body">
+          <div class="step-title">V3 セッションを開始</div>
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-lang">Bash</span>
+              <span class="code-title">V3 のエージェントハーネスでチャットを開始</span>
+            </div>
+            <pre><code class="language-bash"># V3 のエージェントハーネスでチャットを開始
+kiro-cli chat --v3</code></pre>
+          </div>
+          <p>このコマンドは、V3 のエージェントハーネスでチャットを開始します。フックの指摘、サブエージェントの同時実行、プロンプト上部のステアリングの通知は、V3 セッションが対象です。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">3</div>
+        <div class="step-body">
+          <div class="step-title">PostToolUse フックを定義</div>
+          <p>ワークスペースの <code class="inline">.kiro/hooks/</code> に、以下のようなフックの定義ファイルを作成します。以下は、ドキュメントに記載されているフックファイルのスキーマに沿った例で、組み込みのファイル書き込みツールの実行後にチェックスクリプトを実行します。</p>
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-lang">JSON</span>
+              <span class="code-title">.kiro/hooks/ のフックの定義ファイルの例</span>
+            </div>
+            <pre><code class="language-json">{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Check files after write",
+      "trigger": "PostToolUse",
+      "matcher": "write",
+      "action": { "type": "command", "command": "./scripts/check-after-write.sh" }
+    }
+  ]
+}</code></pre>
+          </div>
+          <p>ドキュメントによると、<code class="inline">trigger</code> は PascalCase で指定し、<code class="inline">matcher</code> には PostToolUse の場合、ツール ID、カテゴリ (<code class="inline">write</code> はすべての組み込みのファイル書き込みツール)、<code class="inline">@mcp</code> などのソースセレクター、ワイルドカード、またはツール ID に対する正規表現を指定します。<code class="inline">action.type</code> が <code class="inline">command</code> の場合、コマンドはプロジェクトのルートで実行され、セッションのコンテキストを STDIN の JSON で受け取ります。Kiro CLI V3 では、<code class="inline">~/.kiro/hooks/</code> に配置したグローバルなフックも読み込まれます。スクリプトが指摘を返す際の出力形式は、「技術仕様」の「Post Tool Use フックの出力」を参照してください。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">4</div>
+        <div class="step-body">
+          <div class="step-title">独立した作業をサブエージェントに同時に依頼</div>
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-lang">Text</span>
+              <span class="code-title">Kiro CLI のチャットでの依頼の例</span>
+            </div>
+            <pre><code class="language-plaintext"># Kiro CLI のチャットでの依頼の例
+src/auth、src/billing、src/notifications の 3 つのモジュールを、それぞれ別のサブエージェントで個別にレビューしてください</code></pre>
+          </div>
+          <p>Changelog では、同時実行を活用するために、3 つの別々のモジュールのように、独立した複数の対象の調査やレビューを一度に依頼する方法が紹介されています。モデルが 1 つの応答でサブエージェントを連続して呼び出すと、それらは同時に実行されます。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">5</div>
+        <div class="step-body">
+          <div class="step-title">以前に作成したナレッジベースを再作成</div>
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-lang">Text</span>
+              <span class="code-title">Kiro CLI のチャット内での操作</span>
+            </div>
+            <pre><code class="language-plaintext"># Kiro CLI のチャット内での操作
+/knowledge update &lt;path&gt;    既存のナレッジベースを読み取りルールに従って再作成する</code></pre>
+          </div>
+          <p>3.10.3 より前に作成したナレッジベースは、再作成するまでエージェントの検索の対象外になります。エージェントに検索させたい各エントリに対して <code class="inline">/knowledge update &lt;path&gt;</code> を実行します。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>👍 メリット</h2>
+      <div class="pros-cons">
+        <div>
+          <h3>💼 ビジネス面</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>手戻りの削減</strong>: リンターやテストのフックが見つけた問題を、モデルが同じターンの中で次のステップとして修正に向かえるため、ターンの終了後に改めて指示する手間を減らせる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>調査やレビューの時間の短縮</strong>: 独立した複数の対象を分担したサブエージェントが同時に実行され、作業が早く終わる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>誤操作のリスクの低減</strong>: ファイルシステムのルートやホームフォルダの再帰的な削除が、権限の設定にかかわらず拒否される</span></div>
+        </div>
+        <div>
+          <h3>🛠️ 技術面</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>フックによる品質チェックの組み込み</strong>: ツールの成功後に実行するチェックの結果を、ターンを止めずにモデルに渡せる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>認証情報と他のセッションの保護</strong>: サンドボックスが有効な場合、シェルコマンドから Kiro CLI のサインイントークンや他のセッションの保存済みファイルへのアクセスが制限される</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>読み取りルールの一貫した適用</strong>: <code class="inline">knowledge</code> ツールが組み込みのファイルツールと同様にファイルの読み取りルールに従うため、deny ルールの対象のファイルがエージェントの検索に含まれない</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>大きなリソースの利用</strong>: エージェントの <code class="inline">file://</code> リソースに、モデルの入力コンテキストウィンドウの最大半分まで使用できる</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>ターンの停止後の継続性</strong>: ターンを停止した後、モデルが途中までの応答を参照して続行し、実行中の MCP ツール呼び出しもキャンセルされる</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+      <div class="pros-cons">
+        <div>
+          <h3>🚧 制限事項</h3>
+          <div class="check-item"><span class="warn-icon">⚠</span><span>フックの指摘、サブエージェントの同時実行、<code class="inline">knowledge</code> ツールの読み取りルールへの準拠、プロンプト上部のステアリングの通知は、V3 セッションが対象</span></div>
+          <div class="check-item"><span class="warn-icon">⚠</span><span>フックは実行済みのツール呼び出しについて報告するため、ツール呼び出しを取り消すことはできない</span></div>
+          <div class="check-item"><span class="warn-icon">⚠</span><span>サブエージェントの同時実行は、モデルが 1 つの応答で連続して呼び出したサブエージェントが対象。他のツール呼び出しは、サブエージェントが戻るまで待機する</span></div>
+          <div class="check-item"><span class="warn-icon">⚠</span><span>再帰的な削除のチェックはコマンドのテキストを読み取るため、変数、コマンド置換、ネストしたシェル、<code class="inline">cd</code> の後の相対パスなどで実行時に組み立てられる対象を見逃す可能性がある。また、fish で実行されるコマンドはチェックされない</span></div>
+          <div class="check-item"><span class="warn-icon">⚠</span><span>サンドボックスの保護は、ローカルコマンドのサンドボックスが有効な場合に適用される。サンドボックスはデフォルトでオフ</span></div>
+        </div>
+        <div>
+          <h3>🤔 考慮すべき点</h3>
+          <div class="check-item"><span class="arrow-icon">→</span><span>3.10.3 より前に作成したナレッジベースは、<code class="inline">/knowledge update &lt;path&gt;</code> で再作成するまでエージェントの検索の対象外になる</span></div>
+          <div class="check-item"><span class="arrow-icon">→</span><span><code class="inline">/knowledge add</code> と <code class="inline">/knowledge update</code> をお客様が入力する場合は deny ルールがチェックされないが、エージェントの検索では deny ルールの対象のファイルが除外される</span></div>
+          <div class="check-item"><span class="arrow-icon">→</span><span>エージェントの <code class="inline">file://</code> リソースがより多くのコンテキストを使用できるようになるため、リソースの量とコンテキストの使用状況を <code class="inline">/context show</code> で確認する</span></div>
+          <div class="check-item"><span class="arrow-icon">→</span><span>サブエージェントの同時実行を活用するには、互いに依存しない作業に分けて依頼する。ドキュメントによると、依存関係のあるタスクは、依存先の完了を待ってから実行される</span></div>
+          <div class="check-item"><span class="arrow-icon">→</span><span>ドキュメントでは、サンドボックスは分離を保証するものではないため、提案されたコマンドの確認と、実行してはならない操作の deny ルールを維持することが推奨されている</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>🎯 ユースケース</h2>
+      <div class="usecase-grid">
+        <div class="usecase">
+          <div class="usecase-title">🧪 ユースケース 1: ファイルの書き込み後に検証結果をモデルに返す</div>
+          <p><strong>シナリオ</strong>: エージェントが設定ファイルを編集した直後に JSON の検証を実行し、問題があればエージェントにその場で修正させたい。</p>
+          <div class="usecase-cols">
+            <div>
+              <div class="usecase-label">🛠️ 実装例</div>
+              <ol>
+                <li>Kiro CLI を 3.10.3 以降に更新し、V3 セッションを開始</li>
+                <li><code class="inline">.kiro/hooks/</code> に trigger が PostToolUse、matcher が write のフックを定義</li>
+                <li>フックのスクリプトで検証を実行し、問題がある場合は decision に block、reason に修正内容を指定した JSON を STDOUT に出力</li>
+                <li>エージェントに設定ファイルの変更を依頼し、指摘に基づいて修正されることを確認</li>
+              </ol>
+            </div>
+            <div>
+              <div class="usecase-label">✅ 効果</div>
+              <p>モデルが次のステップでフックの指摘を読むため、ターンを止めずに検証の失敗に対応できます。ツール呼び出しは取り消されないため、フックは書き込まれた内容の修正を促す用途に適しています。</p>
+            </div>
+          </div>
+        </div>
+        <div class="usecase">
+          <div class="usecase-title">🔍 ユースケース 2: 複数のモジュールを同時にレビュー</div>
+          <p><strong>シナリオ</strong>: 認証、課金、通知の 3 つの独立したモジュールについて、セキュリティの観点でのレビューを短時間で終わらせたい。</p>
+          <div class="usecase-cols">
+            <div>
+              <div class="usecase-label">🛠️ 実装例</div>
+              <ol>
+                <li>V3 セッションで、3 つのモジュールをそれぞれ別のサブエージェントでレビューするよう依頼</li>
+                <li>モデルが 1 つの応答でサブエージェントを連続して呼び出し、3 つが同時に実行される</li>
+                <li>メインエージェントが各サブエージェントの結果を集約して報告</li>
+              </ol>
+            </div>
+            <div>
+              <div class="usecase-label">✅ 効果</div>
+              <p>従来は 1 つずつ順番に実行されていたサブエージェントが同時に実行されるため、複数のサブエージェントに分担したレビューが早く終わります。</p>
+            </div>
+          </div>
+        </div>
+        <div class="usecase">
+          <div class="usecase-title">🛡️ ユースケース 3: エージェントにシェルコマンドを実行させる環境の保護</div>
+          <p><strong>シナリオ</strong>: Approve for me やシェルコマンドの allow ルールを使ってエージェントに作業を任せる際に、重要なフォルダの削除や認証情報へのアクセスを防ぎたい。</p>
+          <div class="usecase-cols">
+            <div>
+              <div class="usecase-label">🛠️ 実装例</div>
+              <ol>
+                <li>Kiro CLI を 3.10.3 以降に更新</li>
+                <li>ローカルコマンドのサンドボックスを有効化</li>
+                <li>実行してはならない操作の deny ルールを維持</li>
+                <li>ルートやホームフォルダの再帰的な削除は Kiro が拒否し、ワークスペースを含むフォルダの削除は確認を求めることを前提に運用</li>
+              </ol>
+            </div>
+            <div>
+              <div class="usecase-label">✅ 効果</div>
+              <p>allow ルールや保存済みの承認がある場合でも、ルートやホームフォルダの再帰的な削除は拒否されます。サンドボックスが有効な場合は、シェルコマンドから Kiro CLI のサインイントークンを読み取れなくなります。Approve for me がアクションをお客様に戻す場合は、承認カードに理由が表示されます。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 利用可能リージョン -->
+    <div class="section">
+      <h2>🌍 利用可能リージョン</h2>
+      <div class="notice">🌐 Kiro はグローバルに提供されるサービスです。今回の Changelog には、リージョンに関する制約は記載されていません。</div>
+    </div>
+
+    <!-- 関連サービス・機能 -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related-card">
+          <div class="related-name">💻 Kiro CLI</div>
+          今回の変更が提供されたコマンドラインツール。3.10.3 は 3.10.0 のパッチとして、3.10.1、3.10.2 に続いて提供された
+        </div>
+        <div class="related-card">
+          <div class="related-name">🖥️ Kiro IDE 1.7.25</div>
+          ドキュメントによると、Post Tool Use フックの指摘の報告、再帰的な削除のチェック、サンドボックスの追加の制限は Kiro IDE 1.7.25 以降でも利用できる (<a href="https://takech9203.github.io/news-summary/aws/20261211-kiro-changelog-2026-12-11.html" target="_blank" rel="noopener noreferrer" class="aws-link">2026 年 12 月 11 日のインフォグラフィック</a>)
+        </div>
+        <div class="related-card">
+          <div class="related-name">🪝 Hooks</div>
+          エージェントのイベントに応じてコマンドやプロンプトを実行する機能。今回、V3 セッションの <code class="inline">postToolUse</code> フックが指摘をモデルに返せるようになった
+        </div>
+        <div class="related-card">
+          <div class="related-name">🤖 Sub-agents</div>
+          独立したコンテキストでタスクを実行するエージェント。今回、V3 セッションで連続した呼び出しが同時に実行されるようになった
+        </div>
+        <div class="related-card">
+          <div class="related-name">🔐 Permissions</div>
+          ツールの呼び出しを許可、確認、拒否するルール。今回、再帰的な削除のチェックと Approve for me の理由の表示が追加された
+        </div>
+        <div class="related-card">
+          <div class="related-name">🧱 Local command sandbox</div>
+          エージェントが実行するシェルコマンドのアクセス範囲を OS レベルで制限する機能。今回、サインインデータベース、他のセッションのファイル、仮想マシンのソケットへのアクセスが制限された
+        </div>
+        <div class="related-card">
+          <div class="related-name">📚 Knowledge management</div>
+          ナレッジベースを作成してエージェントに検索させる機能。今回、<code class="inline">knowledge</code> ツールがファイルの読み取りルールに従うようになった
+        </div>
+        <div class="related-card">
+          <div class="related-name">🧭 Steering</div>
+          プロジェクトの規約や知識を Kiro に提供するファイル。今回、常時読み込みのステアリングが大きすぎる場合にプロンプトの上部に通知が表示されるようになった
+        </div>
+        <div class="related-card">
+          <div class="related-name">🔌 ACP (Agent Client Protocol)</div>
+          クライアントが Kiro のエージェントハーネスに接続するためのプロトコル。今回、セッションごとのサンドボックスとコンパクションの制御のオプションが追加された
+        </div>
+      </div>
+    </div>
+
+    <!-- 参考リンク -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+
+      <div class="link-group-title">📰 Kiro Changelog</div>
+      <ul class="link-list">
+        <li><a href="https://kiro.dev/changelog/cli/3-10-3/" target="_blank" rel="noopener noreferrer" class="aws-link">Kiro Changelog - Hook Findings for the Model and Parallel Subagents (Kiro CLI 3.10.3)</a></li>
+        <li><a href="https://kiro.dev/changelog/cli/3-10-2/" target="_blank" rel="noopener noreferrer" class="aws-link">Kiro Changelog - Steering Size Warnings and Quicker Typed Text (Kiro CLI 3.10.2)</a></li>
+        <li><a href="https://kiro.dev/changelog/cli/3-10/" target="_blank" rel="noopener noreferrer" class="aws-link">Kiro Changelog - Live Terminal Cards and Mouse Control in Fullscreen (Kiro CLI 3.10.0)</a></li>
+        <li><a href="https://kiro.dev/changelog/" target="_blank" rel="noopener noreferrer" class="aws-link">Kiro Changelog</a></li>
+      </ul>
+
+      <div class="link-group-title">📖 ドキュメント</div>
+      <ul class="link-list">
+        <li><a href="https://kiro.dev/docs/hooks/types/#post-tool-use" target="_blank" rel="noopener noreferrer" class="aws-link">Hook types - Post Tool Use</a></li>
+        <li><a href="https://kiro.dev/docs/hooks/" target="_blank" rel="noopener noreferrer" class="aws-link">Hooks</a></li>
+        <li><a href="https://kiro.dev/docs/custom-agents/subagents/#parallel-execution" target="_blank" rel="noopener noreferrer" class="aws-link">Invoking as sub-agents - Parallel execution</a></li>
+        <li><a href="https://kiro.dev/docs/permissions/#recursive-deletes-of-root-and-home-folders" target="_blank" rel="noopener noreferrer" class="aws-link">Permissions - Recursive deletes of root and home folders</a></li>
+        <li><a href="https://kiro.dev/docs/permissions/#approve-for-me" target="_blank" rel="noopener noreferrer" class="aws-link">Permissions - Approve for me</a></li>
+        <li><a href="https://kiro.dev/docs/sandbox/" target="_blank" rel="noopener noreferrer" class="aws-link">Local command sandbox</a></li>
+        <li><a href="https://kiro.dev/docs/cli/chat/context/#viewing-context-usage" target="_blank" rel="noopener noreferrer" class="aws-link">Context management - Viewing context usage</a></li>
+        <li><a href="https://kiro.dev/docs/cli/experimental/knowledge-management/#paths-the-agent-indexes" target="_blank" rel="noopener noreferrer" class="aws-link">Knowledge management - Paths the agent indexes</a></li>
+        <li><a href="https://kiro.dev/docs/custom-agents/configuration-reference/#file-resources" target="_blank" rel="noopener noreferrer" class="aws-link">Agent configuration reference - File resources</a></li>
+        <li><a href="https://kiro.dev/docs/cli/v3/acp-migration/#opt-in-to-session-sandbox-and-compaction-controls" target="_blank" rel="noopener noreferrer" class="aws-link">ACP migration - Opt in to session sandbox and compaction controls</a></li>
+        <li><a href="https://kiro.dev/docs/reference/cli-commands/" target="_blank" rel="noopener noreferrer" class="aws-link">CLI commands</a></li>
+      </ul>
+
+      <div class="link-group-title">📊 関連するインフォグラフィック</div>
+      <ul class="link-list">
+        <li><a href="https://takech9203.github.io/news-summary/aws/20261211-kiro-changelog-2026-12-11.html" target="_blank" rel="noopener noreferrer" class="aws-link">2026 年 12 月 11 日: Kiro Crew 0.15.0、Kiro IDE 1.7.25</a></li>
+        <li><a href="https://takech9203.github.io/news-summary/aws/20261210-kiro-changelog-2026-12-10.html" target="_blank" rel="noopener noreferrer" class="aws-link">2026 年 12 月 10 日: Kiro CLI 3.10.2 Steering Size Warnings and Quicker Typed Text</a></li>
+        <li><a href="https://takech9203.github.io/news-summary/aws/20261209-kiro-changelog-2026-12-09.html" target="_blank" rel="noopener noreferrer" class="aws-link">2026 年 12 月 9 日: Kiro CLI 3.10.1 MCP Client Secrets and MCP Sign-In Without a Browser</a></li>
+        <li><a href="https://takech9203.github.io/news-summary/aws/20261208-kiro-changelog-2026-12-08.html" target="_blank" rel="noopener noreferrer" class="aws-link">2026 年 12 月 8 日: Kiro CLI 3.10.0 Live Terminal Cards and Mouse Control in Fullscreen</a></li>
+      </ul>
+    </div>
+
+    <!-- まとめ -->
+    <div class="section">
+      <h2>🧾 まとめ</h2>
+      <div class="summary-box">
+        <p style="margin-top: 0;">
+          Kiro CLI 3.10.3 では、V3 セッションで <code class="inline">postToolUse</code> フックが見つけた指摘をモデルに返せるようになり、1 つの応答で連続して呼び出されたサブエージェントが同時に実行されるようになりました。あわせて、ルートやホームフォルダの再帰的な削除の拒否、サンドボックスの保護の強化、<code class="inline">knowledge</code> ツールの読み取りルールへの準拠、ターンの停止や Windows のバックグラウンド更新などに関する修正が提供されています。
+        </p>
+        <ul class="action-list">
+          <li><span class="action-num">1</span><span><code class="inline">kiro-cli update</code> で Kiro CLI を 3.10.3 以降に更新する</span></li>
+          <li><span class="action-num">2</span><span>リンターやテストのフックを、PostToolUse で指摘を返す形に見直す</span></li>
+          <li><span class="action-num">3</span><span>以前に作成したナレッジベースを <code class="inline">/knowledge update &lt;path&gt;</code> で再作成する</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://kiro.dev/changelog/cli/3-10-3/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/changelog/cli/3-10-3/</a></li>
+        <li><a href="https://kiro.dev/changelog/cli/3-10-2/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/changelog/cli/3-10-2/</a></li>
+        <li><a href="https://kiro.dev/changelog/cli/3-10/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/changelog/cli/3-10/</a></li>
+        <li><a href="https://kiro.dev/changelog/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/changelog/</a></li>
+        <li><a href="https://kiro.dev/docs/hooks/types/#post-tool-use" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/hooks/types/#post-tool-use</a></li>
+        <li><a href="https://kiro.dev/docs/hooks/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/hooks/</a></li>
+        <li><a href="https://kiro.dev/docs/custom-agents/subagents/#parallel-execution" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/custom-agents/subagents/#parallel-execution</a></li>
+        <li><a href="https://kiro.dev/docs/permissions/#recursive-deletes-of-root-and-home-folders" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/permissions/#recursive-deletes-of-root-and-home-folders</a></li>
+        <li><a href="https://kiro.dev/docs/permissions/#approve-for-me" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/permissions/#approve-for-me</a></li>
+        <li><a href="https://kiro.dev/docs/sandbox/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/sandbox/</a></li>
+        <li><a href="https://kiro.dev/docs/cli/chat/context/#viewing-context-usage" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/cli/chat/context/#viewing-context-usage</a></li>
+        <li><a href="https://kiro.dev/docs/cli/experimental/knowledge-management/#paths-the-agent-indexes" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/cli/experimental/knowledge-management/#paths-the-agent-indexes</a></li>
+        <li><a href="https://kiro.dev/docs/custom-agents/configuration-reference/#file-resources" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/custom-agents/configuration-reference/#file-resources</a></li>
+        <li><a href="https://kiro.dev/docs/cli/v3/acp-migration/#opt-in-to-session-sandbox-and-compaction-controls" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/cli/v3/acp-migration/#opt-in-to-session-sandbox-and-compaction-controls</a></li>
+        <li><a href="https://kiro.dev/docs/reference/cli-commands/" target="_blank" rel="noopener noreferrer" class="aws-link">https://kiro.dev/docs/reference/cli-commands/</a></li>
+      </ul>
+    </footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#FF9900',
+        primaryTextColor: '#232F3E',
+        primaryBorderColor: '#FF9900',
+        lineColor: '#FF9900',
+        secondaryColor: '#F5F5F5',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#FFF3E0',
+        nodeBorder: '#FF9900',
+        clusterBkg: '#FFF8E1',
+        clusterBorder: '#FF9900',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#232F3E'
+      }
+    });
+  </script>
+</body>
+</html>
