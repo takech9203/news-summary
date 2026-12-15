@@ -1,0 +1,1981 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spanner: Hotspot insights にスプリット単位のレイテンシ影響相関スコアを追加</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+
+      --gc-purple: #A142F4;
+      --gc-teal: #00BCD4;
+      --gc-orange: #FF6D00;
+      --gc-database: #F4B400;
+
+      /* Severity colors for latency impact correlation score */
+      --sev-critical: #C5221F;
+      --sev-high: #E8710A;
+      --sev-medium: #F9AB00;
+      --sev-low: #1E8E3E;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ===== Header ===== */
+    .header {
+      margin-bottom: 32px;
+      padding-bottom: 16px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+
+    .header-title { flex: 1 1 560px; }
+
+    .header-meta {
+      text-align: right;
+      font-size: 14px;
+      color: var(--gc-outline);
+      min-width: 180px;
+    }
+
+    .header-meta .date {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+    }
+
+    .eyebrow {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--gc-blue-700);
+      letter-spacing: 0.5px;
+      margin-bottom: 4px;
+    }
+
+    h1, .title {
+      font-size: 34px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 0 0 12px 0;
+      line-height: 1.35;
+    }
+
+    .lead {
+      font-size: 17px;
+      color: var(--gc-on-surface-variant);
+      margin: 16px 0 0 0;
+    }
+
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 16px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    h3 {
+      font-size: 19px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 12px 0;
+    }
+
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 8px 0;
+    }
+
+    p { margin: 0 0 12px 0; }
+
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    .card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 12px 0;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+
+    .gc-link {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .gc-link:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    /* ===== Badges ===== */
+    .badge,
+    .badge-feature,
+    .badge-db {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+
+    .badge { background: var(--gc-blue-600); }
+    .badge-feature { background: var(--gc-green); }
+    .badge-db { background: #B06000; }
+
+    /* ===== Stats ===== */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: #FFFFFF;
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .stat-card.green { background: linear-gradient(135deg, #34A853, #137333); }
+    .stat-card.yellow { background: linear-gradient(135deg, #E37400, #B06000); }
+    .stat-card.purple { background: linear-gradient(135deg, #A142F4, #7627BB); }
+    .stat-card.red { background: linear-gradient(135deg, #D93025, #A50E0E); }
+    .stat-card.teal { background: linear-gradient(135deg, #129EAF, #007B83); }
+
+    .stat-value {
+      font-size: 40px;
+      font-weight: 700;
+      line-height: 1.1;
+      margin-bottom: 6px;
+    }
+
+    .stat-unit {
+      font-size: 18px;
+      font-weight: 600;
+      margin-left: 4px;
+    }
+
+    .stat-label {
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .stat-sub {
+      font-size: 12px;
+      opacity: 0.9;
+      margin-top: 4px;
+    }
+
+    /* ===== Audience ===== */
+    .audience-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 16px 0;
+    }
+
+    .audience-card {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      font-size: 14px;
+    }
+
+    .audience-icon { font-size: 28px; line-height: 1; }
+
+    /* ===== Before / After ===== */
+    .ba-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 16px;
+      align-items: stretch;
+      margin-top: 16px;
+    }
+
+    .ba-card {
+      border-radius: 12px;
+      padding: 18px 20px;
+      font-size: 15px;
+    }
+
+    .ba-card.before {
+      background: var(--gc-red-tint);
+      border: 2px solid rgba(234, 67, 53, 0.45);
+    }
+
+    .ba-card.after {
+      background: var(--gc-green-tint);
+      border: 2px solid rgba(52, 168, 83, 0.45);
+    }
+
+    .ba-card.before h4 { color: #A50E0E; }
+    .ba-card.after h4 { color: #137333; }
+
+    .ba-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+    }
+
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin: 8px 0;
+    }
+
+    .check-icon { color: var(--gc-green); font-size: 18px; font-weight: 700; line-height: 1.5; }
+    .cross-icon { color: var(--gc-red); font-size: 18px; font-weight: 700; line-height: 1.5; }
+
+    /* ===== Concept: key space ===== */
+    .concept-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .concept-card {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+
+    .keyspace { margin: 8px 0 4px 0; }
+
+    .ks-ends {
+      display: flex;
+      justify-content: space-between;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 12px;
+      color: var(--gc-outline);
+      margin-bottom: 4px;
+    }
+
+    .ks-bar {
+      display: flex;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 2px solid var(--gc-blue-600);
+      height: 64px;
+    }
+
+    .ks-split {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 600;
+      text-align: center;
+      line-height: 1.3;
+      border-right: 2px dashed rgba(26, 115, 232, 0.5);
+    }
+
+    .ks-split:last-child { border-right: none; }
+    .ks-split.cool { background: var(--gc-blue-50); color: var(--gc-blue-900); }
+    .ks-split.warm { background: #FEEFC3; color: #B06000; }
+    .ks-split.hot { background: #FAD2CF; color: #A50E0E; flex: 1.3; }
+
+    .ks-caption {
+      font-size: 13px;
+      margin-top: 10px;
+    }
+
+    .ks-caption code { font-size: 12px; }
+
+    .meter { margin: 12px 0 4px 0; }
+
+    .meter-track {
+      display: flex;
+      height: 34px;
+      border-radius: 17px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .meter-zone {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: #FFFFFF;
+    }
+
+    .meter-zone.normal { width: 50%; background: linear-gradient(90deg, #8AB4F8, #4285F4); }
+    .meter-zone.warm { width: 42%; background: linear-gradient(90deg, #FBBC04, #E8710A); }
+    .meter-zone.hot { width: 8%; background: #C5221F; }
+
+    .meter-scale {
+      position: relative;
+      height: 22px;
+      font-size: 12px;
+      color: var(--gc-outline);
+      font-weight: 600;
+    }
+
+    .meter-scale span { position: absolute; top: 2px; }
+    .meter-scale .m0 { left: 0; }
+    .meter-scale .m50 { left: 50%; transform: translateX(-50%); }
+    .meter-scale .m100 { right: 0; }
+
+    /* ===== Severity ladder ===== */
+    .sev-ladder {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .sev-row {
+      display: grid;
+      grid-template-columns: 120px 1fr;
+      gap: 12px;
+      align-items: center;
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 10px 14px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .sev-pill {
+      display: inline-block;
+      text-align: center;
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.5px;
+      border-radius: 14px;
+      padding: 4px 10px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+    }
+
+    .sev-pill.critical { background: var(--sev-critical); }
+    .sev-pill.high { background: var(--sev-high); }
+    .sev-pill.medium { background: var(--sev-medium); color: #202124; }
+    .sev-pill.low { background: var(--sev-low); }
+
+    .sev-row .sev-action { font-size: 14px; }
+    .sev-row.priority { border-left: 5px solid var(--sev-critical); }
+    .sev-row.defer { border-left: 5px solid var(--gc-outline); }
+
+    .sev-group-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gc-outline);
+      letter-spacing: 0.5px;
+      margin-top: 6px;
+    }
+
+    /* ===== Formula (3 signals) ===== */
+    .formula {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 16px 0 8px 0;
+    }
+
+    .signal {
+      flex: 1 1 200px;
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 14px 16px;
+      text-align: center;
+      position: relative;
+    }
+
+    .signal.new {
+      border-color: var(--sev-high);
+      background: #FFF4E5;
+    }
+
+    .signal .sig-icon { font-size: 26px; line-height: 1.2; }
+    .signal .sig-name {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gc-blue-900);
+      word-break: break-all;
+      margin: 4px 0;
+    }
+    .signal.new .sig-name { color: #B06000; }
+    .signal .sig-q { font-size: 14px; color: var(--gc-on-surface); font-weight: 600; }
+
+    .new-tag {
+      position: absolute;
+      top: -11px;
+      right: 10px;
+      background: var(--sev-high);
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 10px;
+      padding: 1px 8px;
+    }
+
+    .op {
+      display: flex;
+      align-items: center;
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+    }
+
+    .signal.result {
+      border-color: var(--sev-critical);
+      background: var(--gc-red-tint);
+    }
+
+    .signal.result .sig-q { color: #A50E0E; }
+
+    /* ===== Feature cards ===== */
+    .feature-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 14px 0;
+      border-left: 5px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+
+    .feature-card.orange { border-left-color: var(--sev-high); }
+    .feature-card.green { border-left-color: var(--gc-green); }
+
+    .feature-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+
+    .feature-num {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .feature-card.orange .feature-num { background: var(--sev-high); }
+    .feature-card.green .feature-num { background: var(--gc-green); }
+
+    .feature-head h4 { margin: 0; font-size: 17px; }
+
+    .feature-card ul,
+    .plain-list {
+      margin: 0;
+      padding-left: 0;
+      list-style: none;
+    }
+
+    .feature-card li,
+    .plain-list li {
+      position: relative;
+      padding-left: 22px;
+      margin: 6px 0;
+      font-size: 15px;
+    }
+
+    .feature-card li::before,
+    .plain-list li::before {
+      content: "→";
+      position: absolute;
+      left: 0;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+    }
+
+    /* ===== Triage table ===== */
+    .triage td.verdict { font-weight: 600; color: var(--gc-on-surface); }
+    .triage tr.top td { background: #FDECEA; }
+    .triage tr.watch td { background: var(--gc-yellow-tint); }
+    .triage tr.later td { background: var(--gc-surface-container-lowest); }
+
+    /* ===== Retention cards ===== */
+    .retention-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 12px 0;
+    }
+
+    .ret-card {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-top: 5px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 14px 16px;
+      text-align: center;
+    }
+
+    .ret-card.mid { border-top-color: var(--gc-blue-800); }
+    .ret-card.long { border-top-color: var(--gc-blue-900); }
+
+    .ret-view {
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 12px;
+      color: var(--gc-blue-900);
+      font-weight: 700;
+      word-break: break-all;
+    }
+
+    .ret-flow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ret-chip {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .ret-chip.keep {
+      background: var(--gc-green-tint);
+      color: #137333;
+    }
+
+    .ret-arrow { color: var(--gc-blue-600); font-weight: 700; }
+
+    .tradeoff {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--gc-outline);
+      font-weight: 600;
+      padding: 0 4px;
+    }
+
+    /* ===== Flow diagram ===== */
+    .flow-diagram {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin: 20px 0;
+    }
+
+    .flow-step {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 12px 18px;
+      text-align: center;
+      min-width: 120px;
+      color: var(--gc-on-surface);
+      font-size: 14px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .flow-step .flow-num {
+      display: block;
+      font-size: 12px;
+      color: var(--gc-blue-700);
+      font-weight: 700;
+    }
+
+    .flow-arrow {
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: bold;
+      display: flex;
+    }
+
+    /* ===== Steps ===== */
+    .step {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .step-badge {
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      border-radius: 14px;
+      padding: 3px 12px;
+      white-space: nowrap;
+    }
+
+    .step-head h4 { margin: 0; font-size: 17px; }
+
+    .prereq-list {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .prereq-card {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-left: 4px solid var(--gc-purple);
+      border-radius: 12px;
+      padding: 16px 18px;
+      font-size: 14px;
+    }
+
+    .role-chip {
+      display: inline-block;
+      background: var(--gc-purple-tint);
+      color: #7627BB;
+      border-radius: 6px;
+      padding: 1px 8px;
+      font-size: 12px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-weight: 600;
+      margin: 2px 4px 2px 0;
+      word-break: break-all;
+    }
+
+    /* ===== Two columns ===== */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .col-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .col-card.biz { border-top: 5px solid var(--gc-green); }
+    .col-card.tech { border-top: 5px solid var(--gc-blue-600); }
+    .col-card.limit { border-top: 5px solid var(--gc-red); }
+    .col-card.consider { border-top: 5px solid var(--gc-yellow); }
+
+    .benefit-item {
+      margin: 12px 0;
+      font-size: 15px;
+    }
+
+    .benefit-item strong { color: var(--gc-on-surface); }
+
+    /* ===== Use cases ===== */
+    .usecase {
+      background: var(--gc-blue-tint);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0;
+      border: 1px solid var(--gc-blue-100);
+    }
+
+    .usecase h3 {
+      margin-top: 0;
+      color: var(--gc-blue-900);
+    }
+
+    .uc-label {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #FFFFFF;
+      background: var(--gc-blue-700);
+      border-radius: 10px;
+      padding: 1px 10px;
+      margin-bottom: 6px;
+    }
+
+    .uc-label.effect { background: var(--gc-green); }
+
+    .uc-effect {
+      background: var(--gc-surface);
+      border-left: 4px solid var(--gc-green);
+      border-radius: 0 10px 10px 0;
+      padding: 12px 16px;
+      margin-top: 12px;
+      font-size: 15px;
+    }
+
+    /* ===== Region chips ===== */
+    .region-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 8px;
+    }
+
+    .region-card {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-teal);
+      border-radius: 12px;
+      padding: 14px;
+      text-align: center;
+      color: var(--gc-on-surface);
+      font-weight: 600;
+    }
+
+    .region-card .r-icon { font-size: 26px; display: block; }
+
+    /* ===== Related ===== */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .related-card {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 14px;
+    }
+
+    .related-card h4 { font-size: 15px; margin-bottom: 4px; }
+
+    /* ===== Summary ===== */
+    .summary {
+      background: linear-gradient(135deg, var(--gc-blue-50), #FFFFFF);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+
+    .action-list {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .action-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-blue-100);
+      font-size: 14px;
+    }
+
+    .action-card .a-num {
+      font-weight: 700;
+      color: var(--gc-blue-700);
+      font-size: 13px;
+    }
+
+    /* ===== Links ===== */
+    .link-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .link-list li {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 13px;
+    }
+
+    .link-list .l-title {
+      display: block;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      font-size: 14px;
+    }
+
+    /* ===== Boxes ===== */
+    .note-box {
+      background: var(--gc-blue-tint);
+      border-left: 4px solid var(--gc-blue-600);
+      padding: 14px 18px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+      font-size: 15px;
+    }
+
+    .warning-box {
+      background: var(--gc-yellow-tint);
+      border-left: 4px solid var(--gc-yellow);
+      padding: 14px 18px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+      font-size: 15px;
+    }
+
+    .success-box {
+      background: var(--gc-green-tint);
+      border-left: 4px solid var(--gc-green);
+      padding: 14px 18px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+      font-size: 15px;
+    }
+
+    /* ===== Mermaid ===== */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 16px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      background: #FFFFFF;
+      margin: 0;
+    }
+
+    .diagram-caption {
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* ===== Code blocks ===== */
+    .code-block {
+      background: #1E1E1E;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 16px 0;
+    }
+
+    .code-header {
+      background: #2D2D2D;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+    }
+
+    .code-lang {
+      color: #9CDCFE;
+      font-weight: bold;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .code-title { color: #AAAAAA; }
+
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      color: #E8E8E8;
+      border-radius: 8px;
+      overflow-x: auto;
+      margin: 16px 0;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    .code-block pre:not(.mermaid) {
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+    }
+
+    .code-block code {
+      display: block;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 16px !important;
+      background: #1E1E1E !important;
+      color: #E8E8E8;
+    }
+
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 0.88em;
+      color: var(--gc-blue-900);
+      word-break: break-word;
+    }
+
+    /* ===== Tables ===== */
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 10px 14px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      vertical-align: top;
+    }
+
+    tr:nth-child(even) td { background: var(--gc-surface-container-lowest); }
+    tr:hover td { background: var(--gc-blue-50); }
+
+    tr.new-row td { background: #FFF4E5; }
+    tr.new-row td:first-child { border-left: 4px solid var(--sev-high); }
+
+    .mini-new {
+      display: inline-block;
+      background: var(--sev-high);
+      color: #FFFFFF;
+      font-size: 10px;
+      font-weight: 700;
+      border-radius: 8px;
+      padding: 0 6px;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+
+    /* ===== Footer ===== */
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    footer ul {
+      margin: 4px 0 12px 0;
+      padding-left: 18px;
+    }
+
+    footer li { margin: 2px 0; word-break: break-all; }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .tag {
+      background: var(--gc-surface-container-low);
+      border: 1px solid var(--gc-outline-variant);
+      color: var(--gc-on-surface-variant);
+      border-radius: 12px;
+      padding: 2px 10px;
+      font-size: 12px;
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 860px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .action-list { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 768px) {
+      body { padding: 12px; }
+      h1, .title { font-size: 26px; }
+      .header-meta { text-align: left; }
+      .section { padding: 18px; }
+      .ba-grid { grid-template-columns: 1fr; }
+      .ba-arrow { transform: rotate(90deg); }
+      .concept-grid,
+      .audience-grid,
+      .retention-grid,
+      .prereq-list,
+      .two-col,
+      .region-grid,
+      .related-grid,
+      .link-list { grid-template-columns: 1fr; }
+      .op { width: 100%; justify-content: center; }
+      .flow-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+      .sev-row { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 480px) {
+      .stats-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- ===== Title ===== -->
+    <div class="header">
+      <div class="header-top">
+        <div class="header-title">
+          <div class="eyebrow">🗄️ Google Cloud Database Update</div>
+          <h1>🔥 Spanner Hotspot insights にスプリット単位の「レイテンシ影響相関スコア」が登場</h1>
+          <div>
+            <span class="badge-db">Spanner</span>
+            <span class="badge">Hotspot insights</span>
+            <span class="badge">Split statistics</span>
+            <span class="badge">Latency Probability</span>
+            <span class="badge-feature">Feature</span>
+          </div>
+        </div>
+        <div class="header-meta">
+          <div>リリース日</div>
+          <div class="date">2026-12-14</div>
+          <div>サービス: Spanner</div>
+          <div>ステータス: Feature (機能追加)</div>
+        </div>
+      </div>
+      <p class="lead">
+        Hotspot insights ダッシュボードに、<span class="highlight">レイテンシ影響相関スコア (Latency impact correlation score)</span> が表示されるようになりました。
+        あるスプリットが<strong>サーバーのリソースを飽和させてレイテンシに影響している可能性</strong>を
+        <code>CRITICAL</code> / <code>HIGH</code> / <code>MEDIUM</code> / <code>LOW</code> の 4 段階で示すため、
+        分割できないホットスプリットのうち<strong>どれから対応すべきか</strong>を判断しやすくなります。
+      </p>
+    </div>
+
+    <!-- ===== Stats ===== -->
+    <div class="section">
+      <h2>🔢 数字で見るアップデート</h2>
+      <div class="stats-grid">
+        <div class="stat-card red">
+          <div class="stat-value">4<span class="stat-unit">段階</span></div>
+          <div class="stat-label">レイテンシ影響相関スコア</div>
+          <div class="stat-sub">CRITICAL / HIGH / MEDIUM / LOW</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">3<span class="stat-unit">ビュー</span></div>
+          <div class="stat-label">SQL で参照できるビュー</div>
+          <div class="stat-sub">SPLIT_STATS_TOP_MINUTE / 10MINUTE / HOUR</div>
+        </div>
+        <div class="stat-card purple">
+          <div class="stat-value">3<span class="stat-unit">指標</span></div>
+          <div class="stat-label">組み合わせて優先順位付け</div>
+          <div class="stat-sub">CPU 使用率 + レイテンシ影響 + 分割不能理由</div>
+        </div>
+        <div class="stat-card yellow">
+          <div class="stat-value">10<span class="stat-unit">分以上</span></div>
+          <div class="stat-label">調査の目安</div>
+          <div class="stat-sub">CRITICAL / HIGH が続くホットスプリット</div>
+        </div>
+        <div class="stat-card teal">
+          <div class="stat-value">100<span class="stat-unit">件</span></div>
+          <div class="stat-label">TopN splits の最大件数</div>
+          <div class="stat-sub">Time range は最大 6 時間</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-value">0<span class="stat-unit">円</span></div>
+          <div class="stat-label">Hotspot insights の追加料金</div>
+          <div class="stat-sub">追加料金なしで利用可能</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Overview ===== -->
+    <div class="section">
+      <h2>📌 概要</h2>
+      <p>
+        Spanner の Hotspot insights ダッシュボードで、<strong>レイテンシ影響相関スコア</strong>が表示されるようになりました。
+        このスコアは、あるスプリットがサーバーのリソースを飽和させてレイテンシに影響している可能性が高いかどうかを示します。
+        トラブルシューティングの際に、<span class="highlight">分割できないホットスプリット (unsplittable hot split)</span> のうちどれから対応すべきかを判断しやすくなります。
+      </p>
+      <p>
+        スコアはダッシュボードの <strong>TopN splits テーブル</strong>では「<strong>Latency Probability</strong>」列に表示されます。
+        同じ情報は <code>SPANNER_SYS.SPLIT_STATS_TOP_*</code> ビューの <code>LATENCY_IMPACT_CORRELATION_SCORE</code> 列からも SQL で取得できます。
+      </p>
+
+      <h3>👥 主な対象ユーザー</h3>
+      <div class="audience-grid">
+        <div class="audience-card">
+          <div class="audience-icon">🛠️</div>
+          <div><h4>データベース管理者</h4>Spanner のパフォーマンス問題を調査する DBA</div>
+        </div>
+        <div class="audience-card">
+          <div class="audience-icon">🚨</div>
+          <div><h4>SRE</h4>レイテンシ悪化の障害対応を担うエンジニア</div>
+        </div>
+        <div class="audience-card">
+          <div class="audience-icon">🧑‍💻</div>
+          <div><h4>アプリケーション開発者</h4>スキーマやワークロードを設計・改善する開発者</div>
+        </div>
+      </div>
+
+      <div class="note-box">
+        <strong>💡 なぜ重要か:</strong> 2026 年 2 月に GA となった <code>UNSPLITTABLE_REASONS</code> (分割できない理由) と組み合わせることで、
+        「<strong>レイテンシに影響していて、かつ Spanner が自動では解消できないホットスポット</strong>」に絞って対応できます。
+      </div>
+
+      <div class="ba-grid">
+        <div class="ba-card before">
+          <h4>❌ アップデート前の課題</h4>
+          <div class="check-item">
+            <span class="cross-icon">✕</span>
+            <span>ダッシュボードには Peak split CPU usage score と <code>UNSPLITTABLE_REASONS</code> は表示されていたが、各スプリットが実際にレイテンシ悪化の原因になっていそうかを示す指標はなかった</span>
+          </div>
+          <div class="check-item">
+            <span class="cross-icon">✕</span>
+            <span>CPU 使用率スコアが高いスプリットや分割できないスプリットが複数あると、どれがリクエストのレイテンシに影響しているのかを利用者が自分で切り分ける必要があった</span>
+          </div>
+          <div class="check-item">
+            <span class="cross-icon">✕</span>
+            <span>System insights の Latency チャートとホットスプリットの統計を手作業で照らし合わせて調査範囲を絞る必要があり、優先順位付けに時間がかかっていた</span>
+          </div>
+        </div>
+        <div class="ba-arrow">→</div>
+        <div class="ba-card after">
+          <h4>✅ アップデート後の改善</h4>
+          <div class="check-item">
+            <span class="check-icon">✓</span>
+            <span>スプリットごとに <code>CRITICAL</code> / <code>HIGH</code> / <code>MEDIUM</code> / <code>LOW</code> のスコアが表示され、サーバーリソースを飽和させてレイテンシに影響している可能性を確認できる</span>
+          </div>
+          <div class="check-item">
+            <span class="check-icon">✓</span>
+            <span>CPU 使用率スコア、レイテンシ影響相関スコア、<code>UNSPLITTABLE_REASONS</code> の 3 つを組み合わせ、<code>CRITICAL</code> または <code>HIGH</code> の分割不能スプリットから優先して対応できる</span>
+          </div>
+          <div class="check-item">
+            <span class="check-icon">✓</span>
+            <span>スコアが <code>HIGH</code> 未満のスプリットは調査を後回しにし、他の原因の調査を先に進めるという判断ができる</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Concepts ===== -->
+    <div class="section">
+      <h2>🧩 基本概念: スプリットとホットスポット</h2>
+      <div class="concept-grid">
+        <div class="concept-card">
+          <h4>🗂️ スプリット = キー空間の行範囲</h4>
+          <p style="font-size: 14px;">
+            Spanner はデータを<strong>主キー順の連続したキー空間</strong>として保存し、行の範囲を「<strong>スプリット</strong>」という単位で管理します。
+            同じサーバーにリクエストが集中してリソースが飽和する状態が「<strong>ホットスポット</strong>」です。
+          </p>
+          <div class="keyspace">
+            <div class="ks-ends"><span>&lt;begin&gt;</span><span>主キー順のキー空間 →</span><span>&lt;end&gt;</span></div>
+            <div class="ks-bar">
+              <div class="ks-split cool">Split</div>
+              <div class="ks-split cool">Split</div>
+              <div class="ks-split warm">♨️ warm</div>
+              <div class="ks-split cool">Split</div>
+              <div class="ks-split hot">🔥 hot<br><span style="font-weight:500;">Users(620)〜</span></div>
+            </div>
+            <div class="ks-caption">
+              各スプリットの範囲は <code>SPLIT_START</code> から <code>SPLIT_LIMIT</code> で表されます
+              (<code>&lt;begin&gt;</code> はキー空間の先頭、<code>&lt;end&gt;</code> は末尾)。
+            </div>
+          </div>
+        </div>
+
+        <div class="concept-card">
+          <h4>🌡️ CPU_USAGE_SCORE で warm / hot を判定</h4>
+          <p style="font-size: 14px;">
+            スプリットの負荷のうち、サーバーのリソースに制約されている割合が <code>CPU_USAGE_SCORE</code> (%) です。
+          </p>
+          <div class="meter">
+            <div class="meter-track">
+              <div class="meter-zone normal">通常</div>
+              <div class="meter-zone warm">warm (50% 超)</div>
+              <div class="meter-zone hot">hot</div>
+            </div>
+            <div class="meter-scale">
+              <span class="m0">0%</span>
+              <span class="m50">50%</span>
+              <span class="m100">100%</span>
+            </div>
+          </div>
+          <div class="check-item" style="font-size: 14px;">
+            <span class="check-icon">✓</span>
+            <span><strong>50% を超える</strong>と warm、<strong>100%</strong> で hot と扱われる</span>
+          </div>
+          <div class="check-item" style="font-size: 14px;">
+            <span class="check-icon">✓</span>
+            <span>ただし CPU 使用率だけでは「<strong>レイテンシに効いているか</strong>」は分からない。そこで新スコアが加わった</span>
+          </div>
+        </div>
+      </div>
+
+      <h3>🚦 新しいスコアの 4 段階と対応方針</h3>
+      <div class="sev-ladder">
+        <div class="sev-group-label">▲ 優先して対応 (分割不能理由があれば最優先)</div>
+        <div class="sev-row priority">
+          <span class="sev-pill critical">CRITICAL</span>
+          <span class="sev-action">サーバーリソースを飽和させ、レイテンシに影響している可能性が高い。<code>UNSPLITTABLE_REASONS</code> を確認して対応を検討</span>
+        </div>
+        <div class="sev-row priority">
+          <span class="sev-pill high">HIGH</span>
+          <span class="sev-action">CRITICAL と同様に優先対応の対象。少なくとも 10 分続く場合は追加のトラブルシューティングやスキーマ変更が必要になることがある</span>
+        </div>
+        <div class="sev-group-label">▼ 調査を後回し (他の原因を先に調査)</div>
+        <div class="sev-row defer">
+          <span class="sev-pill medium">MEDIUM</span>
+          <span class="sev-action"><code>HIGH</code> 未満。他のレイテンシ要因の調査を先に進める</span>
+        </div>
+        <div class="sev-row defer">
+          <span class="sev-pill low">LOW</span>
+          <span class="sev-action"><code>HIGH</code> 未満。効果の小さいスキーマ変更に時間を使うことを避けられる</span>
+        </div>
+      </div>
+      <div class="note-box">
+        <strong>📏 集計ビューでの値:</strong> 10 分および 1 時間の集計ビューでは、集計期間内の 1 分間隔で記録された<strong>最大値</strong>
+        (<code>CRITICAL &gt; HIGH &gt; MEDIUM &gt; LOW</code> の順) が格納されます。
+      </div>
+    </div>
+
+    <!-- ===== Architecture ===== -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図: ホットスポット調査の流れ</h2>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    USER([👤 DBA / SRE]) -->|"レイテンシ悪化を検知"| LAT["📈 System insights<br/>Latency チャート"]
+    LAT --> HI["🔥 Hotspot insights<br/>Peak split CPU usage score グラフ"]
+    SYS[("🗄️ SPANNER_SYS.SPLIT_STATS_TOP_*<br/>MINUTE / 10MINUTE / HOUR")] -->|"データソース"| TOPN
+    HI --> TOPN["📋 TopN splits テーブル<br/>CPU usage score<br/>Latency Probability (新規)<br/>Unsplittable reasons"]
+    TOPN --> D1{"CPU 使用率が高く<br/>CRITICAL / HIGH か"}
+    D1 -->|"No (MEDIUM / LOW)"| OTHER["🔍 他のレイテンシ要因を先に調査"]
+    D1 -->|"Yes"| D2{"UNSPLITTABLE_REASONS<br/>あり?"}
+    D2 -->|"あり (HOT_ROW,<br/>MOVING_HOT_SPOT など)"| FIX["🛠️ 優先対応<br/>スキーマ / ワークロードの見直し"]
+    D2 -->|"なし"| AUTO["⚙️ 負荷ベース分割の<br/>進行中の可能性"]
+        </pre>
+      </div>
+      <p class="diagram-caption">
+        レイテンシの悪化を検知してから Hotspot insights のグラフ、TopN splits テーブルの順に確認し、
+        レイテンシ影響相関スコア (Latency Probability) と分割不能理由を組み合わせて、優先して対応するスプリットを決めるまでの流れを示しています。
+        ダッシュボードのデータは <code>SPANNER_SYS.SPLIT_STATS_TOP_*</code> ビューから取得されます。
+      </p>
+    </div>
+
+    <!-- ===== Key Features ===== -->
+    <div class="section">
+      <h2>⚡ 主要機能</h2>
+
+      <div class="feature-card orange">
+        <div class="feature-head">
+          <div class="feature-num">1</div>
+          <h4>📊 レイテンシ影響相関スコア (Latency impact correlation score)</h4>
+        </div>
+        <ul>
+          <li>スプリットがサーバーのリソースを飽和させ、レイテンシに影響している可能性が高いかどうかを示すシグナル</li>
+          <li>値は <code>CRITICAL</code>、<code>HIGH</code>、<code>MEDIUM</code>、<code>LOW</code> の 4 段階</li>
+          <li>Hotspot insights ダッシュボードの TopN splits テーブルでは「<strong>Latency Probability</strong>」列として表示される</li>
+          <li><code>CPU_USAGE_SCORE</code> と同じく、スプリットにアクセスするワークロードやスプリット境界の変化によって、時間とともに一定のこともあれば変動することもある</li>
+        </ul>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-head">
+          <div class="feature-num">2</div>
+          <h4>🧮 SQL からの参照 (<code>LATENCY_IMPACT_CORRELATION_SCORE</code> 列)</h4>
+        </div>
+        <ul>
+          <li><code>SPANNER_SYS.SPLIT_STATS_TOP_MINUTE</code>、<code>SPANNER_SYS.SPLIT_STATS_TOP_10MINUTE</code>、<code>SPANNER_SYS.SPLIT_STATS_TOP_HOUR</code> の各ビューに <code>STRING</code> 型の列として含まれる</li>
+          <li><strong>GoogleSQL</strong> と <strong>PostgreSQL</strong> の両方のダイアレクトから参照できる</li>
+          <li>10 分および 1 時間の集計ビューでは、集計期間内の 1 分間隔で記録された最大値 (<code>CRITICAL &gt; HIGH &gt; MEDIUM &gt; LOW</code> の順) が格納される</li>
+        </ul>
+      </div>
+
+      <div class="feature-card green">
+        <div class="feature-head">
+          <div class="feature-num">3</div>
+          <h4>🎯 <code>UNSPLITTABLE_REASONS</code> と組み合わせた優先順位付け</h4>
+        </div>
+        <ul>
+          <li>CPU 使用率スコアが高く、レイテンシ影響相関スコアが高く、分割不能理由があるスプリットは、Spanner が自動では解消できず、サーバーリソースを飽和させている可能性が高いホットスポットとされる</li>
+          <li>CPU 使用率スコアは高いが分割不能理由がない場合は、ホットスポットが発生したばかりで Spanner が分割を進めている途中か、ワークロードの変化に対応している最中である可能性があり、利用者の対応は不要な場合がある</li>
+          <li><code>CRITICAL</code> または <code>HIGH</code> のスコアが少なくとも 10 分続くホットスプリットは、追加のトラブルシューティングや、アプリケーション・スキーマの変更が必要になることがある</li>
+        </ul>
+      </div>
+
+      <h3>🧠 3 つのシグナルを掛け合わせる</h3>
+      <div class="formula">
+        <div class="signal">
+          <div class="sig-icon">🌡️</div>
+          <div class="sig-name">CPU_USAGE_SCORE</div>
+          <div class="sig-q">負荷は高いか?</div>
+        </div>
+        <div class="op">＋</div>
+        <div class="signal new">
+          <span class="new-tag">NEW</span>
+          <div class="sig-icon">📈</div>
+          <div class="sig-name">LATENCY_IMPACT_CORRELATION_SCORE</div>
+          <div class="sig-q">レイテンシに効いているか?</div>
+        </div>
+        <div class="op">＋</div>
+        <div class="signal">
+          <div class="sig-icon">🧱</div>
+          <div class="sig-name">UNSPLITTABLE_REASONS</div>
+          <div class="sig-q">自動では解消できないか?</div>
+        </div>
+        <div class="op">＝</div>
+        <div class="signal result">
+          <div class="sig-icon">🛠️</div>
+          <div class="sig-name">優先対応すべきスプリット</div>
+          <div class="sig-q">スキーマ / ワークロードを見直す</div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="triage">
+          <thead>
+            <tr>
+              <th>CPU 使用率スコア</th>
+              <th>Latency Probability</th>
+              <th>UNSPLITTABLE_REASONS</th>
+              <th>判断</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="top">
+              <td>🔺 高い</td>
+              <td><span class="sev-pill critical">CRITICAL</span> / <span class="sev-pill high">HIGH</span></td>
+              <td>あり</td>
+              <td class="verdict">🛠️ 優先対応: Spanner が自動では解消できず、リソースを飽和させている可能性が高い</td>
+            </tr>
+            <tr class="watch">
+              <td>🔺 高い</td>
+              <td>—</td>
+              <td>なし</td>
+              <td class="verdict">⚙️ 負荷ベース分割が進行中、またはワークロードの変化に対応中の可能性。対応不要な場合がある</td>
+            </tr>
+            <tr class="later">
+              <td>—</td>
+              <td><span class="sev-pill medium">MEDIUM</span> / <span class="sev-pill low">LOW</span></td>
+              <td>—</td>
+              <td class="verdict">🔍 調査を後回しにし、他のレイテンシ要因を先に調査</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ===== Technical Specs ===== -->
+    <div class="section">
+      <h2>📐 技術仕様</h2>
+
+      <h3 style="margin-top: 0;">🗃️ ホットスプリット統計ビューのスキーマ</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>列名</th><th>型</th><th>説明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>INTERVAL_END</code></td><td>TIMESTAMP</td><td>スプリットが warm または hot だった時間間隔の終了時刻</td></tr>
+            <tr><td><code>SPLIT_START</code></td><td>STRING</td><td>スプリットに含まれる行範囲の開始キー (<code>&lt;begin&gt;</code> はキー空間の先頭)</td></tr>
+            <tr><td><code>SPLIT_LIMIT</code></td><td>STRING</td><td>スプリットに含まれる行範囲の上限キー (<code>&lt;end&gt;</code> はキー空間の末尾)</td></tr>
+            <tr><td><code>CPU_USAGE_SCORE</code></td><td>INT64</td><td>スプリットの CPU 使用率スコア (%)。50% で warm / hot スプリットが存在することを示す</td></tr>
+            <tr class="new-row"><td><code>LATENCY_IMPACT_CORRELATION_SCORE</code><span class="mini-new">NEW</span></td><td>STRING</td><td>スプリットがサーバーリソースを飽和させ、レイテンシに影響している可能性 (<code>CRITICAL</code> / <code>HIGH</code> / <code>MEDIUM</code> / <code>LOW</code>)</td></tr>
+            <tr><td><code>AFFECTED_TABLES</code></td><td>STRING ARRAY</td><td>スプリットに行が含まれている可能性のあるテーブル</td></tr>
+            <tr><td><code>UNSPLITTABLE_REASONS</code></td><td>STRING ARRAY</td><td>負荷ベース分割で解消できないホットスポットの種類</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>⏱️ ビューとデータ保持期間</h3>
+      <div class="retention-grid">
+        <div class="ret-card">
+          <div class="ret-view">SPANNER_SYS.SPLIT_STATS_TOP_MINUTE</div>
+          <div class="ret-flow">
+            <span class="ret-chip">集計 1 分</span>
+            <span class="ret-arrow">→</span>
+            <span class="ret-chip keep">直近 24 時間</span>
+          </div>
+        </div>
+        <div class="ret-card mid">
+          <div class="ret-view">SPANNER_SYS.SPLIT_STATS_TOP_10MINUTE</div>
+          <div class="ret-flow">
+            <span class="ret-chip">集計 10 分</span>
+            <span class="ret-arrow">→</span>
+            <span class="ret-chip keep">直近 4 日間</span>
+          </div>
+        </div>
+        <div class="ret-card long">
+          <div class="ret-view">SPANNER_SYS.SPLIT_STATS_TOP_HOUR</div>
+          <div class="ret-flow">
+            <span class="ret-chip">集計 1 時間</span>
+            <span class="ret-arrow">→</span>
+            <span class="ret-chip keep">直近 30 日間</span>
+          </div>
+        </div>
+      </div>
+      <div class="tradeoff"><span>◀ 粒度が細かい</span><span>保持期間が長い ▶</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>ビュー</th><th>集計間隔</th><th>保持期間</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>SPANNER_SYS.SPLIT_STATS_TOP_MINUTE</code></td><td>1 分</td><td>直近 24 時間</td></tr>
+            <tr><td><code>SPANNER_SYS.SPLIT_STATS_TOP_10MINUTE</code></td><td>10 分</td><td>直近 4 日間</td></tr>
+            <tr><td><code>SPANNER_SYS.SPLIT_STATS_TOP_HOUR</code></td><td>1 時間</td><td>直近 30 日間</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="warning-box">
+        <strong>⚠️ 保持期間は変更できません。</strong> より長期間データを保持したい場合は、定期的にビューからデータをコピーする必要があります。
+      </div>
+
+      <h3>🧱 UNSPLITTABLE_REASONS の種類</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>理由</th><th>内容</th><th>主な緩和策</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>HOT_ROW</code></td>
+              <td>単一の行に高い負荷が集中している (行の中には分割点を追加できない)</td>
+              <td>ホットスプリットへの QPS を減らす、カウンタを複数行にシャーディングするなどスキーマを見直す</td>
+            </tr>
+            <tr>
+              <td><code>MOVING_HOT_SPOT</code></td>
+              <td>高負荷のキー範囲が時間とともに (多くは順番に) 移動する</td>
+              <td>書き込みの多いワークロードで、主キーの先頭に単調増加 / 減少するキーを使わない (UUID やキーのハッシュを先頭に付けるなど)</td>
+            </tr>
+            <tr>
+              <td><code>LARGE_SCAN_HOT_SPOT</code></td>
+              <td>キー範囲をスキャンする頻繁または高コストな処理による高負荷</td>
+              <td>スキャン行数を減らすよう SQL を最適化する、適切なインデックスを作成する</td>
+            </tr>
+            <tr>
+              <td><code>UNISOLATABLE_HOT_ROW</code></td>
+              <td>高負荷の狭いキーを特定できたが、適切な分割点がなく分離できない</td>
+              <td><code>SPLIT_START</code> から <code>SPLIT_LIMIT</code> の範囲のアクセスパターンを分析する。対策は <code>HOT_ROW</code> とほぼ共通</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🖥️ Hotspot insights ダッシュボードの仕様</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>詳細</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>表示要素</td><td>Peak split CPU usage score グラフ、Database フィールド、Time range フィルタ、TopN splits テーブル</td></tr>
+            <tr><td>Time range フィルタ</td><td>1 分単位で最大 6 時間</td></tr>
+            <tr><td>TopN splits の件数</td><td>最大 100 件</td></tr>
+            <tr><td>グラフの粒度</td><td>1 分 (各データポイントは 1 分間の平均値)</td></tr>
+            <tr><td>TopN splits テーブルの列</td><td>Interval end、Split start、Split limit、Split CPU usage score、Affected tables、Unsplittable reasons、<strong>Latency Probability</strong><span class="mini-new">NEW</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ===== Setup ===== -->
+    <div class="section">
+      <h2>🔧 設定方法</h2>
+
+      <h3 style="margin-top: 0;">🔐 前提条件</h3>
+      <div class="prereq-list">
+        <div class="prereq-card">
+          <h4>1️⃣ IAM ユーザーの場合</h4>
+          <p>インスタンスに対して次のロールが必要です。</p>
+          <div>
+            <span class="role-chip">roles/spanner.viewer</span> (Cloud Spanner Viewer)<br>
+            <span class="role-chip">roles/spanner.databaseReader</span> (Cloud Spanner Database Reader)
+          </div>
+          <p style="margin-top: 10px;">Hotspot insights ページの表示に必要な権限:</p>
+          <div>
+            <span class="role-chip">spanner.databases.beginReadOnlyTransaction</span>
+            <span class="role-chip">spanner.databases.select</span>
+            <span class="role-chip">spanner.sessions.create</span>
+          </div>
+        </div>
+        <div class="prereq-card">
+          <h4>2️⃣ きめ細かなアクセス制御のユーザーの場合</h4>
+          <p>
+            <span class="role-chip">roles/spanner.viewer</span> に加えて
+            <span class="role-chip">spanner_sys_reader</span> システムロール (またはそのメンバーロール) が付与されている必要があります。
+          </p>
+          <p>さらに、データベースの <strong>Overview ページで現在のシステムロールとして選択</strong>されている必要があります。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-badge">STEP 1</span>
+          <h4>🖥️ Hotspot insights ダッシュボードを開く</h4>
+        </div>
+        <div class="flow-diagram">
+          <div class="flow-step"><span class="flow-num">①</span>☁️ コンソールで<br>Spanner ページ</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step"><span class="flow-num">②</span>🗄️ インスタンス<br>を選択</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step"><span class="flow-num">③</span>🔥 [Hotspot insights]<br>タブ</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step"><span class="flow-num">④</span>📂 Database で<br>対象 DB を選択</div>
+        </div>
+        <div class="note-box" style="margin-bottom: 0;">
+          <strong>🔍 確認のポイント:</strong> レイテンシが悪化した時間帯を Time range フィルタで指定し、Peak split CPU usage score グラフで
+          <strong>100% 付近の値が 10 分以上続いていないか</strong>を確認します。続いている場合は TopN splits テーブルで
+          Latency Probability が <code>CRITICAL</code> または <code>HIGH</code> のスプリットを探します。
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-badge">STEP 2</span>
+          <h4>🧮 SQL でレイテンシ影響の大きいスプリットを抽出する (GoogleSQL)</h4>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL (GoogleSQL)</span>
+            <span class="code-title">CRITICAL / HIGH のスプリットを抽出</span>
+          </div>
+          <pre><code class="language-sql">SELECT t.split_start,
+       t.split_limit,
+       t.cpu_usage_score,
+       t.latency_impact_correlation_score,
+       t.affected_tables,
+       t.unsplittable_reasons
+FROM SPANNER_SYS.SPLIT_STATS_TOP_MINUTE t
+WHERE t.latency_impact_correlation_score IN ('CRITICAL', 'HIGH')
+  AND t.interval_end = "2072-05-18T17:40:00Z";</code></pre>
+        </div>
+        <p style="font-size: 14px; margin-bottom: 0;">
+          <code>interval_end</code> には調査対象の時間間隔を <code>YYYY-MM-DDTHH:MM:SSZ</code> 形式で指定します。
+          <strong>PostgreSQL ダイアレクト</strong>では <code>spanner_sys.split_stats_top_minute</code> を参照し、時刻を <code>'...'::timestamptz</code> で指定します。
+        </p>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-badge">STEP 3</span>
+          <h4>⌨️ gcloud CLI から実行する</h4>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">10 分集計ビューを新しい順・CPU スコア順に取得</span>
+          </div>
+          <pre><code class="language-bash">gcloud spanner databases execute-sql DATABASE_ID \
+  --instance=INSTANCE_ID \
+  --sql="SELECT t.interval_end, t.split_start, t.split_limit, t.cpu_usage_score, t.latency_impact_correlation_score, t.unsplittable_reasons FROM SPANNER_SYS.SPLIT_STATS_TOP_10MINUTE AS t ORDER BY t.interval_end DESC, t.cpu_usage_score DESC"</code></pre>
+        </div>
+        <p style="font-size: 14px; margin-bottom: 0;">
+          <code>SPANNER_SYS</code> のデータには、<strong>Spanner Studio</strong>、<code>gcloud spanner databases execute-sql</code> コマンド、
+          <code>executeSql</code> / <code>executeStreamingSql</code> メソッドからアクセスできます。
+          抽出したスプリットの <code>UNSPLITTABLE_REASONS</code> を確認し、理由の種類に応じた緩和策を検討します。
+        </p>
+      </div>
+    </div>
+
+    <!-- ===== Benefits ===== -->
+    <div class="section">
+      <h2>🌟 メリット</h2>
+      <div class="two-col">
+        <div class="col-card biz">
+          <h4>💼 ビジネス面</h4>
+          <div class="benefit-item">
+            ⏱️ <strong>障害対応時間の短縮</strong><br>
+            レイテンシに影響している可能性が高いスプリットがスコアで示されるため、調査対象を早く絞り込め、パフォーマンス障害の解決が早くなります
+          </div>
+          <div class="benefit-item">
+            💰 <strong>追加コストなし</strong><br>
+            Hotspot insights は追加料金なしで利用できるため、既存の Spanner 環境ですぐに使い始められます
+          </div>
+        </div>
+        <div class="col-card tech">
+          <h4>⚙️ 技術面</h4>
+          <div class="benefit-item">
+            🎯 <strong>データに基づく優先順位付け</strong><br>
+            CPU 使用率スコア、レイテンシ影響相関スコア、分割不能理由の 3 つを組み合わせて、対応すべきスプリットを順位付けできます
+          </div>
+          <div class="benefit-item">
+            ✂️ <strong>不要な調査の削減</strong><br>
+            スコアが <code>HIGH</code> 未満のスプリットは後回しにする判断ができ、効果の小さいスキーマ変更に時間を使うことを避けられます
+          </div>
+          <div class="benefit-item">
+            🤖 <strong>SQL による自動化</strong><br>
+            <code>LATENCY_IMPACT_CORRELATION_SCORE</code> 列をクエリで取得できるため、定期的なレポートや社内ツールに組み込みやすくなります
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Limitations ===== -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+      <div class="two-col">
+        <div class="col-card limit">
+          <h4>🚧 制限事項</h4>
+          <div class="check-item"><span class="cross-icon">!</span><span>TopN splits テーブルに表示されるスプリットは<strong>最大 100 件</strong></span></div>
+          <div class="check-item"><span class="cross-icon">!</span><span>ダッシュボードの Time range フィルタで指定できる範囲は<strong>最大 6 時間</strong></span></div>
+          <div class="check-item"><span class="cross-icon">!</span><span>データ保持期間 (MINUTE: 24 時間、10MINUTE: 4 日間、HOUR: 30 日間) は変更できず、ホットスプリット統計の収集を止めることもできない</span></div>
+          <div class="check-item"><span class="cross-icon">!</span><span><code>SPANNER_SYS</code> は、テーブルやセカンダリインデックスからの strong read / stale read などの単一読み取りメソッドには対応していない</span></div>
+          <div class="check-item"><span class="cross-icon">!</span><span>Spanner が期間内のホットスプリットをすべて保存できない場合は、<code>CPU_USAGE_SCORE</code> が高いスプリットが優先して保存される</span></div>
+        </div>
+        <div class="col-card consider">
+          <h4>🤔 考慮すべき点</h4>
+          <div class="check-item"><span class="arrow" style="color: #B06000; font-weight: 700;">→</span><span>このスコアは「<strong>可能性が高いかどうか</strong>」を示すシグナルで、原因を断定するものではない。System insights の Latency チャートと合わせて判断する</span></div>
+          <div class="check-item"><span class="arrow" style="color: #B06000; font-weight: 700;">→</span><span>10MINUTE / HOUR ビューの値は期間内の最大値で、<code>UNSPLITTABLE_REASONS</code> は期間内に観測された理由をまとめたもの。<strong>一時的なピークが期間全体の値として表示</strong>される点に注意</span></div>
+          <div class="check-item"><span class="arrow" style="color: #B06000; font-weight: 700;">→</span><span><code>UNSPLITTABLE_REASONS</code> が空の場合、分割不能な状態が検出されなかったか、高負荷の時間が短すぎて判断できなかった可能性がある</span></div>
+          <div class="check-item"><span class="arrow" style="color: #B06000; font-weight: 700;">→</span><span>Spanner は負荷ベース分割をバックグラウンドで実行するため、短時間のホットスポットは自動的に解消されることがある。<strong>10 分以上続くホットスポット</strong>を調査の目安にすることが推奨されている</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Use Cases ===== -->
+    <div class="section">
+      <h2>🎯 ユースケース</h2>
+
+      <div class="usecase">
+        <h3>🚨 ユースケース 1: レイテンシ急増時の原因スプリットの特定</h3>
+        <span class="uc-label">シナリオ</span>
+        <p>
+          アプリケーションの書き込みレイテンシが急に悪化し、System insights の Latency チャートでも悪化が確認できた。
+          Hotspot insights の Peak split CPU usage score も <strong>100% 付近で 10 分以上</strong>続いている。
+        </p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL (GoogleSQL)</span>
+            <span class="code-title">CRITICAL / HIGH かつ分割不能なスプリットを抽出</span>
+          </div>
+          <pre><code class="language-sql">-- 対象期間中に CRITICAL / HIGH かつ分割不能なスプリットを抽出
+SELECT t.interval_end,
+       t.split_start,
+       t.split_limit,
+       t.cpu_usage_score,
+       t.latency_impact_correlation_score,
+       t.unsplittable_reasons
+FROM SPANNER_SYS.SPLIT_STATS_TOP_MINUTE AS t
+WHERE t.latency_impact_correlation_score IN ('CRITICAL', 'HIGH')
+  AND ARRAY_LENGTH(t.unsplittable_reasons) &gt; 0
+  AND t.interval_end &gt;= "2072-05-18T17:40:00Z"
+  AND t.interval_end &lt;= "2072-05-18T17:50:00Z"
+ORDER BY t.interval_end DESC, t.cpu_usage_score DESC;</code></pre>
+        </div>
+        <div class="uc-effect">
+          <span class="uc-label effect">効果</span><br>
+          たとえば <code>Users(620)</code> から <code>&lt;end&gt;</code> までの範囲が <code>MOVING_HOT_SPOT</code> かつ <code>HIGH</code> と表示されれば、
+          単調増加する ID による挿入がキー空間の末尾に負荷を集中させていると判断できます。
+          主キーの先頭を <strong>UUID やハッシュ値</strong>にするなど、具体的なスキーマ変更につなげられます。
+        </div>
+      </div>
+
+      <div class="usecase">
+        <h3>📈 ユースケース 2: ホットスポット傾向の継続的な監視</h3>
+        <span class="uc-label">シナリオ</span>
+        <p>
+          リリースごとにアクセスパターンが変わるサービスで、<code>SPANNER_SYS.SPLIT_STATS_TOP_HOUR</code> (直近 30 日間を保持) を定期的に照会してデータを外部にコピーする。
+          <code>CRITICAL</code> / <code>HIGH</code> のスプリットの発生件数と分割不能理由の推移を長期間追跡する。
+        </p>
+        <div class="flow-diagram">
+          <div class="flow-step">🕐 定期的に<br>HOUR ビューを照会</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">📦 データを<br>外部にコピー</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">📊 CRITICAL / HIGH 件数と<br>分割不能理由の推移を追跡</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🛠️ 対策を<br>計画的に実施</div>
+        </div>
+        <div class="uc-effect">
+          <span class="uc-label effect">効果</span><br>
+          レイテンシへの影響が大きいホットスポットが増え始めたことを早く察知でき、<code>LARGE_SCAN_HOT_SPOT</code> に対するインデックス追加や
+          <code>HOT_ROW</code> に対するカウンタのシャーディングといった対策を計画的に進められます。
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Pricing ===== -->
+    <div class="section">
+      <h2>💰 料金</h2>
+      <div class="success-box" style="margin-top: 0;">
+        <strong>✅ Hotspot insights は追加料金なしで利用できます。</strong>
+      </div>
+      <p style="margin-bottom: 0;">
+        <code>SPANNER_SYS</code> ビューへのクエリを含む Spanner 自体の料金 (コンピューティング容量、ストレージなど) については、
+        <a href="https://cloud.google.com/spanner/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">Spanner の料金ページ</a>を参照してください。
+      </p>
+    </div>
+
+    <!-- ===== Regions ===== -->
+    <div class="section">
+      <h2>🌏 利用可能リージョン</h2>
+      <p>Hotspot insights は、次のインスタンス構成で利用できます。</p>
+      <div class="region-grid">
+        <div class="region-card"><span class="r-icon">📍</span>シングルリージョン</div>
+        <div class="region-card"><span class="r-icon">📍📍</span>デュアルリージョン</div>
+        <div class="region-card"><span class="r-icon">🌐</span>マルチリージョン</div>
+      </div>
+    </div>
+
+    <!-- ===== Related ===== -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related-card">
+          <h4>📈 System insights (Latency チャート)</h4>
+          レイテンシの悪化とホットスプリットの CPU 使用率スコアの関係を確認する起点になるダッシュボード
+        </div>
+        <div class="related-card">
+          <h4>🗺️ Key Visualizer</h4>
+          データベースのアクセスパターンをヒートマップで可視化し、ホットスポットの原因となる一般的な問題を診断するツール
+        </div>
+        <div class="related-card">
+          <h4>✂️ 負荷ベース分割 (load-based splitting)</h4>
+          warm / hot スプリットの負荷をキー空間全体に分散するため、Spanner がバックグラウンドで実行する自動分割
+        </div>
+        <div class="related-card">
+          <h4>📘 スキーマ設計のベストプラクティス</h4>
+          <code>HOT_ROW</code> や <code>MOVING_HOT_SPOT</code> への対策として、単調増加キーを避ける、カウンタをシャーディングするなどの指針
+        </div>
+        <div class="related-card">
+          <h4>🔐 きめ細かなアクセス制御 (fine-grained access control)</h4>
+          <code>spanner_sys_reader</code> システムロールで、Hotspot insights や <code>SPANNER_SYS</code> へのアクセスを制御
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Summary ===== -->
+    <div class="summary">
+      <h2>📝 まとめ</h2>
+      <p>
+        今回のアップデートで、Hotspot insights ダッシュボードにスプリット単位のレイテンシ影響相関スコアが加わり、
+        「<strong>CPU 使用率が高い</strong>」「<strong>分割できない</strong>」に加えて「<span class="highlight">レイテンシに影響している可能性が高い</span>」という観点からも
+        ホットスプリットを評価できるようになりました。
+      </p>
+      <div class="action-list">
+        <div class="action-card">
+          <div class="a-num">ACTION 1</div>
+          🧭 パフォーマンス調査の手順に <strong>Latency Probability</strong> の確認を組み込む
+        </div>
+        <div class="action-card">
+          <div class="a-num">ACTION 2</div>
+          🎯 <code>CRITICAL</code> / <code>HIGH</code> かつ <code>UNSPLITTABLE_REASONS</code> のあるスプリットから優先対応
+        </div>
+        <div class="action-card">
+          <div class="a-num">ACTION 3</div>
+          🛠️ 理由の種類に応じてスキーマやワークロードを見直す
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== References ===== -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li>
+          <span class="l-title">📰 公式リリースノート</span>
+          <a href="https://docs.cloud.google.com/release-notes#December_14_2026" target="_blank" rel="noopener noreferrer" class="gc-link">docs.cloud.google.com/release-notes#December_14_2026</a>
+        </li>
+        <li>
+          <span class="l-title">📰 Spanner リリースノート</span>
+          <a href="https://docs.cloud.google.com/spanner/docs/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">docs.cloud.google.com/spanner/docs/release-notes</a>
+        </li>
+        <li>
+          <span class="l-title">📖 Find hotspots in your database (Hotspot insights)</span>
+          <a href="https://docs.cloud.google.com/spanner/docs/find-hotspots-in-database" target="_blank" rel="noopener noreferrer" class="gc-link">docs.cloud.google.com/spanner/docs/find-hotspots-in-database</a>
+        </li>
+        <li>
+          <span class="l-title">📖 Split statistics (ホットスプリット統計)</span>
+          <a href="https://docs.cloud.google.com/spanner/docs/introspection/hot-split-statistics" target="_blank" rel="noopener noreferrer" class="gc-link">docs.cloud.google.com/spanner/docs/introspection/hot-split-statistics</a>
+        </li>
+        <li>
+          <span class="l-title">📖 UNSPLITTABLE_REASONS types</span>
+          <a href="https://docs.cloud.google.com/spanner/docs/introspection/hot-split-statistics#unsplit-reason-types" target="_blank" rel="noopener noreferrer" class="gc-link">docs.cloud.google.com/spanner/docs/introspection/hot-split-statistics#unsplit-reason-types</a>
+        </li>
+        <li>
+          <span class="l-title">📖 Latency metrics</span>
+          <a href="https://docs.cloud.google.com/spanner/docs/latency-metrics" target="_blank" rel="noopener noreferrer" class="gc-link">docs.cloud.google.com/spanner/docs/latency-metrics</a>
+        </li>
+        <li>
+          <span class="l-title">📖 Key Visualizer</span>
+          <a href="https://docs.cloud.google.com/spanner/docs/key-visualizer" target="_blank" rel="noopener noreferrer" class="gc-link">docs.cloud.google.com/spanner/docs/key-visualizer</a>
+        </li>
+        <li>
+          <span class="l-title">📖 Schema design best practices</span>
+          <a href="https://cloud.google.com/spanner/docs/schema-design" target="_blank" rel="noopener noreferrer" class="gc-link">cloud.google.com/spanner/docs/schema-design</a>
+        </li>
+        <li>
+          <span class="l-title">💰 料金ページ</span>
+          <a href="https://cloud.google.com/spanner/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">cloud.google.com/spanner/pricing</a>
+        </li>
+      </ul>
+    </div>
+
+    <!-- ===== Footer ===== -->
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://docs.cloud.google.com/release-notes#December_14_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#December_14_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/release-notes</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/find-hotspots-in-database" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/find-hotspots-in-database</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/introspection/hot-split-statistics" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/introspection/hot-split-statistics</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/introspection/hot-split-statistics#unsplit-reason-types" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/introspection/hot-split-statistics#unsplit-reason-types</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/latency-metrics" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/latency-metrics</a></li>
+        <li><a href="https://docs.cloud.google.com/spanner/docs/key-visualizer" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/key-visualizer</a></li>
+        <li><a href="https://cloud.google.com/spanner/docs/schema-design" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/spanner/docs/schema-design</a></li>
+        <li><a href="https://cloud.google.com/spanner/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/spanner/pricing</a></li>
+      </ul>
+      <div class="tags">
+        <span class="tag">#Spanner</span>
+        <span class="tag">#HotspotInsights</span>
+        <span class="tag">#ホットスポット</span>
+        <span class="tag">#SplitStatistics</span>
+        <span class="tag">#パフォーマンス</span>
+        <span class="tag">#トラブルシューティング</span>
+        <span class="tag">#レイテンシ</span>
+        <span class="tag">#SPANNER_SYS</span>
+        <span class="tag">#Observability</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124',
+        fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>

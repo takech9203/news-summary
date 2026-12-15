@@ -1,0 +1,1702 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AlloyDB for PostgreSQL: Columnar Engine の HNSW ベクトルインデックス インクリメンタルリフレッシュが GA</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+
+      --gc-purple: #A142F4;
+      --gc-teal: #00BCD4;
+      --gc-orange: #FF6D00;
+      --gc-database: #F4B400;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ===== Header ===== */
+    .header {
+      margin-bottom: 32px;
+      padding-bottom: 16px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .header-title { flex: 1 1 600px; }
+    .eyebrow {
+      display: inline-block;
+      font-size: 14px;
+      font-weight: 600;
+      color: #8A6100;
+      background: var(--gc-yellow-tint);
+      border: 1px solid #F6D67A;
+      padding: 4px 12px;
+      border-radius: 16px;
+      margin-bottom: 12px;
+    }
+    h1, .title {
+      font-size: 34px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 0 0 12px 0;
+      line-height: 1.35;
+    }
+    .subtitle {
+      font-size: 16px;
+      color: var(--gc-outline);
+      margin: 0;
+    }
+    .release-date {
+      flex: 0 0 auto;
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-100);
+      border-radius: 12px;
+      padding: 12px 20px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--gc-blue-900);
+    }
+    .release-date strong {
+      display: block;
+      font-size: 22px;
+      color: var(--gc-blue-800);
+    }
+    .meta-row { margin-top: 16px; }
+    .meta-line {
+      margin: 6px 0 0 0;
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+    }
+    .meta-line strong { color: var(--gc-on-surface); }
+
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 16px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+    h3 {
+      font-size: 19px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 28px 0 12px 0;
+    }
+    h3:first-of-type { margin-top: 8px; }
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 8px 0;
+    }
+
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+    .section p { margin: 0 0 12px 0; }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+    .highlight-red {
+      background-color: var(--gc-red-tint);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: #B31412;
+      border-bottom: 2px solid var(--gc-red);
+    }
+    .highlight-green {
+      background-color: var(--gc-green-tint);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: #137333;
+      border-bottom: 2px solid var(--gc-green);
+    }
+
+    .card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 12px 0;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+
+    .gc-link {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+    .gc-link:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    /* ===== Badges ===== */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+    .badge { background: var(--gc-blue-600); }
+    .badge-ga { background: var(--gc-green); color: #FFFFFF; }
+    .badge-preview { background: var(--gc-orange); color: #FFFFFF; }
+    .badge-deprecated { background: var(--gc-red); color: #FFFFFF; }
+    .badge-dark { background: var(--gc-blue-900); }
+    .badge-db { background: #B06000; }
+    .badge-ai { background: var(--gc-purple); }
+    .badge-teal { background: #00838F; }
+
+    /* ===== Stats ===== */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px 16px;
+      text-align: center;
+    }
+    .stat-card.red { background: linear-gradient(135deg, #EA4335, #B31412); }
+    .stat-card.green { background: linear-gradient(135deg, #34A853, #137333); }
+    .stat-card.teal { background: linear-gradient(135deg, #00ACC1, #00838F); }
+    .stat-value {
+      font-size: 34px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      line-height: 1.2;
+    }
+    .stat-value .unit { font-size: 16px; font-weight: 600; }
+    .stat-value .strike {
+      text-decoration: line-through;
+      text-decoration-thickness: 3px;
+      opacity: 0.85;
+    }
+    .stat-label {
+      font-size: 13px;
+      opacity: 0.95;
+      line-height: 1.5;
+    }
+
+    /* ===== Persona ===== */
+    .persona-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .persona {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 14px;
+    }
+    .persona .p-icon { font-size: 26px; display: block; }
+    .persona strong { display: block; color: var(--gc-on-surface); margin-bottom: 2px; }
+
+    /* ===== Before / After ===== */
+    .ba-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 12px;
+      align-items: stretch;
+    }
+    .ba-card {
+      border-radius: 12px;
+      padding: 18px 20px;
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+    }
+    .ba-card.before { border-top: 5px solid var(--gc-red); background: #FFFBFA; }
+    .ba-card.after { border-top: 5px solid var(--gc-green); background: #F8FCF9; }
+    .ba-card.before h4 { color: #B31412; }
+    .ba-card.after h4 { color: #137333; }
+    .ba-card ul { margin: 0; padding-left: 20px; }
+    .ba-card li { margin-bottom: 8px; font-size: 14.5px; }
+    .ba-arrow {
+      align-self: center;
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+    }
+    .quote-en {
+      display: block;
+      margin-top: 6px;
+      padding: 6px 10px;
+      background: var(--gc-surface-container-low);
+      border-left: 3px solid var(--gc-outline);
+      font-size: 13px;
+      font-style: italic;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* ===== Memory concept ===== */
+    .mem-compare {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 20px;
+      margin-top: 8px;
+    }
+    .mem-row {
+      display: grid;
+      grid-template-columns: 200px 1fr 150px;
+      gap: 14px;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    .mem-label {
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      font-size: 14.5px;
+    }
+    .mem-label small {
+      display: block;
+      font-weight: 400;
+      color: var(--gc-outline);
+      font-size: 12px;
+    }
+    .mem-track {
+      position: relative;
+      display: flex;
+      height: 44px;
+      background: var(--gc-surface-container-lowest);
+      border: 1px dashed var(--gc-outline-variant);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .mem-seg {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #FFFFFF;
+      text-align: center;
+      padding: 0 6px;
+      line-height: 1.25;
+    }
+    .mem-seg.base { background: var(--gc-blue-600); width: 50%; }
+    .mem-seg.temp {
+      width: 50%;
+      color: #B31412;
+      background: repeating-linear-gradient(45deg, #FCE8E6, #FCE8E6 8px, #F8C9C4 8px, #F8C9C4 16px);
+      border-left: 2px solid var(--gc-red);
+    }
+    .mem-seg.delta {
+      width: auto;
+      color: #137333;
+      background: var(--gc-green-tint);
+      border-left: 2px solid var(--gc-green);
+      padding: 0 10px;
+      white-space: nowrap;
+    }
+    .mem-value {
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .mem-value.bad { color: #B31412; }
+    .mem-value.good { color: #137333; }
+    .mem-note {
+      margin: 4px 0 0 0;
+      font-size: 12.5px;
+      color: var(--gc-outline);
+    }
+
+    /* ===== Mermaid ===== */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 16px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      background: #FFFFFF;
+      margin: 0;
+    }
+    .diagram-caption {
+      font-size: 14.5px;
+      background: var(--gc-surface);
+      border-radius: 8px;
+      padding: 12px 16px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    /* ===== Feature grid ===== */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+    .feature-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+    .feature-card.green { border-left-color: var(--gc-green); }
+    .feature-card.yellow { border-left-color: var(--gc-database); }
+    .feature-card.teal { border-left-color: var(--gc-teal); }
+    .feature-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .feature-icon {
+      font-size: 24px;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: var(--gc-blue-50);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+    }
+    .feature-card.green .feature-icon { background: var(--gc-green-tint); }
+    .feature-card.yellow .feature-icon { background: var(--gc-yellow-tint); }
+    .feature-card.teal .feature-icon { background: var(--gc-teal-tint); }
+    .feature-card h4 { margin: 0; }
+    .feature-num {
+      display: inline-block;
+      font-size: 12px;
+      color: var(--gc-outline);
+      font-weight: 600;
+    }
+    .feature-card ul { margin: 0; padding-left: 20px; }
+    .feature-card li { font-size: 14.5px; margin-bottom: 6px; }
+
+    /* ===== Tables ===== */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 16px 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 12px 16px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+    }
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      vertical-align: top;
+    }
+    tr:nth-child(even) { background: var(--gc-surface-container-lowest); }
+    tr:hover { background: var(--gc-blue-50); }
+    td.old { color: #B31412; }
+    td.new { color: #137333; font-weight: 500; }
+
+    /* ===== Memory gauge ===== */
+    .gauge-box {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 20px 24px 16px;
+      margin: 8px 0 16px 0;
+    }
+    .gauge-title { font-weight: 600; color: var(--gc-on-surface); margin-bottom: 30px; font-size: 15px; }
+    .gauge {
+      position: relative;
+      height: 22px;
+      border-radius: 11px;
+      background: linear-gradient(90deg, #E8F0FE 0%, #E8F0FE 30%, #E6F4EA 30%, #E6F4EA 50%, #FEF7E0 50%, #FEF7E0 70%, #FCE8E6 70%, #FCE8E6 100%);
+      border: 1px solid var(--gc-outline-variant);
+      margin: 0 0 64px 0;
+    }
+    .gauge-fill {
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      width: 30%;
+      background: var(--gc-blue-600);
+      border-radius: 11px 0 0 11px;
+    }
+    .gauge-mark {
+      position: absolute;
+      top: -8px;
+      bottom: -8px;
+      width: 2px;
+      background: var(--gc-on-surface);
+    }
+    .gauge-mark .gm-label {
+      position: absolute;
+      top: 40px;
+      left: 50%;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      font-size: 12.5px;
+      font-weight: 600;
+      text-align: center;
+      line-height: 1.35;
+    }
+    .gauge-mark .gm-top {
+      position: absolute;
+      top: -22px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .gm-default { color: var(--gc-blue-800); }
+    .gm-rec { color: #137333; }
+    .gm-max { color: #B31412; }
+    .gauge-ends {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--gc-outline);
+      margin-top: -56px;
+      margin-bottom: 40px;
+    }
+    .gauge-notes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .gauge-notes span {
+      background: var(--gc-surface-container-low);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 16px;
+      padding: 4px 12px;
+    }
+
+    /* ===== Timeline ===== */
+    .timeline {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      padding-top: 8px;
+    }
+    .timeline::before {
+      content: "";
+      position: absolute;
+      top: 22px;
+      left: 16%;
+      right: 16%;
+      height: 4px;
+      background: linear-gradient(90deg, var(--gc-orange), var(--gc-blue-600), var(--gc-green));
+      border-radius: 2px;
+    }
+    .tl-item { position: relative; text-align: center; }
+    .tl-dot {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      margin: 0 auto 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 14px;
+      border: 4px solid #FFFFFF;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.3);
+      position: relative;
+      z-index: 1;
+    }
+    .tl-item.preview .tl-dot { background: var(--gc-orange); }
+    .tl-item.ga .tl-dot { background: var(--gc-blue-600); }
+    .tl-item.now .tl-dot { background: var(--gc-green); }
+    .tl-card {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 14px;
+      height: calc(100% - 42px);
+    }
+    .tl-item.now .tl-card { border: 2px solid var(--gc-green); background: #F8FCF9; }
+    .tl-date { font-weight: 700; color: var(--gc-on-surface); font-size: 15px; display: block; }
+
+    /* ===== Setup steps ===== */
+    .prereq-list {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+    .prereq {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 14px;
+    }
+    .prereq .pq-num {
+      display: inline-flex;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 6px;
+    }
+    .prereq strong { color: var(--gc-on-surface); display: block; }
+
+    .step {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 16px 0;
+      position: relative;
+    }
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .step-num {
+      flex: 0 0 auto;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: #FFFFFF;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .step-head h4 { margin: 0; font-size: 16.5px; }
+    .step p { font-size: 14.5px; }
+
+    /* ===== Flow diagram (simple) ===== */
+    .flow-diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 16px 0 8px 0;
+    }
+    .flow-step {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 12px 16px;
+      text-align: center;
+      min-width: 150px;
+      flex: 1 1 170px;
+      max-width: 230px;
+      color: var(--gc-on-surface);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14px;
+    }
+    .flow-step .fs-icon { font-size: 24px; display: block; }
+    .flow-step strong { display: block; margin-bottom: 4px; }
+    .flow-step code { font-size: 12px; word-break: break-all; }
+    .flow-arrow {
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: bold;
+      align-self: center;
+    }
+
+    /* ===== Code ===== */
+    .code-block,
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      border-radius: 8px;
+      padding: 16px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      overflow-x: auto;
+      color: #E8E8E8;
+      margin: 0 0 16px 0;
+    }
+    pre:not(.mermaid) code.hljs,
+    pre:not(.mermaid) code {
+      background: none;
+      border: none;
+      padding: 0;
+      font-size: 14px;
+      color: inherit;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+    }
+    .code-label {
+      display: inline-block;
+      background: #2D2D2D;
+      color: #9CDCFE;
+      padding: 4px 12px;
+      border-radius: 8px 8px 0 0;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .code-label .code-title {
+      text-transform: none;
+      color: #AAAAAA;
+      font-weight: 400;
+      margin-left: 8px;
+      letter-spacing: 0;
+    }
+    .code-label + pre:not(.mermaid) {
+      border-top-left-radius: 0;
+      margin-top: 0;
+    }
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 0.86em;
+      color: var(--gc-blue-900);
+      word-break: break-all;
+    }
+
+    /* ===== Boxes ===== */
+    .note-box, .warning-box, .error-box, .ai-box, .success-box {
+      padding: 14px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+      font-size: 14.5px;
+    }
+    .note-box { background: var(--gc-blue-tint); border-left: 4px solid var(--gc-blue-600); }
+    .warning-box { background: var(--gc-yellow-tint); border-left: 4px solid var(--gc-yellow); }
+    .error-box { background: var(--gc-red-tint); border-left: 4px solid var(--gc-red); }
+    .ai-box { background: var(--gc-purple-tint); border-left: 4px solid var(--gc-purple); }
+    .success-box { background: var(--gc-green-tint); border-left: 4px solid var(--gc-green); }
+    .note-box p:last-child, .warning-box p:last-child, .success-box p:last-child { margin-bottom: 0; }
+
+    /* ===== Merit / Demerit ===== */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .merit-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border-top: 4px solid var(--gc-green);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+    .merit-card.tech { border-top-color: var(--gc-blue-600); }
+    .merit-item {
+      display: flex;
+      gap: 10px;
+      margin: 10px 0;
+      font-size: 14.5px;
+    }
+    .merit-item .mi-icon { color: var(--gc-green); font-weight: 700; flex: 0 0 auto; }
+    .merit-card.tech .merit-item .mi-icon { color: var(--gc-blue-600); }
+    .merit-item strong { color: var(--gc-on-surface); }
+
+    .limit-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border-top: 4px solid var(--gc-red);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+    .limit-card.consider { border-top-color: var(--gc-yellow); }
+    .limit-card ul { margin: 0; padding-left: 20px; }
+    .limit-card li { margin-bottom: 10px; font-size: 14.5px; }
+
+    .scope-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .scope {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+    .scope .sc-status {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 12px;
+      color: #FFFFFF;
+      margin-bottom: 6px;
+    }
+    .scope.yes { border: 2px solid var(--gc-green); }
+    .scope.yes .sc-status { background: var(--gc-green); }
+    .scope.partial .sc-status { background: var(--gc-orange); }
+    .scope.no .sc-status { background: var(--gc-outline); }
+    .scope strong { display: block; color: var(--gc-on-surface); margin-bottom: 4px; }
+
+    /* ===== Use cases ===== */
+    .usecase {
+      background: var(--gc-blue-tint);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0;
+      border: 1px solid var(--gc-blue-100);
+    }
+    .usecase-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .uc-num {
+      flex: 0 0 auto;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 4px 12px;
+      border-radius: 16px;
+    }
+    .usecase h4 { margin: 0; font-size: 17px; }
+    .uc-label {
+      display: inline-block;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--gc-blue-900);
+      margin: 4px 0;
+    }
+    .uc-text { font-size: 14.5px; margin: 0 0 10px 0; }
+    .uc-effect {
+      background: var(--gc-surface);
+      border-left: 4px solid var(--gc-green);
+      border-radius: 0 8px 8px 0;
+      padding: 10px 14px;
+      font-size: 14.5px;
+    }
+    .uc-effect strong { color: #137333; }
+
+    /* ===== Pricing ===== */
+    .price-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 8px 0 16px;
+    }
+    .price-tags span {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 16px;
+      padding: 4px 14px;
+      font-size: 13.5px;
+    }
+    .price-tags span.none {
+      border: 1px dashed var(--gc-red);
+      color: #B31412;
+      background: var(--gc-red-tint);
+    }
+    td.price { font-weight: 700; color: var(--gc-blue-800); white-space: nowrap; }
+
+    /* ===== Related ===== */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    .related {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 14px;
+    }
+    .related.base { border: 2px solid var(--gc-blue-600); }
+    .related h4 { margin-bottom: 4px; font-size: 15px; }
+    .related p { margin: 0; }
+
+    .link-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .link-list li {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 14px;
+    }
+
+    /* ===== Summary ===== */
+    .summary-box {
+      background: linear-gradient(135deg, #E8F0FE 0%, #E6F4EA 100%);
+      border: 2px solid var(--gc-blue-200);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+    .summary-box p { font-size: 15.5px; color: var(--gc-on-surface); }
+    .checklist {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .checklist .check-item {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 13.5px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+    .checklist .ci-title {
+      display: block;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin-bottom: 4px;
+      font-size: 14px;
+    }
+
+    /* ===== Footer ===== */
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+    footer ul { padding-left: 20px; margin: 4px 0 12px; }
+    footer li { margin-bottom: 4px; word-break: break-all; }
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tag {
+      background: var(--gc-surface-container-low);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 2px 10px;
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 860px) {
+      h1 { font-size: 28px; }
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .ba-grid { grid-template-columns: 1fr; }
+      .ba-arrow { transform: rotate(90deg); justify-self: center; }
+      .feature-grid, .two-col, .related-grid, .link-list { grid-template-columns: 1fr; }
+      .persona-row, .prereq-list, .scope-grid { grid-template-columns: 1fr; }
+      .checklist { grid-template-columns: repeat(2, 1fr); }
+      .mem-row { grid-template-columns: 1fr; gap: 6px; }
+      .timeline { grid-template-columns: 1fr; padding-left: 40px; }
+      .timeline::before { top: 0; bottom: 0; left: 13px; right: auto; width: 4px; height: auto; background: linear-gradient(180deg, var(--gc-orange), var(--gc-blue-600), var(--gc-green)); }
+      .tl-item { text-align: left; }
+      .tl-dot { position: absolute; left: -40px; top: 6px; margin: 0; }
+      .tl-card { height: auto; }
+      .flow-arrow { transform: rotate(90deg); }
+      .flow-diagram { flex-direction: column; align-items: center; }
+      .flow-step { max-width: 100%; width: 100%; }
+    }
+    @media (max-width: 560px) {
+      body { padding: 12px; }
+      h1 { font-size: 23px; }
+      h2 { font-size: 20px; }
+      .section { padding: 16px; }
+      .stats-grid, .checklist { grid-template-columns: 1fr; }
+      .mermaid-container { padding: 14px; }
+      .mermaid-container svg { min-width: 640px; }
+      .gauge-mark .gm-label { font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- ===== タイトルエリア ===== -->
+    <div class="header">
+      <div class="header-top">
+        <div class="header-title">
+          <div class="eyebrow">🗄️ AlloyDB for PostgreSQL</div>
+          <h1>Columnar Engine の HNSW ベクトルインデックス インクリメンタルリフレッシュが GA</h1>
+          <p class="subtitle">Columnar Engine にキャッシュされた HNSW インデックスのリフレッシュが「フルリビルド」から「インメモリの差分更新」に変わりました。インデックスサイズの最大 2 倍のメモリを一時的に使う問題がなくなり、更新の多い埋め込みデータでも、メモリに収めたまま高速なベクトル検索を続けられます</p>
+        </div>
+        <div class="release-date">
+          リリース日
+          <strong>2026-12-14</strong>
+        </div>
+      </div>
+      <div class="meta-row">
+        <span class="badge">AlloyDB for PostgreSQL</span>
+        <span class="badge badge-dark">⚡ Columnar Engine</span>
+        <span class="badge badge-ai">🧭 HNSW ベクトル検索</span>
+        <span class="badge badge-db">🐘 PostgreSQL 17 以降</span>
+        <span class="badge badge-ga">✅ GA (一般提供)</span>
+        <p class="meta-line"><strong>機能</strong>: Columnar Engine にキャッシュされた HNSW ベクトルインデックスのインクリメンタルリフレッシュ</p>
+        <p class="meta-line"><strong>ステータス</strong>: GA (一般提供、PostgreSQL 17 以降)</p>
+      </div>
+    </div>
+
+    <!-- ===== 数字で見る ===== -->
+    <div class="section">
+      <h2>📊 数字で見るアップデート</h2>
+      <div class="stats-grid">
+        <div class="stat-card red">
+          <div class="stat-value"><span class="strike">最大 2x</span></div>
+          <div class="stat-label">従来のリフレッシュで一時的に使っていたメモリ (インデックスサイズ比)。今回の GA で<strong>不要に</strong></div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-value">PG 17<span class="unit">+</span></div>
+          <div class="stat-label">対象となる PostgreSQL バージョン (GA、本番ワークロードで利用可)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">25<span class="unit"> %</span></div>
+          <div class="stat-label">自動リフレッシュのデフォルト閾値 (コンテンツの 25% が無効になるとリフレッシュ対象)</div>
+        </div>
+        <div class="stat-card teal">
+          <div class="stat-value">30<span class="unit"> %</span></div>
+          <div class="stat-label">Columnar Engine のデフォルトメモリ割り当て (インスタンスメモリ比、1 vCPU では 10%)</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 概要 ===== -->
+    <div class="section">
+      <h2>📝 概要</h2>
+      <p>AlloyDB for PostgreSQL の Columnar Engine (カラムナエンジン) で、キャッシュされた <strong>HNSW (Hierarchical Navigable Small World) ベクトルインデックス</strong>の<span class="highlight">インクリメンタルリフレッシュ</span>が一般提供 (GA) になりました。対象は <strong>PostgreSQL 17 以降</strong>のクラスタです。自動リフレッシュでも手動リフレッシュでも、Columnar Engine はキャッシュ済みの HNSW インデックスをフルリビルドせず、<span class="highlight-green">インメモリのまま差分更新</span>します。</p>
+      <p>Columnar Engine は HNSW インデックスを読み取り最適化されたインメモリ表現でキャッシュし、ベクトル検索をメモリから直接処理して QPS を高める機能です。2026 年 4 月 21 日に Preview、2026 年 9 月 21 日に GA になりました。ただし、テーブルへの INSERT / UPDATE / DELETE でキャッシュが無効化されたあとのリフレッシュでは、インデックスを再構築するために<span class="highlight-red">インデックスサイズの最大 2 倍のメモリ</span>を一時的に使う場合がありました。インクリメンタルリフレッシュでは、この一時的な 2 倍のメモリ消費が起きなくなります。</p>
+
+      <h3>🎯 主な対象ユーザー</h3>
+      <div class="persona-row">
+        <div class="persona"><span class="p-icon">🤖</span><strong>生成 AI アプリ開発者</strong>更新の多い埋め込みデータで、HNSW ベクトル検索を使う RAG やセマンティック検索を運用している</div>
+        <div class="persona"><span class="p-icon">🛠️</span><strong>DBA</strong>AlloyDB の Columnar Engine とインデックスキャッシュを管理している</div>
+        <div class="persona"><span class="p-icon">📐</span><strong>インフラエンジニア</strong>Columnar Engine とインスタンスのメモリサイジングを担当している</div>
+      </div>
+
+      <h3>🔄 Before / After</h3>
+      <div class="ba-grid">
+        <div class="ba-card before">
+          <h4>❌ アップデート前の課題</h4>
+          <ul>
+            <li>Columnar Engine にキャッシュされた HNSW インデックスは、自動・手動どちらのリフレッシュでも<strong>フルリビルド</strong>されていた</li>
+            <li>リフレッシュのたびに、<strong>インデックスサイズの最大 2 倍のメモリ</strong>を一時的に使う可能性があった。AlloyDB Omni のドキュメントには、現在も次の注記が残っている
+              <span class="quote-en">"Refreshing columnar engine accelerated HNSW indexes can temporarily consume memory up to two times the index size"</span>
+            </li>
+            <li>Columnar Engine のメモリを見積もるときに、キャッシュ済みインデックスのサイズに加えて、リフレッシュ時に一時的に増える分も考える必要があった</li>
+          </ul>
+        </div>
+        <div class="ba-arrow">→</div>
+        <div class="ba-card after">
+          <h4>✅ アップデート後の改善</h4>
+          <ul>
+            <li>自動リフレッシュと手動リフレッシュのどちらでも、キャッシュ済み HNSW インデックスが<strong>インメモリで差分更新</strong>されるようになった</li>
+            <li>フルリビルドがなくなったため、<strong>インデックスサイズの 2 倍のメモリを一時的に使うことがなくなった</strong></li>
+            <li>PostgreSQL 17 以降の AlloyDB クラスタでは、この動作を <strong>GA</strong> として本番ワークロードで使える</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>🧠 リフレッシュ時のメモリ使用イメージ</h3>
+      <div class="mem-compare">
+        <div class="mem-row">
+          <div class="mem-label">❌ 従来<small>フルリビルド</small></div>
+          <div class="mem-track">
+            <div class="mem-seg base">キャッシュ済み HNSW インデックス (1x)</div>
+            <div class="mem-seg temp">再構築のための一時メモリ (最大 +1x)</div>
+          </div>
+          <div class="mem-value bad">ピーク: 最大 2x</div>
+        </div>
+        <div class="mem-row">
+          <div class="mem-label">✅ 今回 GA<small>インクリメンタルリフレッシュ</small></div>
+          <div class="mem-track">
+            <div class="mem-seg base">キャッシュ済み HNSW インデックス (1x)</div>
+            <div class="mem-seg delta">🔧 インメモリで差分更新</div>
+          </div>
+          <div class="mem-value good">2x の一時消費なし</div>
+        </div>
+        <p class="mem-note">※ リフレッシュ中のピークメモリを、インデックスサイズを基準に示したイメージ図です。実際のメモリ使用量はインデックスやワークロードによって異なります。</p>
+      </div>
+    </div>
+
+    <!-- ===== アーキテクチャ図 ===== -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+
+      <h3>🔀 DML からリフレッシュ、ベクトル検索までの流れ</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    DML(["✍️ INSERT / UPDATE / DELETE"]) --> DISK[("💾 テーブル / HNSW インデックス<br/>(ストレージ)")]
+    DISK -.->|"該当エントリを無効化"| CE["⚡ Columnar Engine<br/>キャッシュ済み HNSW インデックス"]
+    CE --> TRIG{"🔄 リフレッシュ契機<br/>自動: 無効率が閾値に到達<br/>手動: google_columnar_engine_refresh_index"}
+
+    subgraph BEFORE["❌ 従来: フルリビルド"]
+        B1["🧱 インデックス全体を再構築"] --> B2["⚠️ 一時的に最大で<br/>インデックスサイズの 2 倍のメモリを消費"]
+    end
+
+    subgraph AFTER["✅ 今回 GA: インクリメンタルリフレッシュ (PostgreSQL 17+)"]
+        A1["🔧 キャッシュ済みインデックスを<br/>インメモリで差分更新"] --> A2["✅ 一時的な 2 倍のメモリ消費を回避"]
+    end
+
+    TRIG -.->|従来| B1
+    TRIG ==>|現在| A1
+    A2 --> Q(["👤 ベクトル検索クエリを<br/>メモリから処理"])
+        </pre>
+      </div>
+      <p class="diagram-caption">💡 DML で無効化された Columnar Engine 上の HNSW インデックスは、自動または手動のリフレッシュで最新の状態に戻ります。これまでこのリフレッシュはフルリビルドでしたが、今後はインメモリの差分更新になるため、一時的なメモリの倍増が起きません。</p>
+
+      <h3>🔁 シーケンス: 無効化 → ハイブリッド読み取り → インクリメンタルリフレッシュ</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant App as 👤 アプリケーション
+    participant PG as 🐘 AlloyDB PostgreSQL 17+
+    participant CE as ⚡ Columnar Engine キャッシュ
+    participant Disk as 💾 ストレージ
+
+    App->>PG: INSERT / UPDATE / DELETE
+    PG->>Disk: テーブルと HNSW インデックスを更新
+    PG-->>CE: 該当するキャッシュエントリを無効化
+    App->>PG: ベクトル検索クエリ
+    PG->>CE: 有効なベクトルをメモリから読み取り
+    PG->>Disk: 変更・追加されたベクトルだけを取得
+    Note over PG,Disk: リフレッシュまでは elements_from_disk が一時的に増える
+    alt 自動リフレッシュ
+        CE->>CE: 無効率が refresh_threshold_percentage に到達
+    else 手動リフレッシュ
+        App->>PG: google_columnar_engine_refresh_index を実行
+        PG->>CE: リフレッシュを要求
+    end
+    CE->>CE: インメモリで差分更新 (フルリビルドなし)
+    Note over CE: 一時的な 2 倍のメモリ消費なし
+    App->>PG: ベクトル検索クエリ
+    PG->>CE: メモリから処理
+    PG-->>App: 検索結果
+        </pre>
+      </div>
+    </div>
+
+    <!-- ===== 主要機能 ===== -->
+    <div class="section">
+      <h2>⚙️ サービスアップデートの詳細: 主要機能</h2>
+      <div class="feature-grid">
+        <div class="feature-card green">
+          <div class="feature-head">
+            <span class="feature-icon">🔧</span>
+            <div><span class="feature-num">FEATURE 1</span><h4>HNSW インデックスのインクリメンタルリフレッシュ (GA)</h4></div>
+          </div>
+          <ul>
+            <li>Columnar Engine はキャッシュ済みの HNSW インデックスを、フルリビルドではなく<strong>インメモリで差分更新</strong>する</li>
+            <li>自動リフレッシュ (バックグラウンドジョブ) と手動リフレッシュ (<code>google_columnar_engine_refresh_index</code>) の<strong>両方</strong>に適用される</li>
+            <li>PostgreSQL 17 以降の AlloyDB for PostgreSQL クラスタが対象</li>
+          </ul>
+        </div>
+        <div class="feature-card">
+          <div class="feature-head">
+            <span class="feature-icon">🧠</span>
+            <div><span class="feature-num">FEATURE 2</span><h4>リフレッシュ時のメモリ使用量の削減</h4></div>
+          </div>
+          <ul>
+            <li>フルリビルドで起きていた、インデックスサイズの<strong>2 倍に及ぶ一時的なメモリ消費を回避</strong>する</li>
+            <li>リフレッシュ中にメモリ使用量が急増しにくくなり、Columnar Engine のメモリ計画を立てやすくなる</li>
+          </ul>
+        </div>
+        <div class="feature-card yellow">
+          <div class="feature-head">
+            <span class="feature-icon">🔗</span>
+            <div><span class="feature-num">FEATURE 3</span><h4>既存のリフレッシュの仕組みとの互換性</h4></div>
+          </div>
+          <ul>
+            <li>自動リフレッシュは、これまでどおり <code>google_columnar_engine.refresh_threshold_percentage</code> フラグの閾値で起動する</li>
+            <li>手動リフレッシュは、これまでどおり <code>google_columnar_engine_refresh_index</code> SQL 関数で実行する</li>
+            <li>リリースノートとドキュメントには、この機能<strong>専用の有効化フラグ</strong>についての記載はない</li>
+          </ul>
+        </div>
+        <div class="feature-card teal">
+          <div class="feature-head">
+            <span class="feature-icon">🔀</span>
+            <div><span class="feature-num">FEATURE 4</span><h4>DML 発生時のハイブリッド読み取り (既存機能)</h4></div>
+          </div>
+          <ul>
+            <li>INSERT / UPDATE / DELETE でキャッシュエントリが無効化されると、<strong>有効なベクトルはメモリ</strong>から読み、<strong>変更・追加されたベクトルだけをディスク</strong>から取得する</li>
+            <li>大量のデータを変更した直後は、キャッシュがリフレッシュされるまで <code>elements_from_disk</code> が一時的に増え、性能が下がる場合がある</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 技術仕様 ===== -->
+    <div class="section">
+      <h2>📐 技術仕様</h2>
+
+      <h3>🧩 インクリメンタルリフレッシュの仕様</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th style="width: 30%;">項目</th><th>詳細</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>対象インデックス</td><td>Columnar Engine にキャッシュされた HNSW ベクトルインデックス</td></tr>
+            <tr><td>対象 PostgreSQL バージョン</td><td>PostgreSQL 17 以降 (Columnar Engine で HNSW を使う場合の要件と同じ)</td></tr>
+            <tr><td>ステータス</td><td><span class="badge badge-ga">GA</span></td></tr>
+            <tr><td>適用されるリフレッシュ</td><td>自動リフレッシュ、手動リフレッシュ</td></tr>
+            <tr><td>従来の動作</td><td class="old">❌ フルリビルド (インデックスサイズの最大 2 倍のメモリを一時的に消費)</td></tr>
+            <tr><td>新しい動作</td><td class="new">✅ インメモリでの差分更新 (一時的な 2 倍のメモリ消費を回避)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🚩 Columnar Engine の関連フラグ</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th style="width: 42%;">フラグ</th><th>説明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>google_columnar_engine.enabled</code></td><td>Columnar Engine を有効化する。設定すると<strong>インスタンスが自動的に再起動</strong>する</td></tr>
+            <tr><td><code>google_columnar_engine.enable_index_caching</code></td><td>ベクトルインデックスのキャッシュ機能を有効化する</td></tr>
+            <tr><td><code>google_columnar_engine.refresh_threshold_percentage</code></td><td>自動リフレッシュの閾値。デフォルトは <strong>25</strong> (コンテンツの 25% が無効になるとリフレッシュ対象になる)。0〜100 の整数で指定し、<strong>-1</strong> にすると自動リフレッシュが無効になる</td></tr>
+            <tr><td><code>google_columnar_engine.memory_size_in_mb</code></td><td>カラムストアのメモリを固定サイズで割り当てる。未設定時はインスタンスメモリの 30% (1 vCPU インスタンスでは 10%) が割り当てられる。推奨上限は 50%、許容上限は 70% (1 vCPU では 20%)、最小は 128 MB</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="gauge-box">
+        <div class="gauge-title">📏 Columnar Engine のメモリ割り当て (インスタンスメモリに対する割合)</div>
+        <div class="gauge">
+          <div class="gauge-fill"></div>
+          <div class="gauge-mark" style="left: 30%;">
+            <span class="gm-top gm-default">30%</span>
+            <span class="gm-label gm-default">デフォルト<br/>(未設定時)</span>
+          </div>
+          <div class="gauge-mark" style="left: 50%;">
+            <span class="gm-top gm-rec">50%</span>
+            <span class="gm-label gm-rec">推奨上限</span>
+          </div>
+          <div class="gauge-mark" style="left: 70%;">
+            <span class="gm-top gm-max">70%</span>
+            <span class="gm-label gm-max">許容上限</span>
+          </div>
+        </div>
+        <div class="gauge-ends"><span>0%</span><span>100%</span></div>
+        <div class="gauge-notes">
+          <span>🔹 1 vCPU インスタンス: デフォルト 10% / 許容上限 20%</span>
+          <span>🔹 最小: 128 MB</span>
+          <span>🔹 固定サイズは <code>memory_size_in_mb</code> で指定</span>
+        </div>
+      </div>
+
+      <h3>🧮 インデックス管理用の SQL 関数とビュー</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th style="width: 48%;">関数 / ビュー</th><th>用途</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>google_columnar_engine_add_index('INDEX_NAME')</code></td><td>ベクトルインデックスを Columnar Engine に追加する</td></tr>
+            <tr><td><code>google_columnar_engine_refresh_index('INDEX_NAME')</code></td><td>キャッシュ済みインデックスを手動でリフレッシュする (<code>index =&gt; 'INDEX_NAME'</code> の名前付き引数でも指定可能)</td></tr>
+            <tr><td><code>google_columnar_engine_verify('INDEX_NAME')</code></td><td>インデックスの状態を確認する</td></tr>
+            <tr><td><code>google_columnar_engine_drop_index('INDEX_NAME')</code></td><td>インデックスをキャッシュから削除する</td></tr>
+            <tr><td><code>g_columnar_indexes</code></td><td>キャッシュ済みインデックスの一覧と無効ブロック数 (<code>invalid_block_count</code> / <code>total_block_count</code>)</td></tr>
+            <tr><td><code>g_columnar_index_partitions</code></td><td>パーティション化されたインデックスの一覧</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🗓️ 機能の経緯</h3>
+      <div class="timeline">
+        <div class="tl-item preview">
+          <div class="tl-dot">1</div>
+          <div class="tl-card">
+            <span class="tl-date">2026-04-21</span>
+            <span class="badge badge-preview">Preview</span><br/>
+            Columnar Engine による HNSW インデックスのインメモリキャッシュが Preview
+          </div>
+        </div>
+        <div class="tl-item ga">
+          <div class="tl-dot">2</div>
+          <div class="tl-card">
+            <span class="tl-date">2026-09-21</span>
+            <span class="badge">GA</span><br/>
+            Columnar Engine による HNSW インデックスのインメモリキャッシュが GA
+          </div>
+        </div>
+        <div class="tl-item now">
+          <div class="tl-dot">3</div>
+          <div class="tl-card">
+            <span class="tl-date">2026-12-14</span>
+            <span class="badge badge-ga">GA (今回)</span><br/>
+            HNSW インデックスの<strong>インクリメンタルリフレッシュ</strong>が GA (PostgreSQL 17 以降)
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 設定方法 ===== -->
+    <div class="section">
+      <h2>🛠️ 設定方法</h2>
+
+      <h3>📋 前提条件</h3>
+      <div class="prereq-list">
+        <div class="prereq">
+          <span class="pq-num">1</span>
+          <strong>🐘 PostgreSQL 17 以降</strong>
+          PostgreSQL 17 以降の AlloyDB for PostgreSQL クラスタ
+        </div>
+        <div class="prereq">
+          <span class="pq-num">2</span>
+          <strong>🧩 <code>vector</code> 拡張機能 0.5.0 以降</strong>
+          Google が AlloyDB 向けに拡張した pgvector ベースの拡張機能がインストールされていること
+        </div>
+        <div class="prereq">
+          <span class="pq-num">3</span>
+          <strong>🆕 最新のシステムソフトウェア</strong>
+          リリースノートによると、メンテナンスウィンドウを設定しているクラスタでは最新バージョンが適用されていない可能性がある
+        </div>
+      </div>
+
+      <h3>🧭 運用の流れ</h3>
+      <div class="flow-diagram">
+        <div class="flow-step"><span class="fs-icon">⚡</span><strong>1. 有効化</strong>Columnar Engine とインデックスキャッシュ</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="fs-icon">🧭</span><strong>2. 作成・追加</strong>HNSW インデックスを作成して CE に追加</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="fs-icon">🔍</span><strong>3. 監視</strong><code>g_columnar_indexes</code> で無効化率を確認</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="fs-icon">🔄</span><strong>4. 調整・リフレッシュ</strong>閾値の変更または手動リフレッシュ</div>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">1</span>
+          <h4>Columnar Engine とインデックスキャッシュを有効化</h4>
+        </div>
+        <span class="code-label">Bash<span class="code-title">gcloud CLI</span></span>
+        <pre><code class="language-bash">gcloud alloydb instances update INSTANCE_ID \
+    --database-flags google_columnar_engine.enabled=on,google_columnar_engine.enable_index_caching=on \
+    --region=REGION \
+    --cluster=CLUSTER_ID \
+    --project=PROJECT_ID</code></pre>
+        <div class="warning-box">
+          <p><strong>⚠️ 注意:</strong> <code>gcloud alloydb instances update</code> は、<code>--database-flags</code> に含めなかった既存のフラグを<strong>上書き</strong>します。残したいフラグはすべて一緒に指定してください。<code>google_columnar_engine.enabled</code> を設定すると、インスタンスは<strong>自動的に再起動</strong>します。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">2</span>
+          <h4>HNSW インデックスを作成して Columnar Engine に追加</h4>
+        </div>
+        <span class="code-label">SQL</span>
+        <pre><code class="language-sql">CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE INDEX hnsw_idx ON documents
+  USING hnsw (embedding vector_cosine_ops)
+  WITH (m = 16, ef_construction = 64);
+
+SELECT google_columnar_engine_add_index('hnsw_idx');</code></pre>
+        <div class="note-box">
+          <p><strong>💡 ヒント:</strong> インデックスのサイズによっては、Columnar Engine への追加に時間がかかります。AlloyDB Studio でタイムアウトする場合は、psql クライアントから実行することが推奨されています。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">3</span>
+          <h4>インデックスの無効化率を確認</h4>
+        </div>
+        <span class="code-label">SQL</span>
+        <pre><code class="language-sql">SELECT index_name,
+  CASE
+    WHEN total_block_count &gt; 0 THEN (invalid_block_count * 100.0 / total_block_count)
+    ELSE 0.0
+  END AS invalid_block_percentage
+FROM g_columnar_indexes
+WHERE index_name = 'hnsw_idx';</code></pre>
+        <p>この無効化率を見て、自動リフレッシュの閾値を調整するか、手動でリフレッシュするかを判断します。</p>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">4</span>
+          <h4>必要に応じて閾値の調整や手動リフレッシュを行う</h4>
+        </div>
+        <span class="code-label">Bash<span class="code-title">自動リフレッシュの閾値を変更</span></span>
+        <pre><code class="language-bash"># 自動リフレッシュの閾値を変更 (既存のフラグもすべて含めて指定する)
+gcloud alloydb instances update INSTANCE_ID \
+    --database-flags=google_columnar_engine.enabled=on,google_columnar_engine.enable_index_caching=on,google_columnar_engine.refresh_threshold_percentage=THRESHOLD \
+    --cluster=CLUSTER_ID \
+    --region=REGION_ID \
+    --project=PROJECT_ID</code></pre>
+        <span class="code-label">SQL<span class="code-title">手動リフレッシュ</span></span>
+        <pre><code class="language-sql">-- 手動リフレッシュ (PostgreSQL 17 以降の HNSW ではインクリメンタルに更新される)
+SELECT google_columnar_engine_refresh_index(index =&gt; 'hnsw_idx');</code></pre>
+        <div class="success-box">
+          <p><strong>✅ 効果の確認:</strong> リフレッシュのあとは <code>EXPLAIN (ANALYZE, COLUMNAR_ENGINE)</code> を実行し、<code>Columnar Engine HNSW Info</code> の <code>elements_from_ce</code> と <code>elements_from_disk</code> の比率でキャッシュの効果を確認できます。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== メリット ===== -->
+    <div class="section">
+      <h2>💡 メリット</h2>
+      <div class="two-col">
+        <div class="merit-card">
+          <h4>💼 ビジネス面</h4>
+          <div class="merit-item"><span class="mi-icon">✓</span><div><strong>メモリリソースの有効活用</strong>: リフレッシュ時のために 2 倍のメモリを確保しておく必要がなくなり、同じインスタンスサイズでも Columnar Engine のメモリに余裕が生まれる</div></div>
+          <div class="merit-item"><span class="mi-icon">✓</span><div><strong>更新の多い AI ワークロードでも安定運用</strong>: 埋め込みデータを頻繁に更新するアプリケーションでも、リフレッシュ時のメモリ急増を気にせず、ベクトル検索の高速化を続けられる</div></div>
+        </div>
+        <div class="merit-card tech">
+          <h4>🔧 技術面</h4>
+          <div class="merit-item"><span class="mi-icon">✓</span><div><strong>メモリ使用量の急増を回避</strong>: フルリビルドによる一時的なメモリの倍増がなくなり、リフレッシュ中もメモリ使用量を予測しやすくなる</div></div>
+          <div class="merit-item"><span class="mi-icon">✓</span><div><strong>運用手順はそのまま</strong>: 自動リフレッシュの閾値も手動リフレッシュの SQL 関数も変わらないため、既存の運用手順やスクリプトを修正する必要がない</div></div>
+          <div class="merit-item"><span class="mi-icon">✓</span><div><strong>キャッシュの鮮度を保ちやすい</strong>: リフレッシュの負担が小さくなるため、DML 後に <code>elements_from_disk</code> が増えた状態を早く解消しやすくなる</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== デメリット・制約事項 ===== -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+
+      <h3>🎯 今回の対象範囲</h3>
+      <div class="scope-grid">
+        <div class="scope yes">
+          <span class="sc-status">対象 (GA)</span>
+          <strong>HNSW インデックス<br/>AlloyDB for PostgreSQL (PG 17+)</strong>
+          Columnar Engine にキャッシュされた HNSW のリフレッシュがインクリメンタルに
+        </div>
+        <div class="scope partial">
+          <span class="sc-status">記載なし</span>
+          <strong>ScaNN インデックス</strong>
+          Columnar Engine による高速化は引き続き Preview。インクリメンタルリフレッシュについては今回のリリースノートに記載がない
+        </div>
+        <div class="scope no">
+          <span class="sc-status">注記が残る</span>
+          <strong>AlloyDB Omni (18.4.0)</strong>
+          ドキュメントには、リフレッシュ時に最大 2 倍のメモリを一時的に消費する可能性があるという注記が引き続き記載されている
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="limit-card">
+          <h4>🚫 制限事項</h4>
+          <ul>
+            <li>対象は <strong>PostgreSQL 17 以降</strong>の AlloyDB for PostgreSQL クラスタだけ。そもそも Columnar Engine による HNSW の高速化が PostgreSQL 17 以降でしか使えない</li>
+            <li>今回のリリースノートの対象は <strong>HNSW インデックスだけ</strong>。ScaNN インデックスに対する Columnar Engine の高速化は引き続き Preview で、ScaNN のインクリメンタルリフレッシュについては今回のリリースノートに記載がない</li>
+            <li>リリースノートの対象は AlloyDB for PostgreSQL (マネージドサービス)。<strong>AlloyDB Omni</strong> のドキュメント (18.4.0) には、HNSW インデックスのリフレッシュでインデックスサイズの最大 2 倍のメモリを一時的に消費する可能性があるという注記が引き続き記載されている</li>
+          </ul>
+        </div>
+        <div class="limit-card consider">
+          <h4>🤔 考慮すべき点</h4>
+          <ul>
+            <li>大量のデータを変更した直後は、キャッシュがリフレッシュされるまで <code>elements_from_disk</code> が増え、性能が一時的に下がる可能性がある</li>
+            <li>自動リフレッシュの閾値 (デフォルト 25%) は、リフレッシュのオーバーヘッドと継続的なクエリ性能のバランスで決まる。ワークロードに合わせた調整を検討する</li>
+            <li><code>gcloud alloydb instances update</code> で <code>--database-flags</code> を指定すると、含めなかった既存のフラグは<strong>上書き</strong>される</li>
+            <li>新機能を使うには<strong>最新のシステムソフトウェアバージョン</strong>が必要。メンテナンスウィンドウの設定によっては、反映が遅れる場合がある</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== ユースケース ===== -->
+    <div class="section">
+      <h2>🎯 ユースケース</h2>
+
+      <div class="usecase">
+        <div class="usecase-head">
+          <span class="uc-num">USE CASE 1</span>
+          <h4>📚 頻繁に更新されるナレッジベースを使う RAG アプリケーション</h4>
+        </div>
+        <span class="uc-label">📌 シナリオ</span>
+        <p class="uc-text">社内ドキュメントの追加や更新に合わせて、埋め込みベクトルを継続的に INSERT / UPDATE する RAG アプリケーション。HNSW インデックスを Columnar Engine にキャッシュして検索 QPS を高めている。更新が多いため、自動リフレッシュが頻繁に実行される。</p>
+        <span class="uc-label">🧪 実装例</span>
+        <span class="code-label">SQL<span class="code-title">無効化率を定期的に監視</span></span>
+        <pre><code class="language-sql">-- 無効化率を定期的に監視
+SELECT index_name,
+  CASE WHEN total_block_count &gt; 0
+       THEN (invalid_block_count * 100.0 / total_block_count)
+       ELSE 0.0 END AS invalid_block_percentage
+FROM g_columnar_indexes;</code></pre>
+        <div class="uc-effect"><strong>✅ 効果:</strong> 自動リフレッシュがインクリメンタルに行われるため、リフレッシュのたびにメモリ使用量が急増せず、インメモリでの高速なベクトル検索を続けられます。</div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-head">
+          <span class="uc-num">USE CASE 2</span>
+          <h4>🌙 バッチで埋め込みを一括更新したあとの手動リフレッシュ</h4>
+        </div>
+        <span class="uc-label">📌 シナリオ</span>
+        <p class="uc-text">夜間バッチで埋め込みモデルを使い、大量の行のベクトルを再生成して更新する。更新後は <code>elements_from_disk</code> が増えるため、翌朝のピーク前にキャッシュを最新にしておきたい。</p>
+        <span class="uc-label">🧪 実装例</span>
+        <span class="code-label">SQL<span class="code-title">バッチ更新後の手動リフレッシュと確認</span></span>
+        <pre><code class="language-sql">-- バッチ更新後に手動リフレッシュ
+SELECT google_columnar_engine_refresh_index(index =&gt; 'documents_embedding_hnsw_idx');
+
+-- キャッシュの利用状況を確認
+EXPLAIN (ANALYZE, COLUMNAR_ENGINE)
+SELECT id FROM documents
+ORDER BY embedding &lt;=&gt; '[0.1, 0.2, 0.3, 0.4, 0.5]'::vector
+LIMIT 5;</code></pre>
+        <div class="uc-effect"><strong>✅ 効果:</strong> 手動リフレッシュもインクリメンタルに行われるため、大きなインデックスでも一時的に 2 倍のメモリを確保せずに、キャッシュを最新の状態に戻せます。</div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-head">
+          <span class="uc-num">USE CASE 3</span>
+          <h4>📦 メモリ制約のあるインスタンスで大きな HNSW インデックスをキャッシュ</h4>
+        </div>
+        <span class="uc-label">📌 シナリオ</span>
+        <p class="uc-text">Columnar Engine に割り当てたメモリ (デフォルトはインスタンスメモリの 30%) に比べて、キャッシュしたい HNSW インデックスが比較的大きい。</p>
+        <div class="uc-effect"><strong>✅ 効果:</strong> リフレッシュ時の一時的な 2 倍のメモリ消費を考えなくてよくなるため、Columnar Engine のメモリサイジングを実際のインデックスサイズに近い値で計画できます。</div>
+      </div>
+    </div>
+
+    <!-- ===== 料金 ===== -->
+    <div class="section">
+      <h2>💰 料金</h2>
+      <p>AlloyDB for PostgreSQL の料金は、次の項目で構成されます。料金ページには <strong>Columnar Engine やインデックスキャッシュ専用の課金項目は記載されていません</strong>。</p>
+      <div class="price-tags">
+        <span>🖥️ CPU とメモリ</span>
+        <span>💾 データベースストレージ</span>
+        <span>🗃️ バックアップストレージ</span>
+        <span>🌐 ネットワーク</span>
+        <span>🕰️ Extended Support</span>
+        <span class="none">⚡ Columnar Engine 専用の課金項目: 記載なし</span>
+      </div>
+      <p>Columnar Engine はインスタンスのメモリの一部を使うため、キャッシュ容量を増やす目的でインスタンスのメモリを拡大すると、その分の CPU・メモリ料金が増えます。なお、<strong>AlloyDB AI は追加料金なし</strong>で利用できます (AI モデルの呼び出しはモデル提供元から別途請求されます)。</p>
+
+      <h3>🧾 料金例</h3>
+      <p style="font-size: 14px;">us-central1 の N2 / C4A マシンシリーズ (オンデマンド: vCPU $0.06608/時間、メモリ $0.0112/GiB 時間) で、1 ノード (ゾーン単位のプライマリ) を 730 時間稼働させた場合の概算です。ストレージ、バックアップ、ネットワークの料金は含みません。高可用性構成のプライマリインスタンスは 2 ノードを使います。</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>構成</th><th>Columnar Engine のデフォルト割り当て (メモリの 30%)</th><th>月額料金 (概算)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>8 vCPU / 64 GB</td><td>約 19.2 GB</td><td class="price">約 $909</td></tr>
+            <tr><td>16 vCPU / 128 GB</td><td>約 38.4 GB</td><td class="price">約 $1,818</td></tr>
+            <tr><td>32 vCPU / 256 GB</td><td>約 76.8 GB</td><td class="price">約 $3,637</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note-box">
+        <p><strong>💡 割引:</strong> 1 年または 3 年の確約利用割引 (CUD) を使うと、vCPU とメモリの料金が割り引かれます。最新の料金は <a href="https://cloud.google.com/alloydb/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">AlloyDB 料金ページ</a>で確認してください。</p>
+      </div>
+    </div>
+
+    <!-- ===== 利用可能リージョン ===== -->
+    <div class="section">
+      <h2>🌏 利用可能リージョン</h2>
+      <p>リリースノートには<strong>リージョンに関する制限の記載はありません</strong>。AlloyDB for PostgreSQL が利用できるリージョンについては、<a href="https://cloud.google.com/alloydb/docs/locations" target="_blank" rel="noopener noreferrer" class="gc-link">AlloyDB のロケーション</a>を参照してください。</p>
+    </div>
+
+    <!-- ===== 関連サービス・機能 ===== -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related base">
+          <h4>⚡ Columnar Engine による HNSW インデックスキャッシュ</h4>
+          <p>今回のインクリメンタルリフレッシュのベースになっている機能。HNSW インデックスを読み取り最適化されたインメモリ表現でキャッシュし、ベクトル検索の QPS を高める (2026-09-21 GA)</p>
+        </div>
+        <div class="related">
+          <h4>🔎 ScaNN インデックス</h4>
+          <p>AlloyDB 独自の高性能ベクトルインデックス。Columnar Engine による高速化は Preview。2026-12-10 には、ScaNN インデックス構築時のピークメモリを見積もる UDF <code>google_vector.estimate_scann_min_build_mem()</code> も追加された</p>
+        </div>
+        <div class="related">
+          <h4>🧩 pgvector (<code>vector</code> 拡張機能)</h4>
+          <p>HNSW インデックスの作成に使う、Google が AlloyDB 向けに拡張した pgvector ベースの拡張機能</p>
+        </div>
+        <div class="related">
+          <h4>🤖 AlloyDB AI</h4>
+          <p>埋め込み生成やモデル呼び出しをデータベース内で実行する機能群。ベクトル検索と組み合わせて、RAG などの生成 AI アプリケーションを構築できる</p>
+        </div>
+        <div class="related">
+          <h4>💻 AlloyDB Omni</h4>
+          <p>ダウンロードして任意の環境で動かせる AlloyDB。Columnar Engine による HNSW の高速化にも対応しているが、ドキュメントには現在もリフレッシュ時に最大 2 倍のメモリを消費する旨の注記がある</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 参考リンク ===== -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li>📰 <a href="https://docs.cloud.google.com/release-notes#December_14_2026" target="_blank" rel="noopener noreferrer" class="gc-link">公式リリースノート</a></li>
+        <li>🗒️ <a href="https://docs.cloud.google.com/alloydb/docs/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">AlloyDB for PostgreSQL リリースノート</a></li>
+        <li>⚡ <a href="https://docs.cloud.google.com/alloydb/docs/ai/accelerate-with-ce" target="_blank" rel="noopener noreferrer" class="gc-link">Accelerate vector search with the columnar engine</a></li>
+        <li>🔄 <a href="https://docs.cloud.google.com/alloydb/docs/columnar-engine/maintain-content-freshness" target="_blank" rel="noopener noreferrer" class="gc-link">Maintain freshness of in-memory column store data</a></li>
+        <li>⚙️ <a href="https://docs.cloud.google.com/alloydb/docs/columnar-engine/configure" target="_blank" rel="noopener noreferrer" class="gc-link">Configure the columnar engine</a></li>
+        <li>🧭 <a href="https://docs.cloud.google.com/alloydb/docs/ai/create-hnsw-index" target="_blank" rel="noopener noreferrer" class="gc-link">Create an HNSW index</a></li>
+        <li>🖥️ <a href="https://docs.cloud.google.com/alloydb/docs/choose-machine-type" target="_blank" rel="noopener noreferrer" class="gc-link">Choose an AlloyDB machine type</a></li>
+        <li>💰 <a href="https://cloud.google.com/alloydb/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">AlloyDB 料金ページ</a></li>
+        <li>🌏 <a href="https://cloud.google.com/alloydb/docs/locations" target="_blank" rel="noopener noreferrer" class="gc-link">AlloyDB のロケーション</a></li>
+      </ul>
+    </div>
+
+    <!-- ===== まとめ ===== -->
+    <div class="summary-box">
+      <h2>🧾 まとめ</h2>
+      <p>今回の GA で、Columnar Engine にキャッシュされた HNSW ベクトルインデックスのリフレッシュが、フルリビルドからインメモリの差分更新に変わり、一時的に 2 倍のメモリを使う問題が解消されました。更新頻度の高い埋め込みデータで HNSW ベクトル検索を運用しているチームにとっては、メモリ計画と運用の安定性の両面で効果があります。PostgreSQL 17 以降の AlloyDB クラスタを使っている場合は、システムソフトウェアが最新であることを確認したうえで、<code>g_columnar_indexes</code> で無効化率を監視し、自動リフレッシュの閾値や手動リフレッシュの運用を見直すことをおすすめします。</p>
+      <div class="checklist">
+        <div class="check-item"><span class="ci-title">🐘 1. バージョン確認</span>PostgreSQL 17 以降のクラスタか確認</div>
+        <div class="check-item"><span class="ci-title">🆕 2. ソフトウェア更新</span>システムソフトウェアが最新か、メンテナンスウィンドウを確認</div>
+        <div class="check-item"><span class="ci-title">🔍 3. 無効化率の監視</span><code>g_columnar_indexes</code> で無効ブロックの割合を確認</div>
+        <div class="check-item"><span class="ci-title">🔄 4. 運用の見直し</span>自動リフレッシュの閾値と手動リフレッシュの運用を調整</div>
+      </div>
+    </div>
+
+    <!-- ===== フッター ===== -->
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://docs.cloud.google.com/release-notes#December_14_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#December_14_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/release-notes</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/accelerate-with-ce" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/ai/accelerate-with-ce</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/columnar-engine/maintain-content-freshness" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/columnar-engine/maintain-content-freshness</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/columnar-engine/configure" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/columnar-engine/configure</a></li>
+        <li><a href="https://docs.cloud.google.com/alloydb/docs/ai/create-hnsw-index" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/alloydb/docs/ai/create-hnsw-index</a></li>
+        <li><a href="https://cloud.google.com/alloydb/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/alloydb/pricing</a></li>
+      </ul>
+      <div class="tags">
+        <span class="tag">#AlloyDB</span>
+        <span class="tag">#PostgreSQL</span>
+        <span class="tag">#ColumnarEngine</span>
+        <span class="tag">#HNSW</span>
+        <span class="tag">#ベクトル検索</span>
+        <span class="tag">#インクリメンタルリフレッシュ</span>
+        <span class="tag">#生成AI</span>
+        <span class="tag">#GA</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124',
+        fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>
