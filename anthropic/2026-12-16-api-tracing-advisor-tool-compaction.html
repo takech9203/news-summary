@@ -1,0 +1,2261 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>API トレーシングがアドバイザーツールのモデル呼び出しと Managed Agents のコンパクションに対応 - Anthropic News Summary</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+    <style>
+        :root {
+            /* Anthropic Brand Colors */
+            --anthropic-coral: #D4A574;
+            --anthropic-dark: #1a1a2e;
+            --anthropic-light: #FFF8F0;
+            --anthropic-cream: #F5EDE4;
+
+            /* Semantic Colors */
+            --text-primary: #1a1a2e;
+            --text-secondary: #4a4a5a;
+            --text-muted: #6a6a7a;
+            --success: #10B981;
+            --warning: #F59E0B;
+            --info: #3B82F6;
+
+            /* Span colors (aligned with the Mermaid diagrams) */
+            --new: #66BB6A;
+            --new-bg: #E9F7EC;
+            --internal: #4A90E2;
+            --internal-bg: #E8F1FF;
+            --api: #FFCC80;
+            --api-bg: #FFE0B2;
+            --caution: #FF9800;
+            --caution-bg: #FFF3E0;
+            --critical: #F44336;
+            --critical-bg: #FFEBEE;
+            --decision: #7B61FF;
+            --decision-bg: #F3E5F5;
+
+            /* Gradients */
+            --gradient-header: linear-gradient(135deg, #1a1a2e 0%, #2d2d44 100%);
+            --gradient-accent: linear-gradient(135deg, #D4A574 0%, #E8C9A8 100%);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Zen Maru Gothic', sans-serif;
+            background: var(--anthropic-light);
+            color: var(--text-primary);
+            line-height: 1.7;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 40px 24px;
+        }
+
+        /* Inline code */
+        code {
+            font-family: 'JetBrains Mono', 'Fira Code', monospace;
+            font-size: 0.86em;
+            background: var(--anthropic-cream);
+            color: #7a4a1e;
+            padding: 1px 6px;
+            border-radius: 5px;
+            word-break: break-word;
+        }
+
+        /* Header */
+        .header {
+            background: var(--gradient-header);
+            color: white;
+            padding: 48px 32px;
+            border-radius: 24px;
+            margin-bottom: 32px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .header::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            right: -20%;
+            width: 400px;
+            height: 400px;
+            background: radial-gradient(circle, rgba(212, 165, 116, 0.15) 0%, transparent 70%);
+            border-radius: 50%;
+        }
+
+        .header-content {
+            position: relative;
+            z-index: 1;
+        }
+
+        .badge-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+
+        .category-badge {
+            display: inline-block;
+            background: var(--anthropic-coral);
+            color: var(--anthropic-dark);
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .category-badge.sub {
+            background: transparent;
+            color: var(--anthropic-coral);
+            border: 1px solid var(--anthropic-coral);
+        }
+
+        .header h1 {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 12px;
+            line-height: 1.3;
+        }
+
+        .header .date {
+            font-size: 14px;
+            opacity: 0.8;
+        }
+
+        .header-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 16px;
+        }
+
+        .header-tag {
+            font-size: 12px;
+            padding: 4px 12px;
+            border-radius: 14px;
+            border: 1px solid rgba(212, 165, 116, 0.5);
+            color: #F5EDE4;
+            font-family: 'JetBrains Mono', 'Fira Code', monospace;
+            word-break: break-all;
+        }
+
+        .meta-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 10px;
+            margin-top: 24px;
+        }
+
+        .meta-item {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(212, 165, 116, 0.25);
+            border-radius: 12px;
+            padding: 10px 14px;
+            font-size: 13px;
+        }
+
+        .meta-item .meta-label {
+            display: block;
+            font-size: 11px;
+            color: var(--anthropic-coral);
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+
+        .meta-item a {
+            color: #F5EDE4;
+            word-break: break-all;
+        }
+
+        .header-alert {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 20px;
+            padding: 12px 16px;
+            background: rgba(255, 152, 0, 0.15);
+            border: 1px solid rgba(255, 152, 0, 0.6);
+            border-radius: 12px;
+            font-size: 14px;
+            color: #FFE0B2;
+            text-decoration: none;
+        }
+
+        .header-alert code {
+            background: rgba(255, 255, 255, 0.12);
+            color: #FFE0B2;
+        }
+
+        .header-alert:hover {
+            background: rgba(255, 152, 0, 0.25);
+        }
+
+        /* Section */
+        .section {
+            background: white;
+            border-radius: 20px;
+            padding: 32px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+            border: 1px solid rgba(212, 165, 116, 0.1);
+        }
+
+        .section-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .section-title::before {
+            content: '';
+            width: 4px;
+            height: 24px;
+            background: var(--anthropic-coral);
+            border-radius: 2px;
+            flex-shrink: 0;
+        }
+
+        .section-subtitle {
+            font-size: 1.05rem;
+            font-weight: 700;
+            margin: 32px 0 14px;
+            padding-bottom: 8px;
+            border-bottom: 2px dashed rgba(212, 165, 116, 0.35);
+            color: var(--anthropic-dark);
+        }
+
+        .section-subtitle:first-of-type {
+            margin-top: 8px;
+        }
+
+        .minor-title {
+            font-size: 0.95rem;
+            font-weight: 700;
+            margin: 22px 0 10px;
+            color: var(--text-primary);
+        }
+
+        .section p {
+            font-size: 14.5px;
+            color: var(--text-secondary);
+            margin-bottom: 12px;
+        }
+
+        .section p.lead {
+            font-size: 15px;
+            color: var(--text-primary);
+        }
+
+        .section p.note {
+            font-size: 13px;
+            color: var(--text-muted);
+            background: #FAFAFA;
+            border-left: 3px solid #CCCCCC;
+            padding: 8px 12px;
+            border-radius: 0 8px 8px 0;
+        }
+
+        a.inline-link {
+            color: #A86B32;
+            text-decoration: underline;
+            text-decoration-color: rgba(212, 165, 116, 0.6);
+            word-break: break-word;
+        }
+
+        ul.plain, ol.plain {
+            padding-left: 22px;
+            margin: 8px 0 12px;
+        }
+
+        ul.plain li, ol.plain li {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-bottom: 6px;
+        }
+
+        /* Action Required Callout */
+        .action-callout {
+            background: linear-gradient(135deg, #FFF3E0 0%, #FFEBEE 100%);
+            border: 3px solid var(--caution);
+            border-radius: 20px;
+            padding: 32px;
+            margin-bottom: 24px;
+            box-shadow: 0 8px 30px rgba(255, 152, 0, 0.18);
+            position: relative;
+        }
+
+        .action-callout-head {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+
+        .action-icon {
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+            background: var(--caution);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 30px;
+            flex-shrink: 0;
+            box-shadow: 0 4px 12px rgba(255, 152, 0, 0.35);
+        }
+
+        .action-label {
+            display: inline-block;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            color: white;
+            background: var(--critical);
+            padding: 3px 10px;
+            border-radius: 10px;
+            margin-bottom: 6px;
+        }
+
+        .action-callout h2 {
+            font-size: 1.3rem;
+            line-height: 1.4;
+            color: #8a3b00;
+        }
+
+        .action-callout p {
+            font-size: 15px;
+            color: #4a2a10;
+            margin-bottom: 14px;
+        }
+
+        .action-flow {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            gap: 14px;
+            align-items: stretch;
+            margin: 20px 0;
+        }
+
+        .flow-box {
+            border-radius: 14px;
+            padding: 16px;
+            font-size: 14px;
+            background: white;
+        }
+
+        .flow-box.old {
+            border: 2px dashed var(--critical);
+        }
+
+        .flow-box.new {
+            border: 2px solid var(--new);
+            background: var(--new-bg);
+        }
+
+        .flow-box .flow-tag {
+            display: inline-block;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 8px;
+            margin-bottom: 8px;
+        }
+
+        .flow-box.old .flow-tag {
+            background: var(--critical-bg);
+            color: #C62828;
+        }
+
+        .flow-box.new .flow-tag {
+            background: white;
+            color: #2E7D32;
+        }
+
+        .flow-box .flow-name {
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+
+        .flow-box ul {
+            padding-left: 18px;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .flow-arrow {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: 700;
+            color: #8a3b00;
+            text-align: center;
+        }
+
+        .flow-arrow span.arrow {
+            font-size: 30px;
+            line-height: 1;
+        }
+
+        .quote {
+            background: white;
+            border-left: 4px solid var(--caution);
+            padding: 12px 16px;
+            border-radius: 0 10px 10px 0;
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin: 14px 0;
+        }
+
+        .quote .quote-src {
+            display: block;
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--caution);
+            margin-bottom: 4px;
+            letter-spacing: 0.5px;
+        }
+
+        .scope-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 10px 0 16px;
+        }
+
+        .scope-chip {
+            background: white;
+            border: 1.5px solid var(--caution);
+            color: #8a3b00;
+            border-radius: 16px;
+            padding: 4px 14px;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        .action-link {
+            display: inline-block;
+            background: var(--caution);
+            color: white;
+            padding: 8px 18px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 700;
+            text-decoration: none;
+        }
+
+        .action-link:hover {
+            background: #F57C00;
+        }
+
+        /* Key Points */
+        .key-points {
+            display: grid;
+            gap: 16px;
+        }
+
+        .key-point {
+            display: flex;
+            align-items: flex-start;
+            gap: 16px;
+            padding: 20px;
+            background: var(--anthropic-cream);
+            border-radius: 12px;
+        }
+
+        .key-point.attention {
+            background: var(--caution-bg);
+            border: 2px solid rgba(255, 152, 0, 0.5);
+        }
+
+        .key-point-icon {
+            width: 48px;
+            height: 48px;
+            background: var(--gradient-accent);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            flex-shrink: 0;
+        }
+
+        .key-point-content h3 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+
+        .key-point-content p {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-bottom: 0;
+        }
+
+        /* Background cards */
+        .bg-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 16px;
+        }
+
+        .bg-card {
+            border: 2px solid rgba(212, 165, 116, 0.25);
+            border-radius: 16px;
+            padding: 20px;
+            background: linear-gradient(135deg, #FFFFFF 0%, #FFF8F0 100%);
+        }
+
+        .bg-card h3 {
+            font-size: 1rem;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .bg-card p, .bg-card li {
+            font-size: 13.5px;
+            color: var(--text-secondary);
+        }
+
+        .bg-card ul {
+            padding-left: 18px;
+            margin-top: 6px;
+        }
+
+        .bg-card li {
+            margin-bottom: 5px;
+        }
+
+        /* Timeline */
+        .timeline {
+            position: relative;
+            margin: 16px 0 4px;
+            padding-left: 28px;
+        }
+
+        .timeline::before {
+            content: '';
+            position: absolute;
+            left: 9px;
+            top: 6px;
+            bottom: 6px;
+            width: 3px;
+            background: linear-gradient(180deg, rgba(212, 165, 116, 0.4) 0%, var(--anthropic-coral) 100%);
+            border-radius: 2px;
+        }
+
+        .timeline-item {
+            position: relative;
+            margin-bottom: 14px;
+            padding: 12px 16px;
+            background: var(--anthropic-cream);
+            border-radius: 12px;
+        }
+
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: -25px;
+            top: 16px;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: white;
+            border: 3px solid var(--anthropic-coral);
+        }
+
+        .timeline-item.current {
+            background: var(--new-bg);
+            border: 2px solid var(--new);
+        }
+
+        .timeline-item.current::before {
+            background: var(--new);
+            border-color: #2E7D32;
+        }
+
+        .timeline-date {
+            font-size: 12px;
+            font-weight: 700;
+            color: #A86B32;
+        }
+
+        .timeline-item.current .timeline-date {
+            color: #2E7D32;
+        }
+
+        .timeline-text {
+            font-size: 14px;
+            color: var(--text-primary);
+        }
+
+        /* Feature Cards */
+        .feature-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+        }
+
+        .feature-card {
+            background: linear-gradient(135deg, #FFFFFF 0%, var(--anthropic-cream) 100%);
+            border: 2px solid rgba(212, 165, 116, 0.2);
+            border-radius: 16px;
+            padding: 24px;
+            transition: transform 0.2s, box-shadow 0.2s;
+            position: relative;
+        }
+
+        .feature-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 30px rgba(212, 165, 116, 0.15);
+        }
+
+        .feature-card.new {
+            border-color: rgba(102, 187, 106, 0.55);
+            background: linear-gradient(135deg, #FFFFFF 0%, var(--new-bg) 100%);
+        }
+
+        .feature-card.change {
+            border-color: rgba(255, 152, 0, 0.6);
+            background: linear-gradient(135deg, #FFFFFF 0%, var(--caution-bg) 100%);
+        }
+
+        .feature-num {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--text-muted);
+            letter-spacing: 1px;
+            margin-bottom: 4px;
+        }
+
+        .feature-card h3 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            line-height: 1.5;
+        }
+
+        .feature-card p {
+            font-size: 14px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+            margin-bottom: 10px;
+        }
+
+        .pill-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .pill {
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 10px;
+            border-radius: 10px;
+            background: white;
+            border: 1px solid rgba(212, 165, 116, 0.5);
+            color: #A86B32;
+        }
+
+        .pill.green {
+            border-color: var(--new);
+            color: #2E7D32;
+        }
+
+        .pill.orange {
+            border-color: var(--caution);
+            color: #E65100;
+        }
+
+        .pill.blue {
+            border-color: var(--internal);
+            color: #1565C0;
+        }
+
+        /* Tables */
+        .table-wrap {
+            overflow-x: auto;
+            margin: 12px 0 18px;
+            border-radius: 12px;
+            border: 1px solid rgba(212, 165, 116, 0.3);
+        }
+
+        table.data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13.5px;
+            min-width: 560px;
+        }
+
+        table.data-table th {
+            background: var(--anthropic-dark);
+            color: #F5EDE4;
+            text-align: left;
+            padding: 10px 14px;
+            font-weight: 700;
+            font-size: 13px;
+            white-space: nowrap;
+        }
+
+        table.data-table td {
+            padding: 10px 14px;
+            border-top: 1px solid rgba(212, 165, 116, 0.2);
+            color: var(--text-secondary);
+            vertical-align: top;
+        }
+
+        table.data-table tr:nth-child(even) td {
+            background: #FFFBF6;
+        }
+
+        table.data-table td:first-child {
+            color: var(--text-primary);
+            font-weight: 500;
+        }
+
+        table.data-table tr.hl td {
+            background: var(--new-bg);
+        }
+
+        table.data-table tr.hl-orange td {
+            background: var(--caution-bg);
+        }
+
+        /* Chips */
+        .chip-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 10px 0 14px;
+        }
+
+        .chip-list code {
+            background: var(--critical-bg);
+            color: #B71C1C;
+            border: 1px solid rgba(244, 67, 54, 0.3);
+            padding: 4px 10px;
+            border-radius: 14px;
+            font-size: 12.5px;
+        }
+
+        /* Info boxes */
+        .info-box {
+            border-radius: 14px;
+            padding: 16px 20px;
+            margin: 14px 0;
+            font-size: 14px;
+        }
+
+        .info-box.green {
+            background: var(--new-bg);
+            border: 2px solid rgba(102, 187, 106, 0.5);
+        }
+
+        .info-box.blue {
+            background: var(--internal-bg);
+            border: 2px solid rgba(74, 144, 226, 0.4);
+        }
+
+        .info-box.orange {
+            background: var(--caution-bg);
+            border: 2px solid rgba(255, 152, 0, 0.5);
+        }
+
+        .info-box h4 {
+            font-size: 14px;
+            margin-bottom: 6px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .info-box p, .info-box li {
+            font-size: 13.5px;
+            color: var(--text-secondary);
+            margin-bottom: 4px;
+        }
+
+        .info-box ul {
+            padding-left: 18px;
+        }
+
+        /* Before/After rows */
+        .ba-head, .ba-row {
+            display: grid;
+            grid-template-columns: 180px 1fr 1fr;
+            gap: 12px;
+        }
+
+        .ba-head {
+            margin-bottom: 10px;
+        }
+
+        .ba-head div {
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            text-align: center;
+            padding: 6px;
+            border-radius: 10px;
+        }
+
+        .ba-head .h-label {
+            background: transparent;
+        }
+
+        .ba-head .h-before {
+            background: #FEE2E2;
+            color: #DC2626;
+        }
+
+        .ba-head .h-after {
+            background: #D1FAE5;
+            color: #059669;
+        }
+
+        .ba-row {
+            margin-bottom: 12px;
+        }
+
+        .ba-label {
+            background: var(--anthropic-dark);
+            color: #F5EDE4;
+            border-radius: 12px;
+            padding: 12px 14px;
+            font-size: 13px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+        }
+
+        .ba-label code {
+            background: rgba(255, 255, 255, 0.12);
+            color: #FFE0B2;
+        }
+
+        .ba-cell {
+            border-radius: 12px;
+            padding: 12px 14px;
+            font-size: 13.5px;
+            color: var(--text-secondary);
+        }
+
+        .ba-cell.before {
+            background: linear-gradient(135deg, #FEF2F2 0%, #FEE2E2 100%);
+            border: 2px solid #FCA5A5;
+        }
+
+        .ba-cell.after {
+            background: linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%);
+            border: 2px solid #6EE7B7;
+        }
+
+        .ba-cell .mobile-tag {
+            display: none;
+            font-size: 11px;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+
+        /* Two column cards */
+        .two-col {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin: 12px 0 16px;
+        }
+
+        .span-card {
+            border-radius: 14px;
+            padding: 18px;
+            border: 2px solid rgba(212, 165, 116, 0.3);
+            background: #FFFBF6;
+        }
+
+        .span-card.api {
+            border-color: var(--api);
+            background: #FFF6EA;
+        }
+
+        .span-card.turn {
+            border-color: rgba(74, 144, 226, 0.5);
+            background: var(--internal-bg);
+        }
+
+        .span-card h4 {
+            font-size: 14px;
+            margin-bottom: 8px;
+        }
+
+        .span-card ul {
+            padding-left: 18px;
+        }
+
+        .span-card li {
+            font-size: 13.5px;
+            color: var(--text-secondary);
+            margin-bottom: 4px;
+        }
+
+        /* Attribute list */
+        .attr-list {
+            display: grid;
+            gap: 10px;
+            margin: 12px 0 16px;
+        }
+
+        .attr-item {
+            display: grid;
+            grid-template-columns: minmax(200px, 260px) 1fr;
+            gap: 12px;
+            align-items: start;
+            padding: 12px 14px;
+            border-radius: 12px;
+            background: var(--anthropic-cream);
+            font-size: 13.5px;
+            color: var(--text-secondary);
+        }
+
+        .attr-item .attr-name code {
+            background: white;
+            font-weight: 700;
+        }
+
+        /* Mermaid */
+        .mermaid-container {
+            background: #FFFFFF;
+            border-radius: 12px;
+            padding: 24px;
+            margin: 16px 0 12px;
+            border: 2px solid rgba(212, 165, 116, 0.3);
+            overflow-x: auto;
+        }
+
+        .mermaid {
+            display: flex;
+            justify-content: center;
+            background: #FFFFFF;
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 14px;
+            font-size: 12.5px;
+            color: var(--text-secondary);
+            margin: 4px 0 12px;
+        }
+
+        .legend span {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .legend i {
+            display: inline-block;
+            width: 14px;
+            height: 14px;
+            border-radius: 4px;
+            border: 2px solid;
+        }
+
+        .legend i.l-new { background: #E9F7EC; border-color: #66BB6A; }
+        .legend i.l-warn { background: #FFF3E0; border-color: #FF9800; }
+        .legend i.l-api { background: #FFE0B2; border-color: #FFCC80; }
+        .legend i.l-int { background: #E8F1FF; border-color: #4A90E2; }
+        .legend i.l-proc { background: #FFFFFF; border-color: #4A90E2; }
+
+        /* Code Block */
+        .code-block {
+            background: #1a1a2e;
+            border-radius: 12px;
+            overflow: hidden;
+            margin: 14px 0 22px;
+        }
+
+        .code-header {
+            background: #2d2d44;
+            padding: 12px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .code-lang {
+            color: var(--anthropic-coral);
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            flex-shrink: 0;
+        }
+
+        .code-title {
+            color: #a0a0b0;
+            font-size: 12px;
+            text-align: right;
+        }
+
+        .code-block pre {
+            margin: 0;
+            padding: 0;
+            overflow-x: auto;
+        }
+
+        .code-block code {
+            font-family: 'JetBrains Mono', 'Fira Code', monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            padding: 20px !important;
+            background: transparent;
+            color: inherit;
+            border-radius: 0;
+            word-break: normal;
+            display: block;
+        }
+
+        .code-block code.hljs {
+            background: #1a1a2e;
+        }
+
+        /* Unconfirmed */
+        .unconfirmed {
+            border: 2px dashed var(--decision);
+            background: var(--decision-bg);
+            border-radius: 16px;
+            padding: 20px 24px;
+        }
+
+        .unconfirmed-item {
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+            background: white;
+            border-radius: 12px;
+            padding: 12px 16px;
+            margin-bottom: 10px;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .unconfirmed-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .unconfirmed-item .q {
+            flex-shrink: 0;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: var(--decision);
+            color: white;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+        }
+
+        /* Personas */
+        .persona-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 14px;
+            margin: 10px 0 8px;
+        }
+
+        .persona {
+            background: var(--anthropic-cream);
+            border-radius: 14px;
+            padding: 16px;
+            font-size: 13.5px;
+            color: var(--text-secondary);
+        }
+
+        .persona .p-icon {
+            font-size: 26px;
+            display: block;
+            margin-bottom: 6px;
+        }
+
+        /* Step groups */
+        .step-group {
+            border-radius: 16px;
+            padding: 20px 22px;
+            margin-bottom: 16px;
+            border: 2px solid rgba(212, 165, 116, 0.3);
+            background: #FFFBF6;
+        }
+
+        .step-group.top {
+            border: 3px solid var(--caution);
+            background: var(--caution-bg);
+        }
+
+        .step-group h4 {
+            font-size: 15px;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .priority {
+            font-size: 11px;
+            font-weight: 700;
+            color: white;
+            background: var(--critical);
+            padding: 2px 10px;
+            border-radius: 10px;
+            letter-spacing: 1px;
+        }
+
+        ol.steps {
+            list-style: none;
+            counter-reset: step;
+        }
+
+        ol.steps li {
+            counter-increment: step;
+            position: relative;
+            padding: 10px 12px 10px 48px;
+            margin-bottom: 8px;
+            background: white;
+            border-radius: 10px;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        ol.steps li::before {
+            content: counter(step);
+            position: absolute;
+            left: 12px;
+            top: 10px;
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            background: var(--anthropic-coral);
+            color: white;
+            font-weight: 700;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .step-group.top ol.steps li::before {
+            background: var(--caution);
+        }
+
+        /* Migration */
+        .migration-grid {
+            display: grid;
+            gap: 14px;
+        }
+
+        .migration-card {
+            display: flex;
+            gap: 14px;
+            align-items: flex-start;
+            padding: 16px 18px;
+            border-radius: 14px;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .migration-card .m-icon {
+            font-size: 24px;
+            flex-shrink: 0;
+        }
+
+        .migration-card h4 {
+            font-size: 14.5px;
+            color: var(--text-primary);
+            margin-bottom: 4px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .migration-card.breaking {
+            background: var(--critical-bg);
+            border: 2px solid rgba(244, 67, 54, 0.4);
+        }
+
+        .migration-card.additive {
+            background: var(--new-bg);
+            border: 2px solid rgba(102, 187, 106, 0.5);
+        }
+
+        .migration-card.beta {
+            background: var(--decision-bg);
+            border: 2px solid rgba(123, 97, 255, 0.35);
+        }
+
+        .impact-tag {
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 8px;
+            background: white;
+        }
+
+        .breaking .impact-tag { color: #C62828; border: 1px solid #F44336; }
+        .additive .impact-tag { color: #2E7D32; border: 1px solid #66BB6A; }
+        .beta .impact-tag { color: #5E35B1; border: 1px solid #7B61FF; }
+
+        /* Use Cases */
+        .use-case {
+            background: linear-gradient(135deg, var(--anthropic-cream) 0%, #FFF8F0 100%);
+            border-left: 4px solid var(--anthropic-coral);
+            padding: 20px 24px;
+            border-radius: 0 12px 12px 0;
+            margin-bottom: 16px;
+        }
+
+        .use-case h4 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 8px;
+            color: var(--anthropic-dark);
+        }
+
+        .use-case p {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-bottom: 6px;
+        }
+
+        .use-case .uc-who {
+            display: inline-block;
+            font-size: 11px;
+            font-weight: 700;
+            color: #A86B32;
+            background: white;
+            border: 1px solid rgba(212, 165, 116, 0.5);
+            border-radius: 10px;
+            padding: 1px 10px;
+            margin-bottom: 8px;
+        }
+
+        /* Summary */
+        .summary-box {
+            background: var(--gradient-header);
+            color: #F5EDE4;
+            border-radius: 20px;
+            padding: 32px;
+            margin-bottom: 24px;
+        }
+
+        .summary-box .section-title {
+            color: white;
+        }
+
+        .summary-box p {
+            font-size: 14.5px;
+            margin-bottom: 12px;
+            color: #E8E0D8;
+        }
+
+        .summary-box code {
+            background: rgba(255, 255, 255, 0.12);
+            color: #FFE0B2;
+        }
+
+        .summary-pills {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 12px;
+            margin-top: 18px;
+        }
+
+        .summary-pill {
+            background: rgba(212, 165, 116, 0.12);
+            border: 1px solid rgba(212, 165, 116, 0.4);
+            border-radius: 12px;
+            padding: 12px 14px;
+            font-size: 13px;
+        }
+
+        .summary-pill strong {
+            display: block;
+            color: var(--anthropic-coral);
+            margin-bottom: 4px;
+        }
+
+        /* Related */
+        .related-list {
+            list-style: none;
+            display: grid;
+            gap: 10px;
+        }
+
+        .related-list li {
+            background: var(--anthropic-cream);
+            border-radius: 12px;
+            padding: 12px 16px;
+            font-size: 14px;
+        }
+
+        .related-list a {
+            color: #A86B32;
+            text-decoration: none;
+            font-weight: 500;
+        }
+
+        .related-list a:hover {
+            text-decoration: underline;
+        }
+
+        .related-list .r-date {
+            display: inline-block;
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--text-muted);
+            margin-right: 8px;
+        }
+
+        .related-list .r-plain {
+            color: var(--text-secondary);
+        }
+
+        /* Footer */
+        .footer {
+            margin-top: 40px;
+            padding: 24px 32px;
+            background: var(--anthropic-cream);
+            border-radius: 16px;
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+
+        .footer h2 {
+            font-size: 14px;
+            color: var(--text-primary);
+            margin-bottom: 10px;
+        }
+
+        .footer ul {
+            list-style: none;
+        }
+
+        .footer li {
+            margin-bottom: 8px;
+            padding-left: 14px;
+            position: relative;
+        }
+
+        .footer li::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 9px;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--anthropic-coral);
+        }
+
+        .footer .src-name {
+            display: block;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        .footer a {
+            color: #A86B32;
+            text-decoration: none;
+            word-break: break-all;
+        }
+
+        .footer a:hover {
+            text-decoration: underline;
+        }
+
+        /* Responsive */
+        @media (max-width: 700px) {
+            .ba-head {
+                display: none;
+            }
+
+            .ba-row {
+                grid-template-columns: 1fr;
+                gap: 8px;
+                margin-bottom: 18px;
+            }
+
+            .ba-cell .mobile-tag {
+                display: block;
+            }
+
+            .ba-cell.before .mobile-tag { color: #DC2626; }
+            .ba-cell.after .mobile-tag { color: #059669; }
+
+            .two-col {
+                grid-template-columns: 1fr;
+            }
+
+            .attr-item {
+                grid-template-columns: 1fr;
+                gap: 4px;
+            }
+
+            .action-flow {
+                grid-template-columns: 1fr;
+            }
+
+            .flow-arrow span.arrow {
+                transform: rotate(90deg);
+            }
+        }
+
+        @media (max-width: 600px) {
+            .header {
+                padding: 32px 24px;
+            }
+
+            .header h1 {
+                font-size: 1.5rem;
+            }
+
+            .section, .action-callout, .summary-box {
+                padding: 24px;
+            }
+
+            .feature-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+
+        <!-- Header -->
+        <header class="header">
+            <div class="header-content">
+                <div class="badge-row">
+                    <span class="category-badge">Claude API</span>
+                    <span class="category-badge sub">観測性</span>
+                    <span class="category-badge sub">Managed Agents</span>
+                </div>
+                <h1>API トレーシングがアドバイザーツールのモデル呼び出しと Managed Agents のコンパクションに対応</h1>
+                <p class="date">📅 2026-12-16 | Claude Developer Platform Release Notes</p>
+                <div class="header-tags">
+                    <span class="header-tag">anthropic.model_request</span>
+                    <span class="header-tag">anthropic.compaction</span>
+                    <span class="header-tag">anthropic.session.turn</span>
+                    <span class="header-tag">advisor_20260301</span>
+                    <span class="header-tag">OpenTelemetry (beta)</span>
+                </div>
+                <div class="meta-grid">
+                    <div class="meta-item"><span class="meta-label">発表日</span>2026-12-16</div>
+                    <div class="meta-item"><span class="meta-label">ソース</span>Claude Developer Platform Release Notes</div>
+                    <div class="meta-item"><span class="meta-label">カテゴリ</span>API / 観測性 / Managed Agents</div>
+                    <div class="meta-item"><span class="meta-label">公式リンク</span><a href="https://platform.claude.com/docs/en/release-notes/overview" target="_blank" rel="noopener noreferrer">release-notes/overview</a></div>
+                </div>
+                <a class="header-alert" href="#action-required">⚠️ <span><strong>対応が必要な変更あり</strong>: <code>anthropic.compaction</code> からモデルやトークン使用量を読むクエリを更新</span></a>
+            </div>
+        </header>
+
+        <!-- Overview -->
+        <section class="section">
+            <h2 class="section-title">概要</h2>
+            <p class="lead">Anthropic は 2026 年 12 月 16 日、Claude API の API トレーシング (OpenTelemetry) に関する 2 つのアップデートを発表しました。</p>
+            <p>1 つ目は、API トレーシングが <a class="inline-link" href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool" target="_blank" rel="noopener noreferrer">アドバイザーツール</a> によるモデル呼び出しに対応したことです。アドバイザーツールがアドバイザーモデルを呼び出すたびに <a class="inline-link" href="https://platform.claude.com/docs/en/api/opentelemetry/spans#anthropic-model-request" target="_blank" rel="noopener noreferrer"><code>anthropic.model_request</code></a> スパンが出力され、アドバイザーのモデルとトークン使用量を確認できます。</p>
+            <p>2 つ目は、API トレーシングが Claude Managed Agents セッション内のコンパクションに対応したことです。あわせて、コンパクションのモデルとトークン使用量は、<a class="inline-link" href="https://platform.claude.com/docs/en/api/opentelemetry/spans#anthropic-compaction" target="_blank" rel="noopener noreferrer"><code>anthropic.compaction</code></a> スパンではなく、その子である <code>anthropic.model_request</code> スパンに記録されるようになりました。</p>
+
+            <div class="key-points" style="margin-top: 20px;">
+                <div class="key-point">
+                    <div class="key-point-icon">⭐</div>
+                    <div class="key-point-content">
+                        <h3>アドバイザーのモデル呼び出しをスパンで可視化</h3>
+                        <p>アドバイザーモデルの呼び出しごとに <code>anthropic.model_request</code> スパンが出力され、アドバイザーのモデル、トークン使用量、エラー種別をトレース上で確認できます。</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">🗜️</div>
+                    <div class="key-point-content">
+                        <h3>Managed Agents セッションのコンパクションが対象に</h3>
+                        <p>ターン内で完了したコンパクションごとに、<code>anthropic.session.turn</code> スパンの子として <code>anthropic.compaction</code> スパンが出力されます。</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">📍</div>
+                    <div class="key-point-content">
+                        <h3>コンパクションのモデルとトークン使用量は子スパンに記録</h3>
+                        <p><code>anthropic.compaction</code> スパン固有の属性は <code>error.type</code> のみです。モデルとトークン使用量は、子の <code>anthropic.model_request</code> スパンに記録されます。</p>
+                    </div>
+                </div>
+                <div class="key-point attention">
+                    <div class="key-point-icon">⚠️</div>
+                    <div class="key-point-content">
+                        <h3>既存のクエリ、ダッシュボード、アラートの更新が必要</h3>
+                        <p><code>anthropic.compaction</code> スパンからモデルやトークン使用量を読み取っている場合は、子の <code>anthropic.model_request</code> スパンに読み取り先を切り替える必要があります。</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">🧪</div>
+                    <div class="key-point-content">
+                        <h3>OpenTelemetry エクスポートはベータ</h3>
+                        <p>スパンリファレンスには「ベータ期間中はスパン名や属性が変更される可能性がある」と記載されています。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Action Required -->
+        <section class="action-callout" id="action-required">
+            <div class="action-callout-head">
+                <div class="action-icon">⚠️</div>
+                <div>
+                    <span class="action-label">ACTION REQUIRED</span>
+                    <h2>対応が必要な変更: <code>anthropic.compaction</code> を読むクエリの更新</h2>
+                </div>
+            </div>
+            <p><code>anthropic.compaction</code> スパンからモデルやトークン使用量を読み取っているクエリ、ダッシュボード、アラートは、子の <code>anthropic.model_request</code> スパンから読み取るように更新する必要があります。</p>
+
+            <div class="action-flow">
+                <div class="flow-box old">
+                    <span class="flow-tag">読み取り元から外す</span>
+                    <div class="flow-name">🗜️ <code>anthropic.compaction</code></div>
+                    <ul>
+                        <li>固有の属性は <code>error.type</code> のみ</li>
+                        <li>モデルとトークン使用量は子スパンに記録</li>
+                    </ul>
+                </div>
+                <div class="flow-arrow">
+                    <span class="arrow">➡️</span>
+                    読み取り先を<br>子スパンへ
+                </div>
+                <div class="flow-box new">
+                    <span class="flow-tag">新しい読み取り先</span>
+                    <div class="flow-name">📊 子の <code>anthropic.model_request</code></div>
+                    <ul>
+                        <li>モデル: <code>gen_ai.request.model</code></li>
+                        <li>トークン: <code>gen_ai.usage.*</code></li>
+                        <li>コンパクション単位の値は子スパンを合計</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="quote">
+                <span class="quote-src">RELEASE NOTES</span>
+                「compaction スパンからこれらを読み取っているクエリを更新すること」と明記されています。
+            </div>
+
+            <div class="scope-chips">
+                <span class="scope-chip">🔎 クエリ</span>
+                <span class="scope-chip">📈 ダッシュボード</span>
+                <span class="scope-chip">🚨 アラート</span>
+                <span class="scope-chip">📤 エクスポートジョブ</span>
+            </div>
+            <a class="action-link" href="#actions">具体的な手順を見る ↓</a>
+        </section>
+
+        <!-- Background -->
+        <section class="section">
+            <h2 class="section-title">背景</h2>
+            <div class="bg-grid">
+                <div class="bg-card">
+                    <h3>📡 API トレーシング</h3>
+                    <p>2026 年 10 月 14 日にベータとして公開された機能です。ドキュメントでは「OpenTelemetry により、Claude API は実行する各モデルリクエストと各ツール使用のスパンを出力できる」と説明されています。</p>
+                    <p>Claude Console や Admin API で OpenTelemetry destination を追加すると、API がそのスパンを観測バックエンドに送信します。</p>
+                </div>
+                <div class="bg-card">
+                    <h3>🧭 アドバイザーツール</h3>
+                    <p>高速で低コストなエグゼキューターモデルが、生成の途中でより高性能なアドバイザーモデルに戦略的なガイダンスを求められるようにする機能です。</p>
+                    <ul>
+                        <li>ベータ提供。ベータヘッダー <code>advisor-tool-2026-03-01</code> が必要</li>
+                        <li>処理はすべて 1 回の <code>/v1/messages</code> リクエスト内で完結</li>
+                        <li>アドバイザーの呼び出しは独立したサブ推論として実行され、アドバイザーモデルの料金で課金</li>
+                        <li>最上位の <code>usage</code> はエグゼキューターのトークンのみ。アドバイザーのトークンは <code>usage.iterations[]</code> の <code>type: "advisor_message"</code> の要素として報告</li>
+                        <li>今回、このサブ推論を API トレーシングのスパンとしても確認できるように</li>
+                    </ul>
+                </div>
+                <div class="bg-card">
+                    <h3>🗜️ コンパクション</h3>
+                    <p>長い会話のコンテキストを要約して圧縮する機能です。</p>
+                    <p>スパンリファレンスによると、<code>anthropic.compaction</code> スパンは、API がコンテキストをコンパクションするリクエストまたはターンの中で出力されます。</p>
+                    <p>リリースノートでは、今回新たに「Managed Agents セッションのコンパクション」が API トレーシングの対象になったと記載されています。</p>
+                </div>
+            </div>
+
+            <h3 class="section-subtitle">API トレーシングの対象拡大の流れ</h3>
+            <div class="timeline">
+                <div class="timeline-item">
+                    <div class="timeline-date">2026-10-14</div>
+                    <div class="timeline-text">API トレーシング (OpenTelemetry エクスポート) をベータとして公開 (<a class="inline-link" href="https://takech9203.github.io/news-summary/anthropic/2026-10-14-api-opentelemetry-export.html" target="_blank" rel="noopener noreferrer">インフォグラフィック</a>)</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="timeline-date">2026-12-10</div>
+                    <div class="timeline-text">Message Batch 内のリクエストのスパン</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="timeline-date">2026-12-15</div>
+                    <div class="timeline-text">Claude Models on Google Cloud (Anthropic managed) での提供、OpenAI 互換エンドポイントのスパンと MCP クライアントスパン (<a class="inline-link" href="https://takech9203.github.io/news-summary/anthropic/2026-12-15-api-tracing-google-cloud-openai-compat-mcp.html" target="_blank" rel="noopener noreferrer">インフォグラフィック</a>)</div>
+                </div>
+                <div class="timeline-item current">
+                    <div class="timeline-date">2026-12-16 (今回)</div>
+                    <div class="timeline-text">アドバイザーツールのモデル呼び出しの <code>anthropic.model_request</code> スパン、Managed Agents セッションのコンパクション</div>
+                </div>
+            </div>
+            <p class="note">アドバイザーツールの過去の解説: <a class="inline-link" href="https://takech9203.github.io/news-summary/anthropic/2026-04-09-advisor-tool.html" target="_blank" rel="noopener noreferrer">2026-04-09</a>、<a class="inline-link" href="https://takech9203.github.io/news-summary/anthropic/2026-06-02-advisor-tool-max-tokens-refusal-billing.html" target="_blank" rel="noopener noreferrer">2026-06-02</a>。Messages API のコンパクションの解説: <a class="inline-link" href="https://takech9203.github.io/news-summary/anthropic/2026-09-14-messages-api-compaction-beta.html" target="_blank" rel="noopener noreferrer">2026-09-14</a>。</p>
+        </section>
+
+        <!-- Main Features -->
+        <section class="section">
+            <h2 class="section-title">主な変更点</h2>
+            <div class="feature-grid">
+                <div class="feature-card new">
+                    <div class="feature-num">CHANGE 1</div>
+                    <h3>⭐ アドバイザーツールのモデル呼び出しに対する <code>anthropic.model_request</code> スパン</h3>
+                    <p>アドバイザーツールによるモデル呼び出しごとにスパンが出力され、アドバイザーのモデルとトークン使用量が含まれます。Messages API では、アドバイザーツールのツールスパンの下に位置します。</p>
+                    <div class="pill-row">
+                        <span class="pill green">スパン追加</span>
+                        <span class="pill blue">Messages API</span>
+                    </div>
+                </div>
+                <div class="feature-card new">
+                    <div class="feature-num">CHANGE 2</div>
+                    <h3>🗜️ Managed Agents セッションのコンパクションに対応</h3>
+                    <p><code>anthropic.session.turn</code> スパンの子として、ターン内で完了したコンパクションごとに <code>anthropic.compaction</code> スパンが出力されます。</p>
+                    <div class="pill-row">
+                        <span class="pill green">対象拡大</span>
+                        <span class="pill blue">Managed Agents</span>
+                    </div>
+                </div>
+                <div class="feature-card change">
+                    <div class="feature-num">CHANGE 2 (あわせて)</div>
+                    <h3>📊 コンパクションのモデルとトークン使用量の記録先を変更</h3>
+                    <p><code>anthropic.compaction</code> スパンではなく、その子の <code>anthropic.model_request</code> スパンに記録されます。既存のクエリの更新が必要です。</p>
+                    <div class="pill-row">
+                        <span class="pill orange">対応が必要</span>
+                        <span class="pill">クエリに影響</span>
+                    </div>
+                </div>
+            </div>
+
+            <h3 class="section-subtitle">変更点 1: アドバイザーツールのモデル呼び出しに対する <code>anthropic.model_request</code> スパン</h3>
+            <p>リリースノートによると、アドバイザーツールによるモデル呼び出しごとに <code>anthropic.model_request</code> スパンが出力され、そのスパンにはアドバイザーのモデルとトークン使用量が含まれます。</p>
+            <div class="info-box blue">
+                <h4>🌳 アドバイザーのスパンの位置</h4>
+                <p>スパンリファレンスでは、<code>anthropic.model_request</code> スパンの親の 1 つとして「Messages API で、ツールがモデルを呼び出す場合のツールスパン (アドバイザーツールなど)」が挙げられています。つまり Messages API では、アドバイザーの <code>anthropic.model_request</code> スパンは <code>anthropic.messages.create</code> スパンの直下ではなく、アドバイザーツールのツールスパンの下に位置します。</p>
+            </div>
+
+            <h4 class="minor-title">アドバイザーの <code>anthropic.model_request</code> スパンで確認できる属性</h4>
+            <p>スパンリファレンスの <code>anthropic.model_request</code> の属性表に基づく属性は以下のとおりです。</p>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr><th>属性</th><th>型</th><th>内容</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><code>gen_ai.operation.name</code></td><td><code>string</code></td><td><code>chat</code>。親が API リクエストのスパンの場合は付かない (リクエストのスパン側が持つ)。アドバイザーの場合、親はツールスパンのため付く</td></tr>
+                        <tr class="hl"><td><code>gen_ai.request.model</code></td><td><code>string</code></td><td>モデルリクエストが要求するモデル。リリースノートによると、アドバイザーのモデルが記録される</td></tr>
+                        <tr><td><code>gen_ai.response.model</code></td><td><code>string</code></td><td>Messages API リクエストのスパンのみ。モデルリクエストを実際に実行したモデル</td></tr>
+                        <tr class="hl"><td><code>gen_ai.usage.input_tokens</code></td><td><code>int</code></td><td>入力トークン (キャッシュの読み取りと書き込みを含む)</td></tr>
+                        <tr class="hl"><td><code>gen_ai.usage.output_tokens</code></td><td><code>int</code></td><td>出力トークン</td></tr>
+                        <tr><td><code>gen_ai.usage.cache_write.input_tokens</code></td><td><code>int</code></td><td>プロンプトキャッシュに書き込まれたトークン</td></tr>
+                        <tr><td><code>gen_ai.usage.cache_read.input_tokens</code></td><td><code>int</code></td><td>プロンプトキャッシュから読み取られたトークン</td></tr>
+                        <tr><td><code>error.type</code></td><td><code>string</code></td><td>モデルリクエストが失敗した場合のエラー種別。アドバイザーツールの場合は、ツールの <a class="inline-link" href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool#error-results" target="_blank" rel="noopener noreferrer">エラー結果</a> の <code>error_code</code></td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h4 class="minor-title">🚨 アドバイザーツールの <code>error_code</code></h4>
+            <p>アドバイザーツールのドキュメントに記載されている <code>error_code</code> は以下のとおりです。</p>
+            <div class="chip-list">
+                <code>max_uses_exceeded</code>
+                <code>too_many_requests</code>
+                <code>overloaded</code>
+                <code>prompt_too_long</code>
+                <code>execution_time_exceeded</code>
+                <code>model_not_found</code>
+                <code>unavailable</code>
+            </div>
+            <div class="info-box orange">
+                <h4>💡 リクエストは失敗しない、だから <code>error.type</code> が重要</h4>
+                <p>ドキュメントによると、アドバイザーの呼び出しがエラーになってもエグゼキューターはアドバイスなしで処理を続け、リクエスト自体は失敗しません。そのため、<code>error.type</code> はリクエストの失敗としては表面化しないアドバイザーの失敗を把握する手がかりになります。</p>
+            </div>
+
+            <h3 class="section-subtitle">変更点 2: Managed Agents セッションのコンパクションと、モデルおよびトークン使用量の記録先の変更</h3>
+            <div class="quote">
+                <span class="quote-src">RELEASE NOTES</span>
+                「API トレーシングが Managed Agents セッションのコンパクションに対応した。コンパクションのモデルとトークン使用量は、そのモデルリクエストのスパンに記録されるようになったため、compaction スパンからこれらを読み取っているクエリを更新すること」
+            </div>
+
+            <h4 class="minor-title">スパンリファレンスにおける <code>anthropic.compaction</code> スパンの定義</h4>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr><th>項目</th><th>内容</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>出力元</td><td>API (Messages API リクエストと Managed Agents セッション)</td></tr>
+                        <tr><td>Kind</td><td><code>INTERNAL</code></td></tr>
+                        <tr><td>親スパン</td><td>API がコンテキストをコンパクションするリクエストまたはターンのスパン (<code>anthropic.messages.create</code> または <code>anthropic.session.turn</code>)</td></tr>
+                        <tr><td>子スパン</td><td>コンパクションのモデルリクエストごとに 1 つの <code>anthropic.model_request</code> スパン</td></tr>
+                        <tr class="hl-orange"><td>モデルとトークン使用量</td><td>子の <code>anthropic.model_request</code> スパンに記録される</td></tr>
+                        <tr><td>固有の属性</td><td><code>error.type</code> のみ (Messages API リクエストのスパンのみ。コンパクション中に API リクエストが失敗した場合のエラー種別)</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Before / After -->
+        <section class="section">
+            <h2 class="section-title">Before / After</h2>
+            <p>変更前後の違いを整理すると以下のようになります。変更後は現行のスパンリファレンスに基づきます。</p>
+            <div class="ba-head">
+                <div class="h-label"></div>
+                <div class="h-before">BEFORE (変更前)</div>
+                <div class="h-after">AFTER (変更後)</div>
+            </div>
+            <div class="ba-row">
+                <div class="ba-label">Managed Agents セッションのコンパクション</div>
+                <div class="ba-cell before"><span class="mobile-tag">BEFORE</span>リリースノートに「対象になった」とあることから、API トレーシングの対象外だったと読み取れる</div>
+                <div class="ba-cell after"><span class="mobile-tag">AFTER</span><code>anthropic.session.turn</code> スパンの子として、ターン内で完了したコンパクションごとに <code>anthropic.compaction</code> スパンを出力</div>
+            </div>
+            <div class="ba-row">
+                <div class="ba-label">コンパクションのモデル</div>
+                <div class="ba-cell before"><span class="mobile-tag">BEFORE</span>リリースノートによると、compaction スパンから読み取るクエリが存在し得た</div>
+                <div class="ba-cell after"><span class="mobile-tag">AFTER</span>子の <code>anthropic.model_request</code> スパンの <code>gen_ai.request.model</code> (Messages API では <code>gen_ai.response.model</code> も)</div>
+            </div>
+            <div class="ba-row">
+                <div class="ba-label">コンパクションのトークン使用量</div>
+                <div class="ba-cell before"><span class="mobile-tag">BEFORE</span>同上 (compaction スパンから読み取るクエリが存在し得た)</div>
+                <div class="ba-cell after"><span class="mobile-tag">AFTER</span>子の <code>anthropic.model_request</code> スパンのトークン使用量属性 (<code>gen_ai.usage.*</code>)</div>
+            </div>
+            <div class="ba-row">
+                <div class="ba-label"><code>anthropic.compaction</code> スパンの属性</div>
+                <div class="ba-cell before"><span class="mobile-tag">BEFORE</span>変更前の属性名は現行ドキュメントに記載がなく、確認できない</div>
+                <div class="ba-cell after"><span class="mobile-tag">AFTER</span><code>error.type</code> のみ</div>
+            </div>
+        </section>
+
+        <!-- Technical Details -->
+        <section class="section">
+            <h2 class="section-title">技術詳細</h2>
+
+            <h3 class="section-subtitle">Messages API リクエストのスパン階層</h3>
+            <p>アドバイザーの <code>anthropic.model_request</code> スパンはアドバイザーツールのツールスパンの下に、コンパクションの <code>anthropic.model_request</code> スパンは <code>anthropic.compaction</code> スパンの下に出力されます。緑のノードは今回追加されたスパン、オレンジのノードはクエリの読み取り先を変更する必要があるスパンです。</p>
+            <div class="legend">
+                <span><i class="l-new"></i>今回追加されたスパン</span>
+                <span><i class="l-warn"></i>読み取り先を変更するスパン</span>
+                <span><i class="l-api"></i>SDK / API スパン</span>
+                <span><i class="l-int"></i>内部スパン</span>
+                <span><i class="l-proc"></i>ツール / コンパクションのスパン</span>
+            </div>
+            <div class="mermaid-container">
+                <pre class="mermaid">
+flowchart TD
+    subgraph App["💻 お客様のアプリケーション"]
+        SDKSpan["🧰 anthropic.messages.create<br/>SDK スパン<br/>Kind: CLIENT"]
+    end
+
+    subgraph Platform["🏢 Claude API"]
+        APISpan["🔌 anthropic.messages.create<br/>API スパン<br/>Kind: SERVER"]
+
+        subgraph Children["📂 API スパンの子"]
+            direction LR
+            Exec1["🤖 anthropic.model_request<br/>エグゼキューター"]
+            AdvTool["🔧 アドバイザーツールのツールスパン<br/>anthropic.tool_use advisor"]
+            Exec2["🤖 anthropic.model_request<br/>エグゼキューター"]
+            Comp["🗜️ anthropic.compaction<br/>属性は error.type のみ"]
+            Exec1 ~~~ AdvTool ~~~ Exec2 ~~~ Comp
+        end
+
+        AdvMR["⭐ anthropic.model_request<br/>アドバイザーのモデル<br/>トークン使用量 gen_ai.usage.*<br/>今回追加"]
+        CompMR["📊 anthropic.model_request<br/>コンパクションのモデル<br/>トークン使用量 gen_ai.usage.*<br/>読み取り先を変更"]
+    end
+
+    SDKSpan -.->|traceparent ヘッダー| APISpan
+    APISpan --> Exec1
+    APISpan --> AdvTool
+    APISpan --> Exec2
+    APISpan --> Comp
+    AdvTool --> AdvMR
+    Comp --> CompMR
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef api fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class App,Platform,Children container
+    class SDKSpan,APISpan api
+    class Exec1,Exec2 internal
+    class AdvTool,Comp process
+    class AdvMR input
+    class CompMR warning
+                </pre>
+            </div>
+
+            <h3 class="section-subtitle">Managed Agents セッションのスパン階層</h3>
+            <p>Managed Agents セッションでは、ターン内で完了したコンパクションごとに、<code>anthropic.session.turn</code> スパンの子として <code>anthropic.compaction</code> スパンが出力されるようになりました。コンパクションのモデルとトークン使用量は、その子の <code>anthropic.model_request</code> スパンに記録されます。Managed Agents では <code>gen_ai.response.model</code> は付きません。</p>
+            <div class="mermaid-container">
+                <pre class="mermaid">
+flowchart TD
+    subgraph Platform["🏢 Claude API"]
+        Send["📨 anthropic.sessions.events.send<br/>API スパン<br/>Kind: SERVER"]
+        Turn["🔄 anthropic.session.turn<br/>Kind: INTERNAL"]
+
+        subgraph TurnChildren["📂 ターンの子"]
+            direction LR
+            MR1["🤖 anthropic.model_request<br/>エージェントのモデル"]
+            Tool["🔧 anthropic.tool_use bash<br/>ツールスパン"]
+            MR2["🤖 anthropic.model_request<br/>エージェントのモデル"]
+            Comp["🗜️ anthropic.compaction<br/>今回対象に追加"]
+            MR1 ~~~ Tool ~~~ MR2 ~~~ Comp
+        end
+
+        CompMR["📊 anthropic.model_request<br/>gen_ai.request.model<br/>gen_ai.usage.*<br/>読み取り先を変更"]
+    end
+
+    Send --> Turn
+    Turn --> MR1
+    Turn --> Tool
+    Turn --> MR2
+    Turn --> Comp
+    Comp --> CompMR
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef api fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class Platform,TurnChildren container
+    class Send api
+    class Turn,MR1,MR2 internal
+    class Tool process
+    class Comp input
+    class CompMR warning
+                </pre>
+            </div>
+
+            <h3 class="section-subtitle"><code>anthropic.model_request</code> スパンの親子関係</h3>
+            <p>スパンリファレンスによると、<code>anthropic.model_request</code> は 1 回のモデル実行を表す <code>INTERNAL</code> スパンで、子スパンはありません。1 つの API リクエストには複数のモデルリクエストが含まれる場合があります (例: API がサーバーツールを実行する前と後に 1 回ずつ)。親スパンは、モデルリクエストを行うステップによって以下のように異なります。</p>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr><th>親スパン</th><th>該当する場面</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>API リクエストのスパン (<code>anthropic.messages.create</code> など)</td><td>Messages API リクエスト内の通常のモデルリクエスト</td></tr>
+                        <tr><td><code>anthropic.session.turn</code></td><td>Managed Agents セッションのターン内のモデルリクエスト</td></tr>
+                        <tr class="hl-orange"><td><code>anthropic.compaction</code></td><td>コンパクションのモデルリクエスト</td></tr>
+                        <tr class="hl"><td>ツールスパン (Messages API のみ)</td><td>ツールがモデルを呼び出す場合 (アドバイザーツールなど)</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="two-col">
+                <div class="span-card api">
+                    <h4>🔌 <code>anthropic.messages.create</code> (API 側) の子</h4>
+                    <ul>
+                        <li><code>anthropic.model_request</code> スパン</li>
+                        <li>サーバーツールや MCP コネクターのツールごとのツールスパン</li>
+                        <li>MCP クライアントスパン (ツール呼び出し以外)</li>
+                        <li>コンパクションごとの <code>anthropic.compaction</code> スパン</li>
+                    </ul>
+                </div>
+                <div class="span-card turn">
+                    <h4>🔄 <code>anthropic.session.turn</code> の子</h4>
+                    <ul>
+                        <li><code>anthropic.model_request</code> スパン</li>
+                        <li>ターン内で完了したコンパクションごとの <code>anthropic.compaction</code> スパン</li>
+                        <li>ツールスパン</li>
+                        <li>MCP クライアントスパンなど</li>
+                    </ul>
+                </div>
+            </div>
+
+            <h3 class="section-subtitle">アドバイザーツールのツールスパン</h3>
+            <p>スパンリファレンスでは、Messages API のサーバーツールの使用ごとに <code>anthropic.tool_use &lt;tool&gt;</code> という名前のツールスパン (<code>&lt;tool&gt;</code> はツール名) が出力されると説明されています。アドバイザーツールは <code>server_tool_use</code> ブロックで呼び出され、ツール名は <code>advisor</code> に固定されています。</p>
+            <div class="info-box orange">
+                <h4>🔎 推定を含む点</h4>
+                <p>この 2 点から、アドバイザーツールのツールスパン名は <code>anthropic.tool_use advisor</code> になると考えられますが、アドバイザーツールのスパン名を明示した記載はドキュメントにありません。</p>
+            </div>
+            <h4 class="minor-title">ツールスパンの主な属性</h4>
+            <div class="attr-list">
+                <div class="attr-item"><div class="attr-name"><code>gen_ai.operation.name</code></div><div><code>execute_tool</code></div></div>
+                <div class="attr-item"><div class="attr-name"><code>gen_ai.tool.name</code></div><div>ツール名</div></div>
+                <div class="attr-item"><div class="attr-name"><code>gen_ai.tool.call.id</code></div><div>Messages API では、モデルがツールの使用を求めたブロック (<code>server_tool_use</code> など) の <code>id</code></div></div>
+                <div class="attr-item"><div class="attr-name"><code>error.type</code></div><div>Messages API では、サーバーツールのエラー結果の <code>error_code</code> (例: <code>max_uses_exceeded</code>)</div></div>
+            </div>
+
+            <h3 class="section-subtitle">トークン使用量の集計への影響</h3>
+            <p>スパンリファレンスの <code>anthropic.model_request</code> の節には、「API リクエストのスパンでは、トークン使用量属性は直下のモデルリクエストのみの合計である」と記載されています。アドバイザーの <code>anthropic.model_request</code> スパンはツールスパンの下に、コンパクションの <code>anthropic.model_request</code> スパンは <code>anthropic.compaction</code> スパンの下にあります。</p>
+            <div class="info-box blue">
+                <h4>🧮 読み取れること</h4>
+                <p>これらの記述を組み合わせると、アドバイザーとコンパクションのどちらのトークンも <code>anthropic.messages.create</code> スパンの <code>gen_ai.usage.*</code> には含まれないと読み取れます。この点は、レスポンスの最上位の <code>usage</code> がエグゼキューターのトークンのみを反映するというアドバイザーツールのドキュメントの記述とも一致します。実際の集計に組み込む前に、お客様の環境のデータで確認することを推奨します。</p>
+            </div>
+
+            <h4 class="minor-title"><code>anthropic.messages.create</code> スパンにあるコンパクションのトークン属性 (Messages API)</h4>
+            <div class="attr-list">
+                <div class="attr-item"><div class="attr-name"><code>anthropic.usage.compaction.input_tokens</code></div><div>リクエストのコンパクションの入力トークン (キャッシュの読み取りと書き込みを含む)。<code>gen_ai.usage.input_tokens</code> には含まれない。コンパクションがない場合は付かない</div></div>
+                <div class="attr-item"><div class="attr-name"><code>anthropic.usage.compaction.output_tokens</code></div><div>リクエストのコンパクションの出力トークン。<code>gen_ai.usage.output_tokens</code> には含まれない。コンパクションがない場合は付かない</div></div>
+            </div>
+
+            <h4 class="minor-title">トークン集計に関するその他の記載</h4>
+            <ul class="plain">
+                <li>各属性の値は、そのスパン自身のステップ (リクエストやモデルリクエストなど) の値。トークンを重複なく数える方法は、ガイドの <a class="inline-link" href="https://platform.claude.com/docs/en/manage-claude/opentelemetry#count-tokens" target="_blank" rel="noopener noreferrer">トークンのカウント</a> を参照するよう案内されている</li>
+                <li>API スパンのトークン数には、課金されないトークンが含まれる場合がある (例: 一部のカテゴリにおける出力前の拒否)</li>
+                <li>スパンの配信はベストエフォートで、配信前に失われたスパンは再送されない。また、配信は少なくとも 1 回 (at least once) で、同じスパンが複数回届く場合があるため、重複はトレース ID とスパン ID で除外する</li>
+            </ul>
+
+            <h3 class="section-subtitle">Managed Agents におけるアドバイザー</h3>
+            <p>Managed Agents では、アドバイザーはエージェントの <code>multiagent</code> ブロックで設定します (Messages API の <code>advisor_20260301</code> ツールとは設定方法が異なります)。スパンリファレンスによると、Managed Agents でエージェントがアドバイザーツールを使用した場合、API はツールスパンを出力しません。</p>
+            <div class="two-col">
+                <div class="span-card turn">
+                    <h4>🔄 アドバイザースレッドの <code>anthropic.session.turn</code> スパン</h4>
+                    <ul>
+                        <li><code>gen_ai.agent.name</code>: <code>anthropic.advisor</code></li>
+                        <li><code>gen_ai.request.model</code>: アドバイザーのモデル</li>
+                        <li><code>gen_ai.agent.id</code>: 付かない</li>
+                    </ul>
+                </div>
+                <div class="span-card">
+                    <h4>❔ 今回の変更との関係</h4>
+                    <ul>
+                        <li>今回のリリースノートは Messages API のアドバイザーツールのドキュメントにリンクしている</li>
+                        <li>Managed Agents のアドバイザーのスパンが今回のアップデートで変わったかどうかは確認できなかった</li>
+                    </ul>
+                </div>
+            </div>
+
+            <h3 class="section-subtitle">サンプリングとコンテンツ</h3>
+            <div class="two-col">
+                <div class="span-card">
+                    <h4>🎲 サンプリング</h4>
+                    <ul>
+                        <li>API トレーシングのドキュメントによると、<code>traceparent</code> ヘッダーの sampled フラグがオフの場合、API はそのリクエストのスパンとその下のスパンを出力しない</li>
+                        <li>アドバイザーとコンパクションの <code>anthropic.model_request</code> スパンも、リクエストまたはターンの下にあるため同様に扱われると考えられる</li>
+                        <li>Managed Agents のターンのスパンは、そのターンのきっかけになったリクエストの sampled フラグに従う</li>
+                    </ul>
+                </div>
+                <div class="span-card">
+                    <h4>📝 コンテンツ</h4>
+                    <ul>
+                        <li>スパンリファレンスの <code>anthropic.model_request</code> の属性表には、Full content モードでのみ付くコンテンツ属性 (プロンプトや応答) は含まれていない</li>
+                        <li>アドバイザーツールのツールスパンにアドバイスの本文が含まれるかどうかは、ドキュメントで明示されておらず、確認が必要</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- Unconfirmed -->
+        <section class="section">
+            <h2 class="section-title">ドキュメントで確認できなかった点</h2>
+            <div class="unconfirmed">
+                <div class="unconfirmed-item"><span class="q">?</span><div>変更前に <code>anthropic.compaction</code> スパンに記録されていたモデルとトークン使用量の属性名</div></div>
+                <div class="unconfirmed-item"><span class="q">?</span><div>アドバイザーツールのツールスパン名を明示した記載 (命名規則からは <code>anthropic.tool_use advisor</code> と考えられる)</div></div>
+                <div class="unconfirmed-item"><span class="q">?</span><div>Messages API のコンパクションについても、今回モデルとトークン使用量の記録先が変わったのかどうか (リリースノートの文面は Managed Agents に限定しておらず、現行のスパンリファレンスでは両方の製品で子の <code>anthropic.model_request</code> スパンに記録される構造になっている)</div></div>
+                <div class="unconfirmed-item"><span class="q">?</span><div>アドバイザーツールのドキュメントのうち確認できた範囲、および API トレーシングのドキュメントには、アドバイザーツールやコンパクションのスパンに関する個別の記述はありませんでした。今回の内容は、リリースノートとスパンリファレンスの記述に基づいています</div></div>
+            </div>
+        </section>
+
+        <!-- Code Samples -->
+        <section class="section" id="code">
+            <h2 class="section-title">コード例</h2>
+
+            <h3 class="section-subtitle">アドバイザーツールを使用するリクエストを自分のスパンの中で送信 (Python)</h3>
+            <p>アドバイザーツールのクイックスタートの例を、API トレーシングのドキュメントにある「自分のスパンの中で SDK を呼び出す」例と組み合わせたものです。SDK トレーシングの設定 (トレーサープロバイダーの登録) は省略しています。</p>
+            <div class="code-block">
+                <div class="code-header">
+                    <span class="code-lang">Python</span>
+                    <span class="code-title">アドバイザーツール + 自分のスパン</span>
+                </div>
+                <pre><code class="language-python">import anthropic
+from opentelemetry import trace
+
+client = anthropic.Anthropic()
+tracer = trace.get_tracer("my-service")
+
+with tracer.start_as_current_span("build_worker_pool"):
+    response = client.beta.messages.create(
+        model="claude-sonnet-5",
+        max_tokens=16000,
+        betas=["advisor-tool-2026-03-01"],
+        tools=[
+            {
+                "type": "advisor_20260301",
+                "name": "advisor",
+                "model": "claude-opus-5-5",
+            }
+        ],
+        messages=[
+            {
+                "role": "user",
+                "content": "Build a concurrent worker pool in Go with graceful shutdown. Keep it brief.",
+            }
+        ],
+    )
+
+# 最上位の usage はエグゼキューターのトークンのみ。
+# アドバイザーのトークンは usage.iterations の type: "advisor_message" に含まれる。
+print(response.usage)</code></pre>
+            </div>
+
+            <p>アドバイザーが 1 回呼び出された場合、スパンリファレンスの記述に基づくと、スパンの構造は以下のようになると考えられます (ツールスパン名は命名規則からの推定です)。</p>
+            <div class="code-block">
+                <div class="code-header">
+                    <span class="code-lang">Text</span>
+                    <span class="code-title">想定されるスパンの構造</span>
+                </div>
+                <pre><code class="language-plaintext">build_worker_pool                             お客様のスパン
+└── anthropic.messages.create                 SDK スパン, Kind: CLIENT
+    └── anthropic.messages.create             API スパン, Kind: SERVER
+        ├── anthropic.model_request           エグゼキューター
+        ├── anthropic.tool_use advisor        アドバイザーツールのツールスパン
+        │   └── anthropic.model_request       アドバイザー, gen_ai.request.model = claude-opus-5-5
+        └── anthropic.model_request           エグゼキューター (アドバイスを受けた後)</code></pre>
+            </div>
+
+            <h3 class="section-subtitle">コンパクションのモデルとトークン使用量を子スパンから読み取るクエリ (疑似 SQL)</h3>
+            <p>観測バックエンドのクエリ言語とスキーマはサービスごとに異なります。以下は、<code>spans</code> テーブル (列: <code>trace_id</code>、<code>span_id</code>、<code>parent_span_id</code>、<code>service_name</code>、<code>name</code>、<code>attributes</code>) を想定した疑似 SQL の例です。配信は少なくとも 1 回のため、事前に <code>trace_id</code> と <code>span_id</code> で重複を除いておきます。</p>
+            <div class="code-block">
+                <div class="code-header">
+                    <span class="code-lang">SQL</span>
+                    <span class="code-title">変更後のコンパクション集計クエリ</span>
+                </div>
+                <pre><code class="language-sql">-- 変更後: コンパクションのモデルとトークン使用量は、子の anthropic.model_request スパンから読み取る
+SELECT
+  c.trace_id,
+  c.span_id                                        AS compaction_span_id,
+  m.attributes['gen_ai.request.model']             AS model,
+  SUM(m.attributes['gen_ai.usage.input_tokens'])   AS input_tokens,
+  SUM(m.attributes['gen_ai.usage.output_tokens'])  AS output_tokens,
+  COUNT(*)                                         AS model_requests
+FROM spans AS c
+JOIN spans AS m
+  ON  m.trace_id       = c.trace_id
+  AND m.parent_span_id = c.span_id
+WHERE c.service_name = 'claude-platform'
+  AND c.name         = 'anthropic.compaction'
+  AND m.name         = 'anthropic.model_request'
+GROUP BY 1, 2, 3;</code></pre>
+            </div>
+
+            <h3 class="section-subtitle">アドバイザーのモデル別トークン使用量とエラー件数 (疑似 SQL)</h3>
+            <p>ツールスパンの <code>gen_ai.tool.name</code> でアドバイザーツールを特定し、その子の <code>anthropic.model_request</code> スパンを集計します。</p>
+            <div class="code-block">
+                <div class="code-header">
+                    <span class="code-lang">SQL</span>
+                    <span class="code-title">アドバイザーのモデル別集計クエリ</span>
+                </div>
+                <pre><code class="language-sql">-- Messages API: アドバイザーツールのツールスパンの子にある anthropic.model_request を集計する
+SELECT
+  m.attributes['gen_ai.request.model']             AS advisor_model,
+  COUNT(*)                                         AS advisor_calls,
+  SUM(m.attributes['gen_ai.usage.input_tokens'])   AS input_tokens,
+  SUM(m.attributes['gen_ai.usage.output_tokens'])  AS output_tokens,
+  COUNT(m.attributes['error.type'])                AS failed_calls
+FROM spans AS t
+JOIN spans AS m
+  ON  m.trace_id       = t.trace_id
+  AND m.parent_span_id = t.span_id
+WHERE t.service_name                 = 'claude-platform'
+  AND t.attributes['gen_ai.tool.name'] = 'advisor'
+  AND m.name                         = 'anthropic.model_request'
+GROUP BY 1;</code></pre>
+            </div>
+        </section>
+
+        <!-- Developer Impact -->
+        <section class="section" id="actions">
+            <h2 class="section-title">開発者への影響と必要なアクション</h2>
+
+            <h3 class="section-subtitle">対象</h3>
+            <div class="persona-grid">
+                <div class="persona"><span class="p-icon">📊</span>API トレーシングで <code>anthropic.compaction</code> スパンを集計するクエリ、ダッシュボード、アラートを運用している開発者、SRE、FinOps チーム</div>
+                <div class="persona"><span class="p-icon">🧭</span>アドバイザーツールを利用しており、アドバイザーのトークン使用量、コスト、エラーをトレースで把握したい開発者</div>
+                <div class="persona"><span class="p-icon">🤖</span>Claude Managed Agents セッションを API トレーシングで監視しているお客様</div>
+            </div>
+
+            <h3 class="section-subtitle">必要なアクション</h3>
+            <div class="step-group top">
+                <h4><span class="priority">最優先</span>🗜️ コンパクションのクエリとダッシュボードの更新</h4>
+                <ol class="steps">
+                    <li><code>anthropic.compaction</code> スパンからモデルやトークン使用量を読み取っているクエリ、ダッシュボード、アラート、エクスポートジョブを洗い出す</li>
+                    <li>読み取り先を、<code>anthropic.compaction</code> スパンの子である <code>anthropic.model_request</code> スパンに変更する。親子関係は、トレース ID と親スパン ID で辿る</li>
+                    <li>1 回のコンパクションに対してモデルリクエストごとに <code>anthropic.model_request</code> スパンが出力されるため、コンパクション単位の値が必要な場合は子スパンの値を合計する</li>
+                    <li>モデルは <code>gen_ai.request.model</code> から読み取る。Managed Agents では <code>gen_ai.response.model</code> は付かない (Messages API リクエストのスパンのみ) ため、<code>gen_ai.response.model</code> に依存したクエリは Managed Agents のデータに対して結果が空になる点に注意する</li>
+                    <li>Messages API でリクエスト単位のコンパクションのトークン数だけが必要な場合は、<code>anthropic.messages.create</code> スパンの <code>anthropic.usage.compaction.input_tokens</code> と <code>anthropic.usage.compaction.output_tokens</code> も利用できる</li>
+                </ol>
+            </div>
+            <div class="step-group">
+                <h4>🤖 Managed Agents のトレースを集計している場合</h4>
+                <ol class="steps">
+                    <li>Managed Agents のターンのトレースに、<code>anthropic.compaction</code> スパンとその子の <code>anthropic.model_request</code> スパンが新たに含まれるようになる</li>
+                    <li><code>anthropic.model_request</code> スパンの件数やトークンを一律に集計している場合は、コンパクションのモデルリクエストが加わる。通常のモデルリクエストと区別したい場合は、親スパンの名前 (<code>anthropic.session.turn</code> か <code>anthropic.compaction</code> か) で分ける</li>
+                </ol>
+            </div>
+            <div class="step-group">
+                <h4>🧭 アドバイザーツールを利用している場合</h4>
+                <ol class="steps">
+                    <li><code>anthropic.model_request</code> スパンを一律に集計している場合は、アドバイザーのモデルリクエストが加わる。アドバイザーのトークンはアドバイザーモデルの料金で課金されるため、コストを見積もる際は <code>gen_ai.request.model</code> ごとに分けて集計する</li>
+                    <li><code>anthropic.model_request</code> スパンの合計と、リクエストのスパンの合計を足し合わせると重複が生じ得るため、集計の単位を決めてからクエリを設計する</li>
+                    <li>アドバイザーの失敗はリクエストの失敗にならないため、アドバイザーの <code>anthropic.model_request</code> スパンの <code>error.type</code> (<code>too_many_requests</code>、<code>overloaded</code> など) を監視対象に加えることを検討する</li>
+                </ol>
+            </div>
+
+            <h3 class="section-subtitle">移行ガイド</h3>
+            <div class="migration-grid">
+                <div class="migration-card breaking">
+                    <span class="m-icon">🗜️</span>
+                    <div>
+                        <h4>コンパクション <span class="impact-tag">既存クエリに影響</span></h4>
+                        既存のクエリの結果に影響する変更です。<code>anthropic.compaction</code> スパンからモデルやトークン使用量を読み取っている場合、更新しないとこれらの値を取得できなくなると考えられます。読み取り先を子の <code>anthropic.model_request</code> スパンに切り替えてください (具体例は <a class="inline-link" href="#code">コード例</a> を参照)。
+                    </div>
+                </div>
+                <div class="migration-card additive">
+                    <span class="m-icon">⭐</span>
+                    <div>
+                        <h4>アドバイザーツール <span class="impact-tag">スパン追加</span></h4>
+                        スパンが追加される変更です。リリースノートには有効化の手順は記載されていません。既に API トレーシングを利用している場合は、観測バックエンドに新しいスパンが届くようになる可能性があるため、<code>anthropic.model_request</code> を対象とする集計条件を見直すことを推奨します。
+                    </div>
+                </div>
+                <div class="migration-card beta">
+                    <span class="m-icon">🧪</span>
+                    <div>
+                        <h4>ベータの注意事項 <span class="impact-tag">ベータ</span></h4>
+                        OpenTelemetry エクスポートはベータであり、スパンリファレンスには「ベータ期間中はスパン名や属性が変更される可能性がある」と記載されています。今回のように属性の記録先が変わる場合に備え、スパン名と属性名に依存するクエリは一覧化して管理しておくことを推奨します。
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Use Cases -->
+        <section class="section">
+            <h2 class="section-title">ユースケース</h2>
+            <div class="use-case">
+                <span class="uc-who">FinOps チーム</span>
+                <h4>💰 アドバイザーのコストをモデル別に把握する</h4>
+                <p>アドバイザーのトークンはエグゼキューターとは別に、アドバイザーモデルの料金で課金されます。アドバイザーの <code>anthropic.model_request</code> スパンを <code>gen_ai.request.model</code> ごとに集計すると、エグゼキューターとアドバイザーのトークン使用量を分けてコストを見積もれます。</p>
+            </div>
+            <div class="use-case">
+                <span class="uc-who">SRE</span>
+                <h4>🚨 表面化しないアドバイザーの失敗を監視する</h4>
+                <p>アドバイザーの呼び出しがエラーになっても、エグゼキューターはアドバイスなしで処理を続け、リクエスト自体は失敗しません。アドバイザーの <code>anthropic.model_request</code> スパンの <code>error.type</code> (<code>too_many_requests</code>、<code>overloaded</code> など) をアラートの対象にすると、品質低下の兆候を把握できます。</p>
+            </div>
+            <div class="use-case">
+                <span class="uc-who">Managed Agents の運用者</span>
+                <h4>🗜️ Managed Agents セッションのコンパクションを追跡する</h4>
+                <p>ターン内で完了したコンパクションごとに <code>anthropic.compaction</code> スパンが出力されるため、コンパクションの発生回数と、子の <code>anthropic.model_request</code> スパンに記録されたモデルとトークン使用量を確認できます。親スパンの名前で、通常のモデルリクエストとコンパクションのモデルリクエストを分けて集計できます。</p>
+            </div>
+            <div class="use-case">
+                <span class="uc-who">開発者、SRE、FinOps チーム</span>
+                <h4>📈 コンパクションのダッシュボードを新しいスパン構造に移行する</h4>
+                <p>既存のダッシュボードの読み取り先を <code>anthropic.compaction</code> から子の <code>anthropic.model_request</code> に切り替え、コンパクション単位で子スパンの値を合計します。Messages API でリクエスト単位の値だけが必要な場合は、<code>anthropic.usage.compaction.*</code> 属性も利用できます。</p>
+            </div>
+        </section>
+
+        <!-- Summary -->
+        <section class="summary-box">
+            <h2 class="section-title">まとめ</h2>
+            <p>今回のアップデートにより、1 回のリクエストやターンの中で行われる「メインのモデル実行以外のモデル呼び出し」を、API トレーシングで追跡できる範囲が広がりました。</p>
+            <p>アドバイザーツールについては、アドバイザーモデルの呼び出しごとに <code>anthropic.model_request</code> スパンが出力され、アドバイザーのモデル、トークン使用量、エラー種別をトレース上で確認できるようになりました。アドバイザーのトークンはエグゼキューターとは別の料金で課金され、リクエストのスパンのトークン使用量には含まれないと読み取れるため、コストを把握する際はモデルごとに分けて集計することが重要です。</p>
+            <p>コンパクションについては、Managed Agents セッションのコンパクションが API トレーシングの対象になり、コンパクションのモデルとトークン使用量は子の <code>anthropic.model_request</code> スパンに記録されるようになりました。<code>anthropic.compaction</code> スパンからこれらの値を読み取っているクエリ、ダッシュボード、アラートは、読み取り先を子の <code>anthropic.model_request</code> スパンに切り替える必要があります。OpenTelemetry エクスポートはベータであり、今後もスパン名や属性が変わる可能性があるため、スパン構造に依存するクエリを把握しておくことを推奨します。</p>
+            <div class="summary-pills">
+                <div class="summary-pill"><strong>⭐ アドバイザーツール</strong>呼び出しごとに <code>anthropic.model_request</code> スパン</div>
+                <div class="summary-pill"><strong>🗜️ Managed Agents</strong>セッションのコンパクションが対象に</div>
+                <div class="summary-pill"><strong>⚠️ 対応が必要</strong>コンパクションの値は子の <code>anthropic.model_request</code> から読む</div>
+            </div>
+        </section>
+
+        <!-- Related Infographics -->
+        <section class="section">
+            <h2 class="section-title">関連インフォグラフィック</h2>
+            <ul class="related-list">
+                <li><span class="r-date">2026-12-15</span><a href="https://takech9203.github.io/news-summary/anthropic/2026-12-15-api-tracing-google-cloud-openai-compat-mcp.html" target="_blank" rel="noopener noreferrer">API トレーシングの Google Cloud 対応、OpenAI 互換エンドポイントと MCP クライアントのスパン</a></li>
+                <li><span class="r-date">2026-10-14</span><a href="https://takech9203.github.io/news-summary/anthropic/2026-10-14-api-opentelemetry-export.html" target="_blank" rel="noopener noreferrer">OpenTelemetry エクスポート (ベータ) と Claude Managed Agents スケジュールデプロイメントの AWS 対応</a></li>
+                <li><span class="r-date">2026-09-14</span><a href="https://takech9203.github.io/news-summary/anthropic/2026-09-14-messages-api-compaction-beta.html" target="_blank" rel="noopener noreferrer">Messages API 会話コンパクション (ベータ)</a></li>
+                <li><span class="r-date">2026-08-07</span><a href="https://takech9203.github.io/news-summary/anthropic/2026-08-07-managed-agents-budgets-advisor.html" target="_blank" rel="noopener noreferrer">Claude Managed Agents のセッション予算、アドバイザーなど</a></li>
+                <li><span class="r-date">2026-06-02</span><a href="https://takech9203.github.io/news-summary/anthropic/2026-06-02-advisor-tool-max-tokens-refusal-billing.html" target="_blank" rel="noopener noreferrer">Advisor Tool の max_tokens パラメータと Refusal 課金の廃止</a></li>
+                <li><span class="r-date">2026-04-09</span><a href="https://takech9203.github.io/news-summary/anthropic/2026-04-09-advisor-tool.html" target="_blank" rel="noopener noreferrer">Advisor Tool (パブリックベータ)</a></li>
+            </ul>
+        </section>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <h2>出典</h2>
+            <ul>
+                <li><span class="src-name">Claude Developer Platform Release Notes</span><a href="https://platform.claude.com/docs/en/release-notes/overview" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/release-notes/overview</a></li>
+                <li><span class="src-name">Set up OpenTelemetry with the Claude API</span><a href="https://platform.claude.com/docs/en/manage-claude/opentelemetry/api" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/manage-claude/opentelemetry/api</a></li>
+                <li><span class="src-name">API スパンを独自のトレースに接続する (traceparent ヘッダー)</span><a href="https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#connect-api-spans-to-your-own-traces" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#connect-api-spans-to-your-own-traces</a></li>
+                <li><span class="src-name">OpenTelemetry スパンリファレンス: anthropic.model_request</span><a href="https://platform.claude.com/docs/en/api/opentelemetry/spans#anthropic-model-request" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/api/opentelemetry/spans#anthropic-model-request</a></li>
+                <li><span class="src-name">OpenTelemetry スパンリファレンス: anthropic.compaction</span><a href="https://platform.claude.com/docs/en/api/opentelemetry/spans#anthropic-compaction" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/api/opentelemetry/spans#anthropic-compaction</a></li>
+                <li><span class="src-name">OpenTelemetry スパンリファレンス: anthropic.messages.create</span><a href="https://platform.claude.com/docs/en/api/opentelemetry/spans#anthropic-messages-create" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/api/opentelemetry/spans#anthropic-messages-create</a></li>
+                <li><span class="src-name">OpenTelemetry スパンリファレンス: anthropic.session.turn</span><a href="https://platform.claude.com/docs/en/api/opentelemetry/spans#anthropic-session-turn" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/api/opentelemetry/spans#anthropic-session-turn</a></li>
+                <li><span class="src-name">OpenTelemetry スパンリファレンス: ツールスパン</span><a href="https://platform.claude.com/docs/en/api/opentelemetry/spans#anthropic-tool-use-anthropic-mcp-tool-use-and-anthropic-custom-tool-use" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/api/opentelemetry/spans#anthropic-tool-use-anthropic-mcp-tool-use-and-anthropic-custom-tool-use</a></li>
+                <li><span class="src-name">OpenTelemetry スパンリファレンス: トークン使用量の属性</span><a href="https://platform.claude.com/docs/en/api/opentelemetry/spans#token-usage" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/api/opentelemetry/spans#token-usage</a></li>
+                <li><span class="src-name">トークンのカウント (OpenTelemetry ガイド)</span><a href="https://platform.claude.com/docs/en/manage-claude/opentelemetry#count-tokens" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/manage-claude/opentelemetry#count-tokens</a></li>
+                <li><span class="src-name">Advisor tool</span><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool</a></li>
+                <li><span class="src-name">Advisor tool のエラー結果</span><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool#error-results" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool#error-results</a></li>
+                <li><span class="src-name">Managed Agents のアドバイザースレッド</span><a href="https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration#advisor-threads" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration#advisor-threads</a></li>
+                <li><span class="src-name">Compaction</span><a href="https://platform.claude.com/docs/en/build-with-claude/compaction" target="_blank" rel="noopener noreferrer">https://platform.claude.com/docs/en/build-with-claude/compaction</a></li>
+            </ul>
+        </footer>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script>
+        mermaid.initialize({
+            startOnLoad: true,
+            theme: 'base',
+            themeVariables: {
+                primaryColor: '#D4A574',
+                primaryTextColor: '#1a1a2e',
+                primaryBorderColor: '#D4A574',
+                lineColor: '#D4A574',
+                secondaryColor: '#F5F5F5',
+                tertiaryColor: '#FAFAFA',
+                background: '#FFFFFF',
+                mainBkg: '#FFF8F0',
+                nodeBorder: '#D4A574',
+                clusterBkg: '#FFF8F0',
+                clusterBorder: '#D4A574',
+                edgeLabelBackground: '#FFFFFF',
+                textColor: '#1a1a2e'
+            }
+        });
+    </script>
+    <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+    <script>hljs.highlightAll();</script>
+</body>
+</html>
