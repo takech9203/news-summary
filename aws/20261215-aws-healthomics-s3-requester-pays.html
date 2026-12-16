@@ -1,0 +1,1342 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS HealthOmics - プライベートワークフローで Amazon S3 Requester Pays バケットからの入力読み取りに対応</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-muted: #AEB8B8;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --ok-text: #6FCF4D;
+  --ng-text: #FF8A73;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 24px; }
+
+.badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.service-badge, .new-badge, .feature-badge {
+  display: inline-block;
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 20px;
+}
+.service-badge { background: var(--aws-orange); color: var(--aws-squid-ink); }
+.new-badge { background: var(--aws-green); color: var(--aws-white); }
+.feature-badge { background: rgba(0, 161, 201, 0.2); color: #7FD3EA; border: 1px solid rgba(0, 161, 201, 0.6); }
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+.subtitle { font-size: 16px; color: var(--aws-light-gray); }
+
+h2 {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 20px 0 8px 0;
+}
+
+h4 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-smile-orange);
+  margin: 14px 0 6px 0;
+}
+
+p { margin: 8px 0; }
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+strong { color: var(--aws-white); }
+
+.aws-link {
+  color: var(--aws-teal);
+  text-decoration: none;
+  word-break: break-all;
+}
+.aws-link:hover { color: var(--aws-smile-orange); text-decoration: underline; }
+
+:not(pre) > code {
+  background: rgba(255, 153, 0, 0.12);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  color: var(--aws-smile-orange);
+  white-space: nowrap;
+}
+
+/* KPI row (stat tiles) */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 16px;
+  margin: 20px 0;
+}
+.stat-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-top: 4px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 16px 16px 14px 16px;
+}
+.stat-label {
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  font-weight: 500;
+}
+.stat-value {
+  font-size: 32px;
+  font-weight: 600;
+  color: var(--aws-white);
+  line-height: 1.25;
+  margin: 4px 0 2px 0;
+  font-variant-numeric: tabular-nums;
+}
+.stat-value .unit { font-size: 18px; font-weight: 600; }
+.stat-value.mono { font-family: 'Courier New', 'Noto Sans JP', monospace; }
+.stat-note {
+  font-size: 12px;
+  color: var(--aws-muted);
+}
+
+/* 料金負担の仕組み */
+.payer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  margin: 14px 0;
+}
+.payer-card {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+.payer-card.owner { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.payer-card.requester { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.5); }
+.payer-card.service { background: rgba(29, 129, 2, 0.1); border: 1px solid rgba(29, 129, 2, 0.5); }
+.payer-role { font-size: 12px; font-weight: 700; color: var(--aws-muted); letter-spacing: 0.02em; }
+.payer-name { font-size: 17px; font-weight: 700; color: var(--aws-white); margin: 2px 0 10px 0; }
+.payer-pays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.pay-chip {
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 12px;
+  padding: 2px 10px;
+  color: var(--aws-white);
+}
+.payer-card.owner .pay-chip { background: rgba(0, 161, 201, 0.25); }
+.payer-card.requester .pay-chip { background: rgba(255, 153, 0, 0.25); }
+.payer-card.service .pay-chip { background: rgba(29, 129, 2, 0.35); }
+
+/* Before/After フロー */
+.flow-compare { display: grid; gap: 14px; margin: 16px 0; }
+.flow-row {
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+.flow-row.before { background: rgba(209, 50, 18, 0.08); border: 1px dashed rgba(209, 50, 18, 0.55); }
+.flow-row.after { background: rgba(29, 129, 2, 0.1); border: 1px solid rgba(29, 129, 2, 0.55); }
+.flow-label { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.flow-row.before .flow-label { color: var(--ng-text); }
+.flow-row.after .flow-label { color: var(--ok-text); }
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 100px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+.flow-step.extra { border-style: dashed; border-color: var(--ng-text); color: var(--aws-light-gray); }
+.flow-step.ok { border-color: var(--ok-text); }
+.flow-step small { display: block; font-size: 12px; color: var(--aws-muted); }
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* Before/After リスト */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0 0 0;
+}
+@media (max-width: 760px) {
+  .before-after { grid-template-columns: 1fr; }
+}
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 18px;
+}
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.5);
+}
+.before-box h3 { color: var(--ng-text); margin-top: 0; }
+.after-box h3 { color: var(--ok-text); margin-top: 0; }
+.before-box ul, .after-box ul { margin: 0; padding-left: 0; list-style: none; }
+.before-box li, .after-box li {
+  margin: 8px 0;
+  padding-left: 24px;
+  position: relative;
+  font-size: 14px;
+}
+.before-box li::before { content: "✗"; position: absolute; left: 0; color: var(--ng-text); font-weight: 700; }
+.after-box li::before { content: "✓"; position: absolute; left: 0; color: var(--ok-text); font-weight: 700; }
+
+/* 機能カード */
+.feature-card {
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 4px solid var(--aws-orange);
+  border-radius: 0 8px 8px 0;
+  padding: 16px;
+  margin: 12px 0;
+}
+.feature-card h3 { margin-top: 0; }
+.feature-card ul { margin: 8px 0 0 0; padding-left: 0; list-style: none; }
+.feature-card li {
+  margin: 6px 0;
+  padding-left: 20px;
+  position: relative;
+  font-size: 14px;
+}
+.feature-card li::before { content: "→"; position: absolute; left: 0; color: var(--aws-orange); font-weight: 700; }
+
+/* API の配置 */
+.api-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.api-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+.api-name {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-weight: 700;
+  color: var(--aws-white);
+  font-size: 15px;
+}
+.api-kind {
+  display: inline-block;
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.api-kind.req { background: rgba(255, 153, 0, 0.25); color: var(--aws-smile-orange); }
+.api-kind.res { background: rgba(0, 161, 201, 0.25); color: #7FD3EA; }
+.api-kind.cli { background: rgba(140, 79, 255, 0.25); color: #C9AFFF; }
+.api-path {
+  margin-top: 6px;
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  overflow-wrap: anywhere;
+}
+.api-type {
+  display: block;
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  font-size: 12px;
+  color: var(--aws-muted);
+}
+
+/* テーブル */
+.table-wrap { overflow-x: auto; }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 14px;
+}
+th, td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  vertical-align: top;
+}
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  font-weight: 600;
+  white-space: nowrap;
+}
+td { color: var(--aws-light-gray); }
+td.key { color: var(--aws-white); font-weight: 600; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.note {
+  font-size: 13px;
+  color: var(--aws-muted);
+  margin-top: 8px;
+}
+
+.callout {
+  background: rgba(255, 153, 0, 0.08);
+  border-left: 4px solid var(--aws-orange);
+  border-radius: 0 8px 8px 0;
+  padding: 12px 16px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.callout.warn {
+  background: rgba(209, 50, 18, 0.1);
+  border-left-color: var(--aws-red);
+}
+.callout.info {
+  background: rgba(0, 161, 201, 0.08);
+  border-left-color: var(--aws-teal);
+}
+
+/* エラー動作 */
+.error-paths {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+@media (max-width: 760px) {
+  .error-paths { grid-template-columns: 1fr; }
+}
+.error-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: 4px solid var(--aws-red);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+.error-card .error-title { font-weight: 700; color: var(--aws-white); margin-bottom: 8px; }
+.error-steps { display: grid; gap: 6px; }
+.error-step {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.error-step .mark { flex-shrink: 0; font-weight: 700; }
+.error-step .mark.ok { color: var(--ok-text); }
+.error-step .mark.ng { color: var(--ng-text); }
+.error-step .mark.wait { color: var(--aws-smile-orange); }
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 16px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+.code-lang { color: var(--aws-orange); font-weight: 700; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* ステップ */
+.step-item {
+  display: flex;
+  gap: 14px;
+  margin: 18px 0;
+}
+.step-number {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+}
+.step-content { flex: 1; min-width: 0; }
+.step-content h3 { margin-top: 2px; }
+.step-content p { font-size: 14px; }
+.optional-tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #7FD3EA;
+  border: 1px solid rgba(0, 161, 201, 0.6);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.prereq-list { counter-reset: prereq; margin: 8px 0; padding-left: 0; list-style: none; }
+.prereq-list li {
+  counter-increment: prereq;
+  margin: 8px 0;
+  padding-left: 34px;
+  position: relative;
+  font-size: 14px;
+}
+.prereq-list li::before {
+  content: counter(prereq);
+  position: absolute;
+  left: 0;
+  top: 1px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--aws-orange);
+  color: var(--aws-orange);
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* メリット / デメリット */
+.pros-cons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+@media (max-width: 760px) {
+  .pros-cons { grid-template-columns: 1fr; }
+}
+.pros-box, .cons-box {
+  border-radius: 8px;
+  padding: 18px;
+}
+.pros-box {
+  background: rgba(29, 129, 2, 0.1);
+  border: 1px solid rgba(29, 129, 2, 0.4);
+}
+.cons-box {
+  background: rgba(209, 50, 18, 0.08);
+  border: 1px solid rgba(209, 50, 18, 0.4);
+}
+.pros-box h3, .cons-box h3 { margin-top: 0; }
+.pros-box h3:not(:first-child), .cons-box h3:not(:first-child) { margin-top: 18px; }
+.pros-box ul, .cons-box ul { margin: 0; padding-left: 0; list-style: none; }
+.pros-box li, .cons-box li {
+  margin: 8px 0;
+  padding-left: 22px;
+  position: relative;
+  font-size: 14px;
+}
+.pros-box li::before { content: "✓"; position: absolute; left: 0; color: var(--ok-text); font-weight: 700; }
+.cons-box li::before { content: "⚠"; position: absolute; left: 0; color: var(--aws-smile-orange); }
+
+/* ユースケース */
+.usecase-card {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 14px 0;
+}
+.usecase-card h3 { margin-top: 0; color: var(--aws-smile-orange); }
+.usecase-label {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-orange);
+  border: 1px solid rgba(255, 153, 0, 0.6);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+}
+.usecase-effect {
+  background: rgba(29, 129, 2, 0.12);
+  border-left: 3px solid var(--aws-green);
+  border-radius: 0 6px 6px 0;
+  padding: 10px 14px;
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+/* リージョン */
+.region-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.region-card {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+.region-card strong { color: #7FD3EA; display: block; margin-bottom: 6px; }
+.region-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.region-chip {
+  font-size: 13px;
+  color: var(--aws-white);
+  background: rgba(0, 161, 201, 0.2);
+  border-radius: 12px;
+  padding: 2px 10px;
+}
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+.related-card strong { color: var(--aws-smile-orange); display: block; margin-bottom: 6px; }
+.related-card .related-link { display: block; margin-top: 8px; font-size: 13px; }
+
+/* まとめ */
+.summary-box {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 18px 20px;
+}
+.summary-points { display: grid; gap: 10px; margin-top: 12px; }
+.summary-point {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 14px;
+}
+.summary-point .icon { flex-shrink: 0; font-size: 18px; line-height: 1.4; }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+footer ul { margin: 8px 0; padding-left: 18px; }
+footer li { margin: 4px 0; }
+
+@media (max-width: 600px) {
+  body { padding: 12px; }
+  h1 { font-size: 24px; }
+  .section { padding: 16px; }
+  .stat-value { font-size: 28px; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badges">
+      <span class="service-badge">🧬 AWS HealthOmics</span>
+      <span class="new-badge">🆕 新機能</span>
+      <span class="feature-badge">💳 S3 Requester Pays support for runs</span>
+    </div>
+    <h1>🧬 AWS HealthOmics - プライベートワークフローで Amazon S3 Requester Pays バケットからの入力読み取りに対応</h1>
+    <div class="subtitle">📅 リリース日: 2026 年 12 月 15 日 | <code>requesterPaysEnabled</code> を有効にして、共有ゲノミクスデータセットをコピーせずに直接解析</div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📝 概要</h2>
+    <p>AWS HealthOmics のプライベートワークフローで、<span class="highlight">Requester Pays (リクエスタ支払い)</span> が設定された Amazon S3 バケットから実行 (run) の入力を直接読み取れるようになりました。これにより、共有されたゲノミクスデータセットを<strong>実行前に自アカウントの S3 バケットへコピーする必要がなくなります</strong>。</p>
+    <p>AWS HealthOmics は、ヘルスケアおよびライフサイエンス分野のお客様がフルマネージドなバイオインフォマティクスワークフローで科学的なブレークスルーを加速できるようにする HIPAA 対応サービスです。データ提供者、研究コンソーシアム、シーケンシングパートナーは、大規模なデータセットを Requester Pays バケットで共有することがよくあります。</p>
+    <p>実行の開始時に <code>requesterPaysEnabled</code> を有効にすると、HealthOmics が Requester Pays バケットから入力を直接読み取ります。この設定は<strong>デフォルトで無効</strong>で、<strong>実行ごとに指定</strong>します。そのため、どの実行で料金が発生するかをお客様が制御できます。Requester Pays バケットへのアクセスに対する <strong>HealthOmics の追加料金はなく</strong>、S3 の標準のリクエスト料金とデータ転送料金のみが適用されます。</p>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">実行前のデータコピー</div>
+        <div class="stat-value">不要</div>
+        <div class="stat-note">共有データセットを直接入力に指定</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">HealthOmics の追加料金</div>
+        <div class="stat-value">0 <span class="unit">USD</span></div>
+        <div class="stat-note">Requester Pays バケットへのアクセスに対して</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">デフォルト値</div>
+        <div class="stat-value mono">false</div>
+        <div class="stat-note">実行ごとにオプトイン</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">更新された API</div>
+        <div class="stat-value">4</div>
+        <div class="stat-note">StartRun、GetRun、StartRunBatch、GetBatch</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">利用可能リージョン</div>
+        <div class="stat-value">10</div>
+        <div class="stat-note">HealthOmics が利用可能なすべてのリージョン</div>
+      </div>
+    </div>
+
+    <h3>💳 Requester Pays の料金負担の仕組み</h3>
+    <div class="payer-grid">
+      <div class="payer-card owner">
+        <div class="payer-role">バケット所有者</div>
+        <div class="payer-name">🏢 データ提供者</div>
+        <div class="payer-pays"><span class="pay-chip">ストレージ料金</span></div>
+        データ提供者、研究コンソーシアム、シーケンシングパートナーなど。ストレージ料金のみを支払う
+      </div>
+      <div class="payer-card requester">
+        <div class="payer-role">リクエスタ</div>
+        <div class="payer-name">👤 実行を開始したお客様</div>
+        <div class="payer-pays"><span class="pay-chip">リクエスト料金</span><span class="pay-chip">データ転送料金</span></div>
+        実行のサービスロールが属するお客様のアカウントに課金される
+      </div>
+      <div class="payer-card service">
+        <div class="payer-role">サービス</div>
+        <div class="payer-name">🧬 AWS HealthOmics</div>
+        <div class="payer-pays"><span class="pay-chip">追加料金なし</span></div>
+        ワークフローの実行自体には、AWS HealthOmics の通常の料金が適用される
+      </div>
+    </div>
+
+    <h3>🔄 データの流れの変化</h3>
+    <div class="flow-compare">
+      <div class="flow-row before">
+        <div class="flow-label">⏪ アップデート前</div>
+        <div class="flow-diagram">
+          <div class="flow-step">🏢 提供者の<br/>Requester Pays バケット</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step extra">📋 自アカウントへ<br/>コピー</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step extra">🪣 自アカウントの<br/>バケット<small>ストレージ料金が発生</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🧬 HealthOmics<br/>の実行</div>
+        </div>
+      </div>
+      <div class="flow-row after">
+        <div class="flow-label">⏩ アップデート後</div>
+        <div class="flow-diagram">
+          <div class="flow-step">🏢 提供者の<br/>Requester Pays バケット</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step ok">🧬 HealthOmics の実行<small>requesterPaysEnabled: true</small></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⏪ アップデート前の課題</h3>
+        <ul>
+          <li>他のアカウントが所有する Requester Pays バケットのデータを、HealthOmics の実行の入力として直接指定できなかった</li>
+          <li>共有ゲノミクスデータセットを使うには、実行前に自アカウントの S3 バケットへデータをコピーする手順が必要だった</li>
+          <li>コピーしたデータのストレージ料金や、コピー処理の管理、データの鮮度の維持といった運用負荷が発生していた</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>⏩ アップデート後の改善</h3>
+        <ul>
+          <li><code>StartRun</code> で <code>requesterPaysEnabled</code> を <code>true</code> に設定することで、Requester Pays バケットから入力を直接読み取れるようになった</li>
+          <li>共有データセットを自アカウントへ事前にコピーする必要がなくなった</li>
+          <li>設定はデフォルトで無効かつ実行ごとに指定するため、Requester Pays の料金が発生する実行を明示的に選択できるようになった</li>
+          <li>1 つの実行で、Requester Pays バケットと通常のバケットの両方から入力を読み取れるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    User(["👤 ユーザー"])
+
+    subgraph Provider["🏢 データ提供者アカウント"]
+        RPBucket[("🪣 Requester Pays バケット<br/>共有ゲノミクスデータセット")]
+    end
+
+    subgraph Customer["☁️ お客様アカウント"]
+        subgraph HO["🧬 AWS HealthOmics"]
+            Start["▶️ StartRun"]
+            Check{"requesterPaysEnabled<br/>が true か"}
+            Run["⚙️ プライベートワークフローの実行<br/>サービスロールで入力を読み取り"]
+            Deny["⛔ アクセス拒否エラー"]
+        end
+        OwnBucket[("🪣 自アカウントの入力バケット")]
+        OutBucket[("🪣 出力バケット")]
+    end
+
+    User --> Start
+    Start --> Check
+    Check -->|true| Run
+    Check -->|false| Deny
+    RPBucket -.->|入力を直接読み取り| Run
+    OwnBucket -.->|通常の入力| Run
+    Run -->|出力を書き込み| OutBucket
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+
+    class Provider,Customer cloud
+    class HO layer
+    class RPBucket,OwnBucket,OutBucket storage
+    class User user
+    class Start process
+    class Run internal
+    class Check decision
+    class Deny error
+      </pre>
+    </div>
+    <p>HealthOmics は<strong>実行のサービスロール</strong>を使って入力を読み取るため、Requester Pays バケットからの読み取りに伴うリクエスト料金とデータ転送料金は、<span class="highlight">実行を開始したお客様のアカウント</span>に課金されます。</p>
+    <div class="callout warn">⛔ <code>requesterPaysEnabled</code> が <code>false</code> の場合、他のアカウントが所有する Requester Pays バケットの入力に対してアクセス拒否エラーが返されます。</div>
+    <div class="callout info">🔀 1 つの実行で、Requester Pays バケットの入力と自アカウントの通常のバケットの入力を組み合わせられます。設定は入力の読み取りにのみ適用され、出力バケットへの書き込みには適用されません。</div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+
+    <div class="feature-card">
+      <h3>📥 1. Requester Pays バケットからの入力の直接読み取り</h3>
+      <ul>
+        <li><code>StartRun</code> の <code>requesterPaysEnabled</code> を <code>true</code> に設定すると、Requester Pays バケットにある入力を読み取れる</li>
+        <li>AWS CLI では <code>start-run</code> コマンドに <code>--requester-pays-enabled</code> を追加する</li>
+        <li>デフォルト値は <code>false</code> で、この場合は他のアカウントが所有する Requester Pays バケットから入力を読み取れない</li>
+      </ul>
+    </div>
+
+    <div class="feature-card">
+      <h3>🎛️ 2. 実行単位でのオプトイン</h3>
+      <ul>
+        <li>設定は実行ごとに指定するため、Requester Pays の料金が発生する実行をお客様が選択できる</li>
+        <li><code>GetRun</code> のレスポンスで、実行に設定された <code>requesterPaysEnabled</code> の値を確認できる</li>
+      </ul>
+    </div>
+
+    <div class="feature-card">
+      <h3>📦 3. バッチ実行 (StartRunBatch) への対応</h3>
+      <ul>
+        <li><code>StartRunBatch</code> では <code>defaultRunSetting</code> に <code>requesterPaysEnabled</code> を指定する</li>
+        <li>設定はバッチ内のすべての実行に適用され、個別の実行ごとに設定することはできない</li>
+        <li><code>GetBatch</code> のレスポンスの <code>defaultRunSetting</code> にも <code>requesterPaysEnabled</code> が含まれる</li>
+      </ul>
+    </div>
+
+    <div class="feature-card">
+      <h3>📄 4. パラメータファイル (parametersUri) との組み合わせ</h3>
+      <ul>
+        <li><code>parametersUri</code> で指定したパラメータファイルに列挙された入力にも、この設定が適用される</li>
+        <li><code>parametersUri</code> を使う実行では、入力のチェックが <code>StartRun</code> の応答後に行われる</li>
+        <li>設定が <code>false</code> のまま Requester Pays バケットの入力を参照すると、<code>StartRun</code> は成功し、実行が <code>INVALID_RUN_PARAMETERS</code> の失敗理由で失敗する</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3>🧩 requesterPaysEnabled を指定・確認する場所</h3>
+    <div class="api-grid">
+      <div class="api-card">
+        <div class="api-name">StartRun<span class="api-kind req">リクエスト</span></div>
+        <div class="api-path">requesterPaysEnabled<span class="api-type">boolean、デフォルト false</span></div>
+      </div>
+      <div class="api-card">
+        <div class="api-name">GetRun<span class="api-kind res">レスポンス</span></div>
+        <div class="api-path">requesterPaysEnabled<span class="api-type">実行に設定された値を確認</span></div>
+      </div>
+      <div class="api-card">
+        <div class="api-name">StartRunBatch<span class="api-kind req">リクエスト</span></div>
+        <div class="api-path">defaultRunSetting.<wbr>requesterPaysEnabled<span class="api-type">バッチ内のすべての実行に適用</span></div>
+      </div>
+      <div class="api-card">
+        <div class="api-name">GetBatch<span class="api-kind res">レスポンス</span></div>
+        <div class="api-path">defaultRunSetting.<wbr>requesterPaysEnabled<span class="api-type">バッチの設定値を確認</span></div>
+      </div>
+      <div class="api-card">
+        <div class="api-name">aws omics start-run<span class="api-kind cli">CLI</span></div>
+        <div class="api-path">--requester-pays-enabled<span class="api-type">指定すると true になる</span></div>
+      </div>
+    </div>
+
+    <h3>📋 Requester Pays 設定の仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="key">API パラメータ</td><td><code>requesterPaysEnabled</code> (boolean)</td></tr>
+          <tr><td class="key">AWS CLI オプション</td><td><code>--requester-pays-enabled</code></td></tr>
+          <tr><td class="key">デフォルト値</td><td><code>false</code></td></tr>
+          <tr><td class="key">設定単位</td><td>実行ごと (<code>StartRun</code>)、バッチ単位 (<code>StartRunBatch</code> の <code>defaultRunSetting</code>)</td></tr>
+          <tr><td class="key">適用範囲</td><td>入力の読み取りのみ。実行の出力には適用されない</td></tr>
+          <tr><td class="key">混在利用</td><td>1 つの実行で Requester Pays バケットと通常のバケットの両方から入力を読み取れる</td></tr>
+          <tr><td class="key">料金の負担</td><td>実行のサービスロールが属するお客様のアカウント</td></tr>
+          <tr><td class="key">設定値の確認</td><td><code>GetRun</code> のレスポンスに <code>requesterPaysEnabled</code> が含まれる</td></tr>
+          <tr><td class="key">対象</td><td>プライベートワークフロー</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚨 設定が false の場合のエラー動作</h3>
+    <p>パラメータの指定方法によって、エラーが返されるタイミングが異なります。</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 ユーザー
+    participant HO as 🧬 AWS HealthOmics
+    Note over U,HO: requesterPaysEnabled が false のまま実行を開始
+    alt インラインの parameters で入力を指定
+        U->>HO: StartRun 他アカウントの Requester Pays バケットの入力を指定
+        HO-->>U: アクセス拒否エラー
+    else parametersUri で入力を参照
+        U->>HO: StartRun パラメータファイルを参照
+        HO-->>U: StartRun 成功応答
+        Note over HO: 応答後に入力をチェック
+        U->>HO: GetRun で実行の状態を確認
+        HO-->>U: 実行が INVALID_RUN_PARAMETERS で失敗
+    end
+    Note over U,HO: requesterPaysEnabled を true にして実行を開始し直す
+      </pre>
+    </div>
+    <div class="error-paths">
+      <div class="error-card">
+        <div class="error-title">📝 インライン (<code>parameters</code>)</div>
+        <div class="error-steps">
+          <div class="error-step"><span class="mark ng">✗</span><span><code>StartRun</code> が、他のアカウントが所有する Requester Pays バケットの入力に対してアクセス拒否エラーを返す</span></div>
+        </div>
+      </div>
+      <div class="error-card">
+        <div class="error-title">🔗 参照 (<code>parametersUri</code>)</div>
+        <div class="error-steps">
+          <div class="error-step"><span class="mark ok">✓</span><span><code>StartRun</code> は成功する</span></div>
+          <div class="error-step"><span class="mark wait">⏱</span><span>入力のチェックは <code>StartRun</code> の応答後に行われる</span></div>
+          <div class="error-step"><span class="mark ng">✗</span><span>実行が失敗理由 <code>INVALID_RUN_PARAMETERS</code> で失敗する</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>パラメータの指定方法</th><th>動作</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="key">インライン (<code>parameters</code>)</td><td><code>StartRun</code> が、他のアカウントが所有する Requester Pays バケットの入力に対してアクセス拒否エラーを返す</td></tr>
+          <tr><td class="key">参照 (<code>parametersUri</code>)</td><td><code>StartRun</code> は成功し、実行が失敗理由 <code>INVALID_RUN_PARAMETERS</code> で失敗する</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout">💡 いずれの場合も、<code>requesterPaysEnabled</code> を <code>true</code> に設定して実行を開始し直す必要があります。</div>
+
+    <h3>🗓️ API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="white-space: nowrap; font-variant-numeric: tabular-nums;">2026/11/20</td>
+            <td><a class="aws-link" href="https://awsapichanges.com/archive/changes/e9d2b3-omics.html" target="_blank" rel="noopener noreferrer">omics</a></td>
+            <td>4 updated api methods - <code>StartRun</code> のリクエストに <code>requesterPaysEnabled</code> (および <code>parametersUri</code>) を追加、<code>GetRun</code> のレスポンスに <code>requesterPaysEnabled</code> を追加、<code>StartRunBatch</code> のリクエストと <code>GetBatch</code> のレスポンスの <code>defaultRunSetting</code> に <code>requesterPaysEnabled</code> を追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔐 必要な権限</h3>
+    <p>実行のサービスロールには、他の入力バケットと同じ読み取り権限が必要です。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>対象</th><th>必要な設定</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="key">実行のサービスロール</td><td>入力オブジェクトに対する <code>s3:GetObject</code></td></tr>
+          <tr><td class="key">実行のサービスロール</td><td>フォルダ (プレフィックス) または glob パターンの入力の場合は、バケットに対する <code>s3:ListBucket</code></td></tr>
+          <tr><td class="key">実行のサービスロール</td><td>オブジェクトが SSE-KMS で暗号化されている場合は、AWS KMS キーを使用する権限</td></tr>
+          <tr><td class="key">データ提供者のバケットポリシー</td><td>他のアカウントがバケットを所有する場合、お客様のサービスロールへのアクセスを許可する必要がある</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>サービスロールに付与する IAM ポリシーの例は以下のとおりです。バケット名はプレースホルダーです。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">read-requester-pays-inputs.json (サービスロールの IAM ポリシー例)</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::amzn-s3-demo-source-bucket/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::amzn-s3-demo-source-bucket"
+    }
+  ]
+}</code></pre>
+    </div>
+    <div class="callout info">📌 共有データセットや公開データセットを利用する場合は、データ提供者のアクセス手順を確認してください。</div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>✅ 前提条件</h3>
+    <ol class="prereq-list">
+      <li>AWS HealthOmics のプライベートワークフローと、実行用のサービスロールが作成済みであること</li>
+      <li>入力データを格納した Requester Pays バケットが、実行と同じリージョンにあること (HealthOmics では入力と出力の場所がワークフローと同じリージョンにある必要があります)</li>
+      <li>データ提供者のバケットポリシーで、お客様のサービスロールからの読み取りが許可されていること</li>
+      <li><code>requesterPaysEnabled</code> に対応したバージョンの AWS CLI または AWS SDK を利用していること</li>
+    </ol>
+
+    <div class="step-item">
+      <div class="step-number">1</div>
+      <div class="step-content">
+        <h3>🔐 サービスロールに入力バケットの読み取り権限を付与する</h3>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash">aws iam put-role-policy \
+  --role-name OmicsRunRole \
+  --policy-name ReadRequesterPaysInputs \
+  --policy-document file://read-requester-pays-inputs.json</code></pre>
+        </div>
+        <p>前述の IAM ポリシー例を <code>read-requester-pays-inputs.json</code> として保存し、実行のサービスロールにインラインポリシーとして追加します。オブジェクトが SSE-KMS で暗号化されている場合は、該当する AWS KMS キーの使用権限も追加します。</p>
+      </div>
+    </div>
+
+    <div class="step-item">
+      <div class="step-number">2</div>
+      <div class="step-content">
+        <h3>🚀 Requester Pays を有効にして実行を開始する</h3>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash">aws omics start-run \
+  --workflow-id workflow-id \
+  --role-arn arn:aws:iam::111122223333:role/OmicsRunRole \
+  --output-uri s3://amzn-s3-demo-bucket/output \
+  --requester-pays-enabled \
+  --parameters '{"input_file":"s3://amzn-s3-demo-source-bucket/inputs/sample.fastq"}'</code></pre>
+        </div>
+        <p><code>--requester-pays-enabled</code> を指定して実行を開始します。入力パラメータには Requester Pays バケット上のオブジェクトをそのまま指定できます。出力先 (<code>--output-uri</code>) には、この設定は適用されません。</p>
+      </div>
+    </div>
+
+    <div class="step-item">
+      <div class="step-number">3</div>
+      <div class="step-content">
+        <h3>🔎 実行に設定された値を確認する</h3>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash">aws omics get-run --id 1234567 \
+  --query '{status:status,requesterPaysEnabled:requesterPaysEnabled,failureReason:failureReason}'</code></pre>
+        </div>
+        <p>実行のステータス、<code>requesterPaysEnabled</code> の値、失敗理由を取得します。<code>parametersUri</code> を使った実行で <code>failureReason</code> が <code>INVALID_RUN_PARAMETERS</code> になっている場合は、<code>statusMessage</code> で原因を確認し、必要に応じて <code>requesterPaysEnabled</code> を有効にして実行を開始し直します。</p>
+      </div>
+    </div>
+
+    <div class="step-item">
+      <div class="step-number">4</div>
+      <div class="step-content">
+        <h3>📦 バッチ実行で Requester Pays を有効にする<span class="optional-tag">任意</span></h3>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash">aws omics start-run-batch \
+  --batch-name "shared-dataset-batch" \
+  --default-run-setting '{
+    "workflowId": "1234567",
+    "roleArn": "arn:aws:iam::111122223333:role/OmicsRunRole",
+    "outputUri": "s3://amzn-s3-demo-bucket/output/",
+    "requesterPaysEnabled": true
+  }' \
+  --batch-run-settings '{
+    "inlineSettings": [
+      {"runSettingId": "sample-A", "parameters": {"inputUri": "s3://amzn-s3-demo-source-bucket/sampleA.fastq"}},
+      {"runSettingId": "sample-B", "parameters": {"inputUri": "s3://amzn-s3-demo-source-bucket/sampleB.fastq"}}
+    ]
+  }'</code></pre>
+        </div>
+        <p><code>defaultRunSetting</code> に <code>requesterPaysEnabled</code> を指定すると、バッチ内のすべての実行に設定が適用されます。<code>inlineSettings</code> で実行ごとに異なる値を指定することはできません。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット / デメリット -->
+  <div class="section">
+    <h2>⚖️ メリットとデメリット・制約事項</h2>
+    <div class="pros-cons">
+      <div class="pros-box">
+        <h3>💼 メリット: ビジネス面</h3>
+        <ul>
+          <li><strong>データ共有の促進</strong>: データ提供者、研究コンソーシアム、シーケンシングパートナーが Requester Pays バケットで共有するデータを、そのまま解析に利用できる</li>
+          <li><strong>コストの可視化と制御</strong>: Requester Pays の料金が発生する実行を明示的に選択できるため、意図しない課金を防ぎやすい</li>
+          <li><strong>追加料金なし</strong>: Requester Pays バケットへのアクセスに対する HealthOmics の追加料金は発生しない</li>
+        </ul>
+        <h3>⚙️ メリット: 技術面</h3>
+        <ul>
+          <li><strong>データコピーの不要化</strong>: 実行前のデータコピー処理が不要になり、パイプラインの手順を簡素化できる</li>
+          <li><strong>既存の入力指定方法との互換性</strong>: インラインパラメータ、<code>parametersUri</code>、<code>StartRunBatch</code> のいずれでも利用でき、通常のバケットとの混在も可能</li>
+          <li><strong>一貫した権限モデル</strong>: サービスロールに必要な権限は他の入力バケットと同じで、既存の IAM 設計を流用できる</li>
+        </ul>
+      </div>
+      <div class="cons-box">
+        <h3>🚧 制限事項</h3>
+        <ul>
+          <li>設定は入力の読み取りにのみ適用され、実行の出力には適用されない</li>
+          <li><code>StartRunBatch</code> では、バッチ単位でのみ設定でき、実行ごとに個別の値を指定できない</li>
+          <li>入力の場所はワークフローと同じリージョンにある必要があるため、別のリージョンにある Requester Pays バケットのデータは直接利用できない</li>
+          <li>公式発表のタイトルでは、対象はプライベートワークフローと明記されている</li>
+          <li>Requester Pays バケットは匿名リクエストをサポートしていないため、すべてのリクエストが認証される必要がある (S3 の仕様)</li>
+        </ul>
+        <h3>🤔 考慮すべき点</h3>
+        <ul>
+          <li>料金は実行ごとに発生するため、同じデータを読み取る実行が増えるたびに料金が発生する。ドキュメントでは、頻繁に使用するデータは自アカウントのバケットへのコピーを検討するよう推奨されている</li>
+          <li><code>parametersUri</code> を使う場合、<code>StartRun</code> の成功だけでは入力へのアクセス可否を判断できないため、実行ステータスと <code>failureReason</code> を監視する仕組みが必要</li>
+          <li>他のアカウントが所有するバケットを利用する場合、データ提供者のバケットポリシーでお客様のサービスロールが許可されている必要がある</li>
+          <li>SSE-KMS で暗号化されたオブジェクトを読み取る場合は、KMS キーのキーポリシーなど、キーの使用権限についてもデータ提供者と調整が必要になる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase-card">
+      <h3>🔬 ユースケース 1: 研究コンソーシアムが共有するデータセットの解析</h3>
+      <p><span class="usecase-label">シナリオ</span>研究コンソーシアムが Requester Pays バケットで公開している大規模なシーケンスデータを、自組織のプライベートワークフローで解析したい。従来は解析前にデータを自アカウントのバケットへコピーしていた。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例: コンソーシアムのデータと自アカウントのリファレンスを組み合わせる</span>
+        </div>
+        <pre><code class="language-bash">aws omics start-run \
+  --workflow-id workflow-id \
+  --role-arn arn:aws:iam::111122223333:role/OmicsRunRole \
+  --output-uri s3://amzn-s3-demo-bucket/consortium-analysis/output \
+  --requester-pays-enabled \
+  --parameters '{"input_cram":"s3://amzn-s3-demo-consortium-bucket/cohort/sample-001.cram","reference_fasta":"s3://amzn-s3-demo-bucket/reference/GRCh38.fa"}'</code></pre>
+      </div>
+      <div class="usecase-effect">✅ <strong>効果</strong>: コンソーシアムのデータを直接入力として指定でき、自アカウントのリファレンスデータと組み合わせて 1 つの実行で解析できます。データコピーの手順とコピー先のストレージ料金が不要になります。</div>
+    </div>
+
+    <div class="usecase-card">
+      <h3>🧪 ユースケース 2: シーケンシングパートナーからのデータ受け渡し</h3>
+      <p><span class="usecase-label">シナリオ</span>シーケンシングパートナーが Requester Pays バケットで納品したサンプルデータを、受け取り後すぐにバッチ実行で一括処理したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">実装例: StartRunBatch の defaultRunSetting</span>
+        </div>
+        <pre><code class="language-json">{
+  "workflowId": "1234567",
+  "roleArn": "arn:aws:iam::111122223333:role/OmicsRunRole",
+  "outputUri": "s3://amzn-s3-demo-bucket/delivery-202612/output/",
+  "requesterPaysEnabled": true
+}</code></pre>
+      </div>
+      <div class="usecase-effect">✅ <strong>効果</strong>: 上記を <code>StartRunBatch</code> の <code>defaultRunSetting</code> として指定することで、納品データを参照するすべての実行で Requester Pays が有効になります。サンプルごとの入力は <code>inlineSettings</code> または <code>s3UriSettings</code> で指定します。</div>
+    </div>
+
+    <div class="usecase-card">
+      <h3>🧬 ユースケース 3: 大規模コホートでのパラメータファイルとの併用</h3>
+      <p><span class="usecase-label">シナリオ</span>多数のサンプルが共有データセットの Requester Pays バケットに格納されており、入力ファイルの一覧が 256 KB のインラインパラメータの上限を超える。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例: parametersUri と組み合わせる</span>
+        </div>
+        <pre><code class="language-bash">aws omics start-run \
+  --workflow-id workflow-id \
+  --role-arn arn:aws:iam::111122223333:role/OmicsRunRole \
+  --output-uri s3://amzn-s3-demo-bucket/output \
+  --requester-pays-enabled \
+  --parameters-uri s3://amzn-s3-demo-bucket/inputs/run-parameters.json</code></pre>
+      </div>
+      <div class="usecase-effect">✅ <strong>効果</strong>: パラメータファイル内に列挙した Requester Pays バケットの入力にも設定が適用されるため、大規模コホートの共有データを 1 回の実行で処理できます。なお、パラメータファイル自体は、自アカウントが所有し、実行と同じリージョンにあるバケットに置く必要があります。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="callout info">Requester Pays バケットへのアクセスに対する <strong>AWS HealthOmics の追加料金はありません</strong>。Requester Pays バケットからデータを読み取る場合は、Amazon S3 の標準のリクエスト料金とデータ転送料金が、実行のサービスロールが属するお客様のアカウントに課金されます。ワークフローの実行自体には、AWS HealthOmics の通常の料金が適用されます。</div>
+    <p>Amazon S3 の料金ページでは、S3 バケットから同じリージョン内の AWS サービスへのデータ転送が、データ転送料金の例外として記載されています。HealthOmics では入力の場所が実行と同じリージョンにある必要があるため、具体的な課金内容は S3 の料金ページと請求情報で確認することを推奨します。</p>
+
+    <h3>🧮 料金例 (GET リクエスト料金の試算)</h3>
+    <p>S3 の料金ページに記載されている米国東部 (バージニア北部) の S3 Standard の GET リクエスト料金 (<strong>1,000 リクエストあたり 0.0004 USD</strong>) を基にした、リクエスト数ごとの試算です。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>GET リクエスト数 (1 回の実行あたり)</th><th class="num">リクエスト料金 (概算)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>10,000 リクエスト</td><td class="num">0.004 USD</td></tr>
+          <tr><td>1,000,000 リクエスト</td><td class="num">0.40 USD</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">※ 1 つの入力ファイルの読み取りで HealthOmics が発行するリクエスト数はドキュメントに記載されていないため、参考値として扱ってください。</p>
+    <div class="callout warn">🔁 料金は実行ごとに発生するため、同じデータを繰り返し読み取る場合は、実行回数に比例して料金が増えます。</div>
+  </div>
+
+  <!-- リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <p>AWS HealthOmics が利用可能な<strong>すべてのリージョン</strong>で利用できます。</p>
+    <div class="region-grid">
+      <div class="region-card">
+        <strong>🇺🇸 米国東部</strong>
+        <div class="region-chips"><span class="region-chip">バージニア北部</span><span class="region-chip">オハイオ</span></div>
+      </div>
+      <div class="region-card">
+        <strong>🇺🇸 米国西部</strong>
+        <div class="region-chips"><span class="region-chip">オレゴン</span></div>
+      </div>
+      <div class="region-card">
+        <strong>🇪🇺 欧州</strong>
+        <div class="region-chips"><span class="region-chip">フランクフルト</span><span class="region-chip">アイルランド</span><span class="region-chip">ロンドン</span></div>
+      </div>
+      <div class="region-card">
+        <strong>🌏 アジアパシフィック</strong>
+        <div class="region-chips"><span class="region-chip">シンガポール</span><span class="region-chip">ソウル</span><span class="region-chip">東京</span></div>
+      </div>
+      <div class="region-card">
+        <strong>🇮🇱 イスラエル</strong>
+        <div class="region-chips"><span class="region-chip">テルアビブ</span></div>
+      </div>
+    </div>
+    <p class="note">※ 入力の場所はワークフローと同じリージョンにある必要があるため、Requester Pays バケットも実行と同じリージョンにある必要があります。</p>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card">
+        <strong>🪣 Amazon S3 Requester Pays</strong>
+        データを読み取るリクエスタがリクエスト料金とデータ転送料金を支払うバケット設定。バケット所有者はストレージ料金のみを支払う
+      </div>
+      <div class="related-card">
+        <strong>👤 AWS IAM</strong>
+        実行のサービスロールに入力バケットの読み取り権限を付与し、データ提供者のバケットポリシーでサービスロールを許可する
+      </div>
+      <div class="related-card">
+        <strong>🔑 AWS KMS</strong>
+        SSE-KMS で暗号化された入力オブジェクトを読み取る場合に、キーの使用権限が必要
+      </div>
+      <div class="related-card">
+        <strong>📦 HealthOmics バッチ実行 (StartRunBatch)</strong>
+        <code>defaultRunSetting</code> で Requester Pays をバッチ全体に適用できる
+      </div>
+      <div class="related-card">
+        <strong>📄 実行パラメータの参照指定 (parametersUri)</strong>
+        パラメータファイルに列挙した Requester Pays バケットの入力にも設定が適用される
+        <a class="aws-link related-link" href="https://takech9203.github.io/news-summary/aws/20261207-aws-healthomics-run-parameters-by-reference.html" target="_blank" rel="noopener noreferrer">📊 関連インフォグラフィック: 実行パラメータの参照指定</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>🎯 まとめ</h2>
+    <div class="summary-box">
+      <p>今回のアップデートにより、AWS HealthOmics のプライベートワークフローは、Requester Pays が設定された S3 バケットから入力を直接読み取れるようになり、<strong>共有ゲノミクスデータセットを事前にコピーする手順が不要</strong>になりました。</p>
+      <div class="summary-points">
+        <div class="summary-point"><span class="icon">🔄</span><span>データ提供者や研究コンソーシアムと Requester Pays バケットでデータを共有しているお客様は、既存のコピー処理を <code>requesterPaysEnabled</code> による直接読み取りに置き換えられるかを検討することを推奨します。</span></div>
+        <div class="summary-point"><span class="icon">🎛️</span><span>設定はデフォルトで無効です。料金が発生する実行を明示的に選択してください。</span></div>
+        <div class="summary-point"><span class="icon">💰</span><span>料金は実行ごとに発生します。頻繁に使用するデータは、自アカウントのバケットへのコピーも検討してください。</span></div>
+        <div class="summary-point"><span class="icon">🌍</span><span>入力はワークフローと同じリージョンにある必要がある点を考慮してください。</span></div>
+        <div class="summary-point"><span class="icon">🔐</span><span>サービスロールとデータ提供者のバケットポリシーの権限設計を合わせて進めてください。</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク</p>
+    <ul>
+      <li><a class="aws-link" href="https://aws.amazon.com/about-aws/whats-new/2026/12/aws-healthomics-s3-requester-pays/" target="_blank" rel="noopener noreferrer">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/12/aws-healthomics-s3-requester-pays/</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/omics/latest/dev/workflows-run-inputs.html#s3-run-input-requester-pays" target="_blank" rel="noopener noreferrer">ドキュメント: Inputs in Amazon S3 Requester Pays buckets</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/omics/latest/dev/starting-a-run.html" target="_blank" rel="noopener noreferrer">ドキュメント: Start a run in HealthOmics</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/omics/latest/dev/workflows-batch.html#batch-parameter-reference" target="_blank" rel="noopener noreferrer">ドキュメント: Batch runs in HealthOmics</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/omics/latest/dev/permissions-service.html" target="_blank" rel="noopener noreferrer">ドキュメント: Service roles for AWS HealthOmics</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/RequesterPaysBuckets.html" target="_blank" rel="noopener noreferrer">Amazon S3 ユーザーガイド: Using Requester Pays general purpose buckets</a></li>
+      <li><a class="aws-link" href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/ObjectsinRequesterPaysBuckets.html" target="_blank" rel="noopener noreferrer">Amazon S3 ユーザーガイド: Downloading objects from Requester Pays buckets</a></li>
+      <li><a class="aws-link" href="https://awsapichanges.com/archive/changes/e9d2b3-omics.html" target="_blank" rel="noopener noreferrer">AWS API Changes: Amazon Omics (2026/11/20)</a></li>
+      <li><a class="aws-link" href="https://aws.amazon.com/healthomics/pricing/" target="_blank" rel="noopener noreferrer">AWS HealthOmics 料金ページ</a></li>
+      <li><a class="aws-link" href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer">Amazon S3 料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

@@ -1,0 +1,1954 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon EKS - クラスターのライフサイクルイベントを Amazon EventBridge に発行</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --ok-text: #4CAF50;
+  --ng-text: #FF6B4A;
+  --teal-text: #4FC3E8;
+  --muted: #8C9696;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid var(--ok-text);
+}
+
+.service-badge.teal {
+  background: rgba(0, 161, 201, 0.18);
+  color: #9FE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+h1 .h1-sub {
+  display: block;
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.subtitle { font-size: 15px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+strong.w { color: var(--aws-white); }
+
+.small-note { font-size: 14px; }
+
+/* 対象チーム */
+.persona-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.persona {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.persona span { display: block; font-size: 28px; }
+.persona small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+
+.row-caption {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 18px 0 0 0;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 8px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 12px; font-weight: 600; }
+.stat-card .stat-label { font-size: 12px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: var(--ng-text); }
+.after-box h3 { color: var(--ok-text); }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* ポーリングとイベント駆動の比較 */
+.api-compare { margin: 18px 0; display: flex; flex-direction: column; gap: 14px; }
+
+.api-row { border-radius: 8px; padding: 14px 16px; }
+.api-row.old { background: rgba(255, 153, 0, 0.07); border: 1px dashed rgba(255, 153, 0, 0.6); }
+.api-row.new { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.7); }
+
+.api-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 15px;
+  margin-bottom: 10px;
+}
+
+.call-count {
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 1px 10px;
+}
+
+.api-row.old .call-count { background: rgba(255, 153, 0, 0.25); color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.api-row.new .call-count { background: rgba(29, 129, 2, 0.3); color: #A5E3A7; border: 1px solid var(--ok-text); }
+
+.api-flow {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.api-step {
+  flex: 1;
+  min-width: 130px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--aws-light-gray);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.api-step .as-icon { display: block; font-size: 20px; }
+.api-step strong { display: block; color: var(--aws-white); font-size: 13px; word-break: break-word; }
+.api-step.call { border-color: rgba(0, 161, 201, 0.7); background: rgba(0, 161, 201, 0.1); }
+.api-step.wait { border-color: rgba(255, 153, 0, 0.7); background: rgba(255, 153, 0, 0.1); }
+.api-step.done { border-color: rgba(76, 175, 80, 0.8); background: rgba(29, 129, 2, 0.16); }
+.api-step.fail { border-color: rgba(255, 107, 74, 0.8); background: rgba(209, 50, 18, 0.12); }
+.api-step.ghost { border-style: dashed; color: var(--muted); background: transparent; }
+.api-step.ghost strong { color: var(--muted); text-decoration: line-through; }
+.api-arrow { display: flex; align-items: center; color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: var(--ok-text); border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.4); border-left-width: 4px; }
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-trigger {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 1px 10px;
+  margin-bottom: 8px;
+}
+
+.card-trigger.customer { background: rgba(0, 161, 201, 0.2); color: #9FE3F5; border: 1px solid var(--aws-teal); }
+.card-trigger.eks { background: rgba(255, 153, 0, 0.2); color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* イベントマトリクス */
+.matrix-wrap { overflow-x: auto; margin: 14px 0; }
+
+.event-matrix {
+  display: grid;
+  grid-template-columns: 150px repeat(4, 1fr);
+  gap: 6px;
+  min-width: 720px;
+}
+
+.em-head {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--aws-white);
+  padding: 6px 4px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.em-corner { background: transparent; }
+
+.em-row-label {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--aws-white);
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(0, 161, 201, 0.12);
+  border-left: 3px solid var(--aws-teal);
+}
+
+.em-row-label small { font-weight: 500; font-size: 11px; color: var(--aws-light-gray); }
+.em-row-label.managed { background: rgba(255, 153, 0, 0.12); border-left-color: var(--aws-orange); }
+
+.ev {
+  border-radius: 6px;
+  padding: 8px 6px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--aws-white);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  word-break: break-word;
+}
+
+.ev .ev-status {
+  display: inline-block;
+  margin-top: 4px;
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 11px;
+  border-radius: 8px;
+  padding: 0 6px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--aws-light-gray);
+}
+
+.ev.start { background: rgba(0, 161, 201, 0.16); border-color: rgba(0, 161, 201, 0.7); }
+.ev.ok { background: rgba(29, 129, 2, 0.2); border-color: rgba(76, 175, 80, 0.8); }
+.ev.fail { background: rgba(209, 50, 18, 0.16); border-color: rgba(255, 107, 74, 0.8); }
+.ev.cancel { background: rgba(140, 79, 255, 0.14); border-color: rgba(140, 79, 255, 0.7); }
+.ev.none { border-style: dashed; color: var(--muted); background: transparent; display: flex; align-items: center; justify-content: center; }
+
+/* 必須バッジ */
+.req {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+}
+.req.yes { background: rgba(29, 129, 2, 0.3); color: #A5E3A7; border: 1px solid var(--ok-text); }
+.req.no { background: rgba(255, 255, 255, 0.06); color: #B0BABA; border: 1px solid var(--muted); }
+
+/* updateType チップ */
+.ut-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.ut-card {
+  border-radius: 8px;
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: 4px solid var(--aws-teal);
+}
+
+.ut-card .ut-title { font-size: 13px; font-weight: 700; color: var(--aws-white); margin-bottom: 8px; }
+.ut-card.immediate { border-top-color: var(--aws-purple); background: rgba(140, 79, 255, 0.06); }
+.ut-card.version { border-top-color: var(--aws-orange); }
+.ut-card.security { border-top-color: var(--ng-text); }
+
+.chip-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+
+.chip {
+  display: inline-block;
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
+  padding: 1px 10px;
+  font-size: 12px;
+  color: var(--aws-white);
+  word-break: break-all;
+}
+
+.chip.sec { border-color: rgba(255, 107, 74, 0.8); background: rgba(209, 50, 18, 0.14); }
+.chip.new { border-color: rgba(76, 175, 80, 0.8); background: rgba(29, 129, 2, 0.2); }
+.chip.muted { color: var(--muted); border-style: dashed; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; margin: 6px 0; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; }
+
+/* Managed update の構造 */
+.map-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.map-card {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+}
+
+.map-card.k8s { background: rgba(140, 79, 255, 0.07); border-color: rgba(140, 79, 255, 0.5); }
+
+.map-card .mc-type {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--aws-white);
+}
+
+.map-card .mc-desc { margin: 4px 0 10px 0; }
+.map-card .mc-arrow { text-align: center; color: var(--aws-orange); font-weight: 700; margin: 4px 0; }
+
+.obj-box {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 12px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 10px 12px;
+  color: var(--aws-light-gray);
+  line-height: 1.7;
+}
+
+.obj-box .k { color: var(--teal-text); }
+.obj-box .v { color: var(--aws-smile-orange); }
+
+.ver-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.ver-chip {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--aws-white);
+  border-radius: 8px;
+  padding: 4px 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.ver-chip.to { border-color: rgba(76, 175, 80, 0.8); background: rgba(29, 129, 2, 0.2); }
+.ver-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+tr.group-managed td:first-child { border-left: 3px solid var(--aws-orange); }
+tr.group-lifecycle td:first-child { border-left: 3px solid var(--aws-teal); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.cross-icon { color: var(--ng-text); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.free-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: rgba(29, 129, 2, 0.14);
+  border: 2px solid rgba(76, 175, 80, 0.7);
+  border-radius: 8px;
+  padding: 14px 18px;
+  margin: 12px 0;
+}
+
+.free-banner .fb-icon { font-size: 36px; }
+.free-banner .fb-main { color: var(--aws-white); font-weight: 700; font-size: 18px; display: block; }
+.free-banner .fb-sub { font-size: 14px; display: block; }
+
+/* 手順 */
+.step-map {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.sm-chip {
+  flex: 1;
+  min-width: 150px;
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.sm-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.sm-arrow { display: flex; align-items: center; color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col { border-radius: 8px; padding: 16px; font-size: 14px; }
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: var(--teal-text); }
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.limit-visual {
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.limit-visual .lv-title { font-size: 14px; font-weight: 700; color: var(--aws-white); margin-bottom: 8px; }
+.limit-visual .lv-row { display: grid; grid-template-columns: 210px 1fr; gap: 10px; align-items: center; margin: 8px 0; font-size: 13px; }
+.limit-visual .lv-label { color: var(--aws-white); font-weight: 600; }
+.limit-visual .lv-label small { display: block; font-weight: 500; color: var(--aws-light-gray); font-size: 11px; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card.wide { grid-column: 1 / -1; }
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .label { color: var(--aws-white); font-weight: 600; }
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--ok-text);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.uc-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.uc-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 130px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.uc-node small { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.uc-node.src { background: rgba(255, 153, 0, 0.18); border: 2px solid var(--aws-orange); }
+.uc-node.rule { background: rgba(140, 79, 255, 0.14); border: 2px solid var(--aws-purple); }
+.uc-node.target { background: rgba(0, 161, 201, 0.14); border: 2px solid var(--aws-teal); }
+.uc-node.out { background: rgba(29, 129, 2, 0.14); border: 2px solid var(--ok-text); }
+.uc-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* リージョン */
+.region-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.region-banner .rb-icon { font-size: 40px; }
+.region-banner .rb-main { color: var(--aws-white); font-weight: 700; font-size: 20px; display: block; }
+.region-banner .rb-sub { font-size: 14px; display: block; }
+
+.region-chips { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+
+.region-chip {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  background: rgba(0, 161, 201, 0.1);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.region-chip code { font-family: 'Courier New', 'Noto Sans JP', monospace; color: var(--aws-smile-orange); font-size: 13px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; font-size: 14px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 900px) {
+  .stat-row { grid-template-columns: repeat(3, 1fr); }
+  .ut-grid { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 760px) {
+  .before-after { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .grid-2, .consider-grid, .map-grid, .persona-row { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .ut-grid { grid-template-columns: 1fr; }
+  .limit-visual .lv-row { grid-template-columns: 1fr; }
+  .api-arrow, .sm-arrow, .uc-arrow { transform: rotate(90deg); width: 100%; justify-content: center; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon EKS</span>
+      <span class="service-badge outline">📨 Amazon EventBridge</span>
+      <span class="service-badge outline">🔄 Cluster lifecycle events</span>
+      <span class="service-badge outline">🔧 Managed update events</span>
+      <span class="service-badge ok">💰 追加料金なし</span>
+      <span class="service-badge teal">🌏 全商用リージョンと AWS GovCloud (US)</span>
+    </div>
+    <h1>
+      <span class="h1-sub">☸️ Amazon Elastic Kubernetes Service (Amazon EKS)</span>
+      クラスターのライフサイクルイベントを Amazon EventBridge に発行
+    </h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 14 日</span> | 🔧 機能: Cluster lifecycle events / Managed update events (Amazon EventBridge へのイベント発行) | 🎯 ポーリングなしでクラスターの変更をイベント駆動で把握
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      Amazon EKS が、<span class="highlight">クラスターの作成、更新、削除</span>のタイミングと、<span class="highlight">Amazon EKS によるプラットフォームバージョンの更新や Kubernetes バージョンの自動アップグレード</span>のタイミングで、Amazon EventBridge にイベントを発行するようになりました。クラスター管理者やプラットフォームチームは、Amazon EKS API をポーリングせずに、クラスターの変更の監視、担当者へのアラート、自動対応を実現できます。
+    </p>
+    <p>
+      Amazon EKS はコントロールプレーンの管理の一環として、セキュリティ修正や機能強化を含む新しいプラットフォームバージョンを定期的に展開し、標準サポートまたは延長サポートの終了を迎えたクラスターを自動的にアップグレードします。今回のアップデートにより、これらの Amazon EKS 主導の更新を、<strong class="w">お客様自身が行ったクラスターの変更と同じ仕組みで追跡</strong>できるようになりました。たとえばトラブルシューティング時には、プラットフォームバージョンの更新やその他のクラスターの変更をアプリケーションの変更と並べて確認し、原因を素早く絞り込めます。また、エンドポイントアクセスやログ記録などのセキュリティ設定がクラスターの更新で変更された際に、セキュリティチームへ自動通知することもできます。
+    </p>
+    <p>
+      イベントは Amazon EKS が利用可能なすべての AWS 商用リージョンと AWS GovCloud (US) リージョンで提供され、<span class="highlight">追加料金なしで EventBridge に自動的に発行</span>されます。利用を開始するには、Amazon EKS のイベントに一致する EventBridge ルールを作成するだけです。
+    </p>
+
+    <p class="row-caption">🎯 活用するチームと目的</p>
+    <div class="persona-row">
+      <div class="persona"><span>👤</span>クラスター管理者<small>クラスターの変更を監視</small></div>
+      <div class="persona"><span>🏗️</span>プラットフォームチーム<small>担当者へのアラートと自動対応</small></div>
+      <div class="persona"><span>🛡️</span>セキュリティチーム<small>セキュリティ設定の変更を通知で把握</small></div>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">📨</div>
+        <div class="stat-value">12 <small>種類</small></div>
+        <div class="stat-label">発行される <code class="inline">detail-type</code></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🗂️</div>
+        <div class="stat-value">2 <small>カテゴリ</small></div>
+        <div class="stat-label">Cluster lifecycle events と Managed update events</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🏷️</div>
+        <div class="stat-value">18 <small>個</small></div>
+        <div class="stat-label">ドキュメントに記載された Cluster lifecycle の <code class="inline">updateType</code> の既知の値</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔧</div>
+        <div class="stat-value">14 <small>メソッド</small></div>
+        <div class="stat-label">同日の API 更新で列挙値が拡張された API メソッド</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">$0</div>
+        <div class="stat-label">Amazon EKS によるイベント発行の追加料金</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⚙️</div>
+        <div class="stat-value" style="font-size: 20px;">設定不要</div>
+        <div class="stat-label">Amazon EKS 側での有効化の操作は不要</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>クラスターの作成完了や更新の成否を把握するには、<code class="inline">DescribeCluster</code> や <code class="inline">DescribeUpdate</code> などの Amazon EKS API を定期的にポーリングする必要があった</li>
+          <li>Amazon EKS が自動的に実施するプラットフォームバージョンの更新は、お客様が API を呼び出す操作ではないため、適用されたタイミングをイベント駆動で把握する手段がなかった</li>
+          <li>標準サポートまたは延長サポートの終了時に行われる Kubernetes バージョンの自動アップグレードについても、開始、成功、失敗をリアルタイムに検知して通知する仕組みを個別に用意する必要があった</li>
+          <li>障害調査の際に、Amazon EKS 側の更新とアプリケーション側の変更を同じタイムライン上で突き合わせることが難しかった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>クラスターの作成、削除、更新の開始と結果 (成功、失敗、キャンセル) を、<code class="inline">source</code> が <code class="inline">aws.eks</code> のイベントとして EventBridge で受け取れるようになった</li>
+          <li>Amazon EKS 主導のプラットフォームバージョン更新と Kubernetes バージョンの強制アップグレードを、Managed update events として開始、成功、失敗の各段階で受け取れるようになった</li>
+          <li>EventBridge ルールのイベントパターンで <code class="inline">detail-type</code> や <code class="inline">updateType</code> を絞り込み、Amazon SNS、AWS Lambda、Amazon CloudWatch Logs などのターゲットに振り分けて通知や自動対応を構築できるようになった</li>
+          <li>イベントに含まれる <code class="inline">updateId</code> を <code class="inline">DescribeUpdate</code> API に渡して、更新の詳細やエラー内容を追加で取得できるようになった</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">⚖️ クラスターの変更を把握する方法の比較</p>
+    <div class="api-compare">
+      <div class="api-row old">
+        <div class="api-label">🕰️ アップデート前<span class="call-count">API を定期的にポーリング</span></div>
+        <div class="api-flow">
+          <div class="api-step wait"><span class="as-icon">⏲️</span><strong>定期実行</strong>監視用のジョブを起動</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step call"><span class="as-icon">🔁</span><strong>DescribeCluster / DescribeUpdate</strong>状態を繰り返し取得</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step"><span class="as-icon">🧮</span><strong>差分を判定</strong>前回の状態と比較</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step fail"><span class="as-icon">❓</span><strong>EKS 主導の更新</strong>イベント駆動で把握する手段なし</div>
+        </div>
+      </div>
+      <div class="api-row new">
+        <div class="api-label">🆕 アップデート後<span class="call-count">EventBridge でイベント駆動</span></div>
+        <div class="api-flow">
+          <div class="api-step call"><span class="as-icon">☸️</span><strong>Amazon EKS</strong>変更や EKS 主導の更新が発生</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step wait"><span class="as-icon">📨</span><strong>source = aws.eks</strong>デフォルトイベントバスに自動発行</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step"><span class="as-icon">📋</span><strong>EventBridge ルール</strong>detail-type や updateType で絞り込み</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step done"><span class="as-icon">🎯</span><strong>通知と自動対応</strong>SNS / Lambda / CloudWatch Logs</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption" style="margin-top: 0;">🗺️ イベントの発生からターゲットへの配信まで</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Triggers["🔔 イベントの発生契機"]
+        direction LR
+        Admin(["👤 クラスター管理者<br/>作成 / 更新 / 削除"])
+        Managed["🔧 Amazon EKS 主導の更新<br/>プラットフォームバージョン更新<br/>サポート終了時の自動アップグレード"]
+        Admin ~~~ Managed
+    end
+
+    EKS["☸️ Amazon EKS<br/>クラスター"]
+
+    subgraph EB["📨 Amazon EventBridge"]
+        Bus["🚌 デフォルトイベントバス<br/>source = aws.eks"]
+        subgraph Rules["📋 ルール"]
+            direction LR
+            R1["Cluster lifecycle events<br/>Creation / Deletion / Update"]
+            R2["Managed update events<br/>Started / Succeeded / Failed"]
+            R1 ~~~ R2
+        end
+    end
+
+    subgraph Targets["🎯 ターゲット"]
+        direction LR
+        SNS["📢 Amazon SNS<br/>担当者への通知"]
+        Lambda["⚡ AWS Lambda<br/>自動対応"]
+        Logs[("📜 CloudWatch Logs<br/>変更履歴の記録")]
+        Central["🏢 集約用アカウントの<br/>イベントバス"]
+        SNS ~~~ Lambda ~~~ Logs ~~~ Central
+    end
+
+    Admin -->|API 呼び出し| EKS
+    Managed -.->|自動実行| EKS
+    EKS -->|追加料金なしで自動発行| Bus
+    Bus --> R1
+    Bus --> R2
+    Rules --> Targets
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class Triggers,EB,Rules,Targets container
+    class Admin user
+    class Managed internal
+    class EKS compute
+    class Bus process
+    class R1,R2 decision
+    class Logs storage
+    class SNS,Lambda,Central input
+      </pre>
+    </div>
+    <div class="diagram-note">
+      お客様の API 呼び出しによる変更と Amazon EKS 主導の更新の両方が、<strong><code class="inline">aws.eks</code> をソースとするイベントとして EventBridge のデフォルトイベントバスに発行</strong>されます。ルールで必要なイベントを絞り込み、通知、自動対応、変更履歴の記録などのターゲットに配信します。
+    </div>
+
+    <p class="diagram-caption">🔄 Amazon EKS 主導のプラットフォームバージョン更新で発行されるイベントの流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant EKS as ☸️ Amazon EKS
+    participant EB as 📨 EventBridge
+    participant Ops as 👤 運用チーム
+
+    Note over EKS: プラットフォームバージョン更新を開始
+    EKS->>EB: EKS Managed Update Started
+    EB->>Ops: 更新の開始を通知
+    alt 更新が成功
+        EKS->>EB: EKS Managed Update Succeeded
+        EB->>Ops: 完了を通知
+    else 更新が失敗
+        EKS->>EB: EKS Managed Update Failed
+        EB->>Ops: message の内容を通知
+        Ops->>Ops: アカウント側の原因があれば修正
+        Note over EKS: AWS が新しい updateId で再試行
+        EKS->>EB: EKS Managed Update Started
+    end
+      </pre>
+    </div>
+    <div class="diagram-note">
+      更新が失敗して AWS が再試行する場合、<strong>再試行は新しい <code class="inline">updateId</code> を持つ別の更新として扱われ</strong>、改めて <code class="inline">EKS Managed Update Started</code> イベントが発行されます。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card teal">
+        <span class="card-icon">🔄</span>
+        <h4><span class="card-num">1</span>Cluster lifecycle events (クラスターのライフサイクルイベント)</h4>
+        <span class="card-trigger customer">👤 クラスターの作成、削除、更新</span>
+        <ul>
+          <li>クラスターの作成、削除、および <code class="inline">updateType</code> に記載された種類の更新を開始したときにイベントが発行される</li>
+          <li><code class="inline">detail-type</code> で操作の種類と結果 (Started、Succeeded、Failed、Cancelled) を識別できる</li>
+          <li>更新イベントには <code class="inline">updateType</code> と <code class="inline">updateId</code> が必ず含まれ、バージョン更新とロールバックの場合は <code class="inline">sourceVersion</code> と <code class="inline">targetVersion</code> も含まれる</li>
+          <li>失敗イベントには人が読める 1 行の <code class="inline">message</code> が含まれ、エラー詳細がある場合は <code class="inline">errors</code> 配列 (Amazon EKS API の <code class="inline">ErrorDetail</code> と同じ形式) も含まれる</li>
+        </ul>
+      </div>
+      <div class="card">
+        <span class="card-icon">🔧</span>
+        <h4><span class="card-num">2</span>Managed update events (管理された更新のイベント)</h4>
+        <span class="card-trigger eks">🤖 Amazon EKS 主導の更新</span>
+        <ul>
+          <li>Amazon EKS が開始する更新の開始、成功、失敗の各段階でイベントが発行される</li>
+          <li>対象は Amazon EKS のプラットフォームバージョン更新 (<code class="inline">updateType</code> が <code class="inline">PlatformVersion</code>) と、標準サポートまたは延長サポート終了時の Kubernetes マイナーバージョンの強制アップグレード (<code class="inline">updateType</code> が <code class="inline">VersionUpdate</code>)</li>
+          <li>更新の詳細は <code class="inline">updateType</code> に対応するオブジェクト (<code class="inline">platformVersion</code> または <code class="inline">versionUpdate</code>) に格納され、更新前後のバージョン (<code class="inline">sourceVersion</code>、<code class="inline">targetVersion</code>) を確認できる</li>
+          <li>失敗イベントの <code class="inline">message</code> は、お客様のアカウント内のリソースや設定が原因の場合はその原因のエラーメッセージとなり、AWS が再試行する前にお客様による修正が必要となる</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <span class="card-icon">🧩</span>
+        <h4><span class="card-num">3</span>重複排除と順序判定のためのメタデータ</h4>
+        <ul>
+          <li>すべてのイベントの <code class="inline">detail</code> に <code class="inline">schemaVersion</code> と <code class="inline">eventId</code> が含まれる</li>
+          <li>同じイベントが複数回配信された場合でも <code class="inline">eventId</code> は同一であり、重複イベントの識別と破棄に利用することが推奨されている</li>
+          <li>イベントは送信順に到着するとは限らないため、順序の判定にはイベントの <code class="inline">time</code> フィールドを使用する</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <span class="card-icon">🔍</span>
+        <h4><span class="card-num">4</span>DescribeUpdate API でのプラットフォームバージョン更新の参照</h4>
+        <ul>
+          <li>同日の API 更新で、<code class="inline">Update</code> オブジェクトの <code class="inline">type</code> に <code class="inline">PlatformVersionUpdate</code> が、<code class="inline">UpdateParam</code> の <code class="inline">type</code> に <code class="inline">PreviousPlatformVersion</code> が追加された</li>
+          <li>API リファレンスによると、<code class="inline">PlatformVersionUpdate</code> は Amazon EKS が開始する (お客様がリクエストしない) プラットフォームバージョンの更新であり、更新パラメーターにクラスターの Kubernetes バージョン (<code class="inline">Version</code>)、新しいプラットフォームバージョン (<code class="inline">PlatformVersion</code>)、更新前のプラットフォームバージョン (<code class="inline">PreviousPlatformVersion</code>) が含まれる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📋 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📨 イベントの一覧</h3>
+    <p class="small-note">すべてのイベントは <code class="inline">source</code> が <code class="inline">aws.eks</code> として EventBridge に送信されます。操作の種類と結果の組み合わせで 12 種類の <code class="inline">detail-type</code> があります。</p>
+    <div class="matrix-wrap">
+      <div class="event-matrix">
+        <div class="em-head em-corner"></div>
+        <div class="em-head">▶️ Started</div>
+        <div class="em-head">✅ Succeeded</div>
+        <div class="em-head">❌ Failed</div>
+        <div class="em-head">⏹️ Cancelled</div>
+
+        <div class="em-row-label">🆕 作成<small>Cluster lifecycle</small></div>
+        <div class="ev start">EKS Cluster Creation Started<br><span class="ev-status">CREATING</span></div>
+        <div class="ev ok">EKS Cluster Creation Succeeded<br><span class="ev-status">ACTIVE</span></div>
+        <div class="ev fail">EKS Cluster Creation Failed<br><span class="ev-status">FAILED</span></div>
+        <div class="ev none">なし</div>
+
+        <div class="em-row-label">🗑️ 削除<small>Cluster lifecycle</small></div>
+        <div class="ev start">EKS Cluster Deletion Started<br><span class="ev-status">DELETING</span></div>
+        <div class="ev ok">EKS Cluster Deletion Succeeded<br><span class="ev-status">status なし</span></div>
+        <div class="ev none">なし</div>
+        <div class="ev none">なし</div>
+
+        <div class="em-row-label">🔄 更新<small>Cluster lifecycle</small></div>
+        <div class="ev start">EKS Cluster Update Started<br><span class="ev-status">InProgress</span></div>
+        <div class="ev ok">EKS Cluster Update Succeeded<br><span class="ev-status">Successful</span></div>
+        <div class="ev fail">EKS Cluster Update Failed<br><span class="ev-status">Failed</span></div>
+        <div class="ev cancel">EKS Cluster Update Cancelled<br><span class="ev-status">Cancelled</span></div>
+
+        <div class="em-row-label managed">🔧 EKS 主導の更新<small>Managed update</small></div>
+        <div class="ev start">EKS Managed Update Started</div>
+        <div class="ev ok">EKS Managed Update Succeeded</div>
+        <div class="ev fail">EKS Managed Update Failed</div>
+        <div class="ev none">なし</div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 20%;">カテゴリ</th><th style="width: 38%;">detail-type</th><th>説明</th></tr></thead>
+        <tbody>
+          <tr class="group-lifecycle"><td>Cluster lifecycle</td><td><code class="inline">EKS Cluster Creation Started</code></td><td>クラスターの作成開始 (<code class="inline">status</code>: <code class="inline">CREATING</code>)</td></tr>
+          <tr class="group-lifecycle"><td>Cluster lifecycle</td><td><code class="inline">EKS Cluster Creation Succeeded</code></td><td>クラスターの作成成功 (<code class="inline">status</code>: <code class="inline">ACTIVE</code>)</td></tr>
+          <tr class="group-lifecycle"><td>Cluster lifecycle</td><td><code class="inline">EKS Cluster Creation Failed</code></td><td>クラスターの作成失敗 (<code class="inline">status</code>: <code class="inline">FAILED</code>)</td></tr>
+          <tr class="group-lifecycle"><td>Cluster lifecycle</td><td><code class="inline">EKS Cluster Deletion Started</code></td><td>クラスターの削除開始 (<code class="inline">status</code>: <code class="inline">DELETING</code>)</td></tr>
+          <tr class="group-lifecycle"><td>Cluster lifecycle</td><td><code class="inline">EKS Cluster Deletion Succeeded</code></td><td>クラスターの削除完了 (<code class="inline">status</code> フィールドなし)</td></tr>
+          <tr class="group-lifecycle"><td>Cluster lifecycle</td><td><code class="inline">EKS Cluster Update Started</code></td><td>クラスター更新の開始 (<code class="inline">status</code>: <code class="inline">InProgress</code>)</td></tr>
+          <tr class="group-lifecycle"><td>Cluster lifecycle</td><td><code class="inline">EKS Cluster Update Succeeded</code></td><td>クラスター更新の成功 (<code class="inline">status</code>: <code class="inline">Successful</code>)</td></tr>
+          <tr class="group-lifecycle"><td>Cluster lifecycle</td><td><code class="inline">EKS Cluster Update Failed</code></td><td>クラスター更新の失敗 (<code class="inline">status</code>: <code class="inline">Failed</code>)</td></tr>
+          <tr class="group-lifecycle"><td>Cluster lifecycle</td><td><code class="inline">EKS Cluster Update Cancelled</code></td><td>クラスター更新のキャンセル (<code class="inline">status</code>: <code class="inline">Cancelled</code>)</td></tr>
+          <tr class="group-managed"><td>Managed update</td><td><code class="inline">EKS Managed Update Started</code></td><td>Amazon EKS 主導の更新の開始</td></tr>
+          <tr class="group-managed"><td>Managed update</td><td><code class="inline">EKS Managed Update Succeeded</code></td><td>Amazon EKS 主導の更新の成功</td></tr>
+          <tr class="group-managed"><td>Managed update</td><td><code class="inline">EKS Managed Update Failed</code></td><td>Amazon EKS 主導の更新の失敗</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 Cluster lifecycle events の detail フィールド</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 18%;">フィールド</th><th style="width: 10%;">型</th><th style="width: 14%;">常に含まれるか</th><th>説明</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">schemaVersion</code></td><td>integer</td><td><span class="req yes">はい</span></td><td><code class="inline">detail</code> オブジェクトのスキーマバージョン (例: <code class="inline">1</code>)</td></tr>
+          <tr class="focus"><td><code class="inline">eventId</code></td><td>string</td><td><span class="req yes">はい</span></td><td>状態変化の一意な識別子。重複配信時も同じ値</td></tr>
+          <tr><td><code class="inline">status</code></td><td>string</td><td><span class="req no">いいえ</span></td><td>変更後のステータス。作成と削除はクラスターのステータス、更新は更新のステータス</td></tr>
+          <tr><td><code class="inline">message</code></td><td>string</td><td><span class="req no">いいえ</span></td><td>1 行のメッセージ。<code class="inline">EKS Cluster Creation Failed</code> と <code class="inline">EKS Cluster Update Failed</code> には必ず含まれる</td></tr>
+          <tr><td><code class="inline">updateType</code></td><td>string</td><td><span class="req no">いいえ</span></td><td>更新の種類。すべての <code class="inline">EKS Cluster Update</code> イベントに含まれる</td></tr>
+          <tr class="focus"><td><code class="inline">updateId</code></td><td>string</td><td><span class="req no">いいえ</span></td><td>更新の ID。<code class="inline">DescribeUpdate</code> API で詳細を取得可能</td></tr>
+          <tr><td><code class="inline">sourceVersion</code></td><td>string</td><td><span class="req no">いいえ</span></td><td>更新前の Kubernetes マイナーバージョン (<code class="inline">VersionUpdate</code> と <code class="inline">VersionRollback</code> のみ)</td></tr>
+          <tr><td><code class="inline">targetVersion</code></td><td>string</td><td><span class="req no">いいえ</span></td><td>更新後の Kubernetes マイナーバージョン (<code class="inline">VersionUpdate</code> と <code class="inline">VersionRollback</code> のみ)</td></tr>
+          <tr><td><code class="inline">errors</code></td><td>array</td><td><span class="req no">いいえ</span></td><td>失敗の詳細 (<code class="inline">errorCode</code>、<code class="inline">errorMessage</code>)。<code class="inline">EKS Cluster Update Failed</code> でエラー詳細がある場合のみ</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🏷️ Cluster lifecycle events の updateType (既知の値)</h3>
+    <p class="small-note">ドキュメントに記載されている <code class="inline">updateType</code> の既知の値は以下のとおりです。新しい値が追加される可能性があるため、<strong class="w">認識できない値は無視するよう実装することが求められています。</strong></p>
+    <div class="legend">
+      <span><i style="background: rgba(209, 50, 18, 0.3); border: 1px solid #FF6B4A;"></i>ユースケース 1 でセキュリティ通知の対象にしている値</span>
+    </div>
+    <div class="ut-grid">
+      <div class="ut-card version">
+        <div class="ut-title">🔢 バージョン</div>
+        <div class="chip-list">
+          <span class="chip">VersionUpdate</span>
+          <span class="chip">VersionRollback</span>
+        </div>
+      </div>
+      <div class="ut-card security">
+        <div class="ut-title">🌐 ネットワークとアクセス</div>
+        <div class="chip-list">
+          <span class="chip sec">EndpointAccessUpdate</span>
+          <span class="chip">VpcConfigUpdate</span>
+          <span class="chip sec">AccessConfigUpdate</span>
+          <span class="chip">ControlPlaneEgressUpdate</span>
+          <span class="chip">RemoteNetworkConfigUpdate</span>
+        </div>
+      </div>
+      <div class="ut-card security">
+        <div class="ut-title">📜 ログ</div>
+        <div class="chip-list">
+          <span class="chip sec">LoggingUpdate</span>
+          <span class="chip">VendedLogsUpdate</span>
+        </div>
+      </div>
+      <div class="ut-card">
+        <div class="ut-title">🖥️ コントロールプレーンとコンピューティング</div>
+        <div class="chip-list">
+          <span class="chip">AutoModeUpdate</span>
+          <span class="chip">ControlPlaneScalingConfigUpdate</span>
+          <span class="chip">ControlPlaneComponentConfigUpdate</span>
+        </div>
+      </div>
+      <div class="ut-card">
+        <div class="ut-title">🔐 ID プロバイダーと暗号化</div>
+        <div class="chip-list">
+          <span class="chip">AssociateIdentityProviderConfig</span>
+          <span class="chip">DisassociateIdentityProviderConfig</span>
+          <span class="chip">AssociateEncryptionConfig</span>
+        </div>
+      </div>
+      <div class="ut-card immediate">
+        <div class="ut-title">⚡ 即時完了する更新 (Started なし)</div>
+        <div class="chip-list">
+          <span class="chip">UpgradePolicyUpdate</span>
+          <span class="chip">ZonalShiftConfigUpdate</span>
+          <span class="chip">DeletionProtectionUpdate</span>
+        </div>
+      </div>
+    </div>
+
+    <h3>🔧 Managed update events の detail フィールド</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 18%;">フィールド</th><th style="width: 10%;">型</th><th style="width: 14%;">常に含まれるか</th><th>説明</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">schemaVersion</code></td><td>integer</td><td><span class="req yes">はい</span></td><td><code class="inline">detail</code> オブジェクトのスキーマバージョン</td></tr>
+          <tr class="focus"><td><code class="inline">eventId</code></td><td>string</td><td><span class="req yes">はい</span></td><td>状態変化の一意な識別子。重複配信時も同じ値</td></tr>
+          <tr><td><code class="inline">message</code></td><td>string</td><td><span class="req no">いいえ</span></td><td><code class="inline">EKS Managed Update Failed</code> に必ず含まれる 1 行のメッセージ</td></tr>
+          <tr class="focus"><td><code class="inline">updateType</code></td><td>string</td><td><span class="req yes">はい</span></td><td>更新の種類。既知の値は <code class="inline">PlatformVersion</code> と <code class="inline">VersionUpdate</code></td></tr>
+          <tr><td><code class="inline">platformVersion</code></td><td>object</td><td><span class="req no">いいえ</span></td><td><code class="inline">updateType</code> が <code class="inline">PlatformVersion</code> の場合に含まれる (<code class="inline">updateId</code>、<code class="inline">sourceVersion</code>、<code class="inline">targetVersion</code>、<code class="inline">status</code>)</td></tr>
+          <tr><td><code class="inline">versionUpdate</code></td><td>object</td><td><span class="req no">いいえ</span></td><td><code class="inline">updateType</code> が <code class="inline">VersionUpdate</code> の場合に含まれる (<code class="inline">updateId</code>、<code class="inline">sourceVersion</code>、<code class="inline">targetVersion</code>、<code class="inline">status</code>)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="diagram-caption">🧭 updateType と詳細オブジェクトの対応</p>
+    <div class="map-grid">
+      <div class="map-card">
+        <div class="mc-type">updateType = "PlatformVersion"</div>
+        <div class="mc-desc">Amazon EKS のプラットフォームバージョン更新</div>
+        <div class="mc-arrow">↓ 詳細は detail.platformVersion に格納</div>
+        <div class="obj-box">
+          <span class="k">"platformVersion"</span>: {<br>
+          &nbsp;&nbsp;<span class="k">"updateId"</span>, <span class="k">"status"</span>,<br>
+          &nbsp;&nbsp;<span class="k">"sourceVersion"</span>: <span class="v">"eks.14"</span>,<br>
+          &nbsp;&nbsp;<span class="k">"targetVersion"</span>: <span class="v">"eks.15"</span><br>
+          }
+        </div>
+        <div class="ver-flow"><span class="ver-chip">eks.14</span><span class="ver-arrow">→</span><span class="ver-chip to">eks.15</span></div>
+      </div>
+      <div class="map-card k8s">
+        <div class="mc-type">updateType = "VersionUpdate"</div>
+        <div class="mc-desc">標準サポートまたは延長サポート終了時の Kubernetes マイナーバージョンの強制アップグレード</div>
+        <div class="mc-arrow">↓ 詳細は detail.versionUpdate に格納</div>
+        <div class="obj-box">
+          <span class="k">"versionUpdate"</span>: {<br>
+          &nbsp;&nbsp;<span class="k">"updateId"</span>, <span class="k">"status"</span>,<br>
+          &nbsp;&nbsp;<span class="k">"sourceVersion"</span>: <span class="v">"1.31"</span>,<br>
+          &nbsp;&nbsp;<span class="k">"targetVersion"</span>: <span class="v">"1.32"</span><br>
+          }
+        </div>
+        <div class="ver-flow"><span class="ver-chip">1.31</span><span class="ver-arrow">→</span><span class="ver-chip to">1.32</span></div>
+      </div>
+    </div>
+    <p class="small-note"><code class="inline">platformVersion</code> の <code class="inline">sourceVersion</code> と <code class="inline">targetVersion</code> には <code class="inline">eks.14</code>、<code class="inline">eks.15</code> のようなプラットフォームバージョンが、<code class="inline">versionUpdate</code> には <code class="inline">1.31</code>、<code class="inline">1.32</code> のような Kubernetes マイナーバージョンが格納されます。</p>
+
+    <h3>📄 イベントの例</h3>
+    <p class="small-note">Amazon EKS がプラットフォームバージョンを <code class="inline">eks.14</code> から <code class="inline">eks.15</code> に更新した際の <code class="inline">EKS Managed Update Succeeded</code> イベントの例です (ドキュメントのサンプルより)。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">EKS Managed Update Succeeded イベント</span>
+      </div>
+      <pre><code class="language-json">{
+  "version": "0",
+  "id": "12345678-1234-1234-1234-123456789012",
+  "detail-type": "EKS Managed Update Succeeded",
+  "source": "aws.eks",
+  "account": "123456789012",
+  "time": "2026-01-01T00:00:00Z",
+  "region": "us-east-1",
+  "resources": [
+    "arn:aws:eks:us-east-1:123456789012:cluster/my-cluster"
+  ],
+  "detail": {
+    "schemaVersion": 1,
+    "eventId": "a1b2c3d4-5678-90ab-cdef-EXAMPLE22222",
+    "updateType": "PlatformVersion",
+    "platformVersion": {
+      "updateId": "a1b2c3d4-5678-90ab-cdef-EXAMPLE22222",
+      "sourceVersion": "eks.14",
+      "targetVersion": "eks.15",
+      "status": "Successful"
+    }
+  }
+}</code></pre>
+    </div>
+    <div class="info-box">
+      💡 クラスターの ARN は <code class="inline">resources</code> 配列に含まれるため、<strong>ルールのイベントパターンで特定のクラスターに絞り込む</strong>こともできます。
+    </div>
+
+    <h3>🧩 イベント処理の実装指針</h3>
+    <p class="small-note">ドキュメントで示されている重複排除、順序判定、未知の値の扱いを、受信側の処理の流れとして整理しています。</p>
+    <div class="api-flow" style="margin: 14px 0;">
+      <div class="api-step call"><span class="as-icon">📥</span><strong>イベントを受信</strong>source = aws.eks</div>
+      <div class="api-arrow">→</div>
+      <div class="api-step done"><span class="as-icon">🔑</span><strong>eventId で重複排除</strong>複数回配信されても同じ値</div>
+      <div class="api-arrow">→</div>
+      <div class="api-step wait"><span class="as-icon">🕐</span><strong>time で順序判定</strong>到着順は送信順とは限らない</div>
+      <div class="api-arrow">→</div>
+      <div class="api-step"><span class="as-icon">🙈</span><strong>未知の値は無視</strong>status や updateType に値が追加される可能性</div>
+      <div class="api-arrow">→</div>
+      <div class="api-step call"><span class="as-icon">🔍</span><strong>DescribeUpdate</strong>updateId で詳細やエラー内容を取得</div>
+    </div>
+
+    <h3>🔧 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 14%;">日付</th><th style="width: 12%;">サービス</th><th>変更内容</th></tr></thead>
+        <tbody>
+          <tr><td>2026/12/14</td><td><a href="https://awsapichanges.com/archive/changes/cb9635-eks.html" target="_blank" rel="noopener noreferrer" class="aws-link">eks</a></td><td>14 updated api methods - <code class="inline">Update</code> の <code class="inline">type</code> に <code class="inline">PlatformVersionUpdate</code>、<code class="inline">UpdateParam</code> の <code class="inline">type</code> に <code class="inline">PreviousPlatformVersion</code> を追加</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="grid-2">
+      <div class="map-card" style="background: rgba(255, 255, 255, 0.03); border-color: rgba(255, 255, 255, 0.2);">
+        <div class="mc-type">Update.type</div>
+        <div class="chip-list" style="margin-top: 8px;">
+          <span class="chip muted">既存の列挙値</span>
+          <span class="chip new">+ PlatformVersionUpdate</span>
+        </div>
+        <p style="margin: 8px 0 0 0;">Amazon EKS が開始するプラットフォームバージョンの更新を表します。<code class="inline">ListUpdates</code> で取得した ID を <code class="inline">DescribeUpdate</code> に渡すことで内容を確認できます。</p>
+      </div>
+      <div class="map-card" style="background: rgba(255, 255, 255, 0.03); border-color: rgba(255, 255, 255, 0.2);">
+        <div class="mc-type">UpdateParam.type</div>
+        <div class="chip-list" style="margin-top: 8px;">
+          <span class="chip">Version</span>
+          <span class="chip">PlatformVersion</span>
+          <span class="chip new">+ PreviousPlatformVersion</span>
+        </div>
+        <p style="margin: 8px 0 0 0;"><code class="inline">PlatformVersionUpdate</code> における更新前のプラットフォームバージョンを表します。</p>
+      </div>
+    </div>
+    <p class="small-note"><code class="inline">Update</code> オブジェクトを返す <code class="inline">DescribeUpdate</code>、<code class="inline">UpdateClusterConfig</code>、<code class="inline">UpdateClusterVersion</code>、<code class="inline">UpdateNodegroupVersion</code>、<code class="inline">UpdateAddon</code> など 14 のメソッドで、レスポンスの <code class="inline">update.type</code> と <code class="inline">update.params[].type</code> の列挙値が拡張されました。</p>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Amazon EKS クラスターが存在する AWS アカウントとリージョンで、EventBridge ルールを作成する IAM 権限 (<code class="inline">events:PutRule</code>、<code class="inline">events:PutTargets</code> など) があること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>通知先として Amazon SNS トピックなどのターゲットが用意されていること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>AWS CLI v2 がインストールされ、対象のアカウントとリージョンで認証済みであること</span></div>
+    <div class="info-box">⚙️ <strong>Amazon EKS 側での有効化の操作は不要です。</strong>イベントは自動的に EventBridge に発行されます。</div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-map">
+      <div class="sm-chip">📝 ステップ 1<small>イベントパターンを作成</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip">📋 ステップ 2<small>EventBridge ルールを作成</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip">🎯 ステップ 3<small>ターゲットを設定</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip">🧪 ステップ 4<small>動作を確認</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>イベントパターンを作成</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">12 種類の detail-type に一致するイベントパターン</span></div>
+          <pre><code class="language-bash">cat &gt; eks-events-pattern.json &lt;&lt; 'EOF'
+{
+  "source": ["aws.eks"],
+  "detail-type": [
+    "EKS Cluster Creation Started",
+    "EKS Cluster Creation Succeeded",
+    "EKS Cluster Creation Failed",
+    "EKS Cluster Deletion Started",
+    "EKS Cluster Deletion Succeeded",
+    "EKS Cluster Update Started",
+    "EKS Cluster Update Succeeded",
+    "EKS Cluster Update Failed",
+    "EKS Cluster Update Cancelled",
+    "EKS Managed Update Started",
+    "EKS Managed Update Succeeded",
+    "EKS Managed Update Failed"
+  ]
+}
+EOF</code></pre>
+        </div>
+        <p>Cluster lifecycle events と Managed update events の 12 種類すべての <code class="inline">detail-type</code> に一致するイベントパターンをファイルに保存します。特定のイベントのみを対象にする場合は、<code class="inline">detail-type</code> の配列を必要なものに絞り込みます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>EventBridge ルールを作成</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">デフォルトイベントバスにルールを作成</span></div>
+          <pre><code class="language-bash">aws events put-rule \
+  --name eks-cluster-events \
+  --event-pattern file://eks-events-pattern.json \
+  --state ENABLED \
+  --region ap-northeast-1</code></pre>
+        </div>
+        <p>ステップ 1 のイベントパターンを使用して、デフォルトイベントバス上にルールを作成します。<span class="highlight">ルールはクラスターと同じリージョンに作成します。</span></p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>ターゲットを設定</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">SNS トピックをターゲットに設定</span></div>
+          <pre><code class="language-bash">aws events put-targets \
+  --rule eks-cluster-events \
+  --targets "Id"="notify-platform-team","Arn"="arn:aws:sns:ap-northeast-1:123456789012:eks-cluster-events" \
+  --region ap-northeast-1</code></pre>
+        </div>
+        <p>ルールに一致したイベントを Amazon SNS トピックに配信するよう設定します。AWS CLI でターゲットを設定する場合、SNS トピックのアクセスポリシーで EventBridge (<code class="inline">events.amazonaws.com</code>) に <code class="inline">sns:Publish</code> を許可しておく必要があります。</p>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">SNS トピックのアクセスポリシーに追加するステートメント</span></div>
+          <pre><code class="language-json">{
+  "Sid": "AllowEventBridgePublish",
+  "Effect": "Allow",
+  "Principal": { "Service": "events.amazonaws.com" },
+  "Action": "sns:Publish",
+  "Resource": "arn:aws:sns:ap-northeast-1:123456789012:eks-cluster-events"
+}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>動作を確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">監査ログを有効化して LoggingUpdate を発生させる</span></div>
+          <pre><code class="language-bash">aws eks update-cluster-config \
+  --name my-cluster \
+  --logging '{"clusterLogging":[{"types":["audit"],"enabled":true}]}' \
+  --region ap-northeast-1</code></pre>
+        </div>
+        <p>コントロールプレーンの監査ログを有効化してクラスターの更新 (<code class="inline">LoggingUpdate</code>) を発生させ、<code class="inline">EKS Cluster Update Started</code> と <code class="inline">EKS Cluster Update Succeeded</code> のイベントが SNS トピック経由で届くことを確認します。</p>
+        <div class="warn-box" style="margin: 8px 0;">⚠️ コントロールプレーンのログを有効化すると Amazon CloudWatch Logs の料金が発生します。<strong>検証用のクラスターで実施するか、確認後に設定を元に戻してください。</strong></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>🚑 変更の可視化による障害対応の迅速化</strong>
+          Amazon EKS 主導の更新とお客様の変更を同じタイムラインで確認できるため、障害発生時に原因の候補を素早く絞り込めます
+        </div>
+        <div class="merit-item">
+          <strong>🛡️ ガバナンスの強化</strong>
+          エンドポイントアクセスやログ記録などのセキュリティ設定の変更を、セキュリティチームへ自動的に通知できます
+        </div>
+        <div class="merit-item">
+          <strong>💰 追加コストなし</strong>
+          Amazon EKS は追加料金なしでイベントを自動発行するため、既存の EventBridge ベースの監視基盤に低コストで組み込めます
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item">
+          <strong>✂️ ポーリングの廃止</strong>
+          <code class="inline">DescribeCluster</code> や <code class="inline">DescribeUpdate</code> を定期的に呼び出す仕組みが不要になり、監視のための API 呼び出しを削減できます
+        </div>
+        <div class="merit-item">
+          <strong>⚡ イベント駆動の自動化</strong>
+          EventBridge ルールのイベントパターンで <code class="inline">detail-type</code> や <code class="inline">updateType</code> を絞り込み、Lambda や Step Functions などで後続処理を自動化できます
+        </div>
+        <div class="merit-item">
+          <strong>🔁 冪等な処理の実装が容易</strong>
+          <code class="inline">eventId</code> による重複排除と <code class="inline">time</code> による順序判定の指針がドキュメントで示されており、信頼性の高いイベント処理を設計しやすくなります
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>イベントは送信された順に到着するとは限りません。順序の判定にはイベントの <code class="inline">time</code> フィールドを使用する必要があります</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>同じイベントが複数回配信される場合があるため、<code class="inline">eventId</code> を用いた重複排除が推奨されています</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">UpgradePolicyUpdate</code>、<code class="inline">ZonalShiftConfigUpdate</code>、<code class="inline">DeletionProtectionUpdate</code> は API 呼び出し時点で完了するため、<code class="inline">EKS Cluster Update Started</code> は送信されず、<code class="inline">EKS Cluster Update Succeeded</code> のみが送信されます</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>標準サポートまたは延長サポートの終了時に Amazon EKS が実施するバージョンアップグレードは、<code class="inline">ListUpdates</code> には表示されるものの <code class="inline">EKS Cluster Update</code> イベントは送信されません。これらは Managed update events で通知されます</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>クラスターのステータスが <code class="inline">CREATING</code> の間に、Amazon EKS が作成を開始する前に削除されたクラスターについては、作成と削除のいずれのイベントも送信されません</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Managed update が失敗して AWS が再試行する場合、再試行は新しい <code class="inline">updateId</code> を持つ別の更新となり、失敗した更新と再試行を結び付けるフィールドはありません。更新を追跡するには <code class="inline">resources</code> のクラスター ARN、<code class="inline">updateType</code>、<code class="inline">targetVersion</code> で照合する必要があります</span></div>
+    </div>
+
+    <div class="limit-visual">
+      <div class="lv-title">📐 送信されるイベントの違い</div>
+      <div class="lv-row">
+        <div class="lv-label">🔄 通常のクラスター更新<small>例: LoggingUpdate</small></div>
+        <div class="api-flow">
+          <div class="api-step call"><strong>EKS Cluster Update Started</strong></div>
+          <div class="api-arrow">→</div>
+          <div class="api-step done"><strong>EKS Cluster Update Succeeded</strong></div>
+        </div>
+      </div>
+      <div class="lv-row">
+        <div class="lv-label">⚡ 即時完了する更新<small>UpgradePolicyUpdate など 3 種類</small></div>
+        <div class="api-flow">
+          <div class="api-step ghost"><strong>EKS Cluster Update Started</strong>送信されない</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step done"><strong>EKS Cluster Update Succeeded</strong>このイベントのみ</div>
+        </div>
+      </div>
+      <div class="lv-row">
+        <div class="lv-label">⏫ サポート終了時の強制アップグレード<small>ListUpdates には表示される</small></div>
+        <div class="api-flow">
+          <div class="api-step ghost"><strong>EKS Cluster Update</strong>送信されない</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step wait"><strong>EKS Managed Update</strong>Started / Succeeded / Failed で通知</div>
+        </div>
+      </div>
+      <div class="lv-row">
+        <div class="lv-label">🔁 Managed update の再試行<small>失敗後に AWS が再試行</small></div>
+        <div class="api-flow">
+          <div class="api-step fail"><strong>Failed</strong>updateId A</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step call"><strong>Started</strong>新しい updateId B</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step"><strong>照合キー</strong>クラスター ARN + updateType + targetVersion</div>
+        </div>
+      </div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🙈 未知の値への備え</h4>
+        <p><code class="inline">status</code>、<code class="inline">updateType</code> などのフィールドには今後新しい値が追加される可能性があるため、認識できない値を無視する実装にしておきます</p>
+      </div>
+      <div class="consider-card">
+        <h4>📦 ノードグループとアドオンの更新</h4>
+        <p>ドキュメントに記載されている Cluster lifecycle events の <code class="inline">updateType</code> の既知の値はクラスター単位の更新です。マネージドノードグループやアドオンの更新 (<code class="inline">UpdateNodegroupVersion</code>、<code class="inline">UpdateAddon</code> など) のイベントについては本ドキュメントには記載がありません</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔤 表記の違いに注意</h4>
+        <p>Managed update events の <code class="inline">updateType</code> の値は <code class="inline">PlatformVersion</code> であり、<code class="inline">DescribeUpdate</code> API で返される <code class="inline">type</code> の値 <code class="inline">PlatformVersionUpdate</code> とは表記が異なるため、両者を突き合わせる処理では注意が必要です</p>
+        <div class="chip-list" style="margin-top: 8px;">
+          <span class="chip">イベント: PlatformVersion</span>
+          <span class="chip">API: PlatformVersionUpdate</span>
+        </div>
+      </div>
+      <div class="consider-card">
+        <h4>🕵️ 変更者の特定</h4>
+        <p>ドキュメントに記載されている <code class="inline">detail</code> フィールドには、変更を実行した IAM プリンシパルの情報は含まれていません。変更者の特定が必要な場合は AWS CloudTrail と併用します</p>
+      </div>
+      <div class="consider-card wide">
+        <h4>🌍 複数リージョンと複数アカウントの一元監視</h4>
+        <p>EventBridge ルールはリージョン単位のリソースであるため、複数リージョンや複数アカウントのクラスターを一元監視する場合は、各リージョンでのルール作成や集約用イベントバスへの転送を設計する必要があります</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🛡️ ユースケース 1: セキュリティ設定の変更をセキュリティチームに通知</h4>
+      <p><span class="label">シナリオ:</span> クラスターの API サーバーエンドポイントのアクセス設定、コントロールプレーンのログ設定、認証モードなどが変更された場合に、セキュリティチームへ即座に通知したい。</p>
+      <div class="uc-flow">
+        <div class="uc-node src">☸️ クラスター更新<small>EKS Cluster Update Succeeded</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node rule">📋 EventBridge ルール<small>updateType で絞り込み</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node target">📢 Amazon SNS<small>セキュリティチームへ通知</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">🔍 調査<small>DescribeUpdate と CloudTrail</small></div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">セキュリティ関連の updateType に一致するイベントパターン</span></div>
+        <pre><code class="language-json">{
+  "source": ["aws.eks"],
+  "detail-type": ["EKS Cluster Update Succeeded"],
+  "detail": {
+    "updateType": [
+      "EndpointAccessUpdate",
+      "LoggingUpdate",
+      "AccessConfigUpdate"
+    ]
+  }
+}</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> パブリックエンドポイントの有効化や監査ログの無効化などの変更を、変更完了と同時に検知できます。<code class="inline">updateId</code> を使って <code class="inline">DescribeUpdate</code> で変更内容を確認し、CloudTrail で変更者を特定するといった調査フローにつなげられます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🕰️ ユースケース 2: 障害調査のための変更タイムラインの記録</h4>
+      <p><span class="label">シナリオ:</span> アプリケーションに障害が発生した際に、同時期に Amazon EKS のプラットフォームバージョン更新やクラスター設定の変更があったかを素早く確認したい。</p>
+      <div class="uc-flow">
+        <div class="uc-node src">📨 すべての EKS イベント<small>source = aws.eks</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node rule">📋 EventBridge ルール<small>eks-all-events-to-logs</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node target">📜 CloudWatch Logs<small>/aws/events/eks</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">🔎 Logs Insights<small>障害発生時刻の前後を抽出</small></div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">すべての Amazon EKS イベントを CloudWatch Logs に記録</span></div>
+        <pre><code class="language-bash"># すべての Amazon EKS イベントを CloudWatch Logs に記録するルール
+aws events put-rule \
+  --name eks-all-events-to-logs \
+  --event-pattern '{"source": ["aws.eks"]}' \
+  --region ap-northeast-1
+
+aws events put-targets \
+  --rule eks-all-events-to-logs \
+  --targets "Id"="eks-event-log","Arn"="arn:aws:logs:ap-northeast-1:123456789012:log-group:/aws/events/eks" \
+  --region ap-northeast-1</code></pre>
+      </div>
+      <p>CloudWatch Logs Insights で、障害発生時刻の前後に発生したイベントを抽出します。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Logs Insights</span><span class="code-title">直近の EKS イベントを新しい順に表示</span></div>
+        <pre><code class="language-plaintext">fields time, `detail-type`, resources.0, detail.updateType, detail.platformVersion.targetVersion
+| sort time desc
+| limit 50</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> Amazon EKS 主導のプラットフォームバージョン更新とお客様による設定変更を、アプリケーションのデプロイ履歴と並べて比較でき、原因の切り分けにかかる時間を短縮できます。なお、CloudWatch Logs をターゲットにする場合は、ロググループのリソースポリシーで EventBridge からの書き込みを許可する必要があります。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🚨 ユースケース 3: Amazon EKS 主導の更新の失敗検知と強制アップグレードの把握</h4>
+      <p><span class="label">シナリオ:</span> プラットフォームバージョン更新が失敗した場合や、サポート終了に伴う Kubernetes バージョンの強制アップグレードが開始された場合に、運用チームに通知して対応したい。</p>
+      <div class="uc-flow">
+        <div class="uc-node src">🔧 Managed update<small>Failed / VersionUpdate の Started</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node rule">📋 EventBridge ルール<small>$or パターン</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node target">⚡ AWS Lambda<small>eventId で重複排除</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">👤 運用チームが対応<small>原因の修正と影響確認</small></div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">失敗イベントと強制アップグレードの開始に一致するイベントパターン</span></div>
+        <pre><code class="language-json">{
+  "source": ["aws.eks"],
+  "$or": [
+    { "detail-type": ["EKS Managed Update Failed"] },
+    {
+      "detail-type": ["EKS Managed Update Started"],
+      "detail": { "updateType": ["VersionUpdate"] }
+    }
+  ]
+}</code></pre>
+      </div>
+      <p>Lambda で受け取る場合は、<code class="inline">eventId</code> で重複を排除してから処理します。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Python</span><span class="code-title">eventId で重複を排除する Lambda ハンドラー</span></div>
+        <pre><code class="language-python">import boto3
+
+table = boto3.resource("dynamodb").Table("processed-eks-events")
+
+def handler(event, context):
+    detail = event["detail"]
+    try:
+        # eventId を条件付き書き込みで記録し、重複配信を排除
+        table.put_item(
+            Item={"eventId": detail["eventId"]},
+            ConditionExpression="attribute_not_exists(eventId)",
+        )
+    except table.meta.client.exceptions.ConditionalCheckFailedException:
+        return  # 処理済みのイベント
+
+    cluster_arn = event["resources"][0]
+    update_type = detail["updateType"]
+    # updateType に対応するオブジェクト (platformVersion / versionUpdate) を取得
+    key = {"PlatformVersion": "platformVersion", "VersionUpdate": "versionUpdate"}.get(update_type)
+    if key is None:
+        return  # 認識できない updateType は無視
+    info = detail[key]
+    print(f"{event['detail-type']} {cluster_arn} "
+          f"{info['sourceVersion']} -&gt; {info['targetVersion']} "
+          f"message={detail.get('message', '')}")</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> <code class="inline">EKS Managed Update Failed</code> の <code class="inline">message</code> に、お客様のアカウント内のリソースや設定に起因する原因 (例: 存在しないサブネット ID) が示されるため、AWS が再試行する前に原因を修正できます。また、延長サポートの終了などに伴う強制アップグレードの開始を検知し、ワークロードへの影響確認を迅速に開始できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="free-banner">
+      <span class="fb-icon">🎁</span>
+      <div>
+        <span class="fb-main">Amazon EKS によるイベントの発行は追加料金なし</span>
+        <span class="fb-sub">Amazon EKS は、これらのイベントを追加料金なしで Amazon EventBridge に自動的に発行します。</span>
+      </div>
+    </div>
+    <p class="small-note">ただし、イベントを処理する側では以下の料金が発生する場合があります。最新の料金は各サービスの料金ページを確認してください。</p>
+
+    <h3>🧮 料金例</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 45%;">項目</th><th>料金</th></tr></thead>
+        <tbody>
+          <tr><td>☸️ Amazon EKS によるイベントの発行</td><td><strong class="w">追加料金なし</strong></td></tr>
+          <tr><td>📨 EventBridge ルールによるターゲットへの配信</td><td>EventBridge の料金体系に準拠 (クロスアカウントのイベントバスへの配信などは課金対象)</td></tr>
+          <tr><td>🎯 ターゲットサービスの利用</td><td>Amazon SNS、AWS Lambda、Amazon CloudWatch Logs など各サービスの料金</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <div class="region-banner">
+      <span class="rb-icon">🌐</span>
+      <div>
+        <span class="rb-main">Amazon EKS が利用可能なすべての AWS 商用リージョンと AWS GovCloud (US) リージョン</span>
+        <span class="rb-sub">東京リージョンと大阪リージョンも商用リージョンとして対象に含まれます。</span>
+      </div>
+    </div>
+    <div class="region-chips">
+      <div class="region-chip">🗼 アジアパシフィック (東京)<code>ap-northeast-1</code></div>
+      <div class="region-chip">🏯 アジアパシフィック (大阪)<code>ap-northeast-3</code></div>
+      <div class="region-chip">🏛️ AWS GovCloud (US) リージョン</div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>📨 Amazon EventBridge</strong>Amazon EKS のイベントを受け取り、イベントパターンによるフィルタリングと各種ターゲットへのルーティングを担います</div>
+      <div class="related-card"><strong>🧱 Amazon EKS プラットフォームバージョン</strong>Amazon EKS は新しいプラットフォームバージョンが公開されると、既存のクラスターを段階的に自動更新します。Managed update events でその適用状況を把握できます</div>
+      <div class="related-card"><strong>⏫ Amazon EKS のアップグレードポリシー (延長サポート)</strong><code class="inline">supportType</code> が <code class="inline">STANDARD</code> のクラスターは標準サポート終了時に、<code class="inline">EXTENDED</code> のクラスターは延長サポート終了時に自動アップグレードの対象となります。その強制アップグレードが Managed update events で通知されます</div>
+      <div class="related-card"><strong>🕵️ AWS CloudTrail</strong>Amazon EKS API の呼び出し履歴と呼び出し元の IAM プリンシパルを記録します。イベントで検知した変更の実施者の特定に併用できます</div>
+      <div class="related-card"><strong>🐳 EKS Fargate Pod Scheduled Termination イベント</strong>AWS Fargate の OS パッチ適用時に Pod の退避が失敗した場合に、同じ <code class="inline">aws.eks</code> ソースで EventBridge に送信される既存のイベントです</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Amazon EKS のクラスターのライフサイクルイベントと Managed update events により、お客様による変更と Amazon EKS 主導のプラットフォームバージョン更新や強制アップグレードを、<span class="highlight">ポーリングなしでイベント駆動に把握</span>できるようになりました。まずは <code class="inline">source</code> が <code class="inline">aws.eks</code> のイベントを CloudWatch Logs に記録するルールと、失敗イベントやセキュリティ設定の変更を通知するルールを作成し、障害調査とガバナンスの基盤として活用することを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>📜 全イベントを記録</strong>
+        <code class="inline">source</code> が <code class="inline">aws.eks</code> のイベントを CloudWatch Logs に記録するルールを作成する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>📢 重要な変更を通知</strong>
+        失敗イベントやセキュリティ設定の変更を通知するルールを作成する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>🔑 重複を排除</strong>
+        <code class="inline">eventId</code> で重複配信されたイベントを識別して破棄する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 4</span>
+        <strong>🕐 順序を判定</strong>
+        到着順ではなく <code class="inline">time</code> フィールドでイベントの順序を判定する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 5</span>
+        <strong>🙈 未知の値を無視</strong>
+        <code class="inline">status</code> や <code class="inline">updateType</code> の新しい値を無視できる実装にする
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-eks-event-notifications-eventbridge/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-eks-event-notifications-eventbridge/</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/eks-events-cluster-lifecycle.html" target="_blank" rel="noopener noreferrer" class="aws-link">Cluster lifecycle events (Amazon EKS User Guide)</a></li>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/eks-events-managed-update.html" target="_blank" rel="noopener noreferrer" class="aws-link">Managed update events (Amazon EKS User Guide)</a></li>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/platform-versions.html" target="_blank" rel="noopener noreferrer" class="aws-link">View Amazon EKS platform versions for each Kubernetes version</a></li>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/view-upgrade-policy.html" target="_blank" rel="noopener noreferrer" class="aws-link">View current cluster upgrade policy</a></li>
+      <li><a href="https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-create-rule.html" target="_blank" rel="noopener noreferrer" class="aws-link">Creating rules that react to events (Amazon EventBridge User Guide)</a></li>
+    </ul>
+    <h4>API リファレンス、API 変更</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/APIReference/API_Update.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: Update</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/cb9635-eks.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: eks</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/eventbridge/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon EventBridge</a></li>
+      <li><a href="https://aws.amazon.com/eks/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon EKS</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

@@ -1,0 +1,1803 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon FSx for Lustre - 自動エクスポートと自動インポートの成功数と失敗数を示す CloudWatch メトリクスを追加</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+h1 .h1-sub {
+  display: block;
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.subtitle {
+  font-size: 15px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+strong.w { color: var(--aws-white); }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 8px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 13px; font-weight: 600; }
+.stat-card .stat-label { font-size: 12px; margin-top: 6px; }
+
+/* ユーザー像 */
+.target-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+  margin: 14px 0 18px 0;
+}
+
+.target-item {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.target-item span { display: block; font-size: 24px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+/* 新メトリクスのマトリクス */
+.matrix {
+  display: grid;
+  grid-template-columns: 170px 1fr 1fr;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.mx-head, .mx-row-head, .mx-cell {
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 14px;
+}
+
+.mx-corner {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--aws-light-gray);
+  padding-bottom: 8px;
+}
+
+.mx-head {
+  text-align: center;
+  font-weight: 700;
+  color: var(--aws-white);
+  font-family: 'Courier New', monospace;
+  font-size: 15px;
+}
+
+.mx-head.ok { background: rgba(29, 129, 2, 0.3); border: 1px solid #4CAF50; }
+.mx-head.ng { background: rgba(209, 50, 18, 0.25); border: 1px solid #FF6B4A; }
+
+.mx-head small, .mx-row-head small {
+  display: block;
+  font-family: 'Noto Sans JP', sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--aws-light-gray);
+}
+
+.mx-row-head {
+  background: rgba(255, 153, 0, 0.15);
+  border: 1px solid rgba(255, 153, 0, 0.5);
+  color: var(--aws-white);
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.mx-cell {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mx-cell .mx-icon { font-size: 22px; flex-shrink: 0; }
+.mx-cell.ok { border-left: 4px solid #4CAF50; }
+.mx-cell.ng { border-left: 4px solid #FF6B4A; }
+
+/* 4 種類のメトリクスで分かること */
+.question-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.q-card {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  position: relative;
+}
+
+.q-card .q-icon { font-size: 28px; display: block; }
+.q-card .q-question { color: var(--aws-white); font-weight: 700; font-size: 16px; margin: 4px 0; }
+.q-card .q-metric { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-size: 12px; word-break: break-all; font-weight: 700; }
+.q-card p { margin: 6px 0 0 0; }
+
+.q-card.queue { border-top: 4px solid var(--aws-orange); }
+.q-card.done { border-top: 4px solid #4CAF50; background: rgba(29, 129, 2, 0.08); }
+.q-card.fail { border-top: 4px solid #FF6B4A; background: rgba(209, 50, 18, 0.08); }
+.q-card.rename { border-top: 4px solid var(--aws-teal); }
+
+.tag {
+  display: inline-block;
+  font-size: 10px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-weight: 700;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+
+.tag.new { background: var(--aws-orange); color: var(--aws-squid-ink); }
+.tag.old { background: rgba(255, 255, 255, 0.15); color: var(--aws-white); }
+
+/* 同期方向の図 */
+.sync-diagram {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 16px 0;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 18px;
+}
+
+.sync-node {
+  border-radius: 8px;
+  padding: 16px 10px;
+  text-align: center;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.sync-node small { display: block; font-size: 12px; color: var(--aws-light-gray); font-weight: 500; }
+.sync-node.fs { background: rgba(255, 153, 0, 0.15); border: 2px solid var(--aws-orange); }
+.sync-node.s3 { background: rgba(29, 129, 2, 0.18); border: 2px solid #4CAF50; }
+
+.sync-arrows { display: flex; flex-direction: column; gap: 10px; }
+
+.sync-arrow {
+  border-radius: 6px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.sync-arrow small { display: block; font-size: 11px; color: var(--aws-light-gray); font-weight: 500; font-family: 'Courier New', monospace; }
+.sync-arrow.export { background: linear-gradient(90deg, rgba(255, 153, 0, 0.35), rgba(29, 129, 2, 0.35)); }
+.sync-arrow.import { background: linear-gradient(90deg, rgba(255, 153, 0, 0.35), rgba(29, 129, 2, 0.35)); }
+
+/* 失敗原因 */
+.err-col h4 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+  color: var(--aws-white);
+}
+
+.err-item {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.35);
+  border-left: 4px solid #FF6B4A;
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.err-item .err-name { color: #FFB3A3; font-weight: 700; font-family: 'Courier New', monospace; font-size: 14px; display: block; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 18px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+.step-body ul { margin: 6px 0; padding-left: 20px; font-size: 14px; }
+.step-body li { margin: 4px 0; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* 14 日の上限ゲージ */
+.gauge-wrap {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 16px 18px;
+  margin: 14px 0;
+}
+
+.gauge-title { color: var(--aws-white); font-weight: 600; font-size: 14px; margin-bottom: 10px; }
+
+.gauge {
+  display: flex;
+  height: 30px;
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.g-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 6px;
+}
+
+.g-zone.low { background: rgba(0, 161, 201, 0.5); color: var(--aws-white); }
+.g-zone.warn { background: linear-gradient(90deg, rgba(255, 153, 0, 0.55), var(--aws-orange)); color: var(--aws-squid-ink); }
+.g-zone.bad { background: #D13212; color: var(--aws-white); }
+
+.g-marks {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.g-marks div { border-top: 2px solid rgba(255, 255, 255, 0.25); padding-top: 6px; }
+.g-marks strong { color: var(--aws-white); display: block; font-size: 13px; }
+.g-marks .m-low { border-top-color: var(--aws-teal); }
+.g-marks .m-warn { border-top-color: var(--aws-orange); }
+.g-marks .m-bad { border-top-color: #FF6B4A; }
+
+.gauge-note { font-size: 12px; margin-top: 8px; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.uc-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.uc-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 130px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.uc-node small { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.uc-node.fsx { background: rgba(255, 153, 0, 0.18); border: 2px solid var(--aws-orange); }
+.uc-node.out { background: rgba(29, 129, 2, 0.14); border: 2px solid #4CAF50; }
+.uc-node.src { background: rgba(0, 161, 201, 0.14); border: 2px solid var(--aws-teal); }
+.uc-node.alert { background: rgba(209, 50, 18, 0.16); border: 2px solid #FF6B4A; }
+.uc-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* 失敗率の式 */
+.formula {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px dashed rgba(255, 153, 0, 0.5);
+  border-radius: 8px;
+  padding: 14px;
+  margin: 12px 0;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.f-term {
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.f-term small { display: block; font-size: 10px; font-weight: 500; color: var(--aws-light-gray); font-family: 'Courier New', monospace; }
+.f-term.fail { background: rgba(209, 50, 18, 0.25); border: 1px solid #FF6B4A; }
+.f-term.ok { background: rgba(29, 129, 2, 0.28); border: 1px solid #4CAF50; }
+.f-term.rate { background: rgba(255, 153, 0, 0.25); border: 2px solid var(--aws-orange); }
+.f-term.alarm { background: rgba(0, 161, 201, 0.2); border: 1px solid var(--aws-teal); }
+.f-op { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* 料金 */
+.price-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.price-part {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 13px;
+}
+
+.price-part.free { background: linear-gradient(135deg, rgba(29, 129, 2, 0.25), rgba(0, 161, 201, 0.08)); border: 1px solid rgba(76, 175, 80, 0.6); }
+.price-part.std { background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.08)); border: 1px solid rgba(255, 153, 0, 0.5); }
+
+.price-part .pp-head { display: flex; align-items: center; gap: 8px; color: var(--aws-white); font-weight: 700; font-size: 15px; margin-bottom: 6px; }
+.price-part .pp-head span { font-size: 24px; }
+.price-part .pp-value { font-size: 22px; font-weight: 700; color: var(--aws-white); line-height: 1.3; }
+.price-part p { margin: 6px 0 0 0; }
+
+/* リージョン */
+.region-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.region-banner .rb-icon { font-size: 40px; }
+.region-banner .rb-main { color: var(--aws-white); font-weight: 700; font-size: 20px; display: block; }
+.region-banner .rb-sub { font-size: 14px; display: block; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 900px) {
+  .stat-row { grid-template-columns: repeat(3, 1fr); }
+  .target-row { grid-template-columns: repeat(3, 1fr); }
+  .question-grid { grid-template-columns: 1fr 1fr; }
+  .grid-3 { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 760px) {
+  .before-after { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .grid-2, .price-grid, .consider-grid { grid-template-columns: 1fr; }
+  .stat-row, .target-row { grid-template-columns: 1fr 1fr; }
+  .question-grid { grid-template-columns: 1fr; }
+  .matrix { grid-template-columns: 1fr; }
+  .mx-corner { display: none; }
+  .sync-diagram { grid-template-columns: 1fr; }
+  .g-marks { grid-template-columns: 1fr; }
+  .step-arrow, .uc-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 23px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon FSx for Lustre</span>
+      <span class="service-badge outline">📊 Amazon CloudWatch</span>
+      <span class="service-badge ok">🆕 新しいメトリクス 4 つ</span>
+      <span class="service-badge ok">💰 追加料金なし</span>
+      <span class="service-badge outline">🔗 データリポジトリ関連付け (DRA)</span>
+      <span class="service-badge outline">🌏 中国リージョンを除く全リージョン</span>
+    </div>
+    <h1>
+      <span class="h1-sub">📁 Amazon FSx for Lustre</span>
+      自動エクスポートと自動インポートの成功数と失敗数を示す CloudWatch メトリクスを追加
+    </h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 15 日</span> | 🔧 機能: データリポジトリ関連付け (DRA) の自動エクスポートと自動インポート向け Amazon CloudWatch メトリクス (<code class="inline">CompletedOperations</code> / <code class="inline">FailedOperations</code>)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      Amazon FSx for Lustre で、データリポジトリ関連付け (Data Repository Association、DRA) の自動エクスポートと自動インポートを監視する Amazon CloudWatch メトリクスが <span class="highlight">4 つ追加</span>されました。追加されたのは <code class="inline">CompletedOperations</code> と <code class="inline">FailedOperations</code> で、それぞれ自動エクスポート用と自動インポート用があります。これらのメトリクスにより、<strong class="w">正常に完了したエクスポートとインポートの件数</strong>、および<strong class="w">失敗した件数</strong>を把握できます。
+    </p>
+    <p>
+      FSx for Lustre は、オープンソースの高性能ファイルシステム Lustre をベースにしたフルマネージドのファイルシステムです。DRA を使うと、ファイルシステム上のディレクトリと Amazon S3 バケット (またはプレフィックス) をリンクし、変更を双方向に自動同期できます。これまでは、既存の <code class="inline">AgeOfOldestQueuedMessage</code> と <code class="inline">RepositoryRenameOperations</code> で同期キューの滞留や名前変更の処理状況を確認していました。今回のメトリクスと組み合わせることで、<span class="highlight">同期が進んでいるか、エラーが発生しているか</span>を CloudWatch 上で判断できます。
+    </p>
+    <p>
+      新しいメトリクスは、自動エクスポートまたは自動インポートが有効なすべての FSx for Lustre ファイルシステムで、<span class="highlight">追加料金なし</span>で利用できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🆕</div>
+        <div class="stat-value">4</div>
+        <div class="stat-label">新しいメトリクス (2 種類 × 2 Publisher)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📡</div>
+        <div class="stat-value">2</div>
+        <div class="stat-label">Publisher (AutoExport / AutoImport)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📈</div>
+        <div class="stat-value">6</div>
+        <div class="stat-label">S3 リポジトリメトリクス (新規 4 + 既存 2)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">$0</div>
+        <div class="stat-label">新しいメトリクスの追加料金</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔗</div>
+        <div class="stat-value">8 <small>個</small></div>
+        <div class="stat-label">1 ファイルシステムあたりの DRA の上限</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏳</div>
+        <div class="stat-value">14 <small>日</small></div>
+        <div class="stat-label">自動インポートの遅延の上限</div>
+      </div>
+    </div>
+
+    <p style="font-size: 14px; color: var(--aws-white); font-weight: 600; margin-bottom: 0;">🎯 S3 と FSx for Lustre を連携させているユーザーや、そのデータパイプラインを運用するチームに役立つアップデートです。</p>
+    <div class="target-row">
+      <div class="target-item"><span>🖥️</span>HPC</div>
+      <div class="target-item"><span>🧠</span>機械学習のトレーニング</div>
+      <div class="target-item"><span>🧬</span>ゲノム解析</div>
+      <div class="target-item"><span>🎬</span>メディア処理</div>
+      <div class="target-item"><span>🛠️</span>データパイプラインの運用チーム</div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li><code class="inline">AgeOfOldestQueuedMessage</code> が上昇しても、処理が遅れつつ進んでいるのか、止まっているのかをメトリクスから判断しにくかった</li>
+          <li>自動エクスポートや自動インポートで失敗したオブジェクトの件数を示すメトリクスがなく、エラーの発生傾向を数値で追跡できなかった</li>
+          <li>失敗を検知するには、CloudWatch Logs のデータリポジトリイベントログを確認する必要があった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li><code class="inline">CompletedOperations</code> で、自動エクスポートと自動インポートで正常に処理された S3 オブジェクト数を確認できるようになった</li>
+          <li><code class="inline">FailedOperations</code> で、処理に失敗した S3 オブジェクト数を確認し、CloudWatch アラームで通知を受け取れるようになった</li>
+          <li><code class="inline">AgeOfOldestQueuedMessage</code> と組み合わせて、キューの滞留が処理能力の不足によるものか、エラーによるものかを切り分けやすくなった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption">☁️ 自動エクスポートと自動インポートの監視構成</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Region["☁️ AWS リージョン"]
+        subgraph FSx["📁 Amazon FSx for Lustre"]
+            FS["🗂️ ファイルシステム<br/>例: /ns1/"]
+            DRA["🔗 データリポジトリ関連付け<br/>DRA"]
+        end
+        S3[("🪣 Amazon S3 バケット<br/>s3://bucket/prefix/")]
+        subgraph CW["📊 Amazon CloudWatch"]
+            direction LR
+            Metrics["📈 AWS/FSx メトリクス<br/>CompletedOperations 新規<br/>FailedOperations 新規<br/>AgeOfOldestQueuedMessage<br/>RepositoryRenameOperations"]
+            Alarm["🔔 CloudWatch アラーム"]
+            Logs["📝 CloudWatch Logs<br/>データリポジトリイベントログ"]
+            Metrics ~~~ Alarm ~~~ Logs
+        end
+    end
+    SNS{{"📨 Amazon SNS"}}
+    User(["👤 運用担当者"])
+
+    FS --> DRA
+    DRA -->|自動エクスポート| S3
+    S3 -->|自動インポート| DRA
+    DRA -.->|Publisher AutoExport / AutoImport| Metrics
+    DRA -.->|WARN / ERROR イベント| Logs
+    Metrics --> Alarm
+    Alarm --> SNS
+    SNS --> User
+    User -.->|失敗原因の調査| Logs
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef external fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class Region,FSx,CW container
+    class FS,DRA process
+    class S3 storage
+    class Metrics,Logs internal
+    class Alarm warning
+    class SNS external
+    class User user
+      </pre>
+    </div>
+    <div class="diagram-note">
+      DRA で自動エクスポートまたは自動インポートが有効な場合、FSx for Lustre は <code class="inline">AWS/FSx</code> 名前空間にメトリクスを発行します。<strong><code class="inline">FailedOperations</code> にアラームを設定すると失敗を検知でき</strong>、失敗の詳細はデータリポジトリイベントログで確認できます。
+    </div>
+
+    <p class="diagram-caption">🧭 自動エクスポートの滞留を切り分ける流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Start(["⏱️ AgeOfOldestQueuedMessage が<br/>長時間ゼロより大きい"])
+    Q1{"RepositoryRenameOperations<br/>が発生している?"}
+    A1["📂 大規模なディレクトリの名前変更が原因の可能性<br/>キューが減るまで名前変更を一時的に抑制"]
+    Q2{"CompletedOperations<br/>が増加している?"}
+    A2["📈 変更レートが処理レートを上回っている可能性<br/>ファイルシステムの変更レートを抑制"]
+    A3["📝 FailedOperations と<br/>データリポジトリイベントログを確認"]
+
+    Start --> Q1
+    Q1 -->|はい| A1
+    Q1 -->|いいえ| Q2
+    Q2 -->|はい| A2
+    Q2 -->|いいえ| A3
+
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+
+    class Start warning
+    class Q1,Q2 decision
+    class A1,A2 process
+    class A3 error
+      </pre>
+    </div>
+    <div class="diagram-note">
+      ドキュメントでは、自動エクスポートの <code class="inline">AgeOfOldestQueuedMessage</code> が長時間ゼロより大きい場合、まず <code class="inline">RepositoryRenameOperations</code> を確認し、次に <code class="inline">CompletedOperations</code> を確認する手順が案内されています。<strong><code class="inline">CompletedOperations</code> が増加していない場合</strong>は、<code class="inline">FailedOperations</code> とイベントログで失敗の有無と原因を確認します。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-3">
+      <div class="card teal">
+        <span class="card-icon">✅</span>
+        <h4><span class="card-num">1</span>CompletedOperations</h4>
+        <ul>
+          <li><strong class="w">自動エクスポート</strong>: ファイルシステムでの変更に応じて、リンクされた S3 バケットへ正常にエクスポートされた S3 オブジェクト数</li>
+          <li><strong class="w">自動インポート</strong>: リンクされた S3 バケットでの変更に応じて、ファイルシステムへ正常にインポートされた S3 オブジェクト数</li>
+          <li><code class="inline">AgeOfOldestQueuedMessage</code> が上昇しているときに、同期処理が実際に進んでいるかを確認する指標として使用できる</li>
+        </ul>
+      </div>
+      <div class="card red">
+        <span class="card-icon">❌</span>
+        <h4><span class="card-num">2</span>FailedOperations</h4>
+        <ul>
+          <li><strong class="w">自動エクスポート</strong>: リンクされた S3 バケットへのエクスポートに失敗した S3 オブジェクト数</li>
+          <li><strong class="w">自動インポート</strong>: ファイルシステムへのインポートに失敗した S3 オブジェクト数</li>
+          <li>エラーの発生レートを監視し、CloudWatch アラームで失敗時に通知を受け取れる</li>
+          <li>失敗の原因は、データリポジトリイベントログ (CloudWatch Logs) で確認できる</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <span class="card-icon">🧩</span>
+        <h4><span class="card-num">3</span>既存メトリクスとの組み合わせ</h4>
+        <ul>
+          <li><code class="inline">AgeOfOldestQueuedMessage</code>: まだエクスポートまたはインポートされていない最も古い変更の経過時間 (秒)。0 はキューに待機中のメッセージがないことを示す</li>
+          <li><code class="inline">RepositoryRenameOperations</code>: ファイルシステム上のファイル、リンク、ディレクトリの名前変更に応じて、自動エクスポートが処理した名前変更の件数</li>
+          <li>4 種類のメトリクスを組み合わせることで、滞留、処理の進み具合、失敗を 1 つのダッシュボードで把握できる</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>🧮 新しい 4 つのメトリクスの全体像</h3>
+    <div class="matrix">
+      <div class="mx-corner">Publisher / メトリクス</div>
+      <div class="mx-head ok">✅ CompletedOperations<small>成功した S3 オブジェクト数</small></div>
+      <div class="mx-head ng">❌ FailedOperations<small>失敗した S3 オブジェクト数</small></div>
+
+      <div class="mx-row-head">📤 AutoExport<small>ファイルシステム → S3</small></div>
+      <div class="mx-cell ok"><span class="mx-icon">🪣</span><span>リンクされた S3 バケットへ<strong class="w">正常にエクスポート</strong>された S3 オブジェクト数</span></div>
+      <div class="mx-cell ng"><span class="mx-icon">⚠️</span><span>リンクされた S3 バケットへの<strong class="w">エクスポートに失敗</strong>した S3 オブジェクト数</span></div>
+
+      <div class="mx-row-head">📥 AutoImport<small>S3 → ファイルシステム</small></div>
+      <div class="mx-cell ok"><span class="mx-icon">📁</span><span>ファイルシステムへ<strong class="w">正常にインポート</strong>された S3 オブジェクト数</span></div>
+      <div class="mx-cell ng"><span class="mx-icon">⚠️</span><span>ファイルシステムへの<strong class="w">インポートに失敗</strong>した S3 オブジェクト数</span></div>
+    </div>
+
+    <h3>🔍 4 種類のメトリクスで分かること</h3>
+    <div class="question-grid">
+      <div class="q-card queue">
+        <span class="q-icon">⏱️</span>
+        <div class="q-question">滞留している?</div>
+        <div class="q-metric">AgeOfOldestQueuedMessage<span class="tag old">既存</span></div>
+        <p>未処理の最も古い変更の経過時間 (秒)。0 ならキューに待機中のメッセージはない</p>
+      </div>
+      <div class="q-card done">
+        <span class="q-icon">✅</span>
+        <div class="q-question">進んでいる?</div>
+        <div class="q-metric">CompletedOperations<span class="tag new">NEW</span></div>
+        <p>正常に処理された S3 オブジェクト数。滞留中でも増加していれば処理は進んでいる</p>
+      </div>
+      <div class="q-card fail">
+        <span class="q-icon">❌</span>
+        <div class="q-question">失敗している?</div>
+        <div class="q-metric">FailedOperations<span class="tag new">NEW</span></div>
+        <p>処理に失敗した S3 オブジェクト数。アラームで通知し、原因はイベントログで確認</p>
+      </div>
+      <div class="q-card rename">
+        <span class="q-icon">📂</span>
+        <div class="q-question">名前変更が多い?</div>
+        <div class="q-metric">RepositoryRenameOperations<span class="tag old">既存</span></div>
+        <p>自動エクスポートが処理した名前変更の件数。大規模なディレクトリの名前変更は滞留の原因になりうる</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📊 メトリクス一覧</h3>
+    <p style="font-size: 14px;">FSx for Lustre の S3 リポジトリメトリクスです。すべてのメトリクスは <code class="inline">AWS/FSx</code> 名前空間に発行され、<code class="inline">FileSystemId</code> と <code class="inline">Publisher</code> のディメンションを持ちます。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>メトリクス</th><th>Publisher</th><th>説明</th><th>単位</th><th>有効な統計</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td><code class="inline">CompletedOperations</code><span class="tag new">NEW</span></td><td><code class="inline">AutoExport</code></td><td>正常にエクスポートされた S3 オブジェクト数</td><td>Count</td><td>Sum, Average, Minimum, Maximum</td></tr>
+          <tr class="focus"><td><code class="inline">FailedOperations</code><span class="tag new">NEW</span></td><td><code class="inline">AutoExport</code></td><td>エクスポートに失敗した S3 オブジェクト数</td><td>Count</td><td>Sum, Average, Minimum, Maximum</td></tr>
+          <tr class="focus"><td><code class="inline">CompletedOperations</code><span class="tag new">NEW</span></td><td><code class="inline">AutoImport</code></td><td>正常にインポートされた S3 オブジェクト数</td><td>Count</td><td>Sum, Average, Minimum, Maximum</td></tr>
+          <tr class="focus"><td><code class="inline">FailedOperations</code><span class="tag new">NEW</span></td><td><code class="inline">AutoImport</code></td><td>インポートに失敗した S3 オブジェクト数</td><td>Count</td><td>Sum, Average, Minimum, Maximum</td></tr>
+          <tr><td><code class="inline">AgeOfOldestQueuedMessage</code><span class="tag old">既存</span></td><td><code class="inline">AutoExport</code> / <code class="inline">AutoImport</code></td><td>キューで待機中の最も古いメッセージの経過時間</td><td>Seconds</td><td>Average, Minimum, Maximum</td></tr>
+          <tr><td><code class="inline">RepositoryRenameOperations</code><span class="tag old">既存</span></td><td><code class="inline">AutoExport</code></td><td>自動エクスポートが処理した名前変更の件数</td><td>Count</td><td>Sum, Average, Minimum, Maximum</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 共通仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>🏷️ 名前空間</td><td><code class="inline">AWS/FSx</code></td></tr>
+          <tr><td>📐 ディメンション</td><td><code class="inline">FileSystemId</code>、<code class="inline">Publisher</code> (<code class="inline">AutoExport</code> または <code class="inline">AutoImport</code>)</td></tr>
+          <tr><td>🎯 対象</td><td>自動エクスポートまたは自動インポートが有効なすべての FSx for Lustre ファイルシステム</td></tr>
+          <tr><td>💰 料金</td><td>追加料金なし</td></tr>
+          <tr><td>📝 失敗の詳細</td><td>データリポジトリイベントログ (CloudWatch Logs) で確認</td></tr>
+          <tr><td>⚠️ 注意点</td><td>S3 データリポジトリメトリクスはベストエフォートで提供され、データポイントが欠落する場合がある</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔄 自動エクスポートと自動インポートの主な仕様</h3>
+    <div class="sync-diagram">
+      <div class="sync-node fs">📁 FSx for Lustre<small>ファイルシステム</small></div>
+      <div class="sync-arrows">
+        <div class="sync-arrow export">📤 自動エクスポート ➡<small>Publisher: AutoExport</small></div>
+        <div class="sync-arrow import">⬅ 📥 自動インポート (メタデータ)<small>Publisher: AutoImport</small></div>
+      </div>
+      <div class="sync-node s3">🪣 Amazon S3<small>バケット / プレフィックス</small></div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>📤 自動エクスポート</th><th>📥 自動インポート</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>同期方向</td><td>ファイルシステム → S3</td><td>S3 → ファイルシステム (メタデータ)</td></tr>
+          <tr><td>ポリシー</td><td><code class="inline">NEW</code>、<code class="inline">CHANGED</code>、<code class="inline">DELETED</code> の任意の組み合わせ</td><td><code class="inline">NEW</code>、<code class="inline">CHANGED</code>、<code class="inline">DELETED</code> の任意の組み合わせ</td></tr>
+          <tr><td>リージョン</td><td>同一リージョンまたは別リージョンの S3 バケットに対応</td><td>ファイルシステムと S3 バケットが同一リージョンにある必要がある</td></tr>
+          <tr><td>非対応</td><td>FSx for Lustre 2.10 ファイルシステム、<code class="inline">Scratch 1</code> ファイルシステム</td><td>FSx for Lustre 2.10 ファイルシステム、<code class="inline">Scratch 1</code> ファイルシステム</td></tr>
+          <tr><td>DRA の上限</td><td>1 ファイルシステムあたり最大 8 個</td><td>1 ファイルシステムあたり最大 8 個</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚨 データリポジトリイベントログで確認できる主な失敗原因</h3>
+    <p style="font-size: 14px;"><code class="inline">FailedOperations</code> が増加した場合は、イベントログで原因を確認します。ドキュメントに記載されている主なエラーは以下のとおりです。</p>
+    <div class="grid-2">
+      <div class="err-col">
+        <h4>📤 エクスポート</h4>
+        <div class="err-item"><span class="err-name">Access denied</span><code class="inline">s3:PutObject</code> の権限不足、バケットポリシーの <code class="inline">aws:SourceVpc</code> / <code class="inline">aws:SourceVpce</code> 条件キー</div>
+        <div class="err-item"><span class="err-name">Export path too long</span>S3 のオブジェクトキーの最大長 (1,024 文字) を超えるパス</div>
+        <div class="err-item"><span class="err-name">File too large</span>S3 の最大オブジェクトサイズ (5 TiB) を超えるファイル</div>
+        <div class="err-item"><span class="err-name">Resource busy</span>別のクライアントがファイルを変更中</div>
+      </div>
+      <div class="err-col">
+        <h4>📥 インポート</h4>
+        <div class="err-item"><span class="err-name">S3 access denied</span><code class="inline">s3:HeadObject</code> / <code class="inline">s3:GetObject</code> の権限不足、SSE-KMS のポリシー設定</div>
+        <div class="err-item"><span class="err-name">Unsupported S3 storage class</span>S3 Glacier Flexible Retrieval や S3 Glacier Deep Archive などの非対応ストレージクラス</div>
+        <div class="err-item"><span class="err-name">Non-POSIX compliant object</span>POSIX に準拠していないオブジェクト</div>
+        <div class="err-item"><span class="err-name">File name too long</span>最大ファイル名長 (255 バイト) を超える名前</div>
+      </div>
+    </div>
+
+    <h3>🧾 API 変更履歴</h3>
+    <div class="info-box">
+      本アップデートに関連する FSx の API 変更は、AWS API Changes フィード (2026 年 12 月 15 日前後) では<strong>確認されませんでした</strong>。新しいメトリクスは、既存の CloudWatch API (<code class="inline">ListMetrics</code>、<code class="inline">GetMetricData</code>、<code class="inline">PutMetricAlarm</code> など) で参照、監視できます。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📋 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>FSx for Lustre 2.10 以外、かつ <code class="inline">Scratch 1</code> 以外のファイルシステムであること (DRA と自動エクスポートはこれらで利用できません)</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>S3 バケットにリンクされた DRA で、自動エクスポートまたは自動インポートのポリシーが設定されていること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>失敗原因を調査する場合は、データリポジトリイベントのログ記録を CloudWatch Logs で有効にしていること (2021 年 11 月 30 日午後 3 時 PST 以降に作成されたファイルシステムで利用可能)</span></div>
+
+    <div class="step-flow">
+      <div class="step-chip">🔍 STEP 1<small>DRA の設定を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📋 STEP 2<small>メトリクスを確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📈 STEP 3<small>処理件数を取得</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔔 STEP 4<small>アラームを作成</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📝 STEP 5<small>イベントログを有効化</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>DRA の自動エクスポートと自動インポートの設定を確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">DRA の一覧とイベントポリシーを表示</span></div>
+          <pre><code class="language-bash">aws fsx describe-data-repository-associations \
+  --filters Name=file-system-id,Values=fs-0123456789abcdef0 \
+  --query 'Associations[].{Id:AssociationId,Path:FileSystemPath,Repo:DataRepositoryPath,Import:S3.AutoImportPolicy.Events,Export:S3.AutoExportPolicy.Events}'</code></pre>
+        </div>
+        <p>指定したファイルシステムに関連付けられた DRA の一覧を取得し、各 DRA の自動インポートと自動エクスポートのイベントポリシーを表示します。<strong class="w">ポリシーが空の DRA は自動同期が無効なため、新しいメトリクスは発行されません。</strong></p>
+        <p>自動同期が無効な場合は、以下のコマンドで有効にできます。</p>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">自動インポートと自動エクスポートを有効化</span></div>
+          <pre><code class="language-bash">aws fsx update-data-repository-association \
+  --association-id dra-0123456789abcdef0 \
+  --s3 "AutoImportPolicy={Events=[NEW,CHANGED,DELETED]},AutoExportPolicy={Events=[NEW,CHANGED,DELETED]}"</code></pre>
+        </div>
+        <p>このコマンドは、指定した DRA で新規作成、変更、削除のすべてを自動インポートと自動エクスポートの対象にします。ドキュメントでは、多くのユースケースで <code class="inline">NEW</code>、<code class="inline">CHANGED</code>、<code class="inline">DELETED</code> のすべてを設定することが推奨されています。</p>
+        <div class="warn-box">
+          <strong>⚠️ デフォルト設定の違い</strong>: コンソールから DRA を作成した場合はデフォルトで有効ですが、AWS CLI や API で作成した場合はデフォルトで無効です。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>発行されているメトリクスを確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">FailedOperations のディメンションを一覧表示</span></div>
+          <pre><code class="language-bash">aws cloudwatch list-metrics \
+  --namespace AWS/FSx \
+  --metric-name FailedOperations \
+  --dimensions Name=FileSystemId,Value=fs-0123456789abcdef0</code></pre>
+        </div>
+        <p><code class="inline">AWS/FSx</code> 名前空間で、対象ファイルシステムの <code class="inline">FailedOperations</code> メトリクスとそのディメンションの組み合わせを一覧表示します。出力に含まれる <code class="inline">Publisher</code> の値 (<code class="inline">AutoExport</code> / <code class="inline">AutoImport</code>) を確認し、以降のコマンドやアラームで同じディメンションを指定してください。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>自動エクスポートの処理件数を取得</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">5 分ごとの成功件数の合計を取得</span></div>
+          <pre><code class="language-bash">aws cloudwatch get-metric-statistics \
+  --namespace AWS/FSx \
+  --metric-name CompletedOperations \
+  --dimensions Name=FileSystemId,Value=fs-0123456789abcdef0 Name=Publisher,Value=AutoExport \
+  --start-time 2026-12-15T00:00:00Z \
+  --end-time 2026-12-15T06:00:00Z \
+  --period 300 \
+  --statistics Sum</code></pre>
+        </div>
+        <p>指定期間について、5 分ごとに正常にエクスポートされた S3 オブジェクト数の合計 (<code class="inline">Sum</code>) を取得します。<code class="inline">--metric-name</code> を <code class="inline">FailedOperations</code> に、<code class="inline">Publisher</code> を <code class="inline">AutoImport</code> に変えると、失敗件数やインポート側の件数も同様に取得できます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>失敗を通知する CloudWatch アラームを作成</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">5 分間で 1 件以上の失敗を SNS に通知</span></div>
+          <pre><code class="language-bash">aws cloudwatch put-metric-alarm \
+  --alarm-name fsx-lustre-autoexport-failed \
+  --namespace AWS/FSx \
+  --metric-name FailedOperations \
+  --dimensions Name=FileSystemId,Value=fs-0123456789abcdef0 Name=Publisher,Value=AutoExport \
+  --statistic Sum \
+  --period 300 \
+  --evaluation-periods 1 \
+  --threshold 1 \
+  --comparison-operator GreaterThanOrEqualToThreshold \
+  --treat-missing-data notBreaching \
+  --alarm-actions arn:aws:sns:ap-northeast-1:123456789012:fsx-alerts</code></pre>
+        </div>
+        <p>5 分間で自動エクスポートの失敗が 1 件以上発生した場合に、指定した Amazon SNS トピックへ通知するアラームを作成します。データポイントが欠落した期間はアラーム状態にしない (<code class="inline">notBreaching</code>) 設定にしています。自動インポートも監視する場合は、<code class="inline">Publisher</code> を <code class="inline">AutoImport</code> にしたアラームを別途作成します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>データリポジトリイベントのログ記録を有効化</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">WARN と ERROR のイベントを CloudWatch Logs に記録</span></div>
+          <pre><code class="language-bash">aws fsx update-file-system \
+  --file-system-id fs-0123456789abcdef0 \
+  --lustre-configuration "LogConfiguration={Level=WARN_ERROR,Destination=arn:aws:logs:ap-northeast-1:123456789012:log-group:/aws/fsx/lustre-datarepo}"</code></pre>
+        </div>
+        <p>警告 (WARN) とエラー (ERROR) のイベントを、指定した CloudWatch Logs ロググループに記録します。</p>
+        <ul>
+          <li>ロググループ名は <code class="inline">/aws/fsx/</code> で始まり、ファイルシステムと同じパーティション、リージョン、アカウントにある必要がある</li>
+          <li>ログは有効化以降のイベントのみが記録され、過去分はさかのぼって記録されない</li>
+          <li>コンソールでファイルシステムを作成した場合はログ記録がデフォルトで有効だが、AWS CLI や API で作成した場合はデフォルトで無効</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>🛡️ データパイプラインの信頼性向上</strong>
+          S3 と FSx for Lustre の同期失敗を早期に検知でき、学習結果やシミュレーション結果が S3 に届かないといった事態を防ぎやすくなる
+        </div>
+        <div class="merit-item">
+          <strong>⏩ 運用コストの削減</strong>
+          ログを手作業で確認しなくても、メトリクスとアラームで異常を検知できる
+        </div>
+        <div class="merit-item">
+          <strong>💰 追加費用なし</strong>
+          新しいメトリクスは追加料金なしで提供される
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item">
+          <strong>🧭 滞留原因の切り分け</strong>
+          <code class="inline">AgeOfOldestQueuedMessage</code> が上昇した際に、処理が進んでいるのか (<code class="inline">CompletedOperations</code>)、失敗しているのか (<code class="inline">FailedOperations</code>) を区別できる
+        </div>
+        <div class="merit-item">
+          <strong>📉 エラー率の監視</strong>
+          <code class="inline">CompletedOperations</code> と <code class="inline">FailedOperations</code> を CloudWatch のメトリクス計算で組み合わせ、失敗率を算出してアラームの対象にできる
+        </div>
+        <div class="merit-item">
+          <strong>🔌 既存の監視基盤との統合</strong>
+          CloudWatch ダッシュボード、アラーム、Amazon SNS など、既存の CloudWatch ベースの監視フローにそのまま組み込める
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚧 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>中国リージョンでは利用できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>FSx for Lustre 2.10 ファイルシステムと <code class="inline">Scratch 1</code> ファイルシステムは DRA と自動エクスポートに対応していないため、本メトリクスの対象外となる</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>ドキュメントによると、S3 データリポジトリメトリクスは<strong class="w">ベストエフォートで提供され、欠落する場合がある</strong>。インポートやエクスポートの失敗を検知する唯一の手段にせず、データリポジトリイベントのログ記録も有効にすることが推奨されている</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>ドキュメントに記載されているディメンションは <code class="inline">FileSystemId</code> と <code class="inline">Publisher</code> のみ。DRA 単位の内訳が必要な場合は、<code class="inline">list-metrics</code> で実際に発行されているディメンションを確認する必要がある</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🔎 失敗の件数と原因は別に確認</h4>
+        <p><code class="inline">FailedOperations</code> は失敗したオブジェクトの件数を示すメトリクスであり、どのオブジェクトがなぜ失敗したかは示さない。原因の特定にはデータリポジトリイベントログが必要。</p>
+      </div>
+      <div class="consider-card">
+        <h4>⏳ 自動インポートの 14 日の上限</h4>
+        <p>自動インポートでは、<code class="inline">AgeOfOldestQueuedMessage</code> で測定される遅延が 14 日を超えると、未処理の変更はインポートされず、DRA が <code class="inline">MISCONFIGURED</code> 状態になって自動インポートが停止する。<code class="inline">AgeOfOldestQueuedMessage</code> にもアラームを設定しておくことが推奨されている。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🧹 削除前のキュー確認</h4>
+        <p>自動エクスポートが有効な DRA やファイルシステムを削除する前に、<code class="inline">AgeOfOldestQueuedMessage</code> がゼロであることを確認する必要がある。ゼロより大きい状態で削除すると、未エクスポートの変更は S3 に反映されない。</p>
+      </div>
+      <div class="consider-card">
+        <h4>✍️ 双方向同期での上書き</h4>
+        <p>自動インポートと自動エクスポートの両方を有効にし、同じファイルを両側で変更すると、どちらかが上書きされる可能性がある。FSx for Lustre は競合する書き込みを防止しないため、アプリケーション側での調整が必要。</p>
+      </div>
+    </div>
+
+    <div class="gauge-wrap">
+      <div class="gauge-title">⏳ 自動インポートの AgeOfOldestQueuedMessage と 14 日の上限 (イメージ図)</div>
+      <div class="gauge">
+        <div class="g-zone low" style="width: 22%;">しきい値以下</div>
+        <div class="g-zone warn" style="width: 58%;">アラームで早期に検知するゾーン</div>
+        <div class="g-zone bad" style="width: 20%;">MISCONFIGURED</div>
+      </div>
+      <div class="g-marks">
+        <div class="m-low"><strong>0 秒</strong>キューに待機中のメッセージがない状態</div>
+        <div class="m-warn"><strong>1 時間超</strong>ユースケース 3 のアラームのしきい値 (3,600 秒)</div>
+        <div class="m-bad"><strong>14 日超</strong>未処理の変更はインポートされず、自動インポートが停止</div>
+      </div>
+      <div class="gauge-note">※ ゾーンの幅はイメージで、時間の縮尺は正確ではありません。</div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🧠 ユースケース 1: 機械学習のチェックポイントを S3 へ確実に保存</h4>
+      <p><span class="label">シナリオ</span>: 分散学習ジョブが FSx for Lustre にチェックポイントを書き込み、自動エクスポートで S3 に保存している。エクスポートの失敗に気付かないままファイルシステムを削除すると、チェックポイントが失われるリスクがある。</p>
+      <div class="uc-flow">
+        <div class="uc-node src">🧠 分散学習ジョブ<small>チェックポイントを書き込み</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node fsx">📁 FSx for Lustre<small>自動エクスポート</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">🪣 Amazon S3<small>チェックポイントを保存</small></div>
+      </div>
+      <div class="uc-flow">
+        <div class="uc-node alert">❌ FailedOperations<small>5 分間で 1 件以上</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node">🔔 CloudWatch アラーム<small>ml-checkpoint-export-failed</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node src">📨 Amazon SNS<small>ml-ops-alerts</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例: 自動エクスポートの失敗を検知するアラーム</span></div>
+        <pre><code class="language-bash"># 自動エクスポートの失敗を検知するアラーム (ステップ 4 と同様)
+aws cloudwatch put-metric-alarm \
+  --alarm-name ml-checkpoint-export-failed \
+  --namespace AWS/FSx \
+  --metric-name FailedOperations \
+  --dimensions Name=FileSystemId,Value=fs-0123456789abcdef0 Name=Publisher,Value=AutoExport \
+  --statistic Sum --period 300 --evaluation-periods 1 \
+  --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold \
+  --treat-missing-data notBreaching \
+  --alarm-actions arn:aws:sns:ap-northeast-1:123456789012:ml-ops-alerts</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果</strong>: エクスポートの失敗をすぐに検知でき、権限不足 (<code class="inline">S3AccessDenied</code>) やパス長超過などの原因をイベントログで特定してから再エクスポートできます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>📉 ユースケース 2: 自動エクスポートの失敗率を監視</h4>
+      <p><span class="label">シナリオ</span>: 大量の小さなファイルを継続的に出力するシミュレーション基盤で、まれに発生する一時的な失敗ではなく、失敗率の上昇を検知したい。</p>
+      <div class="formula">
+        <span class="f-op">100 ×</span>
+        <span class="f-term fail">❌ failed<small>FailedOperations Sum</small></span>
+        <span class="f-op">÷</span>
+        <span class="f-op">(</span>
+        <span class="f-term fail">❌ failed</span>
+        <span class="f-op">+</span>
+        <span class="f-term ok">✅ completed<small>CompletedOperations Sum</small></span>
+        <span class="f-op">)</span>
+        <span class="f-op">=</span>
+        <span class="f-term rate">📉 失敗率 (%)<small>AutoExportFailureRate</small></span>
+        <span class="f-op">→</span>
+        <span class="f-term alarm">🔔 5% 超が 3 期間連続<small>15 分</small></span>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">実装例: failure-rate.json (メトリクス計算)</span></div>
+        <pre><code class="language-json">[
+  {
+    "Id": "failed",
+    "MetricStat": {
+      "Metric": {
+        "Namespace": "AWS/FSx",
+        "MetricName": "FailedOperations",
+        "Dimensions": [
+          {"Name": "FileSystemId", "Value": "fs-0123456789abcdef0"},
+          {"Name": "Publisher", "Value": "AutoExport"}
+        ]
+      },
+      "Period": 300,
+      "Stat": "Sum"
+    },
+    "ReturnData": false
+  },
+  {
+    "Id": "completed",
+    "MetricStat": {
+      "Metric": {
+        "Namespace": "AWS/FSx",
+        "MetricName": "CompletedOperations",
+        "Dimensions": [
+          {"Name": "FileSystemId", "Value": "fs-0123456789abcdef0"},
+          {"Name": "Publisher", "Value": "AutoExport"}
+        ]
+      },
+      "Period": 300,
+      "Stat": "Sum"
+    },
+    "ReturnData": false
+  },
+  {
+    "Id": "failurerate",
+    "Expression": "100 * FILL(failed, 0) / (FILL(failed, 0) + FILL(completed, 0))",
+    "Label": "AutoExportFailureRate",
+    "ReturnData": true
+  }
+]</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例: 失敗率のアラームを作成</span></div>
+        <pre><code class="language-bash">aws cloudwatch put-metric-alarm \
+  --alarm-name fsx-lustre-autoexport-failure-rate \
+  --metrics file://failure-rate.json \
+  --threshold 5 \
+  --comparison-operator GreaterThanThreshold \
+  --evaluation-periods 3 \
+  --treat-missing-data notBreaching \
+  --alarm-actions arn:aws:sns:ap-northeast-1:123456789012:fsx-alerts</code></pre>
+      </div>
+      <p>上記の JSON を <code class="inline">failure-rate.json</code> として保存し、CloudWatch のメトリクス計算で失敗率 (%) を算出します。3 期間 (15 分) 連続で失敗率が 5% を超えた場合に通知します。</p>
+      <div class="effect">✅ <strong class="w">効果</strong>: 一時的な少数の失敗ではアラームを発生させず、継続的な失敗率の上昇だけを検知できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🧬 ユースケース 3: S3 からのデータ取り込みの進捗を監視</h4>
+      <p><span class="label">シナリオ</span>: 上流システムが S3 に投入したゲノムデータやメディアファイルを、自動インポートで FSx for Lustre に取り込み、解析ジョブで処理している。取り込みが進んでいるか、14 日の遅延上限に近づいていないかを確認したい。</p>
+      <div class="uc-flow">
+        <div class="uc-node src">🏭 上流システム<small>ゲノムデータ / メディアファイル</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">🪣 Amazon S3<small>データを投入</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node fsx">📁 FSx for Lustre<small>自動インポート</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node">🔬 解析ジョブ<small>取り込んだデータを処理</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例: 自動インポートの滞留を検知するアラーム</span></div>
+        <pre><code class="language-bash"># 自動インポートの滞留時間が 1 時間を超えたら通知
+aws cloudwatch put-metric-alarm \
+  --alarm-name fsx-lustre-autoimport-backlog \
+  --namespace AWS/FSx \
+  --metric-name AgeOfOldestQueuedMessage \
+  --dimensions Name=FileSystemId,Value=fs-0123456789abcdef0 Name=Publisher,Value=AutoImport \
+  --statistic Maximum --period 300 --evaluation-periods 3 \
+  --threshold 3600 --comparison-operator GreaterThanThreshold \
+  --alarm-actions arn:aws:sns:ap-northeast-1:123456789012:fsx-alerts</code></pre>
+      </div>
+      <p>アラームが発生したら、<code class="inline">Publisher</code> が <code class="inline">AutoImport</code> の <code class="inline">CompletedOperations</code> と <code class="inline">FailedOperations</code> を確認します。</p>
+      <div class="grid-2" style="margin: 10px 0;">
+        <div class="q-card done">
+          <div class="q-question">✅ CompletedOperations が増加</div>
+          <p>S3 側の変更レートが処理レートを上回っている可能性が高い</p>
+        </div>
+        <div class="q-card fail">
+          <div class="q-question">❌ FailedOperations が増加</div>
+          <p>イベントログで失敗原因を確認する</p>
+        </div>
+      </div>
+      <div class="effect">✅ <strong class="w">効果</strong>: 取り込みの遅延を 14 日の上限よりはるかに早い段階で検知でき、DRA が <code class="inline">MISCONFIGURED</code> 状態になる前に S3 側の変更レートを調整できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>
+      新しい CloudWatch メトリクスは、自動エクスポートまたは自動インポートが有効なすべての FSx for Lustre ファイルシステムで<span class="highlight">追加料金なし</span>で提供されます。ただし、メトリクスを使って作成する CloudWatch アラームやダッシュボード、CloudWatch Logs へのイベントログの取り込みと保存には、CloudWatch の料金体系に従った料金がかかります。
+    </p>
+    <div class="price-grid">
+      <div class="price-part free">
+        <div class="pp-head"><span>🆓</span>新しいメトリクス 4 種類の発行と参照</div>
+        <div class="pp-value">追加料金なし</div>
+        <p><code class="inline">CompletedOperations</code> と <code class="inline">FailedOperations</code> (<code class="inline">AutoExport</code> / <code class="inline">AutoImport</code>)</p>
+      </div>
+      <div class="price-part std">
+        <div class="pp-head"><span>📊</span>CloudWatch アラーム、ダッシュボード、CloudWatch Logs</div>
+        <div class="pp-value">CloudWatch の標準料金</div>
+        <p>詳細は <a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon CloudWatch 料金</a>を参照</p>
+      </div>
+    </div>
+
+    <h3>🧮 料金例</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th>月額料金 (概算)</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>新しいメトリクス 4 種類の発行と参照</td><td>追加料金なし</td></tr>
+          <tr><td>CloudWatch アラーム、ダッシュボード、CloudWatch Logs</td><td>CloudWatch の標準料金 (詳細は <a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon CloudWatch 料金</a>を参照)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🗺️ 利用可能リージョン</h2>
+    <div class="region-banner">
+      <span class="rb-icon">🌏</span>
+      <div>
+        <span class="rb-main">Amazon FSx for Lustre が利用可能なすべての AWS リージョン (中国リージョンを除く)</span>
+        <span class="rb-sub">詳細なリージョン対応状況は <a href="https://aws.amazon.com/about-aws/global-infrastructure/regional-product-services/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS リージョン表</a>を参照してください。</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card">
+        <strong>🪣 Amazon S3</strong>
+        DRA でリンクされるデータリポジトリ。自動エクスポートの書き込み先、自動インポートの読み込み元になる
+      </div>
+      <div class="related-card">
+        <strong>📊 Amazon CloudWatch</strong>
+        メトリクスの参照、ダッシュボード、アラーム、メトリクス計算による失敗率の算出に使用する
+      </div>
+      <div class="related-card">
+        <strong>📝 Amazon CloudWatch Logs</strong>
+        データリポジトリイベントログの記録先。<code class="inline">FailedOperations</code> の原因調査に使用する
+      </div>
+      <div class="related-card">
+        <strong>📨 Amazon SNS</strong>
+        CloudWatch アラームの通知先として、運用担当者へのメールやチャット通知に使用する
+      </div>
+      <div class="related-card">
+        <strong>🔁 データリポジトリタスク</strong>
+        自動同期で処理できなかった変更を、手動のインポートタスクやエクスポートタスクで同期する際に使用する
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、FSx for Lustre の自動エクスポートと自動インポートについて、<span class="highlight">成功件数と失敗件数を CloudWatch メトリクスで追加料金なしで把握</span>できるようになりました。S3 と連携して FSx for Lustre を運用している場合は、<code class="inline">FailedOperations</code> と <code class="inline">AgeOfOldestQueuedMessage</code> にアラームを設定し、データリポジトリイベントのログ記録を有効にすることをおすすめします。あわせて、DRA やファイルシステムを削除する前に、キューが空であることと失敗が発生していないことを確認する運用手順を整備しておくとよいでしょう。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>🔔 アラームを設定</strong>
+        <code class="inline">FailedOperations</code> と <code class="inline">AgeOfOldestQueuedMessage</code> にアラームを設定し、失敗と滞留を早期に検知する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>📝 イベントログを有効化</strong>
+        データリポジトリイベントのログ記録を有効にし、失敗原因を調査できるようにする
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>🧹 削除前の確認手順を整備</strong>
+        DRA やファイルシステムを削除する前に、キューが空であることと失敗が発生していないことを確認する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-fsx-lustre-cloudwatch-metrics/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-fsx-lustre-cloudwatch-metrics/</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/LustreGuide/autoexport-data-repo-dra.html#monitoring-autoexport" target="_blank" rel="noopener noreferrer" class="aws-link">Monitoring automatic export</a></li>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/LustreGuide/autoimport-data-repo-dra.html#monitoring-autoimport" target="_blank" rel="noopener noreferrer" class="aws-link">Monitoring automatic import</a></li>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/LustreGuide/fs-metrics.html#auto-import-export-metrics" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon FSx for Lustre metrics and dimensions</a></li>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/LustreGuide/cw-event-logging.html" target="_blank" rel="noopener noreferrer" class="aws-link">Logging with Amazon CloudWatch Logs</a></li>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/LustreGuide/data-repo-event-logs.html" target="_blank" rel="noopener noreferrer" class="aws-link">Data repository event logs</a></li>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon FSx for Lustre ユーザーガイド</a></li>
+    </ul>
+    <h4>料金、リージョン</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/fsx/lustre/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon FSx for Lustre</a></li>
+      <li><a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon CloudWatch</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/global-infrastructure/regional-product-services/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS リージョン表</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

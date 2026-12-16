@@ -1,0 +1,2058 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon EKS - EKS Auto Mode でカスタム CoreDNS 設定をサポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+h1 .h1-sub {
+  display: block;
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+strong.w { color: var(--aws-white); }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 8px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 13px; font-weight: 600; }
+.stat-card .stat-label { font-size: 12px; margin-top: 6px; }
+
+/* 対象 */
+.target-box {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+  margin: 18px 0;
+}
+
+.target-box h4 { margin: 0 0 10px 0; color: #4FC3E8; font-size: 16px; }
+
+.target-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.target-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: var(--aws-white);
+}
+
+.target-item span:first-child { font-size: 20px; }
+
+/* 実行形態の比較 */
+.runtime-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.runtime-box {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.runtime-box h4 { margin: 0 0 10px 0; font-size: 16px; }
+.runtime-box.std { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.2); }
+.runtime-box.std h4 { color: var(--aws-white); }
+.runtime-box.auto { background: rgba(255, 153, 0, 0.08); border: 2px solid var(--aws-orange); }
+.runtime-box.auto h4 { color: var(--aws-smile-orange); }
+
+.rt-diagram {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 12px 0;
+}
+
+.rt-node {
+  border-radius: 8px;
+  padding: 6px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  min-width: 220px;
+}
+
+.rt-node small { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.rt-node.cm { background: rgba(29, 129, 2, 0.14); border-color: #4CAF50; }
+.rt-node.svc { background: rgba(255, 153, 0, 0.16); border-color: var(--aws-orange); }
+.rt-node.new { background: rgba(140, 79, 255, 0.14); border: 2px dashed var(--aws-purple); }
+.rt-arrow { color: var(--aws-orange); font-weight: 700; }
+
+.rt-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.rt-row .rt-node { min-width: 100px; }
+
+.runtime-box ul { margin: 0; padding-left: 20px; }
+.runtime-box li { margin: 5px 0; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-2 .full { grid-column: 1 / -1; }
+
+/* セーフティネット */
+.safety-flow {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.safety-step {
+  flex: 1;
+  min-width: 170px;
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+}
+
+.safety-step .ss-icon { font-size: 26px; display: block; }
+.safety-step strong { color: var(--aws-white); display: block; font-size: 14px; margin: 4px 0; }
+.safety-step.s1 { border-color: var(--aws-teal); background: rgba(0, 161, 201, 0.1); }
+.safety-step.s2 { border-color: var(--aws-orange); background: rgba(255, 153, 0, 0.1); }
+.safety-step.s3 { border-color: var(--aws-purple); background: rgba(140, 79, 255, 0.1); }
+.safety-step.s4 { border-color: #4CAF50; background: rgba(29, 129, 2, 0.12); }
+.safety-arrow { display: flex; align-items: center; color: var(--aws-orange); font-size: 22px; font-weight: 700; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; white-space: nowrap; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+.mark-yes { color: #4CAF50; font-weight: 700; }
+.mark-no { color: #FF6B4A; font-weight: 700; }
+.mark-warn { color: var(--aws-smile-orange); font-weight: 700; }
+
+/* ステータスタグ */
+.status-tag {
+  display: inline-block;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  word-break: break-all;
+}
+
+.status-tag.vf { background: rgba(209, 50, 18, 0.22); color: #FFB3A3; border: 1px solid #FF6B4A; }
+.status-tag.rf { background: rgba(255, 153, 0, 0.2); color: #FFD08A; border: 1px solid var(--aws-orange); }
+.status-tag.rl { background: rgba(0, 161, 201, 0.2); color: #A6E4F5; border: 1px solid var(--aws-teal); }
+.status-tag.rb { background: rgba(140, 79, 255, 0.2); color: #D6C4FF; border: 1px solid var(--aws-purple); }
+
+/* Corefile チェックポイント */
+.anatomy-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.anatomy-col {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.anatomy-col h4 { margin: 0 0 10px 0; font-size: 15px; }
+.anatomy-col.keep { background: rgba(29, 129, 2, 0.1); border: 1px solid rgba(76, 175, 80, 0.6); }
+.anatomy-col.keep h4 { color: #4CAF50; }
+.anatomy-col.auto { background: rgba(0, 161, 201, 0.1); border: 1px solid rgba(0, 161, 201, 0.55); }
+.anatomy-col.auto h4 { color: #4FC3E8; }
+.anatomy-col.deny { background: rgba(209, 50, 18, 0.1); border: 1px solid rgba(255, 107, 74, 0.55); }
+.anatomy-col.deny h4 { color: #FF6B4A; }
+
+.anatomy-item {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 6px 0;
+}
+
+.anatomy-item code {
+  font-family: 'Courier New', monospace;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.anatomy-item small { display: block; font-size: 11px; margin-top: 2px; }
+
+/* サイズバー */
+.bytes-wrap {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 16px 18px;
+  margin: 14px 0;
+}
+
+.bytes-row {
+  display: grid;
+  grid-template-columns: 260px 1fr 130px;
+  gap: 12px;
+  align-items: center;
+  margin: 10px 0;
+  font-size: 14px;
+}
+
+.bytes-row .bl { color: var(--aws-white); font-weight: 600; }
+.bytes-bar {
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+.bytes-bar span { display: block; height: 100%; border-radius: 6px; }
+.bytes-bar .user { width: 50%; background: linear-gradient(90deg, rgba(255, 153, 0, 0.6), var(--aws-orange)); }
+.bytes-bar .total { width: 100%; background: linear-gradient(90deg, rgba(0, 161, 201, 0.5), var(--aws-teal)); }
+.bytes-row .bv { text-align: right; font-weight: 700; color: var(--aws-white); }
+.bytes-note { font-size: 12px; margin-top: 6px; }
+
+/* アドレスチェック */
+.addr-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 10px 0 0 0;
+}
+
+.addr-card {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.addr-card code { font-family: 'Courier New', monospace; font-weight: 700; color: var(--aws-white); font-size: 14px; display: block; margin: 4px 0; word-break: break-all; }
+.addr-card.ok { background: rgba(29, 129, 2, 0.14); border: 1px solid #4CAF50; }
+.addr-card.ng { background: rgba(209, 50, 18, 0.12); border: 1px solid #FF6B4A; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: var(--aws-smile-orange); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+.cidr-example {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.cidr-chip {
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.cidr-chip.hit { background: rgba(255, 153, 0, 0.2); border: 2px solid var(--aws-orange); }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card.full { grid-column: 1 / -1; }
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* サイレント障害 */
+.silent-wrap {
+  background: rgba(209, 50, 18, 0.08);
+  border: 2px solid rgba(255, 107, 74, 0.6);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 16px 0;
+}
+
+.silent-wrap h4 { margin: 0 0 4px 0; color: #FF8A70; font-size: 16px; }
+.silent-wrap > p { margin: 0 0 10px 0; font-size: 13px; }
+
+.silent-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.silent-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 107, 74, 0.35);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.silent-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; font-size: 13px; }
+.silent-card .badge-pass {
+  display: inline-block;
+  font-size: 10px;
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+  border-radius: 6px;
+  padding: 0 6px;
+  margin-right: 4px;
+}
+.silent-card .badge-fail {
+  display: inline-block;
+  font-size: 10px;
+  color: #FFB3A3;
+  border: 1px solid #FF6B4A;
+  border-radius: 6px;
+  padding: 0 6px;
+}
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.uc-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.uc-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 130px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.uc-node small { display: block; font-size: 11px; color: var(--aws-light-gray); font-family: 'Courier New', monospace; }
+.uc-node.vm { background: rgba(255, 153, 0, 0.18); border: 2px solid var(--aws-orange); }
+.uc-node.out { background: rgba(29, 129, 2, 0.14); border: 2px solid #4CAF50; }
+.uc-node.src { background: rgba(0, 161, 201, 0.14); border: 2px solid var(--aws-teal); }
+.uc-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+.uc-branch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.uc-branch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.uc-tag {
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-smile-orange);
+  border-radius: 10px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+
+.uc-tag.other { background: rgba(255, 255, 255, 0.7); }
+
+/* 料金とリージョン */
+.region-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.region-banner.price {
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.18), rgba(255, 153, 0, 0.08));
+  border-color: rgba(76, 175, 80, 0.55);
+}
+
+.region-banner .rb-icon { font-size: 40px; }
+.region-banner .rb-main { color: var(--aws-white); font-weight: 700; font-size: 20px; display: block; }
+.region-banner .rb-sub { font-size: 14px; display: block; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+.related-card.focus { border-color: rgba(255, 153, 0, 0.6); background: rgba(255, 153, 0, 0.08); }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 900px) {
+  .stat-row { grid-template-columns: repeat(3, 1fr); }
+  .anatomy-grid, .silent-grid { grid-template-columns: 1fr 1fr; }
+  .addr-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 760px) {
+  .before-after, .runtime-compare, .target-grid { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .grid-2, .consider-grid { grid-template-columns: 1fr; }
+  .anatomy-grid, .silent-grid { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .step-arrow, .safety-arrow { transform: rotate(90deg); width: 100%; justify-content: center; text-align: center; }
+  .uc-flow > .uc-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .uc-branch-row { flex-wrap: wrap; }
+  .bytes-row { grid-template-columns: 1fr; gap: 4px; }
+  .bytes-row .bv { text-align: left; }
+  td:first-child { white-space: normal; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon EKS</span>
+      <span class="service-badge outline">🤖 EKS Auto Mode</span>
+      <span class="service-badge outline">🌐 カスタム CoreDNS</span>
+      <span class="service-badge outline">📋 NodeClass 単位で適用</span>
+      <span class="service-badge ok">🛡️ 適用前に検証</span>
+      <span class="service-badge outline">⏱️ 約 30 秒で反映</span>
+      <span class="service-badge outline">🌏 Auto Mode 対応の全リージョン</span>
+    </div>
+    <h1>
+      <span class="h1-sub">☸️ Amazon Elastic Kubernetes Service (Amazon EKS)</span>
+      EKS Auto Mode でカスタム CoreDNS 設定をサポート
+    </h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 14 日</span> | 🔧 機能: EKS Auto Mode ノードにおける CoreDNS Corefile のカスタマイズ (Custom CoreDNS configuration)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      Amazon EKS Auto Mode で、<span class="highlight">カスタム CoreDNS 設定</span>がサポートされました。お客様は独自の Corefile (CoreDNS の設定ファイル) を <strong class="w">ConfigMap</strong> に格納し、<strong class="w">NodeClass</strong> から参照します。EKS Auto Mode は、その NodeClass を使用するすべてのノード上の CoreDNS に Corefile を適用します。これにより、特定のドメインをオンプレミスの DNS サーバーへ転送するなど、デフォルトを超える DNS 設定が必要なワークロードも EKS Auto Mode で実行できるようになりました。
+    </p>
+    <p>
+      EKS Auto Mode のノードでは、CoreDNS は <code class="inline">kube-system</code> 名前空間の Deployment ではなく、各ノード上の <code class="inline">systemd</code> サービス (<code class="inline">coredns.service</code>) として動作します。今回のアップデートでは、各ノード上のエージェントが <span class="highlight">Corefile を適用前に検証</span>し、Corefile が拒否された場合は現在の設定のまま DNS 応答を継続します。また、ConfigMap 内の Corefile の変更は、<span class="highlight">ノードを置き換えることなく</span>実行中のノードに反映されます。
+    </p>
+    <p>
+      本機能は EKS Auto Mode の一部として提供され、EKS Auto Mode がサポートされているすべての AWS リージョンで利用できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">約 30 <small>秒</small></div>
+        <div class="stat-label">実行中ノードへの反映 (ノード置き換えなし)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📋</div>
+        <div class="stat-value">1 <small>つ</small></div>
+        <div class="stat-label">NodeClass あたりの ConfigMap</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📏</div>
+        <div class="stat-value">4,096 <small>B</small></div>
+        <div class="stat-label">Corefile の最大サイズ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔁</div>
+        <div class="stat-value">3 <small>回</small></div>
+        <div class="stat-label">失敗すると再試行を停止</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧩</div>
+        <div class="stat-value">1.11 <small>から</small> 1.14</div>
+        <div class="stat-label">同梱される CoreDNS のバージョン</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌏</div>
+        <div class="stat-value">全 <small>リージョン</small></div>
+        <div class="stat-label">EKS Auto Mode 対応の全リージョン</div>
+      </div>
+    </div>
+
+    <div class="target-box">
+      <h4>🎯 主な対象</h4>
+      <div class="target-grid">
+        <div class="target-item"><span>🏢</span><span>オンプレミス環境とのハイブリッド DNS 構成を持つ企業</span></div>
+        <div class="target-item"><span>⏳</span><span>DNS キャッシュの TTL (Time To Live) などを調整したいプラットフォームチーム</span></div>
+      </div>
+    </div>
+
+    <h3>🔍 CoreDNS の実行形態の違い</h3>
+    <div class="runtime-compare">
+      <div class="runtime-box std">
+        <h4>🖥️ 非 Auto Mode ノード (標準の EKS クラスター)</h4>
+        <div class="rt-diagram">
+          <div class="rt-node cm">📄 <code class="inline">coredns</code> ConfigMap<small>kube-system</small></div>
+          <span class="rt-arrow">↓</span>
+          <div class="rt-node svc">🌐 CoreDNS Deployment<small>kube-system の Pod として動作</small></div>
+        </div>
+        <ul>
+          <li><code class="inline">kube-system</code> 名前空間の CoreDNS Deployment で DNS を提供</li>
+          <li><code class="inline">coredns</code> ConfigMap を使用する標準の CoreDNS カスタマイズ手順が適用できる</li>
+          <li>混在クラスターでは、今回の設定の影響を受けない</li>
+        </ul>
+      </div>
+      <div class="runtime-box auto">
+        <h4>🤖 EKS Auto Mode ノード</h4>
+        <div class="rt-diagram">
+          <div class="rt-node new">📄 独自の ConfigMap<small>NodeClass の configMapRef で参照 (NEW)</small></div>
+          <span class="rt-arrow">↓</span>
+          <div class="rt-row">
+            <div class="rt-node svc">🌐 coredns.service<small>ノード 1</small></div>
+            <div class="rt-node svc">🌐 coredns.service<small>ノード 2</small></div>
+            <div class="rt-node svc">🌐 coredns.service<small>ノード N</small></div>
+          </div>
+        </div>
+        <ul>
+          <li>各ノード上の <code class="inline">systemd</code> サービス (<code class="inline">coredns.service</code>) として動作</li>
+          <li><code class="inline">kube-system</code> に <code class="inline">coredns</code> ConfigMap は存在せず、各ノードに組み込まれたデフォルト Corefile を使用</li>
+          <li><code class="inline">kube-dns</code> Service は作成されず、クラスター DNS IP アドレスで待ち受ける</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>EKS Auto Mode ノードには <code class="inline">kube-system</code> の <code class="inline">coredns</code> ConfigMap が存在せず、各ノードの組み込みのデフォルト Corefile が使用されるため、標準の EKS クラスター向けの CoreDNS カスタマイズ手順は適用できなかった</li>
+          <li>特定ドメインをオンプレミスの DNS サーバーへ転送する条件付きフォワーディングなど、デフォルト以外の DNS 設定を必要とするワークロードを EKS Auto Mode で実行することが難しかった</li>
+          <li>DNS 要件のあるワークロードのために、EKS Auto Mode 以外のノードや CoreDNS Deployment を別途運用する必要があった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>ConfigMap に格納した独自の Corefile を NodeClass から参照し、NodeClass 単位で CoreDNS の設定をカスタマイズできるようになった</li>
+          <li>条件付きフォワーディング、応答キャッシュ TTL の変更、インライン hosts エントリなど、EKS Auto Mode がサポートする CoreDNS プラグインを利用できるようになった</li>
+          <li>Corefile は各ノードで適用前に検証され、拒否された場合も現在の設定で DNS 解決が中断されずに継続されるようになった</li>
+          <li>Corefile の変更が、ノードを置き換えることなく実行中のノードに反映されるようになった (通常は約 30 秒以内)</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption">☁️ カスタム Corefile の適用と DNS 解決の全体像</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Admin(["👤 クラスター管理者"])
+
+    subgraph Cluster["☸️ EKS Auto Mode クラスター"]
+        subgraph Config["⚙️ Kubernetes リソース"]
+            direction LR
+            CM[("📄 ConfigMap<br/>kube-system/coredns-auto")]
+            NC["📋 NodeClass<br/>configMapRef"]
+            NP["📦 NodePool"]
+            CM ~~~ NC ~~~ NP
+        end
+        subgraph Node["🖥️ Auto Mode ノード"]
+            Agent["🔍 ノード上のエージェント<br/>Corefile を検証"]
+            Check{"検証結果"}
+            Keep["🛡️ 現在の Corefile を維持"]
+            NMA["📢 EKS ノードモニタリングエージェント<br/>Warning イベントを送信"]
+            CoreDNS["🌐 coredns.service<br/>DNS 応答"]
+            Pod(["📦 Pod"])
+        end
+    end
+
+    OnPrem{{"🏢 オンプレミス DNS サーバー"}}
+    AmazonDNS{{"☁️ Amazon DNS サーバー"}}
+
+    Admin -->|Corefile を作成と編集| CM
+    Admin -->|configMapRef を設定| NC
+    NP -.->|nodeClassRef| NC
+    NC -.->|参照| CM
+    CM -->|起動時に適用し変更を監視| Agent
+    Agent --> Check
+    Check -->|合格して適用| CoreDNS
+    Check -->|不合格| Keep
+    Keep -->|現在の設定で継続| CoreDNS
+    Keep --> NMA
+    Pod -->|DNS クエリ| CoreDNS
+    CoreDNS -->|corp.example.com| OnPrem
+    CoreDNS -->|その他の名前| AmazonDNS
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class Cluster cloud
+    class Config,Node layer
+    class Admin user
+    class CM storage
+    class NC,NP,CoreDNS process
+    class Agent,Keep,Pod internal
+    class OnPrem,AmazonDNS input
+    class Check decision
+    class NMA warning
+      </pre>
+    </div>
+    <div class="diagram-note">
+      管理者が <code class="inline">kube-system</code> 名前空間の ConfigMap に Corefile を格納し、NodeClass の <code class="inline">configMapRef</code> で参照します。各ノードのエージェントが Corefile を検証し、<strong>合格した場合のみ</strong> <code class="inline">coredns.service</code> に適用します。不合格の場合は<strong>現在の Corefile で DNS 応答を継続</strong>し、EKS ノードモニタリングエージェントが Warning イベントを送信します。
+    </div>
+
+    <p class="diagram-caption">🔁 Corefile 更新時の検証、適用、ロールバックの流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant A as 👤 クラスター管理者
+    participant CM as 📄 ConfigMap
+    participant AG as 🔍 ノード上のエージェント
+    participant DNS as 🌐 coredns.service
+    participant NMA as 📢 ノードモニタリングエージェント
+
+    A->>CM: Corefile を編集して kubectl apply
+    AG->>CM: 変更を監視して新しい Corefile を取得
+    AG->>AG: 適用前に Corefile を検証
+    alt 検証に不合格
+        Note over AG,DNS: 実行中の CoreDNS には到達しない
+        DNS->>DNS: 現在の Corefile で DNS 応答を継続
+        AG->>NMA: CoreDNSCorefileValidationFailed
+        NMA-->>A: Warning イベント reason NetworkingReady
+    else 検証に合格
+        AG->>DNS: 新しい Corefile を適用
+        alt CoreDNS が読み込みに成功
+            AG->>DNS: 正常に動作し続けていることを確認
+            Note over AG,DNS: 通常約 30 秒以内に反映 イベントは送信されない
+        else CoreDNS がリロード時に拒否
+            AG->>DNS: 最後に適用した Corefile に戻す
+            Note over AG,DNS: 適用済みの Corefile がなければデフォルトに戻す
+            AG->>NMA: RevertedToLastApplied または RevertedToBaseline
+            NMA-->>A: Warning イベント reason NetworkingReady
+        else 読み込みを確認できない
+            AG->>AG: CoreDNSCorefileReloadFailed として再試行を継続
+        end
+    end
+    Note over AG: 3 回失敗すると Corefile が変更されるまで再試行を停止
+      </pre>
+    </div>
+    <div class="diagram-note">
+      Corefile の変更は<strong>ノードを置き換えずに</strong>実行中のノードへ反映されます。どの段階で失敗しても DNS 解決は中断されず、拒否やロールバックが発生した場合のみノードに <code class="inline">Warning</code> イベントが送信されます。<strong>正常に適用されたノードはイベントを送信しません</strong>。
+    </div>
+
+    <p class="diagram-caption">🧭 NodeClass 単位の適用範囲 (混在クラスターの例)</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Cluster["☸️ 混在クラスター"]
+        subgraph CMs["📄 kube-system の ConfigMap"]
+            direction LR
+            CMA[("📄 coredns-onprem<br/>条件付きフォワーディング")]
+            CMB[("📄 coredns-ttl<br/>cache 10")]
+            CMA ~~~ CMB
+        end
+        subgraph Auto["🤖 EKS Auto Mode の NodeClass"]
+            direction LR
+            NCA["📋 カスタム NodeClass A<br/>configMapRef あり"]
+            NCB["📋 カスタム NodeClass B<br/>configMapRef あり"]
+            NCD["📋 default NodeClass<br/>編集しない"]
+            NCA ~~~ NCB ~~~ NCD
+        end
+        subgraph Nodes["🖥️ ノード上の coredns.service"]
+            direction LR
+            NA["🖥️ NodePool A のノード<br/>Corefile A を適用"]
+            NB["🖥️ NodePool B のノード<br/>Corefile B を適用"]
+            ND["🖥️ general-purpose と system<br/>デフォルト Corefile"]
+            NA ~~~ NB ~~~ ND
+        end
+        subgraph NonAuto["🖥️ 非 Auto Mode ノード"]
+            Deploy["🌐 CoreDNS Deployment<br/>coredns ConfigMap で設定"]
+        end
+    end
+
+    CMA -.->|参照される| NCA
+    CMB -.->|参照される| NCB
+    NCA --> NA
+    NCB --> NB
+    NCD --> ND
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+
+    class Cluster cloud
+    class CMs,Auto,Nodes,NonAuto layer
+    class CMA,CMB storage
+    class NCA,NCB process
+    class NCD warning
+    class NA,NB compute
+    class ND,Deploy internal
+      </pre>
+    </div>
+    <div class="diagram-note">
+      NodeClass ごとに参照できる ConfigMap は <strong>1 つのみ</strong>です。Corefile はその ConfigMap を参照する NodeClass のノードにだけ適用され、<strong>他の NodeClass のノードや非 Auto Mode ノードには影響しません</strong>。ワークロードごとに異なる DNS 設定を使うには、NodeClass と NodePool をそれぞれ作成し、テイント、トレラレーション、ノードセレクターで Pod を割り当てます。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <span class="card-icon">📋</span>
+        <h4><span class="card-num">1</span>NodeClass 単位のカスタム Corefile 適用</h4>
+        <ul>
+          <li><code class="inline">kube-system</code> 名前空間の ConfigMap の <code class="inline">data</code> 内にある <code class="inline">Corefile</code> キーに Corefile を格納する (<code class="inline">binaryData</code> は読み込まれない)</li>
+          <li>NodeClass の <code class="inline">spec.advancedNetworking.coredns.configMapRef.name</code> に ConfigMap 名を指定する。ConfigMap は常に <code class="inline">kube-system</code> から読み込まれるため、名前のみを指定する</li>
+          <li>Corefile は、その ConfigMap を参照する NodeClass を使用するすべてのノードに適用される。他の NodeClass のノードや、CoreDNS Deployment を使用する非 Auto Mode ノードには影響しない</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">🧩</span>
+        <h4><span class="card-num">2</span>サポートされる主な DNS 設定</h4>
+        <ul>
+          <li>特定ドメインを別の DNS サーバーへ転送する条件付きフォワーディング</li>
+          <li>応答キャッシュ TTL の変更</li>
+          <li><code class="inline">hosts</code> プラグインによるインラインのホストエントリ</li>
+          <li>EKS Auto Mode が同梱する CoreDNS (バージョン 1.11 から 1.14) にコンパイルされたプラグイン (一部の除外プラグインを除く)</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <span class="card-icon">🛡️</span>
+        <h4><span class="card-num">3</span>適用前の検証とロールバック</h4>
+        <ul>
+          <li>各ノードのエージェントが適用前に Corefile を検証し、検証に失敗した Corefile は実行中の CoreDNS に到達しない</li>
+          <li>検証を通過したものの CoreDNS がリロード時に拒否した場合、エージェントは最後に適用した Corefile に戻す。適用済みの Corefile がない場合はデフォルトの Corefile に戻す</li>
+          <li>3 回失敗すると、Corefile が変更されるまでエージェントはその Corefile の再試行を停止する</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <span class="card-icon">🔄</span>
+        <h4><span class="card-num">4</span>ノードを置き換えない設定反映</h4>
+        <ul>
+          <li>ConfigMap 内の Corefile の編集は、ノードを置き換えることなく実行中のノードに反映される</li>
+          <li>エージェントは変更を検証して適用した後、CoreDNS が新しい Corefile を読み込み、正常に動作し続けていることを確認する</li>
+          <li>変更は<strong class="w">通常約 30 秒以内</strong>に反映される</li>
+        </ul>
+      </div>
+      <div class="card red full">
+        <span class="card-icon">📢</span>
+        <h4><span class="card-num">5</span>ノードイベントによる状態の通知</h4>
+        <ul>
+          <li>Corefile が拒否またはロールバックされた場合、EKS ノードモニタリングエージェントがノードに <code class="inline">Warning</code> イベントを送信する</li>
+          <li>イベントの <code class="inline">reason</code> は <code class="inline">NetworkingReady</code>、ソースは <code class="inline">eks-node-monitoring-agent</code> で、メッセージは Corefile のステータスから始まる</li>
+          <li>これらのイベントによってノードが <code class="inline">NotReady</code> になったり、ノード修復がトリガーされたりすることはない</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>🛡️ 誤った設定から DNS を守る仕組み</h3>
+    <div class="safety-flow">
+      <div class="safety-step s1">
+        <span class="ss-icon">🔍</span>
+        <strong>適用前の検証</strong>
+        不合格の Corefile は実行中の CoreDNS に到達しない
+      </div>
+      <span class="safety-arrow">→</span>
+      <div class="safety-step s2">
+        <span class="ss-icon">↩️</span>
+        <strong>自動ロールバック</strong>
+        リロード時に拒否されたら最後の Corefile かデフォルトに戻す
+      </div>
+      <span class="safety-arrow">→</span>
+      <div class="safety-step s3">
+        <span class="ss-icon">⏸️</span>
+        <strong>再試行の停止</strong>
+        3 回失敗すると Corefile が変更されるまで停止
+      </div>
+      <span class="safety-arrow">→</span>
+      <div class="safety-step s4">
+        <span class="ss-icon">📢</span>
+        <strong>Warning イベント</strong>
+        NotReady やノード修復は発生しない
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🧾 EKS Auto Mode における CoreDNS の構成</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>⚙️ CoreDNS の実行形態</td><td>各ノード上の <code class="inline">systemd</code> サービス (<code class="inline">coredns.service</code>)</td></tr>
+          <tr><td>📦 デフォルト設定</td><td>各ノードに組み込まれたデフォルト Corefile (<code class="inline">kube-system</code> に <code class="inline">coredns</code> ConfigMap は存在しない)</td></tr>
+          <tr class="focus"><td>📄 カスタム Corefile の格納先</td><td><code class="inline">kube-system</code> 名前空間の ConfigMap の <code class="inline">data.Corefile</code> キー</td></tr>
+          <tr class="focus"><td>🔗 参照方法</td><td>NodeClass の <code class="inline">spec.advancedNetworking.coredns.configMapRef.name</code></td></tr>
+          <tr><td>🎯 適用範囲</td><td>参照元 NodeClass を使用するすべてのノード (NodeClass ごとに ConfigMap は 1 つ)</td></tr>
+          <tr><td>⏱️ 反映タイミング</td><td>新規ノードは起動時に適用、実行中ノードはノード置き換えなしで通常約 30 秒以内に反映</td></tr>
+          <tr><td>🧩 CoreDNS バージョン</td><td>Auto Mode の AMI に同梱 (1.11 から 1.14)。プラグインの追加やバージョン変更は不可</td></tr>
+          <tr><td>📡 待ち受けアドレス</td><td>クラスター DNS IP アドレス (IPv4 の場合は Service CIDR の <code class="inline">.10</code> アドレス)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📋 Corefile の主な要件</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>要件</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>ルートゾーンのサーバーブロック</td><td><code class="inline">view</code> を使用しない <code class="inline">.:53 { ... }</code> がちょうど 1 つ必要</td></tr>
+          <tr><td><code class="inline">kubernetes</code> プラグイン</td><td>ルートゾーンブロックに <code class="inline">kubeconfig /etc/kubernetes/coredns/kubeconfig</code> 付きで必須。他のサーバーブロックには記述不可</td></tr>
+          <tr><td><code class="inline">health</code></td><td><code class="inline">health localhost:8080</code> を保持する必要がある (ノードのヘルスチェックで使用)</td></tr>
+          <tr><td>ポート</td><td>すべてのサーバーブロックで、ポート <code class="inline">53</code> の暗号化されていない DNS を提供する</td></tr>
+          <tr><td><code class="inline">bind</code></td><td>クラスター DNS IP アドレスのみ指定可能</td></tr>
+          <tr><td>ブロックのネスト</td><td>サーバーブロック内にプラグインブロックは記述できるが、プラグインブロック内に別のブロックは記述不可</td></tr>
+          <tr><td>サイズ</td><td>4,096 バイト以下、かつエージェントが必須ディレクティブを追加した後で 8,192 バイト以下</td></tr>
+          <tr><td>エージェントが自動追加するディレクティブ</td><td>各サーバーブロックの <code class="inline">bind</code>、ルートゾーンブロックの <code class="inline">ready localhost:8181</code>、<code class="inline">prometheus localhost:9153</code>、<code class="inline">reload 5s 2s</code> (未記述の場合)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="bytes-wrap">
+      <div style="color: var(--aws-white); font-weight: 600; font-size: 14px; margin-bottom: 4px;">📏 Corefile のサイズ上限</div>
+      <div class="bytes-row">
+        <span class="bl">✍️ お客様が記述する Corefile</span>
+        <div class="bytes-bar"><span class="user"></span></div>
+        <span class="bv">4,096 バイト以下</span>
+      </div>
+      <div class="bytes-row">
+        <span class="bl">🤖 エージェントが必須ディレクティブを追加した後</span>
+        <div class="bytes-bar"><span class="total"></span></div>
+        <span class="bv">8,192 バイト以下</span>
+      </div>
+      <div class="bytes-note">※ 両方の条件を満たす必要があります。</div>
+    </div>
+
+    <h3>🔎 Corefile のチェックポイント</h3>
+    <div class="anatomy-grid">
+      <div class="anatomy-col keep">
+        <h4>🔒 必ず残す</h4>
+        <div class="anatomy-item"><code>.:53 { ... }</code><small><code class="inline">view</code> を使わないルートゾーンブロックを 1 つ</small></div>
+        <div class="anatomy-item"><code>kubernetes ... { kubeconfig /etc/kubernetes/coredns/kubeconfig }</code><small>ルートゾーンブロックに必須</small></div>
+        <div class="anatomy-item"><code>health localhost:8080</code><small>ノードのヘルスチェックで使用</small></div>
+        <div class="anatomy-item"><code>hosts { ... fallthrough }</code><small>削除しても検証は通過するが名前解決が失敗する</small></div>
+      </div>
+      <div class="anatomy-col auto">
+        <h4>🤖 エージェントが自動追加 (未記述の場合)</h4>
+        <div class="anatomy-item"><code>bind</code><small>各サーバーブロック (クラスター DNS IP アドレス)</small></div>
+        <div class="anatomy-item"><code>ready localhost:8181</code><small>ルートゾーンブロック</small></div>
+        <div class="anatomy-item"><code>prometheus localhost:9153</code><small>ルートゾーンブロック</small></div>
+        <div class="anatomy-item"><code>reload 5s 2s</code><small>ルートゾーンブロック</small></div>
+      </div>
+      <div class="anatomy-col deny">
+        <h4>🚫 拒否される</h4>
+        <div class="anatomy-item"><code>on / tls / sign / geoip / file / auto / root</code><small>コマンド実行やファイル読み込みを伴うプラグイン</small></div>
+        <div class="anatomy-item"><code>import / (common) { log }</code><small>インポートとスニペット</small></div>
+        <div class="anatomy-item"><code>{$NAME} / {%NAME%}</code><small>環境変数プレースホルダー</small></div>
+        <div class="anatomy-item"><code>169.254.169.253 / fd00:ec2::253</code><small>リンクローカルアドレスと AWS メタデータアドレス</small></div>
+      </div>
+    </div>
+
+    <h3>🚫 利用できないプラグインと設定</h3>
+    <p style="font-size: 14px;">ノード上でコマンドを実行する、またはノードのファイルを読み込むため、以下は拒否されます。</p>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">on</code>、<code class="inline">tls</code>、<code class="inline">sign</code>、<code class="inline">geoip</code>、<code class="inline">file</code>、<code class="inline">auto</code>、<code class="inline">root</code> プラグイン</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">import</code> ディレクティブと <code class="inline">(common) { log }</code> のようなスニペット</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">key file</code> を使用する <code class="inline">dnssec</code> (<code class="inline">key aws_secretsmanager</code> を使用する <code class="inline">dnssec</code> は利用可能)</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">route53</code> および <code class="inline">clouddns</code> プラグインの <code class="inline">credentials</code> オプション</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>ファイルパス (<code class="inline">/etc/kubernetes/coredns/kubeconfig</code> と <code class="inline">/etc/resolv.conf</code> のみ例外)</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">{$NAME}</code> や <code class="inline">{%NAME%}</code> のような環境変数プレースホルダー</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>リンクローカルアドレスと AWS メタデータアドレス (Amazon DNS サーバーのアドレス <code class="inline">169.254.169.253</code> と <code class="inline">fd00:ec2::253</code> を含む)</span></div>
+    </div>
+
+    <p style="font-size: 14px;">主なプラグインには、以下の制限があります。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>プラグイン</th><th>制限</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">ready</code>、<code class="inline">prometheus</code>、<code class="inline">health</code></td><td><code class="inline">localhost:8181</code>、<code class="inline">localhost:9153</code>、<code class="inline">localhost:8080</code> のように固定ポートの明示的なループバックアドレスが必要</td></tr>
+          <tr><td><code class="inline">hosts</code></td><td>インラインエントリのみ利用可能で、ファイル引数は指定不可</td></tr>
+          <tr><td><code class="inline">autopath</code></td><td><code class="inline">autopath @kubernetes</code> のみ利用可能</td></tr>
+          <tr><td><code class="inline">forward</code>、<code class="inline">grpc</code></td><td>ファイルベースの <code class="inline">tls CERT KEY CA</code> 形式を拒否する (<code class="inline">tls</code> オプション単体は利用可能)</td></tr>
+          <tr><td><code class="inline">transfer</code>、<code class="inline">secondary</code>、<code class="inline">trace</code>、<code class="inline">etcd</code></td><td>ループバックまたはプライベート範囲のリテラル IP アドレスのみ利用可能</td></tr>
+          <tr><td><code class="inline">errors</code></td><td>出力先は <code class="inline">stdout</code> または <code class="inline">stderr</code> のみ</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🎚️ 値の範囲</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>設定</th><th>許可される値</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">bufsize</code></td><td><code class="inline">512</code> から <code class="inline">4096</code></td></tr>
+          <tr><td><code class="inline">cache</code> TTL</td><td>1 秒以上</td></tr>
+          <tr class="focus"><td><code class="inline">reload</code></td><td>間隔 2 秒以上、ジッター 1 秒以上、間隔とジッターの合計が 10 秒以下 (引数なしの <code class="inline">reload</code> は拒否されるため <code class="inline">reload 5s 2s</code> を使用)</td></tr>
+          <tr><td><code class="inline">rewrite</code></td><td>各サーバーブロックで最大 32 ルール</td></tr>
+          <tr><td><code class="inline">forward</code></td><td>各 <code class="inline">forward</code> ディレクティブで最大 15 個の上流サーバー</td></tr>
+          <tr><td><code class="inline">acl</code></td><td>各 <code class="inline">acl</code> ディレクティブで最大 64 ルール</td></tr>
+          <tr><td><code class="inline">cache</code> と <code class="inline">dnssec</code> の容量</td><td><code class="inline">cache</code> の <code class="inline">success</code> と <code class="inline">denial</code>、および <code class="inline">dnssec</code> の <code class="inline">cache_capacity</code> で最大 1,000,000 エントリ</td></tr>
+          <tr><td><code class="inline">quic</code></td><td><code class="inline">max_streams</code> は最大 <code class="inline">1024</code>、<code class="inline">worker_pool_size</code> は最大 <code class="inline">65536</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚦 Corefile のステータス</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ステータス</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><span class="status-tag vf">CoreDNSCorefileValidationFailed</span></td><td>ConfigMap 内の Corefile が検証に失敗した。ノードはそれまでの Corefile で応答を継続する</td></tr>
+          <tr><td><span class="status-tag rf">CoreDNSCorefileReloadFailed</span></td><td>検証は通過したが、CoreDNS が読み込んだことをエージェントが確認できなかった。エージェントは再試行を継続する</td></tr>
+          <tr><td><span class="status-tag rl">CoreDNSCorefileRevertedToLastApplied</span></td><td>CoreDNS が Corefile を拒否したため、最後に正常に適用した Corefile に戻した</td></tr>
+          <tr><td><span class="status-tag rb">CoreDNSCorefileRevertedToBaseline</span></td><td>CoreDNS が Corefile を拒否し、以前に適用した Corefile がないため、デフォルトの Corefile に戻した</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 API 変更履歴</h3>
+    <div class="info-box">
+      本機能は Kubernetes の <strong>NodeClass リソースと ConfigMap</strong> で設定します。2026 年 12 月 16 日時点の AWS API Changes フィードでは、本アップデートに関連する Amazon EKS の <strong>API 変更は確認できませんでした</strong>。
+    </div>
+
+    <h3>📄 NodeClass の設定例</h3>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">YAML</span>
+        <span class="code-title">nodeclass.yaml (configMapRef で ConfigMap を参照)</span>
+      </div>
+      <pre><code class="language-yaml">apiVersion: eks.amazonaws.com/v1
+kind: NodeClass
+metadata:
+  name: custom-dns
+spec:
+  role: MyNodeRole
+  subnetSelectorTerms:
+    - tags:
+        Name: "private-subnet"
+  securityGroupSelectorTerms:
+    - tags:
+        Name: "eks-cluster-sg"
+  advancedNetworking:
+    coredns:
+      configMapRef:
+        name: coredns-auto</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📋 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Amazon EKS Auto Mode クラスター</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>インストールと設定が完了した <code class="inline">kubectl</code></span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>カスタム NodePool と組み合わせたカスタム NodeClass (組み込みの <code class="inline">general-purpose</code> と <code class="inline">system</code> ノードプールが使用する <code class="inline">default</code> NodeClass は編集しない)</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>クラスター DNS の IP アドレス (CoreDNS はこのアドレスで待ち受ける)</span></div>
+
+    <div class="step-flow">
+      <div class="step-chip">🔍 STEP 1<small>CoreDNS の IP を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📄 STEP 2<small>ConfigMap を作成</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📋 STEP 3<small>NodeClass と NodePool</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🚦 STEP 4<small>適用状況を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔄 STEP 5<small>更新と復帰</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>CoreDNS の IP アドレスを確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">IPv4 クラスターの Service CIDR を取得</span></div>
+          <pre><code class="language-bash"># IPv4 クラスターの Service CIDR を取得
+aws eks describe-cluster --name my-cluster \
+  --query 'cluster.kubernetesNetworkConfig.serviceIpv4Cidr' --output text</code></pre>
+        </div>
+        <p>クラスターの Service CIDR を取得します。IPv4 の場合は CIDR の <code class="inline">.10</code> アドレスが CoreDNS の IP アドレスです。</p>
+        <div class="cidr-example">
+          <span>例:</span>
+          <span class="cidr-chip">10.100.0.0/16</span>
+          <span class="step-arrow">→</span>
+          <span class="cidr-chip hit">10.100.0.10</span>
+          <span>(CoreDNS の IP アドレス)</span>
+        </div>
+        <p>IPv6 クラスターでは <code class="inline">serviceIpv6Cidr</code> を取得し、ネットワークアドレスの末尾に <code class="inline">a</code> を付加したアドレスを使用します。EKS Auto Mode では <code class="inline">kube-dns</code> Service は作成されないため、この方法で確認します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>Corefile を格納した ConfigMap を作成</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">YAML</span><span class="code-title">coredns-configmap.yaml (IPv4 クラスターのデフォルト Corefile)</span></div>
+          <pre><code class="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-auto
+  namespace: kube-system
+data:
+  Corefile: |
+    .:53 {
+        bind 10.100.0.10
+        hosts {
+            10.100.0.10 kube-dns.kube-system.svc.cluster.local
+            fallthrough
+        }
+        log . {
+          class denial error
+        }
+        errors
+        health localhost:8080
+        ready localhost:8181
+        kubernetes cluster.local in-addr.arpa ip6.arpa {
+            kubeconfig /etc/kubernetes/coredns/kubeconfig
+            pods insecure
+            fallthrough in-addr.arpa ip6.arpa
+        }
+        prometheus localhost:9153
+        forward . /etc/resolv.conf
+        cache 30
+        loop
+        reload 5s 2s
+        loadbalance
+    }</code></pre>
+        </div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">ConfigMap をクラスターに作成</span></div>
+          <pre><code class="language-bash">kubectl apply -f coredns-configmap.yaml</code></pre>
+        </div>
+        <p>上記は IPv4 クラスターのデフォルト Corefile です。公式ドキュメントでは、このデフォルトをベースに変更を加えることが推奨されています。<code class="inline">10.100.0.10</code> は 2 か所ともステップ 1 で確認した IP アドレスに置き換えます。</p>
+        <div class="warn-box">
+          <strong>⚠️ 削除しないでください</strong>: <code class="inline">kubernetes</code> ブロック (<code class="inline">kubeconfig</code> 行を含む)、<code class="inline">health localhost:8080</code>、<code class="inline">hosts</code> ブロックの <code class="inline">fallthrough</code> 行
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>NodeClass から ConfigMap を参照し、NodePool を作成</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">NodeClass を適用</span></div>
+          <pre><code class="language-bash"># 前述の「NodeClass の設定例」を nodeclass.yaml として保存して適用
+kubectl apply -f nodeclass.yaml</code></pre>
+        </div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">YAML</span><span class="code-title">nodepool.yaml (custom-dns NodeClass を参照)</span></div>
+          <pre><code class="language-yaml">apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: custom-dns
+spec:
+  template:
+    spec:
+      nodeClassRef:
+        group: eks.amazonaws.com
+        kind: NodeClass
+        name: custom-dns
+      requirements:
+        - key: "eks.amazonaws.com/instance-category"
+          operator: In
+          values: ["c", "m", "r"]</code></pre>
+        </div>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">NodePool を適用</span></div>
+          <pre><code class="language-bash">kubectl apply -f nodepool.yaml</code></pre>
+        </div>
+        <p><code class="inline">configMapRef</code> を設定した NodeClass を適用し、その NodeClass を参照する NodePool を作成します。</p>
+        <div class="danger-box">
+          <strong>🚨 適用順序に注意</strong>: NodeClass は必ず ConfigMap を作成した後に適用してください。存在しない ConfigMap や <code class="inline">Corefile</code> キーが空の ConfigMap を参照している間、NodeClass は Not Ready 状態となり、その NodeClass を使用するノードプールは新しいノードを起動しません。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>Corefile の適用状況を確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">イベントと NodeClass のステータスを確認</span></div>
+          <pre><code class="language-bash"># すべてのノードの Corefile 関連イベントを一覧表示 (最新のイベントが最後に表示される)
+kubectl get events -A \
+  --field-selector reason=NetworkingReady,involvedObject.kind=Node \
+  --sort-by=.lastTimestamp
+
+# NodeClass のステータスを確認
+kubectl describe nodeclass custom-dns</code></pre>
+        </div>
+        <p>1 つ目のコマンドは、Corefile が拒否またはロールバックされたノードの <code class="inline">Warning</code> イベントを一覧表示します。<strong class="w">正常に適用されたノードはイベントを送信しない</strong>ため、Corefile のステータスが返されなければ、拒否やロールバックは報告されていません。修正後も以前の失敗イベントが残る場合があるため、最新イベントの時刻を確認します。</p>
+        <p>なお、これらのイベントは <code class="inline">kubectl describe node</code> の出力には表示されません。2 つ目のコマンドは、ConfigMap の欠落などによる NodeClass の Not Ready 状態を確認します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>Corefile の更新とデフォルトへの復帰</h4>
+        <div class="grid-2" style="margin: 8px 0;">
+          <div class="card green">
+            <h4>🔄 Corefile を更新する</h4>
+            <p>ConfigMap を編集して再度 <code class="inline">kubectl apply</code> を実行します。実行中のノードには、<strong class="w">ノードの置き換えなし</strong>で反映されます。</p>
+          </div>
+          <div class="card">
+            <h4>↩️ デフォルトに戻す</h4>
+            <p>NodeClass から <code class="inline">configMapRef</code> を削除します。この場合、<strong class="w">ノードが置き換えられ</strong>、置き換え後のノードはデフォルトの Corefile で起動します。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>📈 EKS Auto Mode の適用範囲の拡大</strong>
+          オンプレミス DNS との連携など独自の DNS 要件があるワークロードも EKS Auto Mode に移行でき、マネージドなノード運用の対象を広げられる
+        </div>
+        <div class="merit-item">
+          <strong>🪶 運用負荷の削減</strong>
+          DNS 要件のために非 Auto Mode ノードや CoreDNS Deployment を別途運用する必要が減る
+        </div>
+        <div class="merit-item">
+          <strong>🟢 設定変更時のダウンタイム抑制</strong>
+          Corefile の変更はノードを置き換えずに反映され、拒否された場合も DNS 解決が継続されるため、サービスへの影響を抑えて DNS 設定を変更できる
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item">
+          <strong>📜 宣言的な設定管理</strong>
+          Corefile を ConfigMap として管理できるため、GitOps などの既存の Kubernetes マニフェスト管理フローに組み込める
+        </div>
+        <div class="merit-item">
+          <strong>🛡️ 安全な適用プロセス</strong>
+          適用前の検証、CoreDNS によるリロード拒否時の自動ロールバック、ノードイベントによる通知により、誤った設定による DNS 障害のリスクを低減できる
+        </div>
+        <div class="merit-item">
+          <strong>🎯 きめ細かな適用範囲</strong>
+          NodeClass 単位で Corefile を指定できるため、ワークロードごとに異なる DNS 設定を割り当てられる
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚧 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>NodeClass ごとに参照できる ConfigMap は 1 つのみ。ノードごとに異なる Corefile を使用するには、NodeClass と NodePool をそれぞれ作成し、テイント、トレラレーション、ノードセレクターでワークロードを割り当てる必要がある</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>組み込みの <code class="inline">general-purpose</code> と <code class="inline">system</code> ノードプールが使用する <code class="inline">default</code> NodeClass は編集すべきではないため、カスタム NodeClass とカスタム NodePool が必要</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>CoreDNS のバイナリ、バージョン、プラグインは Auto Mode の AMI に同梱されており、プラグインの追加や CoreDNS バージョンの変更はできない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">file</code>、<code class="inline">auto</code>、<code class="inline">tls</code> などファイルを読み込むプラグインや、ファイルパスの指定は利用できない。ゾーンファイルの代わりに、インラインの <code class="inline">hosts</code> エントリ (<code class="inline">fallthrough</code> 付き) または <code class="inline">template</code> を使用する</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">forward</code> と <code class="inline">grpc</code> の上流には IP アドレスを指定する必要がある (ホスト名を指定すると CoreDNS が拒否し、エージェントがロールバックする)</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>混在クラスターでは本設定は Auto Mode ノードにのみ適用される。非 Auto Mode ノードは引き続き CoreDNS Deployment と <code class="inline">coredns</code> ConfigMap を使用する</span></div>
+    </div>
+
+    <div class="silent-wrap">
+      <h4>🕳️ 検証を通過しても DNS が壊れるケース</h4>
+      <p>以下の Corefile は検証を通過し、イベントも送信されませんが、名前解決が失敗します。</p>
+      <div class="silent-grid">
+        <div class="silent-card">
+          <strong><span class="badge-pass">検証 OK</span><span class="badge-fail">解決 NG</span></strong>
+          ルートゾーンブロックの <code class="inline">hosts</code> に <code class="inline">fallthrough</code> がない (クラスターの Service 名を含め、<code class="inline">hosts</code> に記載のない名前が解決できなくなる)
+        </div>
+        <div class="silent-card">
+          <strong><span class="badge-pass">検証 OK</span><span class="badge-fail">解決 NG</span></strong>
+          ルートゾーンに <code class="inline">view</code> を使用している (該当するクライアントがクラスター内の名前を解決できなくなる)
+        </div>
+        <div class="silent-card">
+          <strong><span class="badge-pass">検証 OK</span><span class="badge-fail">解決 NG</span></strong>
+          ルートゾーン全体をパブリックリゾルバーへ転送している (EC2 のプライベート DNS ホスト名や Route 53 プライベートホストゾーンのレコードが解決できなくなる)
+        </div>
+        <div class="silent-card">
+          <strong><span class="badge-pass">検証 OK</span><span class="badge-fail">解決 NG</span></strong>
+          Service CIDR を含むリバースゾーン (例: <code class="inline">10.in-addr.arpa:53</code>) を定義している
+        </div>
+        <div class="silent-card">
+          <strong><span class="badge-pass">検証 OK</span><span class="badge-fail">解決 NG</span></strong>
+          ゾーン名に大文字やワイルドカードを使用している (例: <code class="inline">EXAMPLE.ORG:53</code>、<code class="inline">*.example.org:53</code>)
+        </div>
+        <div class="silent-card">
+          <strong><span class="badge-pass">検証 OK</span><span class="badge-fail">解決 NG</span></strong>
+          転送先の上流 DNS サーバーが応答しない (エージェントは転送先の到達性を確認しない)
+        </div>
+      </div>
+    </div>
+
+    <h3>🔄 操作ごとのノードへの影響</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>操作</th><th>ノードの置き換え</th><th>結果</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>ConfigMap 内の Corefile を編集</td><td><span class="mark-yes">✓ なし</span></td><td>実行中のノードに通常約 30 秒以内で反映</td></tr>
+          <tr><td>既存のノードがある NodeClass に <code class="inline">configMapRef</code> を設定</td><td><span class="mark-warn">⚠ あり</span></td><td>それらのノードはすべて置き換えられる</td></tr>
+          <tr><td><code class="inline">configMapRef</code> の名前の変更、削除、内容が同一の別の ConfigMap への切り替え</td><td><span class="mark-warn">⚠ あり</span></td><td>同様に置き換えが発生する。削除の場合、置き換え後のノードはデフォルトの Corefile で起動</td></tr>
+          <tr><td>ConfigMap を削除、または <code class="inline">Corefile</code> キーを空にする</td><td><span class="mark-yes">✓ なし</span></td><td>実行中のノードは最後に適用した Corefile で動作を続けるが、NodeClass は Not Ready となり新しいノードは起動しない</td></tr>
+          <tr><td>拒否された Corefile のノードを削除</td><td><span class="mark-no">✗ 解決しない</span></td><td>置き換え後のノードも同じ ConfigMap を読み込むため、復旧には ConfigMap を修正する</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🔁 NodeClass の変更によるノード置き換え</h4>
+        <p>既存のノードがある NodeClass に <code class="inline">configMapRef</code> を設定すると、それらのノードはすべて置き換えられる。名前の変更や削除、内容が同一の別の ConfigMap への切り替えでも同様に置き換えが発生する。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🗑️ ConfigMap の削除</h4>
+        <p>ConfigMap を削除するか <code class="inline">Corefile</code> キーを空にすると、実行中のノードは最後に適用した Corefile で動作を続けるが、NodeClass は Not Ready となり新しいノードは起動しない。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔐 IAM 権限の付与範囲</h4>
+        <p><code class="inline">route53</code> プラグインと <code class="inline">key aws_secretsmanager</code> を使用する <code class="inline">dnssec</code> はノード IAM ロールで認証する。ConfigMap を編集できるユーザーはそのアクセス権を利用できるため、Corefile に必要な権限のみを付与する。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🩹 復旧方法</h4>
+        <p>拒否された Corefile の場合は以前の Corefile が使用され続け、置き換え後のノードも同じ ConfigMap を読み込むため、復旧には ConfigMap を修正する。ノードを削除しても解決しない。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔬 原因調査</h4>
+        <p>イベントには CoreDNS 自体のエラーメッセージは含まれない。CoreDNS が Corefile を拒否した理由は、ノード上の <code class="inline">coredns.service</code> のログで確認する。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🧭 上流は IP アドレスで指定</h4>
+        <p><code class="inline">forward</code> と <code class="inline">grpc</code> の上流にホスト名を指定すると CoreDNS が拒否し、エージェントがロールバックする。</p>
+      </div>
+      <div class="consider-card full">
+        <h4>☁️ Amazon DNS サーバーの指定方法</h4>
+        <p>ゾーン単位で Amazon DNS サーバーへ転送する場合は、VPC のプライマリ IPv4 CIDR のベースアドレスに 2 を加えたアドレスを使用する。サブネットのベースに 2 を加えたアドレスは Amazon DNS サーバーではないため使用しない。</p>
+        <div class="addr-grid">
+          <div class="addr-card ok">✓ 利用する<code>10.0.0.2</code>VPC <code class="inline">10.0.0.0/16</code> のベース + 2</div>
+          <div class="addr-card ng">✗ Amazon DNS ではない<code>サブネットのベース + 2</code>サブネット単位のアドレス</div>
+          <div class="addr-card ng">✗ 拒否される<code>169.254.169.253 / fd00:ec2::253</code>リンクローカルと AWS メタデータアドレス</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🏢 ユースケース 1: オンプレミス DNS への条件付きフォワーディング</h4>
+      <p><span class="label">シナリオ</span>: ハイブリッドクラウド環境で、EKS Auto Mode 上のアプリケーションが社内ドメイン <code class="inline">corp.example.com</code> のホスト名を解決し、オンプレミスのシステムに接続する必要がある。</p>
+      <div class="uc-flow">
+        <div class="uc-node src">📦 Pod<small>DNS クエリ</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node vm">🌐 coredns.service<small>カスタム Corefile</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-branch">
+          <div class="uc-branch-row">
+            <span class="uc-tag">corp.example.com</span>
+            <span class="uc-arrow">→</span>
+            <div class="uc-node out">🏢 オンプレミス DNS<small>192.168.10.53 / 192.168.20.53</small></div>
+          </div>
+          <div class="uc-branch-row">
+            <span class="uc-tag other">その他の名前</span>
+            <span class="uc-arrow">→</span>
+            <div class="uc-node">☁️ Amazon DNS サーバー<small>forward . /etc/resolv.conf</small></div>
+          </div>
+        </div>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Corefile</span><span class="code-title">実装例: サーバーブロックを追加</span></div>
+        <pre><code class="language-plaintext"># デフォルト Corefile の .:53 ブロックはそのまま残し、以下のサーバーブロックを追加
+corp.example.com:53 {
+    errors
+    cache 30
+    forward . 192.168.10.53 192.168.20.53
+}</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果</strong>: <code class="inline">corp.example.com</code> 配下の名前のみオンプレミスの DNS サーバーへ転送し、それ以外の名前はルートゾーンブロックの <code class="inline">forward . /etc/resolv.conf</code> 経由で Amazon DNS サーバーが解決します。エージェントは転送先の到達性を確認しないため、VPC からオンプレミスへのネットワーク接続を事前に確保しておく必要があります。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>⏳ ユースケース 2: DNS キャッシュ TTL の調整</h4>
+      <p><span class="label">シナリオ</span>: Blue/Green デプロイなどで DNS レコードを切り替える外部エンドポイントを利用しており、レコード変更をより早くクライアントに反映させたい。</p>
+      <div class="uc-flow">
+        <div class="uc-node src">📄 ConfigMap を更新<small>cache 30 → cache 10</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node vm">🔍 エージェントが検証<small>cache TTL は 1 秒以上</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">🖥️ 実行中ノードに反映<small>ノード置き換えなし</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Corefile</span><span class="code-title">実装例: cache の値を変更</span></div>
+        <pre><code class="language-plaintext"># ルートゾーンブロック内の cache の値を変更
+.:53 {
+    ...
+    cache 10
+    ...
+}</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果</strong>: ConfigMap を更新すると、ノードを置き換えることなく実行中のノードに新しいキャッシュ設定が反映されます。<code class="inline">cache</code> の TTL は 1 秒以上である必要があります。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>📝 ユースケース 3: インライン hosts エントリによる名前の上書き</h4>
+      <p><span class="label">シナリオ</span>: システム移行期間中に、特定のホスト名を DNS レコードを変更せずに移行先の IP アドレスへ解決させたい。</p>
+      <div class="uc-flow">
+        <div class="uc-node src">📦 Pod<small>legacy-db.internal.example.com</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node vm">📝 hosts プラグイン<small>インラインエントリ</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-branch">
+          <div class="uc-branch-row">
+            <span class="uc-tag">一致</span>
+            <span class="uc-arrow">→</span>
+            <div class="uc-node out">🎯 移行先<small>10.0.50.25</small></div>
+          </div>
+          <div class="uc-branch-row">
+            <span class="uc-tag other">fallthrough</span>
+            <span class="uc-arrow">→</span>
+            <div class="uc-node">🔗 後続のプラグイン<small>通常どおり解決</small></div>
+          </div>
+        </div>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Corefile</span><span class="code-title">実装例: 既存の hosts ブロックにエントリを追加</span></div>
+        <pre><code class="language-plaintext"># 既存の hosts ブロックにエントリを追加する (1 つのサーバーブロックに hosts を 2 つ記述すると CoreDNS が拒否する)
+hosts {
+    10.100.0.10 kube-dns.kube-system.svc.cluster.local
+    10.0.50.25 legacy-db.internal.example.com
+    fallthrough
+}</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果</strong>: 対象の NodeClass を使用するノード上の Pod から、指定したホスト名をインラインエントリで解決できます。<code class="inline">fallthrough</code> を必ず残すことで、それ以外の名前は後続のプラグインで通常どおり解決されます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="region-banner price">
+      <span class="rb-icon">🏷️</span>
+      <div>
+        <span class="rb-main">EKS Auto Mode の一部として提供</span>
+        <span class="rb-sub">カスタム CoreDNS 設定に固有の料金は発表されていません。EKS Auto Mode の利用料金は、<a href="https://aws.amazon.com/eks/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon EKS の料金ページ</a>を参照してください。</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🗺️ 利用可能リージョン</h2>
+    <div class="region-banner">
+      <span class="rb-icon">🌏</span>
+      <div>
+        <span class="rb-main">EKS Auto Mode がサポートされているすべての AWS リージョン</span>
+        <span class="rb-sub">本機能は EKS Auto Mode の一部として提供されるため、EKS Auto Mode を利用できるリージョンであれば利用できます。</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card focus">
+        <strong>📋 EKS Auto Mode の NodeClass と NodePool</strong>
+        カスタム Corefile は NodeClass の <code class="inline">advancedNetworking.coredns.configMapRef</code> で指定し、NodePool を通じてノードに適用される
+      </div>
+      <div class="related-card">
+        <strong>☁️ Amazon DNS サーバー (Route 53 Resolver)</strong>
+        デフォルト Corefile の <code class="inline">forward . /etc/resolv.conf</code> により、VPC の DHCP オプションセットで別の DNS サーバーを指定していない限り、クエリは Amazon DNS サーバーへ転送される
+      </div>
+      <div class="related-card">
+        <strong>📢 EKS ノードモニタリングエージェント</strong>
+        Corefile が拒否またはロールバックされた際に、ノードに <code class="inline">Warning</code> イベントを送信する
+      </div>
+      <div class="related-card">
+        <strong>🧱 EKS Auto Mode のネットワークポリシー</strong>
+        <code class="inline">DefaultDeny</code> を使用する場合は、CoreDNS の IP アドレスへのポート 53 の通信を <code class="inline">ClusterNetworkPolicy</code> で許可する必要がある
+      </div>
+      <div class="related-card">
+        <strong>🔑 AWS Secrets Manager と Amazon Route 53</strong>
+        <code class="inline">key aws_secretsmanager</code> を使用する <code class="inline">dnssec</code> や <code class="inline">route53</code> プラグインは、ノード IAM ロールでこれらのサービスにアクセスする
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、EKS Auto Mode でも <span class="highlight">NodeClass 単位で CoreDNS の Corefile をカスタマイズ</span>できるようになり、オンプレミス DNS への条件付きフォワーディングなど独自の DNS 要件を持つワークロードを Auto Mode で実行できるようになりました。<span class="highlight">適用前の検証と自動ロールバック</span>により、設定ミスによる DNS 障害のリスクも抑えられています。DNS 要件のために Auto Mode の採用を見送っていた場合は、デフォルト Corefile をベースにカスタム NodeClass と NodePool を用意し、検証環境で動作を確認してから本番環境に適用することを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>📄 デフォルト Corefile をベースに作成</strong>
+        <code class="inline">kubernetes</code> ブロック、<code class="inline">health localhost:8080</code>、<code class="inline">hosts</code> の <code class="inline">fallthrough</code> を残したまま必要な変更を加える
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>📋 カスタム NodeClass と NodePool を用意</strong>
+        <code class="inline">default</code> NodeClass は編集せず、ConfigMap を作成してから <code class="inline">configMapRef</code> を設定した NodeClass を適用する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🧪 検証環境で確認してから本番へ</strong>
+        <code class="inline">NetworkingReady</code> イベントと実際の名前解決を確認する。検証を通過しても DNS が壊れるケースに注意する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/eks-auto-mode-custom-coredns/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/12/eks-auto-mode-custom-coredns/</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/auto-coredns.html" target="_blank" rel="noopener noreferrer" class="aws-link">Customize the CoreDNS Corefile on EKS Auto Mode nodes</a></li>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/auto-networking.html#dns-consider" target="_blank" rel="noopener noreferrer" class="aws-link">Learn about VPC Networking and Load Balancing in EKS Auto Mode (CoreDNS considerations)</a></li>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/auto-net-pol.html#auto-net-pol-coredns-ip" target="_blank" rel="noopener noreferrer" class="aws-link">Use Network Policies with EKS Auto Mode (Determining the CoreDNS IP address)</a></li>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/create-node-class.html" target="_blank" rel="noopener noreferrer" class="aws-link">Create a Node Class for Amazon EKS</a></li>
+      <li><a href="https://docs.aws.amazon.com/eks/latest/userguide/create-node-pool.html" target="_blank" rel="noopener noreferrer" class="aws-link">Create a Node Pool for EKS Auto Mode</a></li>
+    </ul>
+    <h4>製品、料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/eks/auto-mode/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon EKS Auto Mode</a></li>
+      <li><a href="https://aws.amazon.com/eks/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon EKS 料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

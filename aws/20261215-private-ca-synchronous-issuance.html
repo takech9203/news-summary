@@ -1,0 +1,1752 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Private CA - 同期的な証明書発行とより高いリクエストレートのサポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --ok-text: #4CAF50;
+  --ng-text: #FF6B4A;
+  --teal-text: #4FC3E8;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid var(--ok-text);
+}
+
+.service-badge.teal {
+  background: rgba(0, 161, 201, 0.18);
+  color: #9FE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+h1 .h1-sub {
+  display: block;
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.subtitle { font-size: 15px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+strong.w { color: var(--aws-white); }
+
+/* 対象チーム・需要の急増シーン */
+.persona-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.persona {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.persona span { display: block; font-size: 28px; }
+.persona small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+
+.persona.spike {
+  background: rgba(255, 153, 0, 0.08);
+  border-color: rgba(255, 153, 0, 0.45);
+}
+
+.row-caption {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 18px 0 0 0;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 8px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 12px; font-weight: 600; }
+.stat-card .stat-label { font-size: 12px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: var(--ng-text); }
+.after-box h3 { color: var(--ok-text); }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* API 呼び出しの比較 */
+.api-compare { margin: 18px 0; display: flex; flex-direction: column; gap: 14px; }
+
+.api-row {
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.api-row.old { background: rgba(255, 153, 0, 0.07); border: 1px dashed rgba(255, 153, 0, 0.6); }
+.api-row.new { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.7); }
+
+.api-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 15px;
+  margin-bottom: 10px;
+}
+
+.call-count {
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 1px 10px;
+}
+
+.api-row.old .call-count { background: rgba(255, 153, 0, 0.25); color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.api-row.new .call-count { background: rgba(29, 129, 2, 0.3); color: #A5E3A7; border: 1px solid var(--ok-text); }
+
+.api-flow {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.api-step {
+  flex: 1;
+  min-width: 130px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--aws-light-gray);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.api-step .as-icon { display: block; font-size: 20px; }
+.api-step strong { display: block; color: var(--aws-white); font-size: 13px; }
+.api-step.call { border-color: rgba(0, 161, 201, 0.7); background: rgba(0, 161, 201, 0.1); }
+.api-step.wait { border-color: rgba(255, 153, 0, 0.7); background: rgba(255, 153, 0, 0.1); }
+.api-step.done { border-color: rgba(76, 175, 80, 0.8); background: rgba(29, 129, 2, 0.16); }
+.api-step.wide { flex: 2.2; }
+.api-arrow { display: flex; align-items: center; color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* レスポンスの中身 */
+.resp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0 4px 0;
+}
+
+.resp-box {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.resp-box .rb-title { color: var(--aws-white); font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+.resp-box.new { border-color: rgba(76, 175, 80, 0.6); background: rgba(29, 129, 2, 0.08); }
+
+.chip-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+
+.chip {
+  display: inline-block;
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
+  padding: 1px 10px;
+  font-size: 12px;
+  color: var(--aws-white);
+}
+
+.chip.arn { border-color: rgba(0, 161, 201, 0.7); }
+.chip.cert { border-color: rgba(76, 175, 80, 0.8); background: rgba(29, 129, 2, 0.2); }
+.chip.muted { color: #8C9696; border-style: dashed; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: var(--ok-text); border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.wide { grid-column: 1 / -1; }
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* クォータ */
+.quota-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.quota-card {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.quota-card .qc-label { font-size: 13px; font-weight: 700; color: var(--aws-white); }
+.quota-card .qc-value { font-size: 28px; font-weight: 700; line-height: 1.3; margin: 4px 0; color: var(--aws-white); }
+.quota-card .qc-value small { font-size: 13px; }
+.quota-card .qc-code { font-family: 'Courier New', 'Noto Sans JP', monospace; font-size: 12px; color: var(--aws-smile-orange); }
+.quota-card.issue { border-top: 4px solid var(--aws-orange); }
+.quota-card.issue .qc-value { color: var(--aws-smile-orange); }
+.quota-card.get { border-top: 4px solid var(--aws-teal); }
+.quota-card.get .qc-value { color: var(--teal-text); }
+.quota-card.fixed { border-top: 4px solid #8C9696; }
+
+.qc-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.qc-tag.up { background: rgba(29, 129, 2, 0.3); color: #A5E3A7; border: 1px solid var(--ok-text); }
+.qc-tag.no { background: rgba(255, 255, 255, 0.08); color: #B0BABA; border: 1px solid #8C9696; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+td.good { background: rgba(29, 129, 2, 0.08); }
+.mark-ok { color: var(--ok-text); font-weight: 700; }
+.mark-ng { color: var(--ng-text); font-weight: 700; }
+
+/* リトライ方針 */
+.retry-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.retry-card {
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.retry-card .rc-err {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-white);
+  word-break: break-all;
+  display: block;
+}
+
+.retry-card .rc-sub { font-size: 11px; color: #B0BABA; display: block; margin-bottom: 6px; }
+.retry-card .rc-action { font-size: 14px; font-weight: 700; display: block; margin: 6px 0 4px 0; }
+.retry-card p { margin: 4px 0 0 0; }
+.retry-card.same { border-top: 4px solid var(--aws-teal); }
+.retry-card.same .rc-action { color: var(--teal-text); }
+.retry-card.fresh { border-top: 4px solid var(--ok-text); }
+.retry-card.fresh .rc-action { color: var(--ok-text); }
+.retry-card.fix { border-top: 4px solid var(--ng-text); background: rgba(209, 50, 18, 0.07); }
+.retry-card.fix .rc-action { color: var(--ng-text); }
+.retry-card.throttle { border-top: 4px solid var(--aws-purple); background: rgba(140, 79, 255, 0.07); }
+.retry-card.throttle .rc-action { color: #B794FF; }
+
+/* べき等性トークン */
+.token-bar {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 14px 0;
+  font-size: 13px;
+}
+
+.token-bar .tb-icon { font-size: 30px; }
+.token-bar .tb-window {
+  height: 26px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(0, 161, 201, 0.6), rgba(0, 161, 201, 0.2));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+}
+.token-bar .tb-text strong { color: var(--aws-white); display: block; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.cross-icon { color: var(--ng-text); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* 手順 */
+.step-map {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.sm-chip {
+  flex: 1;
+  min-width: 150px;
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.sm-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.sm-chip.optional { border-style: dashed; }
+.sm-arrow { display: flex; align-items: center; color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-num.opt { background: transparent; border: 2px dashed var(--aws-orange); color: var(--aws-orange); }
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+
+.ui {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 0.92em;
+  color: var(--aws-white);
+}
+
+.step-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 8px;
+  border-radius: 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+  background: rgba(255, 153, 0, 0.25);
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+/* メリット */
+.merit-col { border-radius: 8px; padding: 16px; font-size: 14px; }
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: var(--teal-text); }
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .label { color: var(--aws-white); font-weight: 600; }
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--ok-text);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.uc-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.uc-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 130px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.uc-node small { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.uc-node.user { background: rgba(140, 79, 255, 0.14); border: 2px solid var(--aws-purple); }
+.uc-node.pca { background: rgba(255, 153, 0, 0.18); border: 2px solid var(--aws-orange); }
+.uc-node.app { background: rgba(0, 161, 201, 0.14); border: 2px solid var(--aws-teal); }
+.uc-node.out { background: rgba(29, 129, 2, 0.14); border: 2px solid var(--ok-text); }
+.uc-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* 料金 */
+.tier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.tier-card {
+  border-radius: 8px;
+  padding: 14px;
+  text-align: center;
+  font-size: 13px;
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.08));
+  border: 1px solid rgba(255, 153, 0, 0.5);
+}
+
+.tier-card .tc-range { color: var(--aws-white); font-weight: 700; font-size: 14px; }
+.tier-card .tc-price { font-size: 30px; font-weight: 700; color: var(--aws-smile-orange); line-height: 1.3; margin: 4px 0; }
+.tier-card .tc-price small { font-size: 13px; color: var(--aws-light-gray); font-weight: 500; }
+
+.free-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: rgba(29, 129, 2, 0.14);
+  border: 2px solid rgba(76, 175, 80, 0.7);
+  border-radius: 8px;
+  padding: 14px 18px;
+  margin: 12px 0;
+}
+
+.free-banner .fb-icon { font-size: 36px; }
+.free-banner .fb-main { color: var(--aws-white); font-weight: 700; font-size: 18px; display: block; }
+.free-banner .fb-sub { font-size: 14px; display: block; }
+
+/* リージョン */
+.region-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.region-banner .rb-icon { font-size: 40px; }
+.region-banner .rb-main { color: var(--aws-white); font-weight: 700; font-size: 20px; display: block; }
+.region-banner .rb-sub { font-size: 14px; display: block; }
+
+.region-chips { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+
+.region-chip {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  background: rgba(0, 161, 201, 0.1);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.region-chip code { font-family: 'Courier New', 'Noto Sans JP', monospace; color: var(--aws-smile-orange); font-size: 13px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; font-size: 14px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 900px) {
+  .stat-row { grid-template-columns: repeat(3, 1fr); }
+  .retry-grid { grid-template-columns: 1fr 1fr; }
+  .quota-grid, .tier-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 760px) {
+  .before-after { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .grid-2, .consider-grid, .resp-grid, .persona-row { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .retry-grid { grid-template-columns: 1fr; }
+  .token-bar { grid-template-columns: 1fr; text-align: center; }
+  .api-arrow, .sm-arrow, .uc-arrow { transform: rotate(90deg); width: 100%; justify-content: center; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS Private CA</span>
+      <span class="service-badge outline">⚡ Synchronous issuance</span>
+      <span class="service-badge outline">📈 より高い IssueCertificate リクエストレート</span>
+      <span class="service-badge ok">💰 追加料金なし</span>
+      <span class="service-badge teal">🌏 AWS Private CA の全リージョンで利用可能</span>
+    </div>
+    <h1>
+      <span class="h1-sub">🔐 AWS Private Certificate Authority (AWS Private CA)</span>
+      同期的な証明書発行とより高いリクエストレートをサポート
+    </h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 15 日</span> | 🔧 機能: 同期的な証明書発行 (Synchronous issuance) と IssueCertificate の高いリクエストレート | 🎯 1 回の API 呼び出しで証明書とチェーンを受け取る
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      AWS Private CA で、<span class="highlight">証明書の同期的な発行</span>と、<span class="highlight">より高い証明書発行リクエストレート</span>がサポートされました。<code class="inline">IssueCertificate</code> リクエストで <code class="inline">ReturnValues</code> に <code class="inline">CERTIFICATE</code> を指定すると、発行された証明書と証明書チェーンが同じレスポンスで返されます。証明書のリクエストと受け取りが <strong class="w">1 回の API 呼び出しで完結</strong>します。
+    </p>
+    <p>
+      あわせて、Service Quotas でクォータの引き上げを受けることで、従来より高い <code class="inline">IssueCertificate</code> リクエストレートを利用できるようになりました。需要が急増しても、アプリケーション、ワークロード、デバイスは必要なタイミングで証明書を取得できます。<strong class="w">デフォルトのクォータは変わりません。</strong>
+    </p>
+
+    <p class="row-caption">📈 需要が急増する代表的な場面</p>
+    <div class="persona-row">
+      <div class="persona spike"><span>👥</span>従業員のサインイン<small>始業時のサインイン集中</small></div>
+      <div class="persona spike"><span>📦</span>ワークロードのスケールアウト<small>コンテナやインスタンスの一斉起動</small></div>
+      <div class="persona spike"><span>📡</span>デバイスのロールアウト<small>大量デバイスの一斉プロビジョニング</small></div>
+    </div>
+
+    <p>
+      <code class="inline">ReturnValues</code> を指定しない場合、<code class="inline">IssueCertificate</code> は従来どおり証明書 ARN のみを返します。<code class="inline">GetCertificate</code> を呼び出す既存のインテグレーションは<span class="highlight">変更なしで動作</span>します。どちらの機能も追加料金なしで利用できます。
+    </p>
+
+    <p class="row-caption">🎯 特に関係するチーム</p>
+    <div class="persona-row">
+      <div class="persona"><span>🛡️</span>セキュリティチーム<small>プライベート PKI を運用</small></div>
+      <div class="persona"><span>🏗️</span>プラットフォームチーム<small>証明書を大量に発行</small></div>
+      <div class="persona"><span>📡</span>IoT チーム<small>デバイスのプロビジョニングを担当</small></div>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🔁</div>
+        <div class="stat-value">1 <small>回</small></div>
+        <div class="stat-label">CERTIFICATE モードで証明書とチェーンを受け取るまでの API 呼び出し</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⚡</div>
+        <div class="stat-value">25 <small>/秒</small></div>
+        <div class="stat-label">IssueCertificate のデフォルトクォータ (引き上げ可能)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📥</div>
+        <div class="stat-value">75 <small>/秒</small></div>
+        <div class="stat-label">GetCertificate のデフォルトクォータ (引き上げ可能)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔑</div>
+        <div class="stat-value">5 <small>分</small></div>
+        <div class="stat-label">同じべき等性トークンで同じ証明書が返される期間</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">$0</div>
+        <div class="stat-label">同期発行と高いリクエストレートの追加料金</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">☕</div>
+        <div class="stat-value" style="font-size: 20px;">2.59.15</div>
+        <div class="stat-label">ReturnValues に必要な AWS SDK for Java 2.x のバージョン (以降)</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li><code class="inline">IssueCertificate</code> は証明書 ARN だけを返すため、<code class="inline">GetCertificate</code> を中心にポーリングとリトライのロジックを実装する必要があった</li>
+          <li>証明書を取得するには、<code class="inline">CertificateIssued</code> ウェイター (<code class="inline">aws acm-pca wait certificate-issued</code>) で発行完了を待ってから <code class="inline">GetCertificate</code> を呼び出す必要があった</li>
+          <li>需要の急増時にリクエストレートのクォータを超えないよう、発行のタイミングを分散したり、需要に先立って証明書を事前発行したりする必要があった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li><code class="inline">ReturnValues=CERTIFICATE</code> を指定すると、1 回の <code class="inline">IssueCertificate</code> 呼び出しで証明書 ARN、証明書、証明書チェーンを受け取れるようになった</li>
+          <li><code class="inline">GetCertificate</code> のポーリングとウェイターが不要になり、クライアント側の実装が簡素化された</li>
+          <li>署名に失敗した場合、<code class="inline">IssueCertificate</code> 自体が <code class="inline">RequestFailedException</code> を返すようになり、失敗をその場で検知できるようになった</li>
+          <li>クォータの引き上げにより、需要の急増時でもより高いレートで証明書を発行できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p>従来のデフォルト動作 (ARN モード) と、新しい CERTIFICATE モードの API 呼び出しの違いを以下に示します。</p>
+    <p class="diagram-caption">🔄 ARN モードと CERTIFICATE モードのシーケンス</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant App as 🖥️ アプリケーション
+    participant PCA as 🔐 AWS Private CA
+
+    rect rgb(255,243,224)
+    Note over App,PCA: 従来の ARN モード
+    App->>PCA: IssueCertificate
+    PCA-->>App: CertificateArn
+    loop CertificateIssued ウェイターで待機
+        App->>PCA: GetCertificate
+        PCA-->>App: RequestInProgressException
+    end
+    App->>PCA: GetCertificate
+    PCA-->>App: Certificate と CertificateChain
+    end
+
+    rect rgb(233,247,236)
+    Note over App,PCA: 新しい CERTIFICATE モード
+    App->>PCA: IssueCertificate ReturnValues CERTIFICATE
+    PCA-->>App: CertificateArn と Certificate と CertificateChain
+    end
+      </pre>
+    </div>
+    <div class="diagram-note">
+      従来は発行リクエストと証明書の取得が別々の API 呼び出しでしたが、<strong>CERTIFICATE モードでは 1 回の呼び出しで証明書とチェーンを受け取れます。</strong>
+    </div>
+
+    <p class="diagram-caption">⚖️ クライアント側の処理ステップの比較</p>
+    <div class="api-compare">
+      <div class="api-row old">
+        <div class="api-label">🕰️ 従来の ARN モード (デフォルト)<span class="call-count">発行と取得が別々の API 呼び出し</span></div>
+        <div class="api-flow">
+          <div class="api-step call"><span class="as-icon">📨</span><strong>IssueCertificate</strong>発行をリクエスト</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step"><span class="as-icon">🪪</span><strong>CertificateArn</strong>ARN のみ受け取る</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step wait"><span class="as-icon">⏳</span><strong>ウェイターで待機</strong>CertificateIssued</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step call"><span class="as-icon">📥</span><strong>GetCertificate</strong>証明書を取得</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step done"><span class="as-icon">📜</span><strong>証明書とチェーン</strong>利用開始</div>
+        </div>
+      </div>
+      <div class="api-row new">
+        <div class="api-label">🆕 CERTIFICATE モード<span class="call-count">1 回の API 呼び出しで完結</span></div>
+        <div class="api-flow">
+          <div class="api-step call wide"><span class="as-icon">📨</span><strong>IssueCertificate</strong>ReturnValues=CERTIFICATE を指定</div>
+          <div class="api-arrow">→</div>
+          <div class="api-step done wide"><span class="as-icon">📜</span><strong>ARN + 証明書 + チェーン</strong>同じレスポンスで受け取り、すぐに利用開始</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card wide">
+        <span class="card-icon">⚡</span>
+        <h4><span class="card-num">1</span>同期的な証明書発行 (ReturnValues=CERTIFICATE)</h4>
+        <ul>
+          <li><code class="inline">IssueCertificate</code> に新しいリクエストパラメーター <code class="inline">ReturnValues</code> が追加されました。有効な値は <code class="inline">ARN</code> (デフォルト) と <code class="inline">CERTIFICATE</code> です</li>
+          <li><code class="inline">CERTIFICATE</code> を指定すると、レスポンスに <code class="inline">CertificateArn</code> に加えて <code class="inline">Certificate</code> と <code class="inline">CertificateChain</code> が含まれます。どちらも base64 エンコードされた PEM 形式です</li>
+          <li><code class="inline">CertificateChain</code> には、ルート CA 証明書までの証明書チェーンが含まれます</li>
+          <li>ドキュメントによると、<code class="inline">IssueCertificate</code> は呼び出しの中で証明書に署名します。CERTIFICATE モードでは署名が失敗すると <code class="inline">RequestFailedException</code> が返されます</li>
+        </ul>
+        <div class="resp-grid">
+          <div class="resp-box">
+            <div class="rb-title">📦 ReturnValues=ARN (デフォルト) のレスポンス</div>
+            <div class="chip-list">
+              <span class="chip arn">CertificateArn</span>
+              <span class="chip muted">Certificate</span>
+              <span class="chip muted">CertificateChain</span>
+            </div>
+          </div>
+          <div class="resp-box new">
+            <div class="rb-title">📦 ReturnValues=CERTIFICATE のレスポンス</div>
+            <div class="chip-list">
+              <span class="chip arn">CertificateArn</span>
+              <span class="chip cert">Certificate</span>
+              <span class="chip cert">CertificateChain</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">📈</span>
+        <h4><span class="card-num">2</span>より高いリクエストレート</h4>
+        <ul>
+          <li>クォータの引き上げにより、AWS Private CA は従来より高い <code class="inline">IssueCertificate</code> リクエストレートをサポートするようになりました</li>
+          <li>デフォルトのクォータ値は変更されていません。高いレートを利用するには Service Quotas で引き上げをリクエストします</li>
+          <li>需要の急増に合わせて発行を分散したり、事前発行したりする運用を減らせます</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <span class="card-icon">🔄</span>
+        <h4><span class="card-num">3</span>既存インテグレーションとの後方互換性</h4>
+        <ul>
+          <li><code class="inline">ReturnValues</code> を省略すると、従来どおり証明書 ARN のみが返されます</li>
+          <li><code class="inline">GetCertificate</code> を呼び出す既存のインテグレーションは変更なしで動作します</li>
+          <li>新旧の方式を同じ CA で併用できるため、アプリケーションごとに段階的に移行できます</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📋 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">⚖️ 返却モードの比較</h3>
+    <p style="font-size: 14px;">AWS Private CA ユーザーガイドの比較表に基づいて整理しています。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="width: 20%;">項目</th><th style="width: 40%;">デフォルト (<code class="inline">ARN</code>)</th><th><code class="inline">ReturnValues=CERTIFICATE</code></th></tr>
+        </thead>
+        <tbody>
+          <tr><td>📦 レスポンス</td><td>証明書 ARN のみ。証明書は <code class="inline">GetCertificate</code> で取得</td><td class="good">証明書 ARN、証明書、証明書チェーン</td></tr>
+          <tr class="focus"><td>🔐 必要な権限</td><td>CA に対する <code class="inline">acm-pca:IssueCertificate</code>。取得時に <code class="inline">acm-pca:GetCertificate</code></td><td>CA に対する <code class="inline">acm-pca:IssueCertificate</code> と <code class="inline">acm-pca:GetCertificate</code> の両方</td></tr>
+          <tr class="focus"><td>🚫 GetCertificate 権限がない場合</td><td>発行は成功し、取得時に失敗</td><td><code class="inline">AccessDeniedException</code> で拒否され、ARN モードへのフォールバックは行われない</td></tr>
+          <tr><td>❗ 署名に失敗した場合</td><td><code class="inline">IssueCertificate</code> は ARN を返し、<code class="inline">GetCertificate</code> が <code class="inline">RequestFailedException</code> を返す</td><td class="good"><code class="inline">IssueCertificate</code> が <code class="inline">RequestFailedException</code> を返す</td></tr>
+          <tr><td>⏳ ウェイター</td><td><code class="inline">GetCertificate</code> の前に <code class="inline">CertificateIssued</code> ウェイターを使用</td><td class="good"><span class="mark-ok">不要</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📨 IssueCertificate のリクエストとレスポンス</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 30%;">項目</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr class="focus"><td>リクエストパラメーター</td><td><code class="inline">ReturnValues</code> (String、任意)。有効な値は <code class="inline">ARN</code> または <code class="inline">CERTIFICATE</code></td></tr>
+          <tr><td>AWS CLI オプション</td><td><code class="inline">--return-values CERTIFICATE</code></td></tr>
+          <tr><td>レスポンス要素 <code class="inline">Certificate</code></td><td>base64 PEM エンコードされた発行済み証明書。<code class="inline">ReturnValues</code> が <code class="inline">CERTIFICATE</code> の場合のみ含まれる</td></tr>
+          <tr><td>レスポンス要素 <code class="inline">CertificateChain</code></td><td>ルート CA 証明書までの base64 PEM エンコードされた証明書チェーン。<code class="inline">ReturnValues</code> が <code class="inline">CERTIFICATE</code> の場合のみ含まれる</td></tr>
+          <tr><td>AWS SDK for Java 2.x</td><td><code class="inline">ReturnValues</code> パラメーターにはバージョン 2.59.15 以降が必要</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📊 関連するサービスクォータ</h3>
+    <p style="font-size: 14px;">AWS General Reference に記載されているデフォルト値です。クォータはアカウントとリージョンごとに適用されます。</p>
+    <div class="quota-grid">
+      <div class="quota-card issue">
+        <div class="qc-label">📨 IssueCertificate リクエストレート<span class="qc-tag up">引き上げ可能</span></div>
+        <div class="qc-value">25 <small>リクエスト/秒</small></div>
+        <span class="qc-code">L-CAFB4993</span>
+      </div>
+      <div class="quota-card get">
+        <div class="qc-label">📥 GetCertificate リクエストレート<span class="qc-tag up">引き上げ可能</span></div>
+        <div class="qc-value">75 <small>リクエスト/秒</small></div>
+        <span class="qc-code">L-1725E639</span>
+      </div>
+      <div class="quota-card fixed">
+        <div class="qc-label">📜 CA あたりのプライベート証明書数<span class="qc-tag no">引き上げ不可</span></div>
+        <div class="qc-value" style="font-size: 22px;">100,000,000</div>
+        <span style="font-size: 12px;">complete CRL を使用する場合は 1,000,000</span>
+      </div>
+    </div>
+    <div class="warn-box">
+      ⚠️ クォータを超えたリクエストは <code class="inline">ThrottlingException</code> で拒否されます。また、AWS Private CA は API の最低リクエストレートを保証していません。<strong>引き上げ後に利用できる具体的な上限値は公開ドキュメントに記載されていないため、必要なレートを Service Quotas で申請して確認する必要があります。</strong>
+    </div>
+
+    <h3>🔧 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 14%;">日付</th><th style="width: 14%;">サービス</th><th>変更内容</th></tr></thead>
+        <tbody>
+          <tr><td>2026/12/01</td><td><a href="https://awsapichanges.com/archive/changes/b32698-acm-pca.html" target="_blank" rel="noopener noreferrer" class="aws-link">acm-pca</a></td><td>6 new 6 updated api methods - <code class="inline">IssueCertificate</code> にリクエストパラメーター <code class="inline">ReturnValues</code> (<code class="inline">ARN</code> / <code class="inline">CERTIFICATE</code>) とレスポンス要素 <code class="inline">Certificate</code>、<code class="inline">CertificateChain</code> が追加された。サービスアフィリエイテッドモード関連の API と同じ更新に含まれる</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔐 IAM ポリシーの例</h3>
+    <p style="font-size: 14px;">CERTIFICATE モードを使用するアプリケーションには、CA に対して <code class="inline">acm-pca:IssueCertificate</code> と <code class="inline">acm-pca:GetCertificate</code> の<span class="highlight">両方</span>を許可します。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">同期発行に必要な IAM ポリシー</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowSynchronousIssuance",
+      "Effect": "Allow",
+      "Action": [
+        "acm-pca:IssueCertificate",
+        "acm-pca:GetCertificate"
+      ],
+      "Resource": "arn:aws:acm-pca:ap-northeast-1:111122223333:certificate-authority/11223344-1234-1122-2233-112233445566"
+    }
+  ]
+}</code></pre>
+    </div>
+
+    <h3>🔁 エラー処理とリトライ</h3>
+    <p style="font-size: 14px;">ユーザーガイドでは、証明書を発行する際に常に<strong class="w">べき等性トークン (<code class="inline">IdempotencyToken</code>)</strong> を設定することが推奨されています。</p>
+    <div class="token-bar">
+      <span class="tb-icon">🔑</span>
+      <div class="tb-window">同じトークンで 5 分以内に繰り返したリクエスト → 同じ証明書が返される</div>
+      <div class="tb-text"><strong>SDK は自動生成しない</strong>証明書ごとに UUID などを用意</div>
+    </div>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Start(["🚀 証明書が必要"]) --> Issue["📨 IssueCertificate<br/>ReturnValues CERTIFICATE<br/>IdempotencyToken 付き"]
+    Issue --> Result{"📦 レスポンス"}
+    Result -->|証明書を含む| Done(["✅ 証明書とチェーンを利用"])
+    Result -->|ARN のみ| Wait["⏳ CertificateIssued ウェイター"]
+    Wait --> Get["📥 GetCertificate"]
+    Get --> Done
+    Result -->|RequestInProgressException| Same["🔁 同じトークンで再試行<br/>待機時間を延ばす"]
+    Same --> Issue
+    Result -->|RequestFailedException| Check{"🔍 エラーメッセージ"}
+    Check -->|サービス側の失敗<br/>署名キーが未準備| New["🆕 新しいトークンで再試行"]
+    New --> Issue
+    Check -->|その他の理由| Fix["🛠️ CSR / テンプレート / CA を修正"]
+
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+
+    class Start,Done input
+    class Issue,Get process
+    class Wait,Same,New internal
+    class Result,Check decision
+    class Fix error
+      </pre>
+    </div>
+
+    <div class="retry-grid">
+      <div class="retry-card same">
+        <span class="rc-err">RequestInProgressException</span>
+        <span class="rc-sub">発行が保留中、または同じトークンの別リクエストが実行中</span>
+        <span class="rc-action">🔁 同じトークンで再試行</span>
+        <p>待機時間を延ばしながら再試行する。AWS SDK はデフォルトではこのエラーをリトライしない</p>
+      </div>
+      <div class="retry-card fresh">
+        <span class="rc-err">RequestFailedException</span>
+        <span class="rc-sub">サービス側の失敗 / CA の署名キーが未準備</span>
+        <span class="rc-action">🆕 新しいトークンで再試行</span>
+        <p>署名キーが未準備の場合は、少し待ってから新しいトークンで再試行する</p>
+      </div>
+      <div class="retry-card fix">
+        <span class="rc-err">RequestFailedException</span>
+        <span class="rc-sub">その他の具体的な理由 (名前制約違反など)</span>
+        <span class="rc-action">🛠️ 修正してから発行</span>
+        <p>CSR、テンプレート、CA を修正する。同じリクエストをそのまま再試行しない</p>
+      </div>
+      <div class="retry-card throttle">
+        <span class="rc-err">ThrottlingException</span>
+        <span class="rc-sub">クォータを超えたリクエスト</span>
+        <span class="rc-action">⏳ バックオフして再試行</span>
+        <p>バックオフを入れて再試行する。継続的に発生する場合はクォータの引き上げを検討する</p>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 32%;">エラー</th><th style="width: 28%;">意味</th><th>推奨される対応</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">RequestInProgressException</code></td><td>発行が保留中、または同じトークンの別リクエストが実行中</td><td>同じトークンで、待機時間を延ばしながら再試行する。AWS SDK はデフォルトではこのエラーをリトライしない</td></tr>
+          <tr><td><code class="inline">RequestFailedException</code> (<code class="inline">Certificate ... is in a failed state.</code>)</td><td>サービス側での失敗</td><td>新しいトークンで再試行する</td></tr>
+          <tr><td><code class="inline">RequestFailedException</code> (CA の署名キーが未準備)</td><td>CA の署名キーがまだ利用できない</td><td>少し待ってから新しいトークンで再試行する</td></tr>
+          <tr><td><code class="inline">RequestFailedException</code> (その他の具体的な理由)</td><td>名前制約違反など</td><td>CSR、テンプレート、CA を修正する。同じリクエストをそのまま再試行しない</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      💡 同じトークンでは 5 分間同じ失敗が返されるため、<strong><code class="inline">RequestFailedException</code> の後に再試行する場合は新しいトークンが必要</strong>です。なお、エラーメッセージのテキストは API の仕様に含まれず、変更される可能性があります。失敗した証明書は CA の証明書クォータにはカウントされません。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>証明書を発行できる状態 (ACTIVE) の AWS Private CA</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>CA に対する <code class="inline">acm-pca:IssueCertificate</code> と <code class="inline">acm-pca:GetCertificate</code> の IAM 権限</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span><code class="inline">ReturnValues</code> パラメーターに対応した AWS CLI または AWS SDK (AWS SDK for Java 2.x の場合は 2.59.15 以降)</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>OpenSSL などで生成した証明書署名リクエスト (CSR)</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-map">
+      <div class="sm-chip">🔑 ステップ 1<small>CSR と秘密鍵を生成</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip">📨 ステップ 2<small>CERTIFICATE モードで証明書を発行</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip">💾 ステップ 3<small>証明書と証明書チェーンを保存</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip optional">📈 ステップ 4<small>必要に応じてクォータを引き上げ</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>CSR と秘密鍵を生成</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">RSA 秘密鍵と CSR を生成</span></div>
+          <pre><code class="language-bash">openssl req -out csr.pem -new -newkey rsa:2048 -nodes -keyout private-key.pem</code></pre>
+        </div>
+        <p>2048 ビットの RSA 秘密鍵 (<code class="inline">private-key.pem</code>) と CSR (<code class="inline">csr.pem</code>) を生成します。CSR の内容は <code class="inline">openssl req -in csr.pem -text -noout</code> で確認できます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>CERTIFICATE モードで証明書を発行</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">--return-values CERTIFICATE を指定して発行</span></div>
+          <pre><code class="language-bash">aws acm-pca issue-certificate \
+    --certificate-authority-arn arn:aws:acm-pca:ap-northeast-1:111122223333:certificate-authority/11223344-1234-1122-2233-112233445566 \
+    --csr fileb://csr.pem \
+    --signing-algorithm "SHA256WITHRSA" \
+    --validity Value=365,Type="DAYS" \
+    --idempotency-token "$(uuidgen)" \
+    --return-values CERTIFICATE &gt; response.json</code></pre>
+        </div>
+        <p><code class="inline">--return-values CERTIFICATE</code> を指定して証明書を発行し、レスポンスを <code class="inline">response.json</code> に保存します。テンプレートを指定していないため、デフォルトの <code class="inline">EndEntityCertificate/V1</code> テンプレートが適用されます。AWS CLI 1.6.3 以降では、CSR のような base64 エンコードされた入力ファイルに <code class="inline">fileb://</code> プレフィックスを使用します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>証明書と証明書チェーンを保存</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">レスポンスから証明書とチェーンを取り出す</span></div>
+          <pre><code class="language-bash">jq -r '.Certificate' response.json &gt; cert.pem
+jq -r '.CertificateChain' response.json &gt; chain.pem
+openssl x509 -in cert.pem -text -noout</code></pre>
+        </div>
+        <p>レスポンスから証明書と証明書チェーンを取り出してファイルに保存し、OpenSSL で証明書の内容を確認します。<span class="highlight"><code class="inline">GetCertificate</code> を呼び出す必要はありません。</span></p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num opt">4</div>
+      <div class="step-body">
+        <h4>必要に応じてリクエストレートのクォータを引き上げ<span class="step-tag">需要の急増が予想される場合</span></h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">クォータの確認と引き上げリクエスト</span></div>
+          <pre><code class="language-bash"># 現在適用されている IssueCertificate のリクエストレートを確認
+aws service-quotas get-service-quota \
+    --service-code acm-pca \
+    --quota-code L-CAFB4993
+
+# クォータの引き上げをリクエスト (値は必要なリクエスト/秒に置き換える)
+aws service-quotas request-service-quota-increase \
+    --service-code acm-pca \
+    --quota-code L-CAFB4993 \
+    --desired-value 100</code></pre>
+        </div>
+        <p>1 つ目のコマンドで、現在のアカウントとリージョンに適用されている <code class="inline">IssueCertificate</code> のリクエストレートを確認します。2 つ目のコマンドで、クォータの引き上げをリクエストします。Service Quotas コンソールの <span class="ui">[AWS Private Certificate Authority]</span> から <span class="ui">[クォータの引き上げをリクエスト]</span> を選択して申請することもできます。</p>
+        <div class="warn-box" style="margin: 8px 0;">📅 <strong>需要の急増が予想される場合は、事前に申請しておくことを推奨します。</strong></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>🚀 ピーク時の可用性向上</strong>
+          始業時のサインイン集中やデバイスの一斉展開など、需要が急増するタイミングでも証明書を必要なときに発行できます
+        </div>
+        <div class="merit-item">
+          <strong>🧹 運用負荷の軽減</strong>
+          発行タイミングの分散や証明書の事前発行といった、クォータに合わせた運用上の工夫を減らせます
+        </div>
+        <div class="merit-item">
+          <strong>💰 追加コストなし</strong>
+          同期発行と高いリクエストレートは追加料金なしで利用でき、料金は発行した証明書に対する通常の AWS Private CA 料金のみです
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item">
+          <strong>✂️ 実装の簡素化</strong>
+          <code class="inline">GetCertificate</code> のポーリング、ウェイター、それに伴うリトライ処理が不要になり、1 回の API 呼び出しで証明書を受け取れます
+        </div>
+        <div class="merit-item">
+          <strong>⏱️ レイテンシーの短縮</strong>
+          発行と取得が 1 回のやり取りで完結するため、アプリケーションやデバイスが証明書を利用できるまでの時間を短縮できます
+        </div>
+        <div class="merit-item">
+          <strong>🚨 失敗の即時検知</strong>
+          署名に失敗した場合は <code class="inline">IssueCertificate</code> が <code class="inline">RequestFailedException</code> を返すため、ARN を受け取った後に取得時点で失敗に気付くという流れがなくなります
+        </div>
+        <div class="merit-item">
+          <strong>🔄 後方互換性</strong>
+          <code class="inline">ReturnValues</code> はオプションのパラメーターで、既存のインテグレーションに影響を与えずに段階的に導入できます
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>CERTIFICATE モードには <code class="inline">acm-pca:GetCertificate</code> 権限が必須です。権限がない場合は <code class="inline">AccessDeniedException</code> で拒否され、ARN を返すモードへの自動フォールバックは行われません</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>デフォルトのクォータ (<code class="inline">IssueCertificate</code> は 25 リクエスト/秒) は変更されていません。高いリクエストレートを利用するには、クォータの引き上げ申請が必要です</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>ドキュメントには、CERTIFICATE モードを指定してもレスポンスに証明書 ARN しか含まれない場合があると記載されています (例: まだ証明書を返さない AWS リージョン)。その場合は <code class="inline">CertificateIssued</code> ウェイターで待機してから <code class="inline">GetCertificate</code> を呼び出す必要があります</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>AWS SDK for Java 2.x で <code class="inline">ReturnValues</code> を使用するには、バージョン 2.59.15 以降が必要です</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>AWS Private CA の API や CLI で発行した証明書は ACM の管理対象外です。自動更新されず、ACM のコンソールや API から表示、エクスポートすることはできません (従来からの仕様)</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🛟 ARN のみの場合のフォールバック</h4>
+        <p>ARN のみが返された場合のフォールバック処理を残しておくと、リージョンや環境の違いに左右されない実装になります。ユーザーガイドの Java サンプル (IssueCertificate with retries) もこの方式を採用しています</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔑 エラーごとのリトライ方針</h4>
+        <p>べき等性トークンを必ず設定し、<code class="inline">RequestInProgressException</code> は同じトークンで、<code class="inline">RequestFailedException</code> は新しいトークンで再試行するなど、エラーごとにリトライ方針を分けて実装する必要があります</p>
+      </div>
+      <div class="consider-card">
+        <h4>📝 エラーメッセージへの依存</h4>
+        <p>エラーメッセージのテキストは API の仕様に含まれないため、メッセージに依存したリトライ判定は変更に備えて柔軟に実装することが推奨されます</p>
+      </div>
+      <div class="consider-card">
+        <h4>💲 発行量とコスト</h4>
+        <p>発行レートを引き上げると、短期間に発行される証明書の枚数が増え、証明書ごとの料金も増加します。発行量とコストの見積もりをあわせて確認する必要があります</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>👥 ユースケース 1: 従業員のサインイン集中時のクライアント証明書発行</h4>
+      <p><span class="label">シナリオ:</span> 始業時に多数の従業員が一斉にサインインし、社内システムへのアクセスに使うクライアント証明書をバックエンドサービスが発行します。従来はポーリングの待ち時間や、クォータを避けるための事前発行が課題でした。</p>
+      <div class="uc-flow">
+        <div class="uc-node user">👥 従業員がサインイン<small>始業時に集中</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node app">🖥️ バックエンドサービス<small>CSR を受け取る</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node pca">🔐 IssueCertificate<small>CERTIFICATE モード</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">🪪 クライアント証明書<small>サインイン処理の中で返却</small></div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Python</span><span class="code-title">boto3 で同期発行 (ARN のみの場合のフォールバック付き)</span></div>
+        <pre><code class="language-python">import uuid
+import boto3
+
+pca = boto3.client("acm-pca", region_name="ap-northeast-1")
+CA_ARN = "arn:aws:acm-pca:ap-northeast-1:111122223333:certificate-authority/11223344-1234-1122-2233-112233445566"
+
+def issue_client_certificate(csr_pem: bytes) -&gt; dict:
+    resp = pca.issue_certificate(
+        CertificateAuthorityArn=CA_ARN,
+        Csr=csr_pem,
+        SigningAlgorithm="SHA256WITHRSA",
+        Validity={"Value": 1, "Type": "DAYS"},
+        IdempotencyToken=str(uuid.uuid4()),
+        ReturnValues="CERTIFICATE",
+    )
+    if "Certificate" in resp:
+        return resp
+
+    # 証明書 ARN のみが返された場合のフォールバック
+    pca.get_waiter("certificate_issued").wait(
+        CertificateAuthorityArn=CA_ARN, CertificateArn=resp["CertificateArn"]
+    )
+    return pca.get_certificate(
+        CertificateAuthorityArn=CA_ARN, CertificateArn=resp["CertificateArn"]
+    )</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> サインイン処理の中で 1 回の API 呼び出しで証明書を返せるため、ユーザーの待ち時間を短縮できます。クォータを引き上げておけば、ピーク時のスロットリングも抑えられます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>📦 ユースケース 2: ワークロードのスケールアウト時の mTLS 証明書取得</h4>
+      <p><span class="label">シナリオ:</span> トラフィックの急増に応じてコンテナやインスタンスが一斉に起動し、各ワークロードが起動時に相互 TLS (mTLS) 用の証明書を取得します。</p>
+      <div class="uc-flow">
+        <div class="uc-node user">📈 トラフィック急増<small>スケールアウト開始</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node app">🐳 ワークロード起動<small>秘密鍵と CSR を生成</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node pca">🔐 issue-certificate<small>--return-values CERTIFICATE</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">🔒 mTLS で通信開始<small>cert.pem / chain.pem</small></div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">起動スクリプトで証明書とチェーンを取得</span></div>
+        <pre><code class="language-bash">#!/bin/bash
+set -euo pipefail
+
+CA_ARN="arn:aws:acm-pca:ap-northeast-1:111122223333:certificate-authority/11223344-1234-1122-2233-112233445566"
+
+# 起動時に秘密鍵と CSR を生成
+openssl req -new -newkey rsa:2048 -nodes \
+    -keyout /etc/tls/key.pem -out /tmp/csr.pem \
+    -subj "/CN=$(hostname)"
+
+# 1 回の呼び出しで証明書とチェーンを取得
+aws acm-pca issue-certificate \
+    --certificate-authority-arn "$CA_ARN" \
+    --csr fileb:///tmp/csr.pem \
+    --signing-algorithm "SHA256WITHRSA" \
+    --validity Value=7,Type="DAYS" \
+    --idempotency-token "$(uuidgen)" \
+    --return-values CERTIFICATE &gt; /tmp/issue.json
+
+jq -r '.Certificate' /tmp/issue.json &gt; /etc/tls/cert.pem
+jq -r '.CertificateChain' /tmp/issue.json &gt; /etc/tls/chain.pem</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> 起動スクリプトから <code class="inline">wait certificate-issued</code> と <code class="inline">get-certificate</code> の手順を省けるため、ワークロードがトラフィックを受け付けるまでの時間を短縮できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>📡 ユースケース 3: IoT デバイスの一斉ロールアウト</h4>
+      <p><span class="label">シナリオ:</span> 製造ラインや現地展開で大量のデバイスを一斉にプロビジョニングし、各デバイスに固有の証明書を発行します。</p>
+      <div class="uc-flow">
+        <div class="uc-node user">📈 クォータを事前に引き上げ<small>L-CAFB4993</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node app">🏭 プロビジョニングサービス<small>デバイスごとに UUID トークン</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node pca">🔐 IssueCertificate<small>ReturnValues=CERTIFICATE</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">📡 デバイスに書き込み<small>証明書とチェーン</small></div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">手順</span><span class="code-title">一斉ロールアウトの処理フロー</span></div>
+        <pre><code class="language-plaintext">1. Service Quotas で IssueCertificate のリクエストレート (L-CAFB4993) の引き上げを事前に申請
+2. プロビジョニングサービスがデバイスごとに UUID のべき等性トークンを生成
+3. ReturnValues=CERTIFICATE で IssueCertificate を呼び出し、証明書とチェーンをデバイスに書き込み
+4. RequestInProgressException は同じトークンで再試行し、二重発行を防止
+5. ThrottlingException はバックオフを入れて再試行</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> 発行と取得を 1 回の呼び出しにまとめ、高いリクエストレートで処理できるため、ロールアウトのスループットが向上します。べき等性トークンにより、再試行時の重複発行も防げます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="free-banner">
+      <span class="fb-icon">🎁</span>
+      <div>
+        <span class="fb-main">同期発行と高いリクエストレートは追加料金なし</span>
+        <span class="fb-sub">発行した証明書には通常の AWS Private CA 料金が適用されます。</span>
+      </div>
+    </div>
+
+    <h3>📜 汎用モードの証明書料金 (段階制)</h3>
+    <div class="tier-grid">
+      <div class="tier-card">
+        <div class="tc-range">月間 1 - 1,000 枚</div>
+        <div class="tc-price">$0.75 <small>/ 枚</small></div>
+      </div>
+      <div class="tier-card">
+        <div class="tc-range">月間 1,001 - 10,000 枚</div>
+        <div class="tc-price">$0.35 <small>/ 枚</small></div>
+      </div>
+      <div class="tier-card">
+        <div class="tc-range">月間 10,001 枚以上</div>
+        <div class="tc-price">$0.001 <small>/ 枚</small></div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 60%;">項目</th><th>料金</th></tr></thead>
+        <tbody>
+          <tr><td>CA の運用料金 (汎用モード)</td><td>$400 / CA / 月</td></tr>
+          <tr><td>CA の運用料金 (短期証明書モード、有効期間 7 日以内)</td><td>$50 / CA / 月</td></tr>
+          <tr><td>証明書料金 (汎用モード、月間 1 - 1,000 枚)</td><td>$0.75 / 枚</td></tr>
+          <tr><td>証明書料金 (汎用モード、月間 1,001 - 10,000 枚)</td><td>$0.35 / 枚</td></tr>
+          <tr><td>証明書料金 (汎用モード、月間 10,001 枚以上)</td><td>$0.001 / 枚</td></tr>
+          <tr><td>証明書料金 (短期証明書モード)</td><td>$0.058 / 枚</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size: 14px;">証明書の枚数は暦月単位、リージョン単位で集計されます。OCSP を使用する場合は別途料金が発生します。</p>
+
+    <h3>🧮 料金例</h3>
+    <p style="font-size: 14px;">1 リージョンで CA を 1 つ運用した場合の概算です (OCSP などの追加料金は含みません)。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 50%;">使用量</th><th>月額料金 (概算)</th></tr></thead>
+        <tbody>
+          <tr><td>汎用モード CA 1 つで 1,000 枚発行</td><td><strong class="w">$1,150</strong> ($400 + $750)</td></tr>
+          <tr><td>汎用モード CA 1 つで 20,000 枚発行</td><td><strong class="w">$4,310</strong> ($400 + $750 + $3,150 + $10)</td></tr>
+          <tr><td>短期証明書モード CA 1 つで 20,000 枚発行</td><td><strong class="w">$1,210</strong> ($50 + $1,160)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <div class="region-banner">
+      <span class="rb-icon">🌐</span>
+      <div>
+        <span class="rb-main">AWS Private CA が利用可能なすべての AWS リージョン</span>
+        <span class="rb-sub">日本国内の 2 つのリージョンも含まれます。</span>
+      </div>
+    </div>
+    <div class="region-chips">
+      <div class="region-chip">🗼 アジアパシフィック (東京)<code>ap-northeast-1</code></div>
+      <div class="region-chip">🏯 アジアパシフィック (大阪)<code>ap-northeast-3</code></div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>📜 AWS Certificate Manager (ACM)</strong>プライベート CA を使って ACM から証明書をリクエストできます。ACM で管理される証明書は自動更新やエクスポートに対応しており、AWS Private CA の <code class="inline">IssueCertificate</code> で発行する証明書とは管理方法が異なります</div>
+      <div class="related-card"><strong>📊 Service Quotas</strong><code class="inline">IssueCertificate</code> や <code class="inline">GetCertificate</code> のリクエストレートの確認と、クォータの引き上げ申請に使用します</div>
+      <div class="related-card"><strong>🔐 AWS Identity and Access Management (IAM)</strong>CERTIFICATE モードでは、CA に対する <code class="inline">acm-pca:IssueCertificate</code> と <code class="inline">acm-pca:GetCertificate</code> の両方の権限付与が必要です</div>
+      <div class="related-card"><strong>🔌 AWS Private CA コネクタ</strong>Kubernetes、Active Directory、SCEP 向けのコネクタから発行された証明書も、月間の証明書枚数に含まれます</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      AWS Private CA の同期的な証明書発行により、<code class="inline">IssueCertificate</code> に <code class="inline">ReturnValues=CERTIFICATE</code> を指定するだけで、<span class="highlight">ポーリングなしに証明書とチェーンを受け取れる</span>ようになりました。クォータの引き上げで高いリクエストレートも利用できるようになり、サインインの集中、スケールアウト、デバイスのロールアウトなど、需要が急増する場面での証明書発行が容易になります。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>🔐 IAM ポリシーを確認</strong>
+        <code class="inline">acm-pca:GetCertificate</code> が含まれていることを確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>🛟 フォールバックを残す</strong>
+        ARN のみが返された場合のウェイターと <code class="inline">GetCertificate</code> の処理を維持する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>🔑 リトライ方針を実装</strong>
+        べき等性トークンを設定し、エラーごとに同じトークンと新しいトークンを使い分ける
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 4</span>
+        <strong>🔄 段階的に移行</strong>
+        既存のポーリング処理を CERTIFICATE モードへアプリケーションごとに移行する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 5</span>
+        <strong>📈 クォータを申請</strong>
+        ピーク時の発行量が多い場合は、Service Quotas でクォータの引き上げを申請する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/private-ca-synchronous-issuance/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/12/private-ca-synchronous-issuance/</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/privateca/latest/userguide/PcaIssueCert.html" target="_blank" rel="noopener noreferrer" class="aws-link">Issue private end-entity certificates (AWS Private CA User Guide)</a></li>
+      <li><a href="https://docs.aws.amazon.com/privateca/latest/userguide/troubleshoot-certificate-mode-no-certificate.html" target="_blank" rel="noopener noreferrer" class="aws-link">CERTIFICATE mode returned no certificate (AWS Private CA User Guide)</a></li>
+      <li><a href="https://docs.aws.amazon.com/privateca/latest/userguide/JavaApi-IssueCertificateWithRetry.html" target="_blank" rel="noopener noreferrer" class="aws-link">IssueCertificate with retries (Java サンプル)</a></li>
+    </ul>
+    <h4>API リファレンス、API 変更</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/privateca/latest/APIReference/API_IssueCertificate.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: IssueCertificate</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b32698-acm-pca.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: acm-pca</a></li>
+    </ul>
+    <h4>クォータ</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/general/latest/gr/pca.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Private CA のエンドポイントとクォータ (AWS General Reference)</a></li>
+      <li><a href="https://docs.aws.amazon.com/privateca/latest/userguide/PcaLimits.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Private CA のサービスクォータ</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/private-ca/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: AWS Private CA</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

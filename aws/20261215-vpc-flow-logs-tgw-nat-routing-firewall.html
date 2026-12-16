@@ -1,0 +1,1782 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon VPC Flow Logs - AWS Transit Gateway の 1:1 NAT、ポリシーベースルーティング、ファイアウォールコンテキストに対応した新フィールド</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --ok-text: #4CAF50;
+  --ng-text: #FF6B4A;
+  --teal-text: #4FC3E8;
+  --purple-text: #B794FF;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid var(--ok-text);
+}
+
+.service-badge.teal {
+  background: rgba(0, 161, 201, 0.18);
+  color: #9FE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+h1 {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.4;
+}
+
+h1 .h1-sub {
+  display: block;
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.subtitle { font-size: 15px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+strong.w { color: var(--aws-white); }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 8px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 13px; font-weight: 600; }
+.stat-card .stat-label { font-size: 12px; margin-top: 6px; }
+
+/* 機能とフィールドの対応 */
+.field-map {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 18px 0;
+}
+
+.fm-col {
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.fm-col.nat { background: rgba(255, 153, 0, 0.08); border: 2px solid rgba(255, 153, 0, 0.6); }
+.fm-col.pbr { background: rgba(140, 79, 255, 0.08); border: 2px solid rgba(140, 79, 255, 0.6); }
+.fm-col.ctx { background: rgba(0, 161, 201, 0.08); border: 2px solid rgba(0, 161, 201, 0.6); }
+
+.fm-feature {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.fm-feature span { font-size: 26px; }
+.fm-down { text-align: center; color: var(--aws-orange); font-weight: 700; font-size: 18px; line-height: 1; }
+
+.fm-field {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+  border-radius: 6px;
+  padding: 6px 8px;
+  text-align: center;
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.fm-meta { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }
+
+.tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: var(--aws-white);
+}
+
+.tag.v13 { background: rgba(255, 153, 0, 0.25); border-color: var(--aws-orange); color: var(--aws-smile-orange); }
+.tag.v14 { background: rgba(0, 161, 201, 0.25); border-color: var(--aws-teal); color: #9FE3F5; }
+.tag.new { background: rgba(29, 129, 2, 0.3); border-color: var(--ok-text); color: #A5E3A7; }
+
+.fm-desc { text-align: center; }
+
+/* 対象ユーザー */
+.target-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 14px 0 18px 0;
+}
+
+.target-item {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.target-item span { display: block; font-size: 24px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: var(--ng-text); }
+.after-box h3 { color: var(--ok-text); }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* トラブルシューティングの流れ */
+.ts-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.ts-lane {
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.ts-lane.before { background: rgba(209, 50, 18, 0.07); border: 1px dashed rgba(255, 107, 74, 0.6); }
+.ts-lane.after { background: rgba(29, 129, 2, 0.08); border: 1px solid rgba(76, 175, 80, 0.6); }
+.ts-lane .ts-title { font-weight: 700; font-size: 14px; margin-bottom: 10px; }
+.ts-lane.before .ts-title { color: var(--ng-text); }
+.ts-lane.after .ts-title { color: var(--ok-text); }
+
+.ts-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ts-stack { display: flex; flex-direction: column; gap: 4px; }
+
+.ts-node {
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.ts-node.bad { background: rgba(209, 50, 18, 0.2); border-color: var(--ng-text); }
+.ts-node.good { background: rgba(29, 129, 2, 0.22); border-color: var(--ok-text); }
+.ts-node.log { background: rgba(255, 153, 0, 0.18); border-color: var(--aws-orange); }
+.ts-arrow { color: var(--aws-orange); font-weight: 700; font-size: 16px; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.4); border-left-width: 4px; }
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.feature-stack { display: flex; flex-direction: column; gap: 16px; margin: 16px 0; }
+
+.feature-body {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* NAT 可視化 */
+.nat-viz {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 12px;
+}
+
+.nat-viz .nv-title { color: var(--aws-white); font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+
+.nv-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0;
+}
+
+.nv-box {
+  border-radius: 6px;
+  padding: 6px 8px;
+  text-align: center;
+  color: var(--aws-white);
+}
+
+.nv-box small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.nv-box code { font-family: 'Courier New', monospace; font-weight: 700; font-size: 13px; }
+.nv-box.orig { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.3); }
+.nv-box.nat { background: rgba(255, 153, 0, 0.18); border: 1px solid var(--aws-orange); }
+.nv-mid { color: var(--aws-orange); font-weight: 700; text-align: center; font-size: 11px; }
+.nv-mid .big { display: block; font-size: 18px; line-height: 1; }
+
+.nv-rules { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+/* 破棄理由フィールド */
+.drop-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+.drop-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.drop-item code {
+  font-family: 'Courier New', monospace;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  min-width: 205px;
+}
+
+.drop-item.new { background: rgba(140, 79, 255, 0.15); border: 2px solid var(--aws-purple); }
+.drop-item.new code { color: var(--purple-text); }
+.drop-title { color: var(--aws-white); font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+
+/* コンテキスト可視化 */
+.ctx-viz {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 12px;
+}
+
+.ctx-viz .cv-title { color: var(--aws-white); font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+
+.cv-value {
+  background: rgba(0, 161, 201, 0.15);
+  border: 1px dashed var(--aws-teal);
+  border-radius: 6px;
+  padding: 8px;
+  text-align: center;
+  color: var(--aws-white);
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-weight: 700;
+}
+
+.cv-value small { display: block; font-family: 'Noto Sans JP', sans-serif; font-weight: 500; color: var(--aws-light-gray); font-size: 11px; }
+.cv-down { text-align: center; color: var(--aws-orange); font-weight: 700; margin: 4px 0; }
+
+.cv-ids {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+}
+
+.cv-id {
+  border-radius: 6px;
+  padding: 8px;
+  text-align: center;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.cv-id small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.sg-dots { display: flex; justify-content: center; gap: 4px; margin-top: 4px; }
+
+.sg-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--aws-teal);
+  color: var(--aws-white);
+}
+
+.cv-store {
+  margin-top: 8px;
+  background: rgba(232, 234, 246, 0.1);
+  border: 1px solid rgba(197, 202, 233, 0.5);
+  border-radius: 6px;
+  padding: 6px 8px;
+  text-align: center;
+  color: var(--aws-white);
+}
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* 凡例 */
+.legend-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.legend-item {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: 3px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.legend-item strong { color: var(--aws-white); display: block; font-size: 14px; margin-bottom: 4px; }
+.legend-item .lg-path { display: block; font-size: 12px; color: var(--aws-smile-orange); margin-bottom: 4px; }
+.legend-item.pbr { border-top-color: var(--aws-purple); }
+.legend-item.pbr .lg-path { color: var(--purple-text); }
+.legend-item.ctx { border-top-color: var(--aws-teal); }
+.legend-item.ctx .lg-path { color: var(--teal-text); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td.center, th.center { text-align: center; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.cross-icon { color: var(--ng-text); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* 手順の全体像 */
+.step-map {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 8px;
+  align-items: center;
+  margin: 18px 0;
+}
+
+.sm-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.sm-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.sm-chip.s3 { border-color: var(--ok-text); }
+.sm-chip.cwl { border-color: var(--aws-teal); }
+.sm-chip.query { border-color: var(--aws-purple); }
+.sm-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; text-align: center; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-num.s3 { background: var(--ok-text); color: var(--aws-white); }
+.step-num.cwl { background: var(--aws-teal); color: var(--aws-white); }
+.step-num.query { background: var(--aws-purple); color: var(--aws-white); }
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+
+.opt-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.opt-chip {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.opt-chip code { display: block; font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; font-size: 12px; word-break: break-all; }
+.opt-chip.ng { border-color: rgba(255, 107, 74, 0.6); background: rgba(209, 50, 18, 0.08); }
+.opt-chip.ng code { color: var(--ng-text); }
+
+/* メリット */
+.merit-col { border-radius: 8px; padding: 16px; font-size: 14px; }
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: var(--teal-text); }
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .label { color: var(--aws-white); font-weight: 600; }
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--ok-text);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.uc-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.uc-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 130px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.uc-node small { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.uc-node code { font-family: 'Courier New', monospace; font-weight: 700; color: var(--aws-smile-orange); }
+.uc-node.src { background: rgba(233, 247, 236, 0.1); border: 2px solid var(--ok-text); }
+.uc-node.tgw { background: rgba(255, 153, 0, 0.18); border: 2px solid var(--aws-orange); }
+.uc-node.pbr { background: rgba(140, 79, 255, 0.16); border: 2px solid var(--aws-purple); }
+.uc-node.drop { background: rgba(209, 50, 18, 0.18); border: 2px solid var(--ng-text); }
+.uc-node.fw { background: rgba(255, 152, 0, 0.12); border: 2px dashed var(--aws-orange); }
+.uc-node.log { background: rgba(0, 161, 201, 0.14); border: 2px solid var(--aws-teal); }
+.uc-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+.uc-arrow small { display: block; font-size: 10px; color: var(--aws-light-gray); font-weight: 500; text-align: center; }
+
+/* 料金 */
+.price-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.price-part {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.08));
+  border: 1px solid rgba(255, 153, 0, 0.5);
+}
+
+.price-part.free { background: linear-gradient(135deg, rgba(29, 129, 2, 0.25), rgba(0, 161, 201, 0.08)); border-color: var(--ok-text); }
+.price-part .pp-icon { font-size: 28px; display: block; }
+.price-part .pp-head { color: var(--aws-white); font-weight: 700; font-size: 14px; margin: 4px 0 6px 0; }
+.price-part .pp-value { color: var(--aws-white); font-weight: 700; font-size: 20px; }
+.price-part.free .pp-value { color: #A5E3A7; }
+.price-part p { margin: 4px 0 0 0; }
+
+/* リージョン */
+.region-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.region-banner .rb-icon { font-size: 40px; }
+.region-banner .rb-main { color: var(--aws-white); font-weight: 700; font-size: 20px; display: block; }
+.region-banner .rb-sub { font-size: 14px; display: block; }
+
+.region-chips { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+
+.region-chip {
+  background: rgba(0, 161, 201, 0.12);
+  border: 1px solid rgba(0, 161, 201, 0.5);
+  border-radius: 20px;
+  padding: 6px 14px;
+  font-size: 14px;
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; font-size: 14px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 900px) {
+  .stat-row { grid-template-columns: repeat(3, 1fr); }
+  .field-map, .legend-grid { grid-template-columns: 1fr; }
+  .feature-body { grid-template-columns: 1fr; }
+  .price-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 760px) {
+  .before-after { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .grid-2, .consider-grid, .ts-compare { grid-template-columns: 1fr; }
+  .stat-row, .target-row { grid-template-columns: 1fr 1fr; }
+  .opt-grid { grid-template-columns: 1fr; }
+  .step-map { grid-template-columns: 1fr; }
+  .sm-arrow { transform: rotate(90deg); }
+  .uc-arrow, .ts-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .drop-item { flex-direction: column; align-items: flex-start; }
+  .drop-item code { min-width: 0; }
+  .region-banner { flex-direction: column; align-items: flex-start; }
+  h1 { font-size: 23px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon VPC Flow Logs</span>
+      <span class="service-badge outline">🔀 AWS Transit Gateway Flow Logs</span>
+      <span class="service-badge ok">🆕 4 つの新フィールド</span>
+      <span class="service-badge ok">💰 追加料金なし</span>
+      <span class="service-badge teal">🌍 全商用リージョン、GovCloud (US)、中国</span>
+    </div>
+    <h1>
+      <span class="h1-sub">📝 Amazon VPC Flow Logs</span>
+      AWS Transit Gateway の 1:1 NAT、ポリシーベースルーティング、ファイアウォールコンテキストに対応した新フィールド
+    </h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 15 日</span> | 🔧 機能: Transit Gateway フローログへの 4 つの新フィールド (<code class="inline">src-nat-addr</code>、<code class="inline">dst-nat-addr</code>、<code class="inline">packets-lost-no-policy</code>、<code class="inline">src-ctx-data</code>) の追加
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      Amazon VPC Flow Logs に、<span class="highlight">AWS Transit Gateway の新機能に対応する 4 つのフィールド</span>が追加されました。対象となる Transit Gateway の新機能は、1:1 NAT、ポリシーベースルーティング (Policy-Based Routing、PBR)、ファイアウォールとのコンテキスト共有の 3 つです。追加されたフィールドのうち 2 つは NAT 変換後のアドレスを示し、1 つはポリシールールに一致せず破棄されたパケット数を記録します。残りの 1 つは、ファイアウォールに送信された送信元コンテキストを記録します。
+    </p>
+
+    <p class="diagram-caption">🧭 3 つの Transit Gateway 機能と 4 つの新フィールドの対応</p>
+    <div class="field-map">
+      <div class="fm-col nat">
+        <div class="fm-feature"><span>🔁</span>1:1 NAT</div>
+        <div class="fm-down">▼</div>
+        <div class="fm-field">src-nat-addr</div>
+        <div class="fm-field">dst-nat-addr</div>
+        <div class="fm-meta"><span class="tag v13">バージョン 13</span><span class="tag">STRING</span></div>
+        <div class="fm-desc">1:1 NAT による変換後の送信元 / 宛先アドレス</div>
+      </div>
+      <div class="fm-col pbr">
+        <div class="fm-feature"><span>📋</span>ポリシーベースルーティング</div>
+        <div class="fm-down">▼</div>
+        <div class="fm-field">packets-lost-no-policy</div>
+        <div class="fm-meta"><span class="tag v14">バージョン 14</span><span class="tag">INT_64</span></div>
+        <div class="fm-desc">ポリシーテーブルのどのルールにも一致せず破棄されたパケット数 (暗黙的な拒否)</div>
+      </div>
+      <div class="fm-col ctx">
+        <div class="fm-feature"><span>🛡️</span>ファイアウォールとのコンテキスト共有</div>
+        <div class="fm-down">▼</div>
+        <div class="fm-field">src-ctx-data</div>
+        <div class="fm-meta"><span class="tag v14">バージョン 14</span><span class="tag">STRING</span></div>
+        <div class="fm-desc">ファイアウォールに送信されたエンコード済みの送信元コンテキスト</div>
+      </div>
+    </div>
+
+    <p>
+      これらのフィールドは、Transit Gateway またはそのアタッチメントに対して作成するフローログ (Transit Gateway Flow Logs) の<strong class="w">カスタム形式</strong>に追加して使用します。ドキュメントによると、Transit Gateway Flow Logs のデフォルト形式に含まれるのはバージョン 2 - 6 のフィールドです。今回追加されたフィールドはバージョン 13 と 14 のため、<span class="highlight">利用するにはカスタム形式でフィールドを明示的に指定する必要があります</span>。配信先は従来と同じく Amazon CloudWatch Logs、Amazon S3、Amazon Data Firehose で、新フィールドは追加料金なしで利用できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🆕</div>
+        <div class="stat-value">4</div>
+        <div class="stat-label">追加されたフィールド</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔀</div>
+        <div class="stat-value">3</div>
+        <div class="stat-label">対応する Transit Gateway の新機能</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🏷️</div>
+        <div class="stat-value">13 / 14</div>
+        <div class="stat-label">新フィールドのバージョン (デフォルト形式は 2 - 6)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">なし</div>
+        <div class="stat-label">新フィールドの追加料金</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔐</div>
+        <div class="stat-value">36 <small>バイト</small></div>
+        <div class="stat-label"><code class="inline">src-ctx-data</code> の固定長 (Base64 でエンコード)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📦</div>
+        <div class="stat-value">3</div>
+        <div class="stat-label">配信先 (CloudWatch Logs、S3、Data Firehose)</div>
+      </div>
+    </div>
+
+    <p>
+      本アップデートは、Transit Gateway を中心としたハブアンドスポーク型ネットワークを運用し、以下を組み合わせているネットワークエンジニアやセキュリティ担当者に有用です。発表では、<span class="highlight">接続問題のトラブルシューティングにかかる時間の短縮</span>が主な価値として挙げられています。
+    </p>
+    <div class="target-row">
+      <div class="target-item"><span>🧩</span>重複する CIDR の接続</div>
+      <div class="target-item"><span>🚦</span>ポリシーベースのトラフィック制御</div>
+      <div class="target-item"><span>🔥</span>ファイアウォールによる集中検査</div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <p style="font-size: 14px; margin: 0 0 6px 0;">発表によると、これまでのフローログには、Transit Gateway の新機能がトラフィックにどのような影響を与えたかが記録されていませんでした。</p>
+        <ul>
+          <li>Transit Gateway とファイアウォールを経由する接続を追跡するために、NAT ルール、ポリシーテーブル、ファイアウォールのログを突き合わせる必要があり、数時間かかることもあった</li>
+          <li>1:1 NAT による変換後のアドレスがフローログに記録されず、変換されたトラフィックを送信元まで遡ることが難しかった</li>
+          <li>ポリシーテーブルのどのルールにも一致せず破棄されたトラフィックを、フロー単位で特定する手段がフローログになかった</li>
+          <li>ファイアウォールが受け取った送信元コンテキストを、Transit Gateway 側の記録で確認できなかった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li><code class="inline">src-nat-addr</code> と <code class="inline">dst-nat-addr</code> により、各フローの NAT 変換後のアドレスを元のアドレスと並べて確認できるようになった</li>
+          <li><code class="inline">packets-lost-no-policy</code> により、ポリシーベースルーティングのルールに一致せず破棄されたパケット数を確認でき、ポリシーがカバーしていないトラフィックを特定できるようになった</li>
+          <li><code class="inline">src-ctx-data</code> により、ファイアウォールに送信されたエンコード済みの送信元コンテキスト (サブネットやセキュリティグループなど) を確認でき、ファイアウォールベンダーや AWS サポートがファイアウォールの受信内容を検証できるようになった</li>
+          <li>重複するネットワーク、ルーティングポリシー、ファイアウォールの判定に関するトラブルシューティングを、フローログを起点に進められるようになった</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔍 トラブルシューティングの進め方の変化</p>
+    <div class="ts-compare">
+      <div class="ts-lane before">
+        <div class="ts-title">❌ これまで: 複数の情報源を突き合わせ</div>
+        <div class="ts-flow">
+          <div class="ts-stack">
+            <div class="ts-node">🔁 NAT ルール</div>
+            <div class="ts-node">📋 ポリシーテーブル</div>
+            <div class="ts-node">🔥 ファイアウォールのログ</div>
+          </div>
+          <span class="ts-arrow">→</span>
+          <div class="ts-node">🧩 手作業で<br>突き合わせ</div>
+          <span class="ts-arrow">→</span>
+          <div class="ts-node bad">⏳ 数時間<br>かかることも</div>
+        </div>
+      </div>
+      <div class="ts-lane after">
+        <div class="ts-title">✅ これから: フローログを起点に調査</div>
+        <div class="ts-flow">
+          <div class="ts-node log">📝 Transit Gateway<br>フローログ<br>+ 新フィールド</div>
+          <span class="ts-arrow">→</span>
+          <div class="ts-node">🎯 NAT、ポリシー、<br>コンテキストの影響を<br>直接確認</div>
+          <span class="ts-arrow">→</span>
+          <div class="ts-node good">⚡ 障害対応の<br>時間短縮</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption">🗺️ Transit Gateway の 3 つの機能と新フィールドの関係</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Sources["🏢 接続元ネットワーク"]
+        direction LR
+        VPCA["☁️ VPC-A<br/>10.0.0.0/16"]
+        Branch["🏠 拠点ネットワーク<br/>Site-to-Site VPN"]
+        VPCC["☁️ VPC-C<br/>アプリケーション"]
+        VPCA ~~~ Branch ~~~ VPCC
+    end
+
+    subgraph TGW["🔀 AWS Transit Gateway"]
+        direction LR
+        NAT["🔁 VPC アタッチメント<br/>1:1 NAT ルール"]
+        PBR{"📋 VPN アタッチメント<br/>ポリシーテーブル評価"}
+        NF["🛡️ ネットワーク機能<br/>アタッチメント"]
+        NAT ~~~ PBR ~~~ NF
+    end
+
+    VPCB["☁️ VPC-B<br/>NAT 後のアドレスで受信"]
+    RT["🗺️ ターゲット<br/>ルートテーブル"]
+    Drop["🚫 暗黙的な拒否<br/>ルール不一致で破棄"]
+    FW["🔥 ファイアウォール<br/>送信元コンテキストで判定"]
+    CS[("🗂️ コンテキストストア<br/>AWS Network Manager")]
+
+    subgraph FL["📝 Transit Gateway フローログの新フィールド"]
+        direction LR
+        F1["src-nat-addr<br/>dst-nat-addr"]
+        F2["packets-lost-no-policy"]
+        F3["src-ctx-data"]
+        F1 ~~~ F2 ~~~ F3
+    end
+
+    subgraph Dest["📦 配信先"]
+        direction LR
+        CWL["📊 CloudWatch Logs"]
+        S3[("🪣 Amazon S3")]
+        FH["🚰 Amazon Data Firehose"]
+        CWL ~~~ S3 ~~~ FH
+    end
+
+    VPCA --> NAT
+    NAT -->|アドレス変換後に転送| VPCB
+    Branch --> PBR
+    PBR -->|ルールに一致| RT
+    PBR -->|一致なし| Drop
+    VPCC -->|検査対象トラフィック| NF
+    NF -->|コンテキスト付きで送信| FW
+    FW -.->|コンテキストを解決| CS
+
+    NAT -.-> F1
+    Drop -.-> F2
+    NF -.-> F3
+    FL --> Dest
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef critical fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+
+    class Sources,TGW,Dest container
+    class FL layer
+    class VPCA,Branch,VPCC,VPCB input
+    class NAT,NF,RT process
+    class PBR decision
+    class Drop critical
+    class FW warning
+    class CS database
+    class F1,F2,F3 internal
+    class CWL,FH process
+    class S3 storage
+      </pre>
+    </div>
+    <div class="diagram-note">
+      Transit Gateway の 3 つの機能 (1:1 NAT、ポリシーテーブル、ネットワーク機能アタッチメント) がトラフィックに与える影響が、<strong>それぞれ対応する新フィールドとしてフローログに記録</strong>されます。フローログは従来と同じ配信先 (CloudWatch Logs、Amazon S3、Amazon Data Firehose) に送信されます。
+    </div>
+
+    <div class="legend-grid">
+      <div class="legend-item">
+        <span class="lg-path">VPC-A → 1:1 NAT → VPC-B</span>
+        <strong>🔁 アドレス変換の経路</strong>
+        VPC アタッチメントの 1:1 NAT ルールで変換され、VPC-B は NAT 後のアドレスで受信。変換後のアドレスは <code class="inline">src-nat-addr</code> / <code class="inline">dst-nat-addr</code> に記録
+      </div>
+      <div class="legend-item pbr">
+        <span class="lg-path">拠点 → ポリシーテーブル → ルートテーブル / 破棄</span>
+        <strong>📋 ポリシー評価の経路</strong>
+        ルールに一致すればターゲットルートテーブルで転送、一致しなければ暗黙的な拒否で破棄。破棄数は <code class="inline">packets-lost-no-policy</code> に記録
+      </div>
+      <div class="legend-item ctx">
+        <span class="lg-path">VPC-C → ネットワーク機能アタッチメント → ファイアウォール</span>
+        <strong>🛡️ 検査の経路</strong>
+        コンテキスト付きでファイアウォールへ送信し、ファイアウォールはコンテキストストアで解決。送信内容は <code class="inline">src-ctx-data</code> に記録
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="feature-stack">
+
+      <div class="card">
+        <span class="card-icon">🔁</span>
+        <h4><span class="card-num">1</span>1:1 NAT のアドレス可視化 (<code class="inline">src-nat-addr</code>、<code class="inline">dst-nat-addr</code>)</h4>
+        <div class="feature-body">
+          <ul>
+            <li><code class="inline">src-nat-addr</code> は 1:1 NAT による変換後の送信元アドレス、<code class="inline">dst-nat-addr</code> は 1:1 NAT による変換後の宛先アドレスを記録します</li>
+            <li>発表によると、各フローの NAT アドレスが元のアドレスの隣に表示されるため、<strong class="w">変換されたトラフィックを送信元まで遡れます</strong></li>
+            <li>Transit Gateway の 1:1 NAT は、アタッチメント単位で <code class="inline">MatchSourceCidr</code> と <code class="inline">NatCidr</code> のマッピングを定義し、送信元アドレス変換 (SNAT) と宛先アドレス変換 (DNAT) を双方向に行うステートレスな変換機能です</li>
+          </ul>
+          <div class="nat-viz">
+            <div class="nv-title">🧮 アタッチメント単位のマッピング (ユースケース 1 の例)</div>
+            <div class="nv-row">
+              <div class="nv-box orig"><small>VPC-A の MatchSourceCidr</small><code>10.0.0.0/16</code></div>
+              <div class="nv-mid"><span class="big">⇄</span>1:1</div>
+              <div class="nv-box nat"><small>VPC-A の NatCidr</small><code>10.1.0.0/16</code></div>
+            </div>
+            <div class="nv-row">
+              <div class="nv-box orig"><small>VPC-B の MatchSourceCidr</small><code>10.0.0.0/16</code></div>
+              <div class="nv-mid"><span class="big">⇄</span>1:1</div>
+              <div class="nv-box nat"><small>VPC-B の NatCidr</small><code>10.2.0.0/16</code></div>
+            </div>
+            <div class="nv-rules">
+              <span class="tag">IPv4 のみ</span>
+              <span class="tag">同じプレフィックス長</span>
+              <span class="tag">ホスト部を保持</span>
+              <span class="tag">ポートは変換しない</span>
+              <span class="tag">ステートレス</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card purple">
+        <span class="card-icon">📋</span>
+        <h4><span class="card-num">2</span>ポリシー不一致による破棄パケット数 (<code class="inline">packets-lost-no-policy</code>)</h4>
+        <div class="feature-body">
+          <ul>
+            <li>トランジットゲートウェイアタッチメントに関連付けられたポリシーテーブルの<strong class="w">どのルールにも一致せず破棄されたパケット数 (暗黙的な拒否)</strong> を記録します</li>
+            <li>ポリシーベースルーティングを使用するアタッチメントにのみ適用されます</li>
+            <li>既存の破棄理由フィールドと組み合わせることで、<span class="highlight">パケット破棄の原因をフロー単位で切り分けやすく</span>なります</li>
+          </ul>
+          <div>
+            <div class="drop-title">🗑️ 破棄理由のフィールド</div>
+            <div class="drop-grid">
+              <div class="drop-item"><code>packets-lost-no-route</code>ルートが指定されていないため失われたパケット</div>
+              <div class="drop-item"><code>packets-lost-blackhole</code>ブラックホールにより失われたパケット</div>
+              <div class="drop-item"><code>packets-lost-mtu-exceeded</code>サイズが MTU を超えたため失われたパケット</div>
+              <div class="drop-item"><code>packets-lost-ttl-expired</code>TTL の期限切れにより失われたパケット</div>
+              <div class="drop-item new"><code>packets-lost-no-policy</code><span><span class="tag new">NEW</span> ポリシールール不一致で失われたパケット</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card teal">
+        <span class="card-icon">🛡️</span>
+        <h4><span class="card-num">3</span>ファイアウォールに送信された送信元コンテキスト (<code class="inline">src-ctx-data</code>)</h4>
+        <div class="feature-body">
+          <ul>
+            <li>Transit Gateway がネットワーク機能アタッチメント経由で送信するトラフィックのリソースコンテキストを、<strong class="w">Base64 でエンコードして記録</strong>します</li>
+            <li>固定長 36 バイトの値で、送信元の AWS リソースと、そのリソースのセキュリティグループ (最大 5 つ) を識別します</li>
+            <li>このコンテキストは、グローバルネットワーク用に作成するコンテキストストアの一部として管理されます</li>
+          </ul>
+          <div class="ctx-viz">
+            <div class="cv-title">🔐 src-ctx-data が識別する情報</div>
+            <div class="cv-value">src-ctx-data<small>Base64 でエンコードされた固定長 36 バイトの値</small></div>
+            <div class="cv-down">▼ 識別する対象</div>
+            <div class="cv-ids">
+              <div class="cv-id">☁️ 送信元の<br>AWS リソース</div>
+              <div class="cv-id">🔒 リソースの<br>セキュリティグループ<small>最大 5 つ</small>
+                <div class="sg-dots"><span class="sg-dot">1</span><span class="sg-dot">2</span><span class="sg-dot">3</span><span class="sg-dot">4</span><span class="sg-dot">5</span></div>
+              </div>
+            </div>
+            <div class="cv-store">🗂️ コンテキストストア (AWS Network Manager) で管理</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📋 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🆕 新しいフィールド</h3>
+    <p style="font-size: 14px;">Transit Gateway Flow Log レコードのドキュメントに記載されている新フィールドは以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="width: 24%;">フィールド</th><th class="center" style="width: 11%;">バージョン</th><th>説明</th><th class="center" style="width: 14%;">Parquet データ型</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td><code class="inline">src-nat-addr</code></td><td class="center">13</td><td>1:1 NAT による変換後の送信元アドレス</td><td class="center">STRING</td></tr>
+          <tr class="focus"><td><code class="inline">dst-nat-addr</code></td><td class="center">13</td><td>1:1 NAT による変換後の宛先アドレス</td><td class="center">STRING</td></tr>
+          <tr class="focus"><td><code class="inline">packets-lost-no-policy</code></td><td class="center">14</td><td>アタッチメントに関連付けられたポリシーテーブルのどのルールにも一致せず失われたパケット数 (暗黙的な拒否)。ポリシーベースルーティングを使用するアタッチメントのみが対象</td><td class="center">INT_64</td></tr>
+          <tr class="focus"><td><code class="inline">src-ctx-data</code></td><td class="center">14</td><td>ネットワーク機能アタッチメント経由で送信されるトラフィックのリソースコンテキスト。Base64 でエンコードされた固定長 36 バイトの値で、送信元 AWS リソースと最大 5 つのセキュリティグループを識別</td><td class="center">STRING</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      💡 レコードに該当しないフィールドや計算できなかったフィールドには <code class="inline">-</code> が表示されます。また、パケットヘッダーから直接取得しないメタデータフィールドは<strong>ベストエフォートの近似値</strong>であり、値が欠落したり不正確になったりする場合があるとドキュメントに記載されています。
+    </div>
+
+    <h3>📏 Transit Gateway Flow Logs の主な仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 26%;">項目</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr><td>🎯 対象リソースタイプ</td><td><code class="inline">TransitGateway</code>、<code class="inline">TransitGatewayAttachment</code></td></tr>
+          <tr><td>📦 配信先</td><td>Amazon CloudWatch Logs、Amazon S3、Amazon Data Firehose</td></tr>
+          <tr class="focus"><td>📄 デフォルト形式</td><td>バージョン 2 - 6 のフィールドを含む。新フィールドの利用にはカスタム形式が必要</td></tr>
+          <tr><td>⏱️ 最大集約間隔</td><td>60 秒のみ指定可能</td></tr>
+          <tr><td>🚫 <code class="inline">--traffic-type</code></td><td>Transit Gateway のリソースタイプでは指定不可 (指定するとエラー)</td></tr>
+          <tr><td>🔢 1 リクエストあたりのリソース ID 数</td><td>Transit Gateway のリソースタイプは最大 25</td></tr>
+          <tr><td>📊 サブスクリプション数</td><td>1 リソースあたり、1 アカウントあたり最大 250</td></tr>
+          <tr><td>🪣 S3 のファイル形式</td><td>テキスト (デフォルト) または Parquet。Hive 互換プレフィックス、1 時間単位のパーティションも選択可能</td></tr>
+          <tr><td>❌ 非対応</td><td>マルチキャストトラフィック、Connect アタッチメント (Connect のフローはトランスポートアタッチメント側に記録される)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔀 関連する Transit Gateway 機能の要点</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 20%;">機能</th><th>フローログに関係する主な仕様</th></tr></thead>
+        <tbody>
+          <tr><td>🔁 1:1 NAT</td><td>IPv4 のみ対応 (IPv6 は変換されずに通過)。元の CIDR と NAT CIDR は同じプレフィックス長で、ホスト部は保持され、ポートは変換されない。対応アタッチメントは VPC、Direct Connect ゲートウェイ、Site-to-Site VPN、Connect、ピアリング、VPN Concentrator。ネットワーク機能アタッチメントや Client VPN は非対応</td></tr>
+          <tr><td>📋 ポリシーベースルーティング</td><td>ポリシーテーブルは送信元 / 宛先 CIDR、送信元 / 宛先ポート、プロトコルでトラフィックを分類し、一致したルールのターゲットルートテーブルで転送する。ルールはルール番号の昇順で評価され、どのルールにも一致しない場合は破棄される (暗黙的な拒否)</td></tr>
+          <tr><td>🛡️ コンテキスト共有</td><td>AWS Network Manager でコンテキストストアを作成し、Transit Gateway を関連付ける。共有対象は VPC、サブネット、セキュリティグループ、Transit Gateway アタッチメントのコンテキスト。AWS Network Firewall または Gateway Load Balancer タイプのネットワーク機能アタッチメント経由のトラフィックのみが対象</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔧 API 変更履歴</h3>
+    <p style="font-size: 14px;">今回のアップデートに直接対応する API 変更は、AWS API Changes フィード (2026 年 12 月 15 日時点) では確認できませんでした。新フィールドは、既存の <code class="inline">CreateFlowLogs</code> API の <code class="inline">LogFormat</code> パラメータ (<code class="inline">${field-id}</code> 形式) で指定します。参考として、新フィールドの前提となる機能の API 変更を以下に記載します。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 14%;">日付</th><th style="width: 18%;">サービス</th><th>変更内容</th></tr></thead>
+        <tbody>
+          <tr><td>2026/11/16</td><td><a href="https://awsapichanges.com/archive/changes/f1785c-networkmanager.html" target="_blank" rel="noopener noreferrer" class="aws-link">networkmanager</a></td><td>12 new api methods - Context Sharing with Firewalls (コンテキストストア関連の API を追加)</td></tr>
+          <tr><td>2026/11/16</td><td><a href="https://awsapichanges.com/archive/changes/f1785c-ec2.html" target="_blank" rel="noopener noreferrer" class="aws-link">ec2</a></td><td>6 new 7 updated api methods - Network Function タイプの Transit Gateway アタッチメント (<code class="inline">CreateTransitGatewayNetworkFunctionAttachment</code> など) を追加</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔐 IAM ポリシー例</h3>
+    <p style="font-size: 14px;">ドキュメントに掲載されている、フローログの作成、参照、削除を許可するポリシーの例です。CloudWatch Logs や Amazon S3 への配信には、配信先に応じた IAM ロールや権限の設定が別途必要です。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">フローログの作成、参照、削除を許可</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DeleteFlowLogs",
+        "ec2:CreateFlowLogs",
+        "ec2:DescribeFlowLogs"
+      ],
+      "Resource": "*"
+    }
+  ]
+}</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>対象の Transit Gateway の所有者であること (所有者でない場合は、Transit Gateway の所有者から権限を付与される必要がある)</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span><code class="inline">ec2:CreateFlowLogs</code> などフローログの操作権限と、配信先 (CloudWatch Logs、Amazon S3、Amazon Data Firehose) に応じた IAM ロールまたはバケットポリシーが準備されていること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>新フィールドに値を記録したい機能 (1:1 NAT、ポリシーテーブル、ネットワーク機能アタッチメントとコンテキストストア) が Transit Gateway 上で構成されていること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-map">
+      <div class="sm-chip s3">🪣 ステップ 1<small>Transit Gateway 全体のフローログを Amazon S3 に作成 (4 つの新フィールドを含む)</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip cwl">📊 ステップ 2<small>特定のアタッチメントのフローログを CloudWatch Logs に作成</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip query">🔍 ステップ 3<small>CloudWatch Logs Insights でポリシー不一致のトラフィックを集計</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num s3">1</div>
+      <div class="step-body">
+        <h4>新フィールドを含むフローログを Amazon S3 に作成</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">Transit Gateway 全体、Parquet 形式で S3 に配信</span></div>
+          <pre><code class="language-bash">aws ec2 create-flow-logs \
+    --resource-type TransitGateway \
+    --resource-ids tgw-0123456789abcdef0 \
+    --log-destination-type s3 \
+    --log-destination arn:aws:s3:::amzn-s3-demo-bucket/tgw-flow-logs/ \
+    --max-aggregation-interval 60 \
+    --destination-options FileFormat=parquet,HiveCompatiblePartitions=true,PerHourPartition=true \
+    --log-format '${version} ${resource-type} ${account-id} ${tgw-id} ${tgw-attachment-id} ${tgw-pair-attachment-id} ${flow-direction} ${srcaddr} ${dstaddr} ${src-nat-addr} ${dst-nat-addr} ${srcport} ${dstport} ${protocol} ${packets} ${bytes} ${start} ${end} ${log-status} ${packets-lost-no-route} ${packets-lost-blackhole} ${packets-lost-no-policy} ${src-ctx-data}'</code></pre>
+        </div>
+        <p>Transit Gateway 全体を対象に、Amazon S3 へ配信するフローログを作成します。<code class="inline">--log-format</code> にカスタム形式を指定し、既存のフィールドに加えて <span class="highlight">4 つの新フィールド</span>を含めています。</p>
+        <div class="opt-grid">
+          <div class="opt-chip"><code>--max-aggregation-interval 60</code>Transit Gateway のリソースタイプでは 60 のみ指定可能</div>
+          <div class="opt-chip ng"><code>--traffic-type</code>Transit Gateway のリソースタイプでは指定不可</div>
+          <div class="opt-chip"><code>--destination-options</code>Parquet 形式、Hive 互換プレフィックス、1 時間単位のパーティションでクエリを効率化</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num cwl">2</div>
+      <div class="step-body">
+        <h4>特定のアタッチメントのフローログを CloudWatch Logs に作成</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">ポリシー不一致の分析に必要なフィールドに絞った形式</span></div>
+          <pre><code class="language-bash">aws ec2 create-flow-logs \
+    --resource-type TransitGatewayAttachment \
+    --resource-ids tgw-attach-0123456789abcdef0 \
+    --log-destination-type cloud-watch-logs \
+    --log-group-name tgw-pbr-flow-logs \
+    --deliver-logs-permission-arn arn:aws:iam::123456789012:role/publishFlowLogs \
+    --max-aggregation-interval 60 \
+    --log-format '${tgw-attachment-id} ${srcaddr} ${dstaddr} ${srcport} ${dstport} ${protocol} ${packets} ${packets-lost-no-policy}'</code></pre>
+        </div>
+        <p>ポリシーテーブルを関連付けたアタッチメントを対象に、CloudWatch Logs へ配信するフローログを作成します。CloudWatch Logs を配信先にする場合は、<code class="inline">--deliver-logs-permission-arn</code> で配信用の IAM ロールを指定します。ここでは、ポリシー不一致の分析に必要なフィールドに絞ったカスタム形式を指定しています。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num query">3</div>
+      <div class="step-body">
+        <h4>CloudWatch Logs Insights でポリシー不一致のトラフィックを集計</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Logs Insights</span><span class="code-title">packets-lost-no-policy が記録されたフローを集計</span></div>
+          <pre><code class="language-plaintext">fields @timestamp, @message
+| parse @message "* * * * * * * *" as attachment, srcaddr, dstaddr, srcport, dstport, protocol, packets, lostNoPolicy
+| filter lostNoPolicy != "-" and lostNoPolicy != "0"
+| stats sum(lostNoPolicy) as droppedPackets by attachment, srcaddr, dstaddr, dstport, protocol
+| sort droppedPackets desc
+| limit 50</code></pre>
+        </div>
+        <p>ステップ 2 で指定したフィールド順に合わせて <code class="inline">parse</code> でレコードを分解し、<code class="inline">packets-lost-no-policy</code> が記録されているフローを送信元、宛先、ポート、プロトコルごとに集計するクエリ例です。集計結果から、<strong class="w">ポリシーテーブルのルールでカバーされていないトラフィックのパターン</strong>を確認できます。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>⏱️ トラブルシューティング時間の短縮</strong>
+          発表によると、これまで NAT ルール、ポリシーテーブル、ファイアウォールログを突き合わせる作業には数時間かかることがあり、事業継続上のリスクにもなっていました。フローログで影響を直接確認できるため、障害対応の時間短縮が期待できます
+        </div>
+        <div class="merit-item">
+          <strong>🤝 ベンダーやサポートとの連携の円滑化</strong>
+          <code class="inline">src-ctx-data</code> により、ファイアウォールベンダーや AWS サポートがファイアウォールの受信内容を検証できるため、問題の切り分けにおける関係者間の調整がしやすくなります
+        </div>
+        <div class="merit-item">
+          <strong>💰 追加料金なし</strong>
+          新フィールド自体は追加料金なしで利用でき、既存のフローログの配信と保存の料金のみで導入できます
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item">
+          <strong>🧭 NAT 環境での送信元追跡</strong>
+          重複する CIDR を 1:1 NAT で接続している環境でも、変換前後のアドレスを同じレコード内で確認できます
+        </div>
+        <div class="merit-item">
+          <strong>📋 ポリシーのカバレッジ確認</strong>
+          <code class="inline">packets-lost-no-policy</code> により、暗黙的な拒否で破棄されたトラフィックをフロー単位で特定でき、CloudWatch メトリクス <code class="inline">PacketDropCountNoPolicy</code> で把握した増加傾向の原因を掘り下げられます
+        </div>
+        <div class="merit-item">
+          <strong>♻️ 既存の分析基盤をそのまま利用</strong>
+          配信先や作成方法は従来の Transit Gateway Flow Logs と同じため、CloudWatch Logs Insights や Amazon S3 上のログ分析の仕組みに新フィールドを追加するだけで活用できます
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>新フィールドはデフォルト形式に含まれないため、カスタム形式で明示的に指定する必要があります</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>VPC Flow Logs のドキュメントでは、フローログの作成後にレコード形式を変更できず、フィールドを追加するには削除して新しいフローログを作成する必要があると記載されています。<strong class="w">既存の Transit Gateway フローログに新フィールドを追加する場合も、新しいフローログを作成</strong>します</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">packets-lost-no-policy</code> はポリシーベースルーティングを使用するアタッチメントにのみ適用されます</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">src-ctx-data</code> はネットワーク機能アタッチメント経由で送信されるトラフィックが対象です。コンテキストに含まれるセキュリティグループは最大 5 つで、5 つを超えるセキュリティグループに関連付けられたリソースでは、コンテキストにセキュリティグループが含まれません</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>1:1 NAT は IPv4 のみ対応しており、IPv6 トラフィックは変換されません</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Transit Gateway Flow Logs はマルチキャストトラフィックと Connect アタッチメントに対応していません</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>➖ 元の機能を使わないトラフィックは <code class="inline">-</code></h4>
+        <p>新フィールドをフローログに追加しても、元になる機能 (1:1 NAT、ポリシーテーブル、コンテキスト共有) を使用していないトラフィックでは、該当フィールドの値は記録されません (該当しないフィールドには <code class="inline">-</code> が表示されます)</p>
+      </div>
+      <div class="consider-card">
+        <h4>🧪 NAT フィールドの現れ方を事前に検証</h4>
+        <p>1:1 NAT では送信元と宛先の両方が変換される場合があるため、<code class="inline">srcaddr</code> / <code class="inline">dstaddr</code> と NAT フィールドの値が、どのアタッチメントのどの方向 (<code class="inline">flow-direction</code>) のレコードにどのように現れるかを、<strong class="w">本番利用前に検証環境で確認することを推奨</strong>します</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔐 src-ctx-data はそのままでは読めない</h4>
+        <p><code class="inline">src-ctx-data</code> は Base64 でエンコードされた値であり、そのままではリソース ID として読めません。コンテキストの解決はコンテキストストア (AWS Network Manager の API または AWS CLI) を通じて行われます</p>
+      </div>
+      <div class="consider-card">
+        <h4>🌐 ピアリング時のコンテキスト</h4>
+        <p>異なるリージョン間の Transit Gateway ピアリングアタッチメントではリソースコンテキストが共有されず、ピアリングアタッチメントのコンテキストが付与されます。同一リージョン内のピアリングでも、両方の Transit Gateway が同じコンテキストストアに関連付けられている場合にのみ送信元のコンテキストが維持されます</p>
+      </div>
+      <div class="consider-card" style="grid-column: 1 / -1;">
+        <h4>💸 移行期間中の料金の重複</h4>
+        <p>新しいフローログを追加で作成する場合、移行期間中は既存のフローログと並行稼働となり、配信と保存の料金が重複します</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🤝 ユースケース 1: M&amp;A 後に重複 CIDR を 1:1 NAT で接続した環境のトラブルシューティング</h4>
+      <p><span class="label">シナリオ:</span> 買収先企業の VPC-B と自社の VPC-A がどちらも <code class="inline">10.0.0.0/16</code> を使用しており、Transit Gateway の 1:1 NAT で VPC-A を <code class="inline">10.1.0.0/16</code>、VPC-B を <code class="inline">10.2.0.0/16</code> に変換して接続している。VPC-B 側のセキュリティグループで通信が拒否されている疑いがあり、変換後のアドレスを確認したい。</p>
+      <p class="diagram-caption" style="font-size: 14px;">📨 ドキュメントの例: VPC-A のインスタンスから VPC-B の NAT アドレスへの通信</p>
+      <div class="uc-flow">
+        <div class="uc-node src">☁️ VPC-A のインスタンス<small>送信元 <code>10.0.0.5</code></small><small>宛先 <code>10.2.0.1</code> (VPC-B の NAT アドレス)</small></div>
+        <span class="uc-arrow">→<small>1:1 NAT</small></span>
+        <div class="uc-node tgw">🔀 Transit Gateway<small>送信元と宛先を変換</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node src">☁️ VPC-B に到着<small>送信元 <code>10.1.0.5</code></small><small>宛先 <code>10.0.0.1</code></small></div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Log format</span><span class="code-title">元のアドレスと NAT アドレスを並べたカスタム形式</span></div>
+        <pre><code class="language-plaintext">${tgw-attachment-id} ${tgw-pair-attachment-id} ${flow-direction} ${srcaddr} ${src-nat-addr} ${dstaddr} ${dst-nat-addr} ${srcport} ${dstport} ${protocol} ${packets} ${bytes} ${log-status}</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> 元のアドレスと NAT 変換後のアドレスを同じレコードで確認できるため、VPC-B 側で許可すべき送信元アドレス (NAT CIDR 側のアドレス) を特定しやすくなり、NAT ルールの設定表と照合する手間を減らせます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🚦 ユースケース 2: ポリシーベースルーティングのルール漏れの検出</h4>
+      <p><span class="label">シナリオ:</span> 拠点からの Site-to-Site VPN アタッチメントにポリシーテーブルを関連付け、特定のポートのトラフィックを検査用ルートテーブルへ、その他のトラフィックを既定のルートテーブルへ振り分けている。新しいアプリケーションの追加後に一部の通信が届かなくなり、CloudWatch メトリクス <code class="inline">PacketDropCountNoPolicy</code> の増加が確認された。</p>
+      <div class="uc-flow">
+        <div class="uc-node log">📈 PacketDropCountNoPolicy<small>CloudWatch メトリクスで増加を検知</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node pbr">📝 packets-lost-no-policy<small>フロー単位で送信元、宛先、ポート、プロトコルを特定</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node tgw">🛠️ ポリシーテーブルを見直し<small>例: キャッチオールルールの追加</small></div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Log format</span><span class="code-title">ポリシー不一致の分析向けカスタム形式</span></div>
+        <pre><code class="language-plaintext">${tgw-attachment-id} ${srcaddr} ${dstaddr} ${srcport} ${dstport} ${protocol} ${packets} ${packets-lost-no-policy}</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> <code class="inline">packets-lost-no-policy</code> が記録されたフローの送信元、宛先、ポート、プロトコルから、どのルールにも一致しなかったトラフィックを特定できます。ドキュメントのベストプラクティスにあるように、不一致のトラフィックを破棄させたくない場合は、大きいルール番号にすべての属性を Any にしたキャッチオールルールを追加するなどの対応を判断できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🔥 ユースケース 3: リソースコンテキストに基づくファイアウォールポリシーの検証</h4>
+      <p><span class="label">シナリオ:</span> コンテキストストアを作成し、AWS Network Firewall またはパートナーのファイアウォールで、セキュリティグループや VPC を参照するポリシーを適用している。特定のワークロードからの通信が想定外のポリシーで判定されており、ファイアウォールが受け取ったコンテキストをファイアウォールベンダーや AWS サポートと確認したい。</p>
+      <div class="uc-flow">
+        <div class="uc-node log">📝 フローログ<small>src-ctx-data を取得</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node">🔓 Base64 をデコード<small>36 バイトを 16 進数で表示</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node fw">🔥 ファイアウォール側の<br>ログ、判定結果と突き合わせ</div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node tgw">🤝 ベンダー、AWS サポートと共有<small>値の解釈を確認</small></div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">src-ctx-data のデコード</span></div>
+        <pre><code class="language-bash"># フローログのカスタム形式 (例)
+# ${tgw-attachment-id} ${tgw-pair-attachment-id} ${srcaddr} ${dstaddr} ${dstport} ${protocol} ${src-ctx-data}
+
+# フローログから取得した src-ctx-data の値 (Base64) をデコードし、36 バイトの内容を 16 進数で表示
+echo "&lt;src-ctx-data の値&gt;" | base64 -d | xxd</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> 問題のあるフローについて、Transit Gateway がファイアウォールに送信した送信元コンテキストをフローログから取得し、ファイアウォール側のログや判定結果と突き合わせられます。値の解釈はファイアウォールベンダーや AWS サポートと共有して確認します。</div>
+      <div class="warn-box">⚠️ <strong>セキュリティグループ数に注意:</strong> セキュリティグループが 5 つを超えるリソースではコンテキストにセキュリティグループが含まれない仕様のため、セキュリティグループを参照するポリシーが想定どおりに適用されない場合は、対象リソースのセキュリティグループ数もあわせて確認します。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>新しい 4 つのフィールドは<span class="highlight">追加料金なし</span>で利用できます。ただし、Transit Gateway フローログの配信と保存には、従来どおり VPC Flow Logs の標準料金 (CloudWatch の Vended Logs としてのデータ取り込みと保存の料金) が適用されます。</p>
+    <div class="price-grid">
+      <div class="price-part free">
+        <span class="pp-icon">🆕</span>
+        <div class="pp-head">新フィールドの追加</div>
+        <div class="pp-value">追加料金なし</div>
+        <p>4 つの新フィールド自体には料金がかからない</p>
+      </div>
+      <div class="price-part">
+        <span class="pp-icon">🚚</span>
+        <div class="pp-head">フローログの配信</div>
+        <div class="pp-value">Vended Logs</div>
+        <p>CloudWatch の Vended Logs の料金 (配信先により異なる)</p>
+      </div>
+      <div class="price-part">
+        <span class="pp-icon">🗄️</span>
+        <div class="pp-head">ログの保存</div>
+        <div class="pp-value">配信先の料金</div>
+        <p>配信先 (CloudWatch Logs、Amazon S3 など) の保存料金</p>
+      </div>
+    </div>
+    <div class="info-box">
+      💡 具体的な単価は <a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon CloudWatch 料金ページ</a> の [有料利用枠] &gt; [ログ] &gt; [Vended Logs] を参照してください。<strong>フィールドを追加するとレコードのサイズが大きくなる</strong>ため、取り込み量と保存量への影響も考慮してください。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <div class="region-banner">
+      <span class="rb-icon">🌐</span>
+      <div>
+        <span class="rb-main">新しいフィールドはすべての AWS 商用リージョン、AWS GovCloud (US) リージョン、中国リージョンで利用可能</span>
+        <span class="rb-sub">各フィールドに値を記録するための元になる機能は、それぞれの提供リージョンに従います。</span>
+      </div>
+    </div>
+    <div class="region-chips">
+      <span class="region-chip">🌎 すべての AWS 商用リージョン</span>
+      <span class="region-chip">🏛️ AWS GovCloud (US) リージョン</span>
+      <span class="region-chip">🇨🇳 中国リージョン</span>
+    </div>
+    <h3>🔀 元になる機能の提供リージョン (発表より)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 30%;">機能</th><th>提供リージョン</th></tr></thead>
+        <tbody>
+          <tr><td>🛡️ ファイアウォールとのコンテキスト共有</td><td>中東 (バーレーン) と中東 (UAE) を除く Transit Gateway 提供中の商用リージョンと AWS GovCloud (US-East、US-West)</td></tr>
+          <tr><td>🔁 1:1 NAT</td><td>Transit Gateway と AWS Cloud WAN が提供されている商用リージョン</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🔁 AWS Transit Gateway 1:1 NAT</strong>2026 年 10 月に発表された、アタッチメント単位でステートレスな 1:1 アドレス変換を行う機能。<code class="inline">src-nat-addr</code> と <code class="inline">dst-nat-addr</code> で変換後のアドレスを確認できます</div>
+      <div class="related-card"><strong>📋 AWS Transit Gateway ポリシーベースルーティング</strong>送信元 / 宛先 IP、ポート、プロトコルに基づいてトラフィックを振り分けるポリシーテーブルの機能。<code class="inline">packets-lost-no-policy</code> でポリシー不一致による破棄を確認できます</div>
+      <div class="related-card"><strong>🛡️ ファイアウォールとのコンテキスト共有</strong>2026 年 11 月に発表された、Transit Gateway がファイアウォールにリソースコンテキストを送信する機能。AWS Network Firewall と Palo Alto Networks のソフトウェアファイアウォールが対応しています</div>
+      <div class="related-card"><strong>🔥 AWS Network Firewall / Gateway Load Balancer</strong>ネットワーク機能アタッチメントのタイプとして利用でき、コンテキスト共有の対象となります</div>
+      <div class="related-card"><strong>🌐 AWS Cloud WAN Flow Logs</strong>Cloud WAN のフローログのドキュメントにも、バージョン 13 のフィールドとして <code class="inline">src-nat-addr</code> と <code class="inline">dst-nat-addr</code> が記載されています</div>
+      <div class="related-card"><strong>📈 Amazon CloudWatch</strong><code class="inline">PacketDropCountNoPolicy</code> メトリクスでポリシー不一致による破棄の傾向を監視し、フローログの詳細分析と組み合わせられます</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、Transit Gateway の 1:1 NAT、ポリシーベースルーティング、ファイアウォールとのコンテキスト共有がトラフィックに与えた影響を、<span class="highlight">追加料金なしでフローログから直接確認</span>できるようになりました。これらの機能を利用しているユーザーは、新フィールドを含むカスタム形式の Transit Gateway フローログを作成し、障害発生前から記録を取得しておくことを推奨します。既存のフローログは形式を変更できないため、新しいフローログの作成と既存フローログからの切り替え計画をあわせて検討してください。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>🔍 利用機能を確認</strong>
+        1:1 NAT、ポリシーテーブル、コンテキスト共有のうち、どの機能を Transit Gateway で使用しているかを確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>📝 カスタム形式で作成</strong>
+        新フィールドを含むカスタム形式の Transit Gateway フローログを新規に作成する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>🧪 検証環境で確認</strong>
+        NAT フィールドがどのアタッチメント、どの方向のレコードに現れるかを本番利用前に確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 4</span>
+        <strong>🔄 切り替えを計画</strong>
+        既存フローログからの切り替え計画を立て、並行稼働期間の料金の重複を考慮する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 5</span>
+        <strong>⏺️ 障害前から記録</strong>
+        障害発生前から記録を取得し、CloudWatch Logs Insights や S3 上の分析に組み込む
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/vpc-flow-logs-tgw-nat-routing-firewall/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/12/vpc-flow-logs-tgw-nat-routing-firewall/</a></li>
+    </ul>
+    <h4>AWS Blog</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/blogs/networking-and-content-delivery/introducing-11-nat-on-aws-transit-gateway-and-aws-cloud-wan/" target="_blank" rel="noopener noreferrer" class="aws-link">Introducing 1:1 NAT on AWS Transit Gateway and AWS Cloud WAN</a></li>
+      <li><a href="https://aws.amazon.com/blogs/networking-and-content-delivery/introducing-policy-based-routing-for-aws-transit-gateway/" target="_blank" rel="noopener noreferrer" class="aws-link">Introducing policy-based routing for AWS Transit Gateway</a></li>
+      <li><a href="https://aws.amazon.com/blogs/networking-and-content-delivery/introducing-resource-context-for-firewall-policies-with-aws-transit-gateway/" target="_blank" rel="noopener noreferrer" class="aws-link">Introducing resource context for firewall policies with AWS Transit Gateway</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/vpc/latest/tgw/tgw-flow-logs.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Transit Gateway Flow Logs</a></li>
+      <li><a href="https://docs.aws.amazon.com/vpc/latest/tgw/flow-logs-api-cli.html" target="_blank" rel="noopener noreferrer" class="aws-link">Create and manage AWS Transit Gateway Flow Logs using APIs or the CLI</a></li>
+      <li><a href="https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon VPC Flow Logs</a></li>
+      <li><a href="https://docs.aws.amazon.com/vpc/latest/tgw/tgw-nat.html" target="_blank" rel="noopener noreferrer" class="aws-link">1:1 NAT in AWS Transit Gateway</a></li>
+      <li><a href="https://docs.aws.amazon.com/vpc/latest/tgw/tgw-policy-tables.html" target="_blank" rel="noopener noreferrer" class="aws-link">Transit gateway policy tables in AWS Transit Gateway</a></li>
+      <li><a href="https://docs.aws.amazon.com/network-manager/latest/tgwnm/context-stores.html" target="_blank" rel="noopener noreferrer" class="aws-link">Context sharing with security services</a></li>
+    </ul>
+    <h4>関連発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/10/aws-transit-gateway-cloud-wan-1-1-nat/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Transit Gateway and Cloud WAN 1:1 NAT</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/07/aws-transit-gateway-policy-based-routing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Transit Gateway policy-based routing</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/transit-gateway-firewall-context-sharing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Transit Gateway context sharing with firewalls</a></li>
+    </ul>
+    <h4>API 変更、料金</h4>
+    <ul>
+      <li><a href="https://awsapichanges.com/archive/changes/f1785c-networkmanager.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: networkmanager</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/f1785c-ec2.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: ec2</a></li>
+      <li><a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon CloudWatch</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
