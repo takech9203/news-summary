@@ -1,0 +1,2006 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GKE: Cloud Storage FUSE CSI ドライバの auditd マウントデッドロック解消と、高 vCPU ノードでの CSI ドライバ OOMKilled 問題</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+
+      --gc-purple: #A142F4;
+      --gc-teal: #00BCD4;
+      --gc-orange: #FF6D00;
+
+      --gc-green-dark: #137333;
+      --gc-red-dark: #C5221F;
+      --gc-yellow-dark: #B06000;
+      --gc-teal-dark: #007B83;
+      --gc-purple-dark: #8430CE;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ===== Header ===== */
+    .header {
+      margin-bottom: 32px;
+      padding-bottom: 16px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+
+    .header-title { flex: 1 1 600px; min-width: 0; }
+
+    .eyebrow {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--gc-blue-600);
+      letter-spacing: 0.5px;
+      margin-bottom: 6px;
+    }
+
+    h1, .title {
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 0;
+      line-height: 1.45;
+    }
+
+    .subtitle {
+      font-size: 16px;
+      color: var(--gc-outline);
+      margin: 12px 0 0;
+    }
+
+    .release-date {
+      flex: 0 0 auto;
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-100);
+      border-radius: 12px;
+      padding: 12px 20px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--gc-blue-800);
+    }
+
+    .release-date strong {
+      display: block;
+      font-size: 22px;
+      color: var(--gc-blue-900);
+    }
+
+    .meta-row { margin-top: 16px; }
+
+    .meta-line {
+      margin: 6px 0 0;
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    .meta-line strong { color: var(--gc-on-surface); }
+
+    /* ===== Badges ===== */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+
+    .badge { background: var(--gc-blue-600); }
+    .badge-ga { background: var(--gc-green-dark); color: #FFFFFF; }
+    .badge-preview { background: var(--gc-yellow-dark); color: #FFFFFF; }
+    .badge-deprecated { background: var(--gc-red-dark); color: #FFFFFF; }
+    .badge-dark { background: var(--gc-blue-900); }
+    .badge-teal { background: var(--gc-teal-dark); }
+    .badge-purple { background: var(--gc-purple-dark); }
+
+    /* ===== Sections ===== */
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 12px;
+    }
+
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 16px 0 8px;
+    }
+
+    p { margin: 0 0 12px; }
+
+    ul, ol { margin: 0 0 12px; padding-left: 22px; }
+    li { margin: 4px 0; }
+
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    .highlight-red {
+      background-color: var(--gc-red-tint);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-red-dark);
+      border-bottom: 2px solid var(--gc-red);
+    }
+
+    .highlight-green {
+      background-color: var(--gc-green-tint);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-green-dark);
+      border-bottom: 2px solid var(--gc-green);
+    }
+
+    .card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 12px 0;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+
+    .card h3, .card h4 { margin-top: 0; }
+
+    .gc-link {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .gc-link:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    /* ===== Stats ===== */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: #FFFFFF;
+      border-radius: 12px;
+      padding: 20px 16px;
+      text-align: center;
+    }
+
+    .stat-card.red { background: linear-gradient(135deg, #D93025, #A50E0E); }
+    .stat-card.green { background: linear-gradient(135deg, #1E8E3E, #137333); }
+    .stat-card.teal { background: linear-gradient(135deg, #00838F, #006064); }
+
+    .stat-value {
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1.2;
+      margin-bottom: 6px;
+    }
+
+    .stat-value.small { font-size: 18px; line-height: 1.4; word-break: break-all; }
+
+    .stat-value .unit { font-size: 16px; font-weight: 500; }
+
+    .stat-label {
+      font-size: 13px;
+      line-height: 1.5;
+      opacity: 0.95;
+    }
+
+    /* ===== Issue cards ===== */
+    .issue-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .issue-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14.5px;
+      color: var(--gc-on-surface-variant);
+      border-top: 5px solid var(--gc-green);
+    }
+
+    .issue-card.issue { border-top-color: var(--gc-red); }
+
+    .issue-tag {
+      display: inline-block;
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 10px;
+      padding: 2px 12px;
+      margin-bottom: 8px;
+      background: var(--gc-green-dark);
+    }
+
+    .issue-card.issue .issue-tag { background: var(--gc-red-dark); }
+
+    .issue-card h3 { margin: 0 0 10px; font-size: 17px; }
+
+    .issue-card dl { margin: 0; }
+
+    .issue-card dt {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gc-blue-800);
+      margin-top: 8px;
+    }
+
+    .issue-card dd { margin: 2px 0 0; color: var(--gc-on-surface); }
+
+    /* ===== Before / After ===== */
+    .ba-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 16px;
+      align-items: stretch;
+      margin-top: 8px;
+    }
+
+    .ba-card {
+      border-radius: 12px;
+      padding: 18px 20px;
+      font-size: 14.5px;
+      color: var(--gc-on-surface);
+    }
+
+    .ba-card.before { background: var(--gc-red-tint); border: 2px solid var(--gc-red); }
+    .ba-card.after { background: var(--gc-green-tint); border: 2px solid var(--gc-green); }
+
+    .ba-tag {
+      display: inline-block;
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 10px;
+      padding: 2px 12px;
+      margin-bottom: 8px;
+    }
+
+    .before .ba-tag { background: var(--gc-red-dark); }
+    .after .ba-tag { background: var(--gc-green-dark); }
+
+    .ba-card h4 { margin: 0 0 8px; font-size: 16px; }
+
+    .ba-card ul { margin: 0; padding-left: 20px; }
+
+    .ba-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+    }
+
+    /* ===== Info boxes ===== */
+    .note-box,
+    .warning-box,
+    .error-box,
+    .success-box {
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+      color: var(--gc-on-surface);
+      font-size: 15px;
+    }
+
+    .note-box { background: var(--gc-blue-tint); border-left: 4px solid var(--gc-blue-600); }
+    .warning-box { background: var(--gc-yellow-tint); border-left: 4px solid var(--gc-yellow); }
+    .error-box { background: var(--gc-red-tint); border-left: 4px solid var(--gc-red); }
+    .success-box { background: var(--gc-green-tint); border-left: 4px solid var(--gc-green); }
+
+    .note-box p:last-child, .warning-box p:last-child, .error-box p:last-child, .success-box p:last-child { margin-bottom: 0; }
+    .note-box ul:last-child, .warning-box ul:last-child, .error-box ul:last-child, .success-box ul:last-child { margin-bottom: 0; }
+
+    /* ===== Mermaid ===== */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      margin: 0;
+      background: #FFFFFF;
+    }
+
+    .diagram-caption {
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+      margin: 0;
+    }
+
+    /* ===== Flow (HTML/CSS) ===== */
+    .flow-diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 16px 0 8px;
+    }
+
+    .flow-step {
+      flex: 1 1 150px;
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 12px 14px;
+      text-align: center;
+      color: var(--gc-on-surface);
+      font-size: 14px;
+      line-height: 1.5;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .flow-step .fs-icon { display: block; font-size: 24px; margin-bottom: 4px; }
+    .flow-step.ok { border-color: var(--gc-green); background: var(--gc-green-tint); }
+    .flow-step.ng { border-color: var(--gc-red); background: var(--gc-red-tint); }
+    .flow-step.warn { border-color: var(--gc-yellow); background: var(--gc-yellow-tint); }
+
+    .flow-arrow {
+      display: flex;
+      align-items: center;
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: bold;
+    }
+
+    .flow-label {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 16px 0 0;
+    }
+
+    /* ===== Detail cards ===== */
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin: 12px 0;
+    }
+
+    .detail-grid.four { grid-template-columns: repeat(2, 1fr); }
+
+    .detail-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 18px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14.5px;
+      color: var(--gc-on-surface-variant);
+      border-top: 4px solid var(--gc-blue-600);
+    }
+
+    .detail-card.sym { border-top-color: var(--gc-red); }
+    .detail-card.cause { border-top-color: var(--gc-yellow); }
+    .detail-card.fix { border-top-color: var(--gc-green); }
+    .detail-card.cond { border-top-color: var(--gc-purple); }
+
+    .detail-card .dc-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      margin-right: 6px;
+    }
+
+    .detail-card.sym .dc-num { background: var(--gc-red-dark); }
+    .detail-card.cause .dc-num { background: var(--gc-yellow-dark); }
+    .detail-card.fix .dc-num { background: var(--gc-green-dark); }
+    .detail-card.cond .dc-num { background: var(--gc-purple-dark); }
+
+    .detail-card h4 { margin: 0 0 8px; font-size: 15.5px; display: flex; align-items: center; }
+
+    .detail-card ul { margin: 0; padding-left: 18px; }
+
+    .issue-subhead {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 8px 0 4px;
+    }
+
+    .issue-subhead h3 { margin: 0; }
+
+    .divider {
+      border: none;
+      border-top: 2px dashed var(--gc-outline-variant);
+      margin: 28px 0 20px;
+    }
+
+    /* ===== Fix-all targets ===== */
+    .target-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 14px;
+      margin: 12px 0;
+    }
+
+    .target-card {
+      background: var(--gc-green-tint);
+      border: 2px solid var(--gc-green);
+      border-radius: 12px;
+      padding: 16px 18px;
+      text-align: center;
+      color: var(--gc-on-surface);
+      font-size: 14px;
+    }
+
+    .target-card.need { background: var(--gc-yellow-tint); border-color: var(--gc-yellow); }
+
+    .target-card .tc-minor {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--gc-green-dark);
+      letter-spacing: 0.5px;
+    }
+
+    .target-card.need .tc-minor { color: var(--gc-yellow-dark); }
+
+    .target-card .tc-ver {
+      display: block;
+      font-size: 18px;
+      font-weight: 700;
+      margin: 6px 0;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      word-break: break-all;
+      color: var(--gc-on-surface);
+    }
+
+    /* ===== Machine chips ===== */
+    .chip {
+      display: inline-block;
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-200);
+      color: var(--gc-blue-900);
+      border-radius: 14px;
+      padding: 2px 10px;
+      margin: 3px 4px 3px 0;
+      font-size: 13px;
+      font-weight: 600;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+    }
+
+    .chip.tpu { background: var(--gc-teal-tint); border-color: #80DEEA; color: var(--gc-teal-dark); }
+    .chip.gpu { background: var(--gc-purple-tint); border-color: #D7AEFB; color: var(--gc-purple-dark); }
+
+    /* ===== Tables ===== */
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 12px 16px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+    }
+
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      color: var(--gc-on-surface);
+      vertical-align: top;
+    }
+
+    td.k { font-weight: 600; white-space: nowrap; }
+
+    tr:nth-child(even) { background: var(--gc-surface-container-lowest); }
+    tr:hover { background: var(--gc-blue-50); }
+
+    td.fixed { color: var(--gc-green-dark); font-weight: 600; }
+    td.nofix { color: var(--gc-red-dark); }
+    td.allfix { background: var(--gc-green-tint); color: var(--gc-green-dark); font-weight: 700; }
+    td.needup { background: var(--gc-yellow-tint); color: var(--gc-yellow-dark); font-weight: 600; }
+
+    .pill {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 10px;
+      padding: 1px 10px;
+      white-space: nowrap;
+      color: #FFFFFF;
+      background: var(--gc-blue-800);
+    }
+
+    .pill.red { background: var(--gc-red-dark); }
+    .pill.green { background: var(--gc-green-dark); }
+
+    .table-note { font-size: 13.5px; color: var(--gc-on-surface-variant); margin: 4px 0 12px; }
+
+    /* ===== Steps ===== */
+    .step-overview {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 12px 0 20px;
+    }
+
+    .step-mini {
+      flex: 1 1 150px;
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 10px 12px;
+      text-align: center;
+      font-size: 13.5px;
+      color: var(--gc-on-surface);
+      line-height: 1.5;
+    }
+
+    .step-mini.rec { border-color: var(--gc-green); }
+    .step-mini.temp { border-color: var(--gc-yellow); }
+
+    .step-mini .n {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+
+    .step-mini.rec .n { background: var(--gc-green-dark); }
+    .step-mini.temp .n { background: var(--gc-yellow-dark); }
+
+    .step-mini-arrow {
+      display: flex;
+      align-items: center;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+      font-size: 20px;
+    }
+
+    .step {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 14px 0;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      border-left: 4px solid var(--gc-blue-600);
+    }
+
+    .step.rec { border-left-color: var(--gc-green); }
+    .step.temp { border-left-color: var(--gc-yellow); }
+
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .step-num {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 32px;
+      height: 32px;
+      padding: 0 8px;
+      border-radius: 16px;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+    }
+
+    .step.rec .step-num { background: var(--gc-green-dark); }
+    .step.temp .step-num { background: var(--gc-yellow-dark); }
+
+    .step-head h3 { margin: 0; font-size: 17px; }
+
+    .step p { font-size: 14.5px; }
+
+    .step h4 { font-size: 15.5px; }
+
+    .result-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 12px 0 4px;
+    }
+
+    .result-item {
+      background: var(--gc-red-tint);
+      border: 1px solid var(--gc-red);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 14px;
+      color: var(--gc-on-surface);
+    }
+
+    .result-item strong { display: block; font-size: 12px; color: var(--gc-red-dark); margin-bottom: 2px; }
+
+    .prereq-list { list-style: none; padding: 0; margin: 8px 0 16px; }
+
+    .prereq-list li {
+      display: flex;
+      gap: 10px;
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin: 8px 0;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14.5px;
+      color: var(--gc-on-surface);
+    }
+
+    .prereq-list .pi { flex: 0 0 auto; font-size: 18px; line-height: 1.5; }
+
+    /* ===== Remedies ===== */
+    .remedy-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 8px 0 8px;
+    }
+
+    .remedy-card {
+      background: var(--gc-surface-container-lowest);
+      border-radius: 12px;
+      padding: 16px 18px;
+      font-size: 14.5px;
+      color: var(--gc-on-surface-variant);
+      border: 1px solid var(--gc-outline-variant);
+      border-top: 4px solid var(--gc-yellow);
+    }
+
+    .remedy-card h4 { margin: 0 0 8px; font-size: 15.5px; }
+
+    .remedy-card p:last-child { margin-bottom: 0; }
+
+    /* ===== Code ===== */
+    .code-block {
+      background: #1E1E1E;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 12px 0;
+    }
+
+    .code-header {
+      background: #2D2D2D;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+
+    .code-lang {
+      color: #9CDCFE;
+      font-weight: bold;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .code-title { color: #AAAAAA; }
+
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      border-radius: 8px;
+      padding: 16px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      overflow-x: auto;
+      color: #E8E8E8;
+      margin: 16px 0;
+    }
+
+    .code-block pre:not(.mermaid) {
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+      background: #1E1E1E;
+    }
+
+    .code-block code {
+      display: block;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 16px !important;
+      background: #1E1E1E !important;
+      color: #E8E8E8;
+      white-space: pre;
+    }
+
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 0.88em;
+      color: var(--gc-blue-900);
+      word-break: break-word;
+    }
+
+    /* ===== Merits ===== */
+    .merit-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .merit-col h3 { margin-top: 0; }
+
+    .merit-item {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin: 10px 0;
+      border-left: 4px solid var(--gc-green);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14.5px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    .merit-item.biz { border-left-color: var(--gc-blue-600); }
+
+    .merit-item strong { display: block; color: var(--gc-on-surface); font-size: 15px; margin-bottom: 4px; }
+
+    /* ===== Considerations ===== */
+    .consider-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 12px;
+    }
+
+    .consider-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 18px;
+      border-left: 4px solid var(--gc-yellow);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14.5px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    .consider-card.wide { grid-column: 1 / -1; }
+    .consider-card.sec { border-left-color: var(--gc-red); }
+    .consider-card.info { border-left-color: var(--gc-blue-600); }
+
+    .consider-card h4 { margin: 0 0 6px; font-size: 15.5px; }
+
+    .consider-card p:last-child { margin-bottom: 0; }
+
+    .point-list { list-style: none; padding: 0; margin: 12px 0 0; }
+
+    .point-list li {
+      display: flex;
+      gap: 10px;
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin: 10px 0;
+      border: 1px solid var(--gc-outline-variant);
+      border-left: 4px solid var(--gc-red);
+      font-size: 14.5px;
+      color: var(--gc-on-surface);
+    }
+
+    .point-list .pi { flex: 0 0 auto; font-size: 18px; line-height: 1.5; }
+
+    /* ===== Use cases ===== */
+    .usecase-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .usecase {
+      background: var(--gc-blue-tint);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border: 1px solid var(--gc-blue-100);
+      font-size: 14.5px;
+      color: var(--gc-on-surface);
+    }
+
+    .usecase h3 { margin: 0 0 8px; color: var(--gc-blue-900); font-size: 16.5px; }
+
+    .uc-row { margin: 10px 0 0; }
+
+    .uc-label {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #FFFFFF;
+      background: var(--gc-blue-800);
+      border-radius: 10px;
+      padding: 1px 10px;
+      margin-right: 6px;
+    }
+
+    .uc-label.act { background: var(--gc-green-dark); }
+    .uc-label.code { background: var(--gc-purple-dark); }
+
+    .usecase .code-block code { font-size: 13.5px; }
+
+    /* ===== Related ===== */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .related-item {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+
+    .related-item strong { display: block; color: var(--gc-on-surface); font-size: 15px; margin-bottom: 4px; }
+
+    .link-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0 12px;
+    }
+
+    .link-list li {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin: 6px 0;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14.5px;
+    }
+
+    /* ===== Summary ===== */
+    .action-list { counter-reset: act; list-style: none; padding: 0; margin: 12px 0 0; }
+
+    .action-list li {
+      counter-increment: act;
+      position: relative;
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px 14px 60px;
+      margin: 10px 0;
+      border: 1px solid var(--gc-outline-variant);
+      color: var(--gc-on-surface);
+      font-size: 15px;
+    }
+
+    .action-list li::before {
+      content: counter(act);
+      position: absolute;
+      left: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ===== Footer ===== */
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    footer ul { padding-left: 18px; }
+
+    footer a {
+      color: var(--gc-blue-600);
+      text-decoration: underline;
+      word-break: break-all;
+    }
+
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+
+    .tag {
+      background: var(--gc-surface-container-low);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 2px 10px;
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 860px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .detail-grid { grid-template-columns: 1fr 1fr; }
+      .target-grid { grid-template-columns: 1fr; }
+      .result-row { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 720px) {
+      body { padding: 12px; }
+      h1, .title { font-size: 23px; }
+      h2, .section-title { font-size: 20px; }
+      .section { padding: 16px; }
+      .stats-grid { grid-template-columns: 1fr; }
+      .ba-grid, .issue-grid, .detail-grid, .detail-grid.four, .remedy-grid, .consider-grid,
+      .usecase-grid, .related-grid, .link-list, .merit-grid { grid-template-columns: 1fr; }
+      .ba-arrow { transform: rotate(90deg); }
+      .flow-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+      .step-mini-arrow { display: none; }
+      .mermaid-container { padding: 14px; }
+      .mermaid-container svg { min-width: 640px; }
+      .code-block code { font-size: 13px; }
+      td.k { white-space: normal; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- ===== ヘッダー ===== -->
+    <div class="header">
+      <div class="header-top">
+        <div class="header-title">
+          <div class="eyebrow">☸️ Google Kubernetes Engine (GKE) / 🔌 Cloud Storage FUSE CSI ドライバ / 💽 Persistent Disk CSI ドライバ</div>
+          <h1>Cloud Storage FUSE CSI ドライバの auditd マウントデッドロックが解消、高 vCPU ノードでは CSI ドライバが OOMKilled になる新しい既知の問題</h1>
+          <p class="subtitle">どちらもコントロールプレーンのアップグレードで解消。1.37.2-gke.1325000 以降、または 1.36.6-gke.1558000 以降で 2 つの問題をまとめて修正</p>
+        </div>
+        <div class="release-date">
+          リリース日
+          <strong>2026-12-15</strong>
+        </div>
+      </div>
+      <div class="meta-row">
+        <span class="badge badge-ga">✅ Fixed (問題 1: auditd マウントデッドロック)</span>
+        <span class="badge badge-deprecated">⚠️ Issue (問題 2: 高 vCPU ノードの OOMKilled)</span>
+        <span class="badge">☸️ GKE</span>
+        <span class="badge badge-teal">💾 Storage / CSI</span>
+        <span class="badge badge-purple">🤖 TPU / GPU ノード</span>
+        <p class="meta-line"><strong>サービス:</strong> Google Kubernetes Engine (GKE)</p>
+        <p class="meta-line"><strong>機能:</strong> Cloud Storage FUSE CSI ドライバ / Compute Engine Persistent Disk CSI ドライバ</p>
+        <p class="meta-line"><strong>ステータス:</strong> Fixed (問題 1: auditd マウントデッドロックを解消) / Issue (問題 2: 高 vCPU ノードでの OOMKilled、修正バージョンあり)</p>
+      </div>
+    </div>
+
+    <!-- ===== ひと目でわかるポイント ===== -->
+    <div class="section">
+      <h2>📊 ひと目でわかるポイント</h2>
+      <div class="stats-grid">
+        <div class="stat-card green">
+          <div class="stat-value small">1.37.2-gke.1325000<br>/ 1.36.6-gke.1558000<br>以降</div>
+          <div class="stat-label">問題 1 と問題 2 (両 CSI ドライバ) をまとめて修正するバージョン</div>
+        </div>
+        <div class="stat-card red">
+          <div class="stat-value">180<span class="unit"> vCPU 以上</span></div>
+          <div class="stat-label">問題 2 (OOMKilled) が起きる高 vCPU の TPU / GPU ノードの目安</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">不要</div>
+          <div class="stat-label">問題 1 の修正適用時のノードプールのアップグレード / ノードの再起動 (止まっていた Pod は自動復旧)</div>
+        </div>
+        <div class="stat-card teal">
+          <div class="stat-value">2<span class="unit"> つの環境変数</span></div>
+          <div class="stat-label"><code style="background:transparent;border:none;color:#FFFFFF;padding:0;">LIBMOUNT_FORCE_MOUNT2=always</code> と <code style="background:transparent;border:none;color:#FFFFFF;padding:0;">GOMAXPROCS=2</code> による修正</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 概要 ===== -->
+    <div class="section">
+      <h2>📝 概要</h2>
+      <p>2026 年 12 月 15 日、Google Kubernetes Engine (GKE) の CSI ドライバに関する 2 件の Release Notes が公開されました。どちらも <code>kube-system</code> で動作する<span class="highlight">コントロールプレーン管理の DaemonSet</span> が原因で、コントロールプレーンを修正バージョンにアップグレードすれば直ります。そのため 2 件をまとめて扱います。</p>
+
+      <div class="issue-grid">
+        <div class="issue-card">
+          <span class="issue-tag">問題 1: Fixed</span>
+          <h3>🔒 auditd 有効ノードで Cloud Storage FUSE ボリュームのマウントがデッドロック</h3>
+          <dl>
+            <dt>経緯</dt>
+            <dd>2026 年 11 月 11 日に既知の問題として公表。今回、解消されました</dd>
+            <dt>修正バージョン</dt>
+            <dd>1.34.13-gke.1430000 / 1.35.11-gke.1143000 / 1.36.6-gke.1258000 / 1.37.2-gke.1325000 以降</dd>
+            <dt>適用方法</dt>
+            <dd>コントロールプレーンをアップグレードすると既存ノードにも修正が入り、止まっていた Pod は<strong>ノードプールのアップグレードやノードの再起動なしで自動復旧</strong></dd>
+          </dl>
+        </div>
+        <div class="issue-card issue">
+          <span class="issue-tag">問題 2: Issue (新規)</span>
+          <h3>🧮 高 vCPU ノードで CSI ドライバのコンテナが <code>OOMKilled</code></h3>
+          <dl>
+            <dt>発生条件</dt>
+            <dd>180 vCPU 以上の TPU / GPU マシンタイプ (ct6e-standard-4t、tpu7x-standard-4t、a3-ultragpu-8g など)</dd>
+            <dt>原因</dt>
+            <dd><code>gcsfusecsi-node</code> と <code>pdcsi-node</code> の Go ベースのコンテナは GOMAXPROCS に上限がなく、Go ランタイムのベースラインメモリがホストの vCPU 数に比例して増え、メモリ上限を超えて再起動を繰り返す</dd>
+            <dt>対応</dt>
+            <dd>1.37 系と 1.36 系に修正バージョンあり。すぐにアップグレードできない Standard クラスタ向けに Pod 単位の一時回避策も案内</dd>
+          </dl>
+        </div>
+      </div>
+
+      <h3>🔄 アップデート前後の比較</h3>
+      <div class="ba-grid">
+        <div class="ba-card before">
+          <span class="ba-tag">BEFORE: アップデート前の課題</span>
+          <ul>
+            <li>auditd ロギング (cos-auditd や Elastic Auditbeat などのサードパーティエージェントを含む) を有効にした Standard ノードでは、Cloud Storage FUSE ボリュームのマウントがハング。Pod が <code>Init:0/1</code> や <code>ContainerCreating</code> のまま止まり、ノードドレイン (ノードプールのアップグレード時を含む) も完了しないことがあった</li>
+            <li>11 月 11 日の時点では修正が対応中で、回避策は「auditd ロギングを無効にしてノードを再作成する」か「Cloud カスタマーケアに問い合わせる」の 2 つだけだった</li>
+            <li>180 vCPU 以上の TPU / GPU ノードでは、CSI ドライバの Go ベースコンテナがデフォルトのメモリ上限 (100Mi / 50Mi / 30Mi) を超えて <code>OOMKilled</code> になることがあった。新しい Pod の <code>FailedMount</code> や、ノードレベルのディスクメトリクス収集の中断につながる可能性があった</li>
+          </ul>
+        </div>
+        <div class="ba-arrow">➜</div>
+        <div class="ba-card after">
+          <span class="ba-tag">AFTER: アップデート後の改善</span>
+          <ul>
+            <li>問題 1 は、コントロールプレーンを修正バージョンにアップグレードするだけで解消。<code>gcs-fuse-csi-driver</code> コンテナに <code>LIBMOUNT_FORCE_MOUNT2=always</code> が設定され、止まっていた Pod はノードプールのアップグレードやノードの再起動なしで自動復旧</li>
+            <li>問題 2 も、コントロールプレーンを修正バージョンにアップグレードすれば解消。アドオンマネージャーが DaemonSet マニフェストを更新し、対象コンテナに <code>GOMAXPROCS=2</code> を設定</li>
+            <li>1.37.2-gke.1325000 以降、または 1.36.6-gke.1558000 以降にアップグレードすると、問題 1 と問題 2 (両ドライバ) がまとめて修正される</li>
+            <li>一時回避策も公式に整理。問題 1 には auditd の無効化または MutatingAdmissionWebhook、問題 2 には <code>pods/resize</code> または MutatingAdmissionPolicy</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== アーキテクチャ図 ===== -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図: 修正が既存ノードに届く仕組み</h2>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    admin(["👤 クラスタ管理者"])
+    cp["☸️ GKE コントロールプレーン<br/>修正バージョンへアップグレード"]
+    addon["🔄 アドオンマネージャー<br/>kube-addon-manager"]
+    subgraph node["🖥️ 既存ノード - ノードプールのアップグレード / 再起動は不要"]
+        gcsfuse["🔌 gcsfusecsi-node DaemonSet<br/>gcs-fuse-csi-driver<br/>csi-driver-registrar"]
+        pdcsi["💽 pdcsi-node DaemonSet<br/>pdcsi-metrics-collector"]
+    end
+    fix1["✅ 問題 1 の修正<br/>LIBMOUNT_FORCE_MOUNT2=always<br/>auditd 環境のマウントデッドロックを回避"]
+    fix2["✅ 問題 2 の修正<br/>GOMAXPROCS=2<br/>高 vCPU ノードの OOMKilled を回避"]
+
+    admin -->|"gcloud container clusters upgrade --master"| cp
+    cp --> addon
+    addon -->|"DaemonSet マニフェストを更新"| gcsfuse
+    addon -->|"DaemonSet マニフェストを更新"| pdcsi
+    gcsfuse -.->|"gcs-fuse-csi-driver"| fix1
+    gcsfuse -.->|"gcs-fuse-csi-driver / csi-driver-registrar"| fix2
+    pdcsi -.->|"pdcsi-metrics-collector"| fix2
+        </pre>
+      </div>
+      <p class="diagram-caption">どちらの DaemonSet もコントロールプレーンが管理するアドオンです。このため、コントロールプレーンをアップグレードするとアドオンマネージャーが DaemonSet マニフェストを更新し、環境変数による修正が既存ノードにも反映されます。</p>
+
+      <div class="flow-diagram">
+        <div class="flow-step"><span class="fs-icon">👤</span>クラスタ管理者が<br>コントロールプレーンを<br>アップグレード</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="fs-icon">🔄</span>アドオンマネージャーが<br>DaemonSet マニフェストを更新</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="fs-icon">⚙️</span>対象コンテナに<br>環境変数を設定</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step ok"><span class="fs-icon">✅</span>既存ノードにも修正が反映<br>(ノード操作は不要)</div>
+      </div>
+    </div>
+
+    <!-- ===== サービスアップデートの詳細 ===== -->
+    <div class="section">
+      <h2>🔬 サービスアップデートの詳細</h2>
+
+      <!-- 問題 1 -->
+      <div class="issue-subhead">
+        <span class="badge badge-ga">✅ 解消済み</span>
+        <h3>問題 1: auditd 有効ノードでの Cloud Storage FUSE CSI ドライバのマウントデッドロック</h3>
+      </div>
+
+      <p class="flow-label">🧭 デッドロックが起きる流れ</p>
+      <div class="flow-diagram">
+        <div class="flow-step warn"><span class="fs-icon">📋</span>ノードで Linux syscall<br>監査ルールが有効<br>(auditd / Auditbeat など)</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="fs-icon">🔌</span>Debian 13 ベースの<br>gcs-fuse-csi-driver が<br>VFS mount API でマウント</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step ng"><span class="fs-icon">🔒</span>FUSE 初期化前に<br>カーネル内でデッドロック</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step ng"><span class="fs-icon">⏸️</span>Pod が Init:0/1 /<br>ContainerCreating /<br>Terminating のまま</div>
+      </div>
+
+      <div class="detail-grid">
+        <div class="detail-card sym">
+          <h4><span class="dc-num">1</span>症状 (11 月 11 日の既知の問題の続報)</h4>
+          <ul>
+            <li>Linux syscall 監査が有効な Standard ノードで、Cloud Storage FUSE CSI ドライバのボリュームマウントが無期限に応答しなくなる。auditd ロギングを有効にした Container-Optimized OS ノードや、cos-auditd・Elastic Auditbeat などのサードパーティエージェントを使う場合も該当</li>
+            <li>Pod が <code>Init:0/1</code> や <code>ContainerCreating</code> のまま止まる。削除中の Pod は <code>Terminating</code> のまま残り、ノードドレイン (ノードプールのアップグレード時を含む) が完了しないことがある</li>
+            <li>Pod イベントには <code>MountVolume.SetUp failed ... code = DeadlineExceeded</code> や <code>code = Aborted desc = An operation with the given volume key TARGET_PATH already exists</code> が記録される</li>
+          </ul>
+        </div>
+        <div class="detail-card cause">
+          <h4><span class="dc-num">2</span>原因</h4>
+          <ul>
+            <li>影響バージョンでは、<code>gcsfusecsi-node</code> DaemonSet の <code>gcs-fuse-csi-driver</code> コンテナが Debian 13 ベースイメージを使っている。このイメージの mount ユーティリティは Linux VFS mount API (<code>mount_setattr(2)</code>) を使う</li>
+            <li>ノードで syscall 監査ルールが有効な場合、FUSE ファイルシステムの初期化前にマウント操作がカーネル内でデッドロックすることがある。<code>gcsfusecsi-node</code> Pod を再起動しても解消しない</li>
+            <li>syscall 監査ルールがアクティブでないノードは影響を受けない</li>
+          </ul>
+        </div>
+        <div class="detail-card fix">
+          <h4><span class="dc-num">3</span>修正内容</h4>
+          <ul>
+            <li>修正バージョンでは、<code>gcsfusecsi-node</code> DaemonSet の <code>gcs-fuse-csi-driver</code> コンテナに <code>LIBMOUNT_FORCE_MOUNT2=always</code> が設定される</li>
+            <li><code>gcsfusecsi-node</code> はコントロールプレーン管理のアドオンなので、コントロールプレーンをアップグレードすれば既存ノードにも修正が入る</li>
+            <li>止まっていた Pod は、ノードプールのアップグレードやノードの再起動なしで自動復旧する</li>
+          </ul>
+        </div>
+      </div>
+      <div class="note-box">
+        <p><strong>💡 補足:</strong> <code>LIBMOUNT_FORCE_MOUNT2</code> は util-linux の libmount が参照する環境変数です。<code>always</code> を指定すると、新しい VFS mount API ではなく従来の <code>mount(2)</code> システムコールでマウントするよう強制されます。これにより、syscall 監査ルールとの組み合わせで起きるデッドロックを避けられます。</p>
+      </div>
+
+      <hr class="divider">
+
+      <!-- 問題 2 -->
+      <div class="issue-subhead">
+        <span class="badge badge-deprecated">⚠️ 新しい既知の問題</span>
+        <h3>問題 2: 高 vCPU ノードで CSI ドライバコンテナが OOMKilled になる</h3>
+      </div>
+
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart LR
+    node["🖥️ 高 vCPU ノード<br/>180+ vCPU の TPU / GPU"]
+    go["⚙️ Go ランタイム<br/>GOMAXPROCS 上限なし"]
+    mem["📈 ホスト vCPU ごとに<br/>per-CPU 構造体を初期化<br/>THP=always で増大"]
+    limit{"🧮 コンテナの<br/>メモリ上限を超過?"}
+    oom["⛔ OOMKilled<br/>exit code 137<br/>再起動を繰り返す"]
+    impact["⚠️ 新規 Pod の FailedMount<br/>ディスクメトリクス収集の中断"]
+
+    node --> go --> mem --> limit
+    limit -->|"Yes"| oom --> impact
+        </pre>
+      </div>
+      <p class="diagram-caption">GOMAXPROCS に上限がないと、Go ランタイムはホストの vCPU ごとに per-CPU 構造体を初期化します。高 vCPU ノードではこれでベースラインメモリが膨らみ、コンテナのメモリ上限を超えます。</p>
+
+      <div class="detail-grid four">
+        <div class="detail-card cond">
+          <h4><span class="dc-num">1</span>発生条件</h4>
+          <ul>
+            <li>vCPU 数が多いノードで起きる。例として、TPU マシンタイプの <span class="chip tpu">ct6e-standard-4t</span> <span class="chip tpu">tpu7x-standard-4t</span>、GPU マシンタイプの <span class="chip gpu">a3-ultragpu-8g</span> が挙げられている</li>
+            <li>Transparent Hugepages (THP) が有効なとき、特に <code>always</code> に設定されているときに起きやすい</li>
+          </ul>
+        </div>
+        <div class="detail-card cause">
+          <h4><span class="dc-num">2</span>原因</h4>
+          <ul>
+            <li><code>kube-system/gcsfusecsi-node</code> と <code>kube-system/pdcsi-node</code> の DaemonSet にある Go ベースのコンテナは GOMAXPROCS に上限がない</li>
+            <li>そのため Go ランタイムがホストの全 vCPU 分の per-CPU 構造体を初期化し、ベースラインのメモリ使用量がコンテナのメモリ上限を超える</li>
+          </ul>
+        </div>
+        <div class="detail-card sym">
+          <h4><span class="dc-num">3</span>影響</h4>
+          <ul>
+            <li>コンテナが <code>OOMKilled</code> ステータス (exit code <code>137</code>) で再起動を繰り返す</li>
+            <li>Cloud Storage FUSE CSI ドライバのコンテナが再起動している間は、Cloud Storage FUSE ボリュームをマウントする新しい Pod が起動に失敗することがある。<code>FailedMount</code> イベントに <code>csi.sock</code> への <code>connection refused</code> または <code>EOF</code> エラーが記録される。<strong>すでにマウント済みのボリュームは影響を受けない</strong></li>
+            <li>Persistent Disk CSI ドライバ (<code>pdcsi-metrics-collector</code>) が再起動しても、<strong>Persistent Disk のボリューム操作は影響を受けない</strong>。ただし、ノードレベルのディスクメトリクス収集が途切れることがある</li>
+          </ul>
+        </div>
+        <div class="detail-card fix">
+          <h4><span class="dc-num">4</span>修正内容</h4>
+          <ul>
+            <li>コントロールプレーンのアドオンマネージャーが DaemonSet マニフェストを更新し、対象コンテナに <code>GOMAXPROCS=2</code> を設定する</li>
+            <li>GOMAXPROCS は Go コードを同時に実行する OS スレッド数の上限で、未設定時はホストの CPU 数が既定値になる。上限を 2 に固定することで、vCPU 数に比例したメモリ増加を抑える</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 技術仕様 ===== -->
+    <div class="section">
+      <h2>⚙️ 技術仕様</h2>
+
+      <h3>🎯 2 つの問題をまとめて修正できるバージョン</h3>
+      <div class="target-grid">
+        <div class="target-card">
+          <div class="tc-minor">1.37 系</div>
+          <span class="tc-ver">1.37.2-gke.1325000 以降</span>
+          問題 1 + 問題 2 (両 CSI ドライバ) をすべて修正
+        </div>
+        <div class="target-card">
+          <div class="tc-minor">1.36 系</div>
+          <span class="tc-ver">1.36.6-gke.1558000 以降</span>
+          Persistent Disk CSI の修正 (1.36.6-gke.1558000) まで含めてすべて修正
+        </div>
+        <div class="target-card need">
+          <div class="tc-minor">1.35 系 / 1.34 系</div>
+          <span class="tc-ver">1.36 以降が必要</span>
+          問題 1 の修正版はあるが、問題 2 の修正版は記載なし
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>マイナーバージョン</th><th>問題 1 (auditd)</th><th>問題 2 (Cloud Storage FUSE CSI)</th><th>問題 2 (Persistent Disk CSI)</th><th>すべてが修正されるバージョン</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="k">1.37</td><td>1.37.2-gke.1325000 以降</td><td>1.37.2-gke.1325000 以降</td><td>1.37.2-gke.1325000 以降</td><td class="allfix">1.37.2-gke.1325000 以降</td></tr>
+            <tr><td class="k">1.36</td><td>1.36.6-gke.1258000 以降</td><td>1.36.6-gke.1258000 以降</td><td>1.36.6-gke.1558000 以降</td><td class="allfix">1.36.6-gke.1558000 以降</td></tr>
+            <tr><td class="k">1.35</td><td>1.35.11-gke.1143000 以降</td><td class="nofix">記載なし</td><td class="nofix">記載なし</td><td class="needup">1.36 以降へのアップグレードが必要</td></tr>
+            <tr><td class="k">1.34</td><td>1.34.13-gke.1430000 以降</td><td class="nofix">記載なし</td><td class="nofix">記載なし</td><td class="needup">1.36 以降へのアップグレードが必要</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🔒 問題 1: 影響を受けるバージョンと修正バージョン</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>マイナーバージョン</th><th>影響を受けるバージョン</th><th>修正バージョン</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="k">1.31</td><td>1.31.14-gke.2963000 以降</td><td class="nofix">記載なし (修正は 1.34 以降のバージョンのみ)</td></tr>
+            <tr><td class="k">1.32</td><td>1.32.13-gke.2714000 以降</td><td class="nofix">記載なし (修正は 1.34 以降のバージョンのみ)</td></tr>
+            <tr><td class="k">1.33</td><td>1.33.13-gke.1973000 以降</td><td class="nofix">記載なし (修正は 1.34 以降のバージョンのみ)</td></tr>
+            <tr><td class="k">1.34</td><td>1.34.12-gke.1209000 以降、1.34.13-gke.1430000 より前</td><td class="fixed">1.34.13-gke.1430000 以降</td></tr>
+            <tr><td class="k">1.35</td><td>1.35.8-gke.2014000 以降、1.35.11-gke.1143000 より前</td><td class="fixed">1.35.11-gke.1143000 以降</td></tr>
+            <tr><td class="k">1.36</td><td>1.36.5-gke.1817000 以降、1.36.6-gke.1258000 より前</td><td class="fixed">1.36.6-gke.1258000 以降</td></tr>
+            <tr><td class="k">1.37</td><td>1.37.1-gke.1777000 以降、1.37.2-gke.1325000 より前</td><td class="fixed">1.37.2-gke.1325000 以降</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🧮 問題 2: 影響を受けるバージョンと修正バージョン</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>ドライバ</th><th>影響を受けるバージョン</th><th>修正バージョン</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="k">🔌 Cloud Storage FUSE CSI ドライバ</td><td>1.35 以前、1.36.6-gke.1258000 より前の 1.36、1.37.2-gke.1325000 より前の 1.37</td><td class="fixed">1.36.6-gke.1258000 以降 (1.36)<br>1.37.2-gke.1325000 以降 (1.37)</td></tr>
+            <tr><td class="k">💽 Persistent Disk CSI ドライバ</td><td>1.35 以前、1.36.6-gke.1558000 より前の 1.36、1.37.2-gke.1325000 より前の 1.37</td><td class="fixed">1.36.6-gke.1558000 以降 (1.36)<br>1.37.2-gke.1325000 以降 (1.37)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-note">1.35 以前のマイナーバージョンには、問題 2 の修正バージョンが記載されていません。</p>
+
+      <h3>📦 問題 2: 影響を受けるコンテナ</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>DaemonSet</th><th>コンテナ</th><th>デフォルトのメモリ上限</th><th>回避策 4-1 での引き上げ例</th><th>再起動中の影響</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="k"><code>gcsfusecsi-node</code></td><td><code>gcs-fuse-csi-driver</code></td><td><span class="pill red">100Mi</span></td><td><span class="pill green">256Mi</span></td><td>Cloud Storage FUSE ボリュームをマウントする新規 Pod が <code>FailedMount</code> になることがある (マウント済みボリュームは影響なし)</td></tr>
+            <tr><td class="k"><code>gcsfusecsi-node</code></td><td><code>csi-driver-registrar</code></td><td><span class="pill red">50Mi</span></td><td><span class="pill green">128Mi</span></td><td>同上</td></tr>
+            <tr><td class="k"><code>pdcsi-node</code></td><td><code>pdcsi-metrics-collector</code></td><td><span class="pill red">30Mi</span></td><td><span class="pill green">128Mi</span></td><td>ノードレベルのディスクメトリクス収集が途切れることがある (ボリューム操作は影響なし)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🖥️ 問題 2: 例として挙げられた高 vCPU マシンタイプ</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>マシンタイプ</th><th>種別</th><th>vCPU 数</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="k"><span class="chip tpu">ct6e-standard-4t</span></td><td>TPU Trillium (v6e)</td><td>180</td></tr>
+            <tr><td class="k"><span class="chip tpu">tpu7x-standard-4t</span></td><td>TPU Ironwood (TPU7x)</td><td>224</td></tr>
+            <tr><td class="k"><span class="chip gpu">a3-ultragpu-8g</span></td><td>GPU (A3 Ultra)</td><td>180 以上 (Release Notes 記載の例)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note-box">
+        <p><strong>📌 THP のデフォルト:</strong> 公式ドキュメントでは、GKE バージョン 1.33.2-gke.4655000 以降で作成した新しい TPU ノードプールは THP がデフォルトで有効になると説明されています。既存のノードプールをこのバージョン以降にアップグレードしても THP は有効になりません。</p>
+      </div>
+
+      <h3>🔧 修正の仕組み</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>問題 1</th><th>問題 2</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="k">設定される環境変数</td><td><code>LIBMOUNT_FORCE_MOUNT2=always</code></td><td><code>GOMAXPROCS=2</code></td></tr>
+            <tr><td class="k">対象コンテナ</td><td><code>gcs-fuse-csi-driver</code></td><td><code>gcs-fuse-csi-driver</code>、<code>csi-driver-registrar</code>、<code>pdcsi-metrics-collector</code></td></tr>
+            <tr><td class="k">適用方法</td><td>コントロールプレーンのアップグレード (アドオンマネージャーが DaemonSet マニフェストを更新)</td><td>同左</td></tr>
+            <tr><td class="k">ノードプールのアップグレード / 再起動</td><td class="fixed">不要 (止まっていた Pod は自動復旧)</td><td>記載なし</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ===== 対応手順 ===== -->
+    <div class="section">
+      <h2>🛠️ 対応手順</h2>
+
+      <h3>📋 前提条件</h3>
+      <ul class="prereq-list">
+        <li><span class="pi">☸️</span><span>対象クラスタのコントロールプレーンのバージョンと、利用しているリリースチャンネルを把握していること</span></li>
+        <li><span class="pi">🔒</span><span>問題 1 については、ノードで auditd ロギング (cos-auditd、サードパーティの監査エージェントなど) を使っているかを把握していること</span></li>
+        <li><span class="pi">🧮</span><span>問題 2 については、180 vCPU 以上の TPU / GPU ノードプールがあるか、THP をどう設定しているかを把握していること</span></li>
+      </ul>
+
+      <div class="step-overview">
+        <div class="step-mini"><span class="n">1</span><br>🔍 影響の確認</div>
+        <span class="step-mini-arrow">→</span>
+        <div class="step-mini rec"><span class="n">2</span><br>⬆️ コントロールプレーンを修正バージョンへ (推奨)</div>
+        <span class="step-mini-arrow">→</span>
+        <div class="step-mini temp"><span class="n">3</span><br>🔒 問題 1 の一時回避策</div>
+        <span class="step-mini-arrow">→</span>
+        <div class="step-mini temp"><span class="n">4</span><br>🧮 問題 2 の一時回避策 (Standard)</div>
+      </div>
+
+      <!-- ステップ 1 -->
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">1</span>
+          <h3>影響の確認</h3>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">バージョンと CSI ドライバ Pod の状態を確認</span>
+          </div>
+          <pre><code class="language-bash"># コントロールプレーンのバージョンを確認
+gcloud container clusters describe CLUSTER_NAME \
+    --location=CONTROL_PLANE_LOCATION \
+    --format="value(currentMasterVersion)"
+
+# Cloud Storage FUSE CSI ドライバ / Persistent Disk CSI ドライバの Pod と再起動回数を確認
+kubectl -n kube-system get pods -l k8s-app=gcs-fuse-csi-driver -o wide
+kubectl -n kube-system get pods -l k8s-app=gcp-compute-persistent-disk-csi-driver -o wide
+
+# 再起動を繰り返す Pod の直前の終了理由 (OOMKilled / exit code 137) を確認
+kubectl -n kube-system describe pod POD_NAME</code></pre>
+        </div>
+        <p>確認ポイントは 3 つです。</p>
+        <div class="result-row">
+          <div class="result-item"><strong>確認 1: バージョン</strong>コントロールプレーンのバージョンが前述の影響バージョンに当たるか</div>
+          <div class="result-item"><strong>確認 2: CSI ドライバ Pod</strong>高 vCPU ノード上の CSI ドライバ Pod に <code>OOMKilled</code> が出ていないか</div>
+          <div class="result-item"><strong>確認 3: ワークロード Pod のイベント</strong><code>FailedMount</code> (connection refused / EOF) や <code>DeadlineExceeded</code> / <code>Aborted</code> のマウントエラーが出ていないか</div>
+        </div>
+      </div>
+
+      <!-- ステップ 2 -->
+      <div class="step rec">
+        <div class="step-head">
+          <span class="step-num">2</span>
+          <h3>コントロールプレーンを修正バージョンへアップグレード (推奨)</h3>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">利用可能なバージョンの確認とコントロールプレーンのアップグレード</span>
+          </div>
+          <pre><code class="language-bash"># 利用可能なバージョンを確認
+gcloud container get-server-config \
+    --location=CONTROL_PLANE_LOCATION
+
+# コントロールプレーンを特定の修正バージョンへアップグレード
+gcloud container clusters upgrade CLUSTER_NAME \
+    --master \
+    --location=CONTROL_PLANE_LOCATION \
+    --cluster-version=VERSION</code></pre>
+        </div>
+        <div class="success-box">
+          <p><strong>✅ VERSION の選び方:</strong> 2 つの問題をまとめて解消するには、<code>VERSION</code> に <span class="highlight-green">1.37.2-gke.1325000 以降</span>か <span class="highlight-green">1.36.6-gke.1558000 以降</span>を指定します。問題 1 だけが対象なら、各マイナーバージョンの修正バージョンでもかまいません。</p>
+        </div>
+        <p>登録しているリリースチャンネル (Stable など) で修正パッチがまだ自動アップグレードの対象になっていない場合は、より新しいチャンネルのパッチを手動で選べます。そのマイナーバージョンが自分のチャンネルで提供されていれば、チャンネル登録はそのままでアップグレードできます (Run patch versions from a newer channel)。</p>
+        <div class="remedy-grid">
+          <div class="remedy-card" style="border-top-color: var(--gc-blue-600);">
+            <h4>➡️ 同じマイナーバージョン内</h4>
+            <p>修正パッチへ直接アップグレードします (例: 1.35.9-gke.1673001 から 1.35.11-gke.1143000 へ)。Rapid チャンネルでしか提供されていないバージョンは、Regular チャンネルに昇格するまで GKE SLA の対象外です。</p>
+          </div>
+          <div class="remedy-card" style="border-top-color: var(--gc-blue-600);">
+            <h4>⤴️ 次のマイナーバージョンへ (GKE SLA の対象を維持する場合)</h4>
+            <p>次のマイナーバージョンの Regular チャンネルに修正パッチがある場合の手順です。まず自分のチャンネルで提供されているそのマイナーバージョンのパッチにアップグレードし、次に修正済みの Regular パッチへアップグレードします (例: Stable チャンネルで 1.35 から、チャンネル内で提供されている 1.36.5 パッチを経由して 1.36.6-gke.1258000 へ)。</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ステップ 3 -->
+      <div class="step temp">
+        <div class="step-head">
+          <span class="step-num">3</span>
+          <h3>問題 1: すぐにアップグレードできない場合の一時回避策</h3>
+        </div>
+        <div class="remedy-grid">
+          <div class="remedy-card">
+            <h4>🚫 Linux auditd ロギングを無効にする</h4>
+            <p>Cloud Storage FUSE CSI ドライバを使うクラスタで、<a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/linux-auditd-logging#cleanup" target="_blank" rel="noopener noreferrer">Disable logs</a> の手順に従って auditd ロギングを無効にします。その後、影響を受けるノードを再作成して、ロード済みの監査ルールをクリアします。</p>
+          </div>
+          <div class="remedy-card">
+            <h4>🛡️ MutatingAdmissionWebhook をデプロイする</h4>
+            <p>auditd を有効のまま維持したい場合の方法です。<code>kube-system</code> の <code>k8s-app=gcs-fuse-csi-driver</code> に一致する Pod を対象に、<code>gcs-fuse-csi-driver</code> コンテナへ <code>LIBMOUNT_FORCE_MOUNT2=always</code> を注入する Pod MutatingAdmissionWebhook をデプロイします。参考実装は GitHub の <a class="gc-link" href="https://github.com/GoogleCloudPlatform/gcs-fuse-csi-driver/tree/main/examples/mitigation-webhook" target="_blank" rel="noopener noreferrer">mitigation webhook example</a> にあります。デプロイ後に DaemonSet を再起動します。</p>
+          </div>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">Webhook デプロイ後に DaemonSet を再起動</span>
+          </div>
+          <pre><code class="language-bash">kubectl rollout restart daemonset/gcsfusecsi-node -n kube-system</code></pre>
+        </div>
+        <div class="warning-box">
+          <p><strong>🧹 後片付け:</strong> 修正バージョンへアップグレードしたら、Webhook を削除してください。</p>
+        </div>
+      </div>
+
+      <!-- ステップ 4 -->
+      <div class="step temp">
+        <div class="step-head">
+          <span class="step-num">4</span>
+          <h3>問題 2: すぐにアップグレードできない場合の一時回避策 (Standard クラスタ)</h3>
+        </div>
+        <p>アドオンマネージャーは DaemonSet への直接の編集を元に戻します。そのため、マネージド DaemonSet は直接編集せず、<strong>Pod 単位で上書き</strong>します。1.33 より前の Standard クラスタでは、コントロールプレーンのアップグレードが唯一の解決策です。</p>
+
+        <div class="mermaid-container">
+          <pre class="mermaid">
+flowchart TD
+    start(["⚠️ CSI ドライバの OOMKilled を確認"])
+    q1{"コントロールプレーンを<br/>すぐにアップグレードできる?"}
+    up["✅ 修正バージョンへアップグレード<br/>1.37.2-gke.1325000 以降<br/>1.36.6-gke.1558000 以降"]
+    q2{"クラスタのモード"}
+    ap["📞 アップグレード<br/>または Cloud カスタマーケアに連絡"]
+    q3{"GKE バージョン"}
+    resize["🔧 pods/resize で<br/>メモリ上限を引き上げ<br/>Pod 再作成時は再実行"]
+    map["🛡️ 既存 Pod は pods/resize<br/>新規 Pod は MutatingAdmissionPolicy で<br/>GOMAXPROCS=2 を注入"]
+
+    start --> q1
+    q1 -->|"Yes"| up
+    q1 -->|"No"| q2
+    q2 -->|"Autopilot"| ap
+    q2 -->|"Standard"| q3
+    q3 -->|"1.33 未満"| up
+    q3 -->|"1.33 - 1.35"| resize
+    q3 -->|"1.36 以降"| map
+          </pre>
+        </div>
+
+        <h4>🔧 4-1: 既存 Pod のメモリ上限をインプレースで引き上げる (GKE 1.33 以降)</h4>
+        <p><code>pods/resize</code> サブリソースを使うと、コンテナを再起動せずにメモリ上限を引き上げられます。Pod の QoS を <code>Burstable</code> に保つため、<code>requests</code> は変更しないでください。GKE 1.33 から 1.35 では、DaemonSet Pod が再作成されたら同じコマンドを再実行する必要があります。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">pods/resize でメモリ上限を引き上げ</span>
+          </div>
+          <pre><code class="language-bash"># gcsfusecsi-node Pod
+for pod in $(kubectl -n kube-system get pods \
+    -l k8s-app=gcs-fuse-csi-driver -o name); do
+  kubectl -n kube-system patch "$pod" --subresource=resize \
+    --type=strategic -p '{"spec":{"containers":[
+      {"name":"gcs-fuse-csi-driver","resources":{"limits":{"memory":"256Mi"}}},
+      {"name":"csi-driver-registrar","resources":{"limits":{"memory":"128Mi"}}}
+    ]}}'
+done
+
+# pdcsi-node Pod
+for pod in $(kubectl -n kube-system get pods \
+    -l k8s-app=gcp-compute-persistent-disk-csi-driver -o name); do
+  kubectl -n kube-system patch "$pod" --subresource=resize \
+    --type=strategic -p '{"spec":{"containers":[
+      {"name":"pdcsi-metrics-collector","resources":{"limits":{"memory":"128Mi"}}}
+    ]}}'
+done</code></pre>
+        </div>
+
+        <h4>🛡️ 4-2: 再作成・スケールアップされる Pod に GOMAXPROCS=2 を注入する (GKE 1.36 以降)</h4>
+        <p>Kubernetes の MutatingAdmissionPolicy を適用すると、DaemonSet Pod の作成時に kube-apiserver が <code>GOMAXPROCS=2</code> を注入します。必要なマニフェストを保存してから適用します (例: <code>kubectl apply -f gcsfusecsi-gomaxprocs.yaml</code>)。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">YAML</span>
+            <span class="code-title">gcsfusecsi-gomaxprocs.yaml (gcsfusecsi-node Pod 用)</span>
+          </div>
+          <pre><code class="language-yaml">apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: gcsfusecsi-node-gomaxprocs-mitigation
+spec:
+  failurePolicy: Ignore
+  reinvocationPolicy: Never
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kube-system
+    objectSelector:
+      matchLabels:
+        k8s-app: gcs-fuse-csi-driver
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE"]
+      resources: ["pods"]
+  matchConditions:
+  - name: has-gcs-fuse-csi-driver
+    expression: "object.spec.containers.exists(c, c.name == 'gcs-fuse-csi-driver')"
+  - name: has-csi-driver-registrar
+    expression: "object.spec.containers.exists(c, c.name == 'csi-driver-registrar')"
+  mutations:
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: |
+        Object{
+          spec: Object.spec{
+            containers: [
+              Object.spec.containers{
+                name: "gcs-fuse-csi-driver",
+                env: [
+                  Object.spec.containers.env{
+                    name: "GOMAXPROCS",
+                    value: "2"
+                  }
+                ]
+              },
+              Object.spec.containers{
+                name: "csi-driver-registrar",
+                env: [
+                  Object.spec.containers.env{
+                    name: "GOMAXPROCS",
+                    value: "2"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: gcsfusecsi-node-gomaxprocs-mitigation-binding
+spec:
+  policyName: gcsfusecsi-node-gomaxprocs-mitigation</code></pre>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">YAML</span>
+            <span class="code-title">pdcsi-gomaxprocs.yaml (pdcsi-node Pod 用)</span>
+          </div>
+          <pre><code class="language-yaml">apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: pdcsi-metrics-collector-mitigation
+spec:
+  failurePolicy: Ignore
+  reinvocationPolicy: Never
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kube-system
+    objectSelector:
+      matchLabels:
+        k8s-app: gcp-compute-persistent-disk-csi-driver
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE"]
+      resources: ["pods"]
+  matchConditions:
+  - name: has-pdcsi-metrics-collector
+    expression: "object.spec.containers.exists(c, c.name == 'pdcsi-metrics-collector')"
+  mutations:
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: |
+        Object{
+          spec: Object.spec{
+            containers: [
+              Object.spec.containers{
+                name: "pdcsi-metrics-collector",
+                env: [
+                  Object.spec.containers.env{
+                    name: "GOMAXPROCS",
+                    value: "2"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: pdcsi-metrics-collector-mitigation-binding
+spec:
+  policyName: pdcsi-metrics-collector-mitigation</code></pre>
+        </div>
+
+        <h4>🧹 4-3: アップグレード後のクリーンアップ</h4>
+        <p>コントロールプレーンを修正バージョンにアップグレードしたら、適用したポリシーとバインディングを削除します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">ポリシーとバインディングを削除</span>
+          </div>
+          <pre><code class="language-bash">kubectl delete -f gcsfusecsi-gomaxprocs.yaml
+kubectl delete -f pdcsi-gomaxprocs.yaml</code></pre>
+        </div>
+      </div>
+
+      <div class="note-box">
+        <p><strong>🚀 Autopilot クラスタの場合:</strong> Autopilot クラスタでは、カスタムのアドミッションポリシーや Pod へのパッチを <code>kube-system</code> に適用できません。コントロールプレーンを修正バージョンにアップグレードするか、<a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/getting-support" target="_blank" rel="noopener noreferrer">Cloud カスタマーケア</a>に連絡してください。</p>
+      </div>
+    </div>
+
+    <!-- ===== メリット ===== -->
+    <div class="section">
+      <h2>🌟 メリット</h2>
+      <div class="merit-grid">
+        <div class="merit-col">
+          <h3>💼 ビジネス面</h3>
+          <div class="merit-item biz">
+            <strong>🤖 AI / ML ワークロードの可用性が上がる</strong>
+            TPU / GPU ノードで Cloud Storage FUSE を使って学習データやチェックポイントを読み書きするワークロードでは、CSI ドライバの再起動ループで新しい Pod が起動できなくなる事態を防げる
+          </div>
+          <div class="merit-item biz">
+            <strong>🔐 セキュリティ監査要件と両立できる</strong>
+            これまで auditd ロギングの無効化が主な回避策だった環境でも、修正バージョンにアップグレードすれば OS 監査ログを維持したまま Cloud Storage FUSE CSI ドライバを使える
+          </div>
+        </div>
+        <div class="merit-col">
+          <h3>🔧 技術面</h3>
+          <div class="merit-item">
+            <strong>🖥️ ノード操作が要らない</strong>
+            問題 1 はコントロールプレーンのアップグレードだけで既存ノードに修正が入り、止まっていた Pod も自動復旧する。ノードプールのアップグレードやノードの再起動は不要
+          </div>
+          <div class="merit-item">
+            <strong>🎯 1 回のアップグレードで両方直る</strong>
+            1.37.2-gke.1325000 以降、または 1.36.6-gke.1558000 以降にすれば、2 つの問題 (両 CSI ドライバ) をまとめて解消できる
+          </div>
+          <div class="merit-item">
+            <strong>🪜 段階的な一時回避策がある</strong>
+            アップグレードまでのつなぎとして、バージョンに応じた Pod 単位の回避策 (<code>pods/resize</code>、MutatingAdmissionPolicy、MutatingAdmissionWebhook) が公式に用意されている
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== デメリット・制約事項 ===== -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+
+      <h3>🚧 制限事項</h3>
+      <ul class="point-list">
+        <li><span class="pi">🔒</span><span>問題 1 の修正バージョンは 1.34 以降のマイナーバージョンにしか記載がありません。1.31 から 1.33 の影響バージョンを使っている場合は、修正版のあるマイナーバージョンへのアップグレードを検討する必要があります</span></li>
+        <li><span class="pi">🧮</span><span>問題 2 の修正バージョンは 1.36 と 1.37 にしか記載がありません。1.35 以前のクラスタは修正対象として記載されていません</span></li>
+        <li><span class="pi">🔀</span><span>1.36 系では、Cloud Storage FUSE CSI ドライバ (1.36.6-gke.1258000) と Persistent Disk CSI ドライバ (1.36.6-gke.1558000) で修正バージョンが違います</span></li>
+        <li><span class="pi">⬆️</span><span>1.33 より前の Standard クラスタでは、問題 2 を解決する方法はコントロールプレーンのアップグレードしかありません</span></li>
+        <li><span class="pi">🚀</span><span>Autopilot クラスタでは、Pod 単位の回避策 (<code>kube-system</code> へのパッチやアドミッションポリシー) を使えません</span></li>
+      </ul>
+
+      <h3>🧭 考慮すべき点</h3>
+      <div class="consider-grid">
+        <div class="consider-card sec">
+          <h4>✋ DaemonSet を直接編集しない</h4>
+          <p><code>gcsfusecsi-node</code> や <code>pdcsi-node</code> を直接編集しても、アドオンマネージャー (kube-addon-manager) がマニフェストを元に戻すため、変更は残りません。</p>
+        </div>
+        <div class="consider-card">
+          <h4>🔁 <code>pods/resize</code> は再適用が必要</h4>
+          <p>GKE 1.33 から 1.35 では、DaemonSet Pod が再作成されるたびにコマンドを再実行する必要があります。また、<code>requests</code> を変えずに QoS を <code>Burstable</code> のまま保つ必要があります。</p>
+        </div>
+        <div class="consider-card">
+          <h4>🧹 一時回避策は後で削除する</h4>
+          <p>修正バージョンにアップグレードした後は、MutatingAdmissionPolicy / Binding と MutatingAdmissionWebhook を削除してください。</p>
+        </div>
+        <div class="consider-card info">
+          <h4>📜 Rapid チャンネルのバージョンの SLA</h4>
+          <p>より新しいチャンネルのパッチを使う場合、Rapid チャンネルでしか提供されていないバージョンは Regular チャンネルに昇格するまで GKE SLA の対象外です。</p>
+        </div>
+        <div class="consider-card sec wide">
+          <h4>🔐 auditd 無効化の影響</h4>
+          <p>問題 1 の一時回避策として auditd ロギングを無効にすると、ノードの再作成が必要になります。OS 監査ログが一時的に取れなくなる点も考慮してください。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== ユースケース ===== -->
+    <div class="section">
+      <h2>💡 ユースケース</h2>
+      <div class="usecase-grid">
+        <div class="usecase">
+          <h3>🧠 ユースケース 1: TPU ノードで Cloud Storage FUSE を使う大規模学習ジョブ</h3>
+          <div class="uc-row"><span class="uc-label">シナリオ</span>ct6e-standard-4t や tpu7x-standard-4t の TPU ノードプールで、Cloud Storage FUSE CSI ドライバ経由で学習データを読み込むジョブを動かしている。ジョブを再投入したりスケールアウトしたりすると、新しい Pod が <code>FailedMount</code> (<code>csi.sock</code> の connection refused / EOF) で起動しない</div>
+          <div class="uc-row"><span class="uc-label code">実装例</span></div>
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-lang">Bash</span>
+              <span class="code-title">OOMKilled を確認したら修正バージョンへ</span>
+            </div>
+            <pre><code class="language-bash"># CSI ドライバ Pod の OOMKilled を確認したら、修正バージョンへアップグレード
+gcloud container clusters upgrade CLUSTER_NAME \
+    --master \
+    --location=CONTROL_PLANE_LOCATION \
+    --cluster-version=1.37.2-gke.1325000</code></pre>
+          </div>
+          <div class="uc-row"><span class="uc-label act">効果</span>アドオンマネージャーが <code>gcs-fuse-csi-driver</code> と <code>csi-driver-registrar</code> に <code>GOMAXPROCS=2</code> を設定し、OOMKilled による再起動ループが止まります。すぐにアップグレードできない Standard クラスタでは、<code>pods/resize</code> と MutatingAdmissionPolicy で一時的に回避できます。</div>
+        </div>
+        <div class="usecase">
+          <h3>🔐 ユースケース 2: セキュリティ監査要件で auditd を有効にしているクラスタ</h3>
+          <div class="uc-row"><span class="uc-label">シナリオ</span>コンプライアンスのため、Container-Optimized OS ノードで Linux auditd ロギング (またはサードパーティの監査エージェント) を有効にしている Standard クラスタがある。11 月 11 日の既知の問題の影響で、auditd の無効化か Cloud カスタマーケアへの相談を検討していた</div>
+          <div class="uc-row"><span class="uc-label act">効果</span>コントロールプレーンを修正バージョン (例: 1.35.11-gke.1143000 以降) にアップグレードすれば、auditd を有効にしたままマウントのデッドロックを解消できます。止まっていた Pod も、ノードプールのアップグレードやノードの再起動なしで自動復旧します。</div>
+          <div class="flow-diagram" style="margin-top: 16px;">
+            <div class="flow-step warn"><span class="fs-icon">📋</span>auditd 有効のまま</div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-step"><span class="fs-icon">⬆️</span>コントロールプレーンを<br>修正バージョンへ</div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-step ok"><span class="fs-icon">✅</span>Pod が自動復旧</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 料金 ===== -->
+    <div class="section">
+      <h2>💰 料金</h2>
+      <p>本修正と既知の問題について、追加料金の記載はありません。GKE の料金体系は<a class="gc-link" href="https://cloud.google.com/kubernetes-engine/pricing" target="_blank" rel="noopener noreferrer">料金ページ</a>を参照してください。</p>
+    </div>
+
+    <!-- ===== 関連サービス・機能 ===== -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related-item">
+          <strong>🔌 Cloud Storage FUSE CSI ドライバ</strong>
+          Cloud Storage バケットをファイルシステムとして GKE Pod にマウントする機能です。ML ワークロードの学習データ、モデル、チェックポイントの保存によく使われます。
+        </div>
+        <div class="related-item">
+          <strong>💽 Compute Engine Persistent Disk CSI ドライバ</strong>
+          Persistent Disk / Hyperdisk ボリュームを GKE で使うための CSI ドライバです。<code>pdcsi-node</code> DaemonSet の <code>pdcsi-metrics-collector</code> がノードレベルのディスクメトリクスを収集します。
+        </div>
+        <div class="related-item">
+          <strong>📋 Linux auditd ロギング</strong>
+          ノードの OS 監査ログを Cloud Logging に送る仕組みです。問題 1 の発生条件になります。
+        </div>
+        <div class="related-item">
+          <strong>🧩 ノードシステム構成 (Transparent Hugepages)</strong>
+          ノードシステム構成ファイルで THP (<code>transparentHugepageEnabled</code>) を設定できます。GKE 1.33.2-gke.4655000 以降で作成した新しい TPU ノードプールでは、THP がデフォルトで有効です。
+        </div>
+        <div class="related-item">
+          <strong>📡 GKE リリースチャンネル</strong>
+          登録しているチャンネルの修正パッチがまだ自動アップグレードの対象でない場合に、より新しいチャンネルのパッチを手動で適用するための仕組みです。
+        </div>
+        <div class="related-item">
+          <strong>🛡️ Kubernetes MutatingAdmissionPolicy / in-place Pod resize</strong>
+          問題 2 の一時回避策で使う Kubernetes の機能です。
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 参考リンク ===== -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li>📢 <a class="gc-link" href="https://docs.cloud.google.com/release-notes#December_15_2026" target="_blank" rel="noopener noreferrer">公式リリースノート (2026-12-15)</a></li>
+        <li>☸️ <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/release-notes#November_11_2026" target="_blank" rel="noopener noreferrer">GKE リリースノート (2026-11-11、問題 1 の初回告知)</a></li>
+        <li>🔒 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/known-issues#gcsfuse-csi-auditd-mount-deadlock" target="_blank" rel="noopener noreferrer">GKE 既知の問題: Cloud Storage FUSE CSI ドライバの auditd マウントデッドロック</a></li>
+        <li>🧮 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/known-issues#csi-node-oomkilled-high-vcpu" target="_blank" rel="noopener noreferrer">GKE 既知の問題: 高 vCPU ノードでの CSI ドライバの OOMKilled</a></li>
+        <li>🔌 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/concepts/cloud-storage-fuse-csi-driver" target="_blank" rel="noopener noreferrer">Cloud Storage FUSE CSI ドライバの概要</a></li>
+        <li>📋 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/linux-auditd-logging" target="_blank" rel="noopener noreferrer">Linux auditd ロギング</a></li>
+        <li>🧩 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/node-system-config#transparent-hugepage" target="_blank" rel="noopener noreferrer">ノードシステム構成: Transparent Hugepages</a></li>
+        <li>📡 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/concepts/release-channels#newer-patch-versions" target="_blank" rel="noopener noreferrer">リリースチャンネル: Run patch versions from a newer channel</a></li>
+        <li>⬆️ <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/upgrading-a-cluster" target="_blank" rel="noopener noreferrer">クラスタのアップグレード (手動アップグレード)</a></li>
+        <li>🧠 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/concepts/plan-tpus" target="_blank" rel="noopener noreferrer">GKE での TPU の計画 (マシンタイプと vCPU 数)</a></li>
+        <li>🛡️ <a class="gc-link" href="https://kubernetes.io/docs/reference/access-authn-authz/mutating-admission-policies/" target="_blank" rel="noopener noreferrer">Kubernetes MutatingAdmissionPolicy</a></li>
+        <li>🐙 <a class="gc-link" href="https://github.com/GoogleCloudPlatform/gcs-fuse-csi-driver/tree/main/examples/mitigation-webhook" target="_blank" rel="noopener noreferrer">Cloud Storage FUSE CSI ドライバ mitigation webhook example (GitHub)</a></li>
+        <li>📞 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/getting-support" target="_blank" rel="noopener noreferrer">GKE のサポートを受ける</a></li>
+        <li>💰 <a class="gc-link" href="https://cloud.google.com/kubernetes-engine/pricing" target="_blank" rel="noopener noreferrer">料金ページ</a></li>
+      </ul>
+    </div>
+
+    <!-- ===== まとめ ===== -->
+    <div class="section">
+      <h2>🧾 まとめ</h2>
+      <p>今回の Release Notes は、Cloud Storage FUSE CSI ドライバの <span class="highlight-green">auditd マウントデッドロックが解消</span>されたことと、高 vCPU の TPU / GPU ノードで CSI ドライバのコンテナが <span class="highlight-red"><code>OOMKilled</code> になる新しい既知の問題</span>を伝えるものです。どちらもコントロールプレーンのアップグレードで直ります。<span class="highlight">1.37.2-gke.1325000 以降、または 1.36.6-gke.1558000 以降</span>にすれば両方まとめて解消できます。</p>
+      <ol class="action-list">
+        <li>🔍 auditd を有効にしているクラスタや、180 vCPU 以上の TPU / GPU ノードで Cloud Storage FUSE / Persistent Disk CSI ドライバを使っているクラスタは、まずコントロールプレーンのバージョンと CSI ドライバ Pod の状態を確認する</li>
+        <li>⬆️ 修正バージョン (両方まとめて直すなら 1.37.2-gke.1325000 以降 / 1.36.6-gke.1558000 以降) へ早めにアップグレードする</li>
+        <li>🔧 すぐにアップグレードできない場合は、問題 1 には auditd 無効化または MutatingAdmissionWebhook、問題 2 には <code>pods/resize</code> または MutatingAdmissionPolicy の一時回避策を適用する</li>
+        <li>🧹 アップグレード後は、適用した一時回避策 (Webhook、ポリシー、バインディング) を削除する</li>
+      </ol>
+    </div>
+
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://docs.cloud.google.com/release-notes#December_15_2026" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/release-notes#December_15_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/release-notes#November_11_2026" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/release-notes#November_11_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/known-issues#gcsfuse-csi-auditd-mount-deadlock" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/known-issues#gcsfuse-csi-auditd-mount-deadlock</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/known-issues#csi-node-oomkilled-high-vcpu" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/known-issues#csi-node-oomkilled-high-vcpu</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/concepts/cloud-storage-fuse-csi-driver" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/concepts/cloud-storage-fuse-csi-driver</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/linux-auditd-logging" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/how-to/linux-auditd-logging</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/node-system-config#transparent-hugepage" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/how-to/node-system-config#transparent-hugepage</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/concepts/release-channels#newer-patch-versions" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/concepts/release-channels#newer-patch-versions</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/upgrading-a-cluster" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/how-to/upgrading-a-cluster</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/concepts/plan-tpus" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/concepts/plan-tpus</a></li>
+        <li><a href="https://kubernetes.io/docs/reference/access-authn-authz/mutating-admission-policies/" target="_blank" rel="noopener noreferrer">https://kubernetes.io/docs/reference/access-authn-authz/mutating-admission-policies/</a></li>
+        <li><a href="https://github.com/GoogleCloudPlatform/gcs-fuse-csi-driver/tree/main/examples/mitigation-webhook" target="_blank" rel="noopener noreferrer">https://github.com/GoogleCloudPlatform/gcs-fuse-csi-driver/tree/main/examples/mitigation-webhook</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/getting-support" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/getting-support</a></li>
+        <li><a href="https://cloud.google.com/kubernetes-engine/pricing" target="_blank" rel="noopener noreferrer">https://cloud.google.com/kubernetes-engine/pricing</a></li>
+      </ul>
+      <div class="tags">
+        <span class="tag">#GKE</span>
+        <span class="tag">#CloudStorageFUSE</span>
+        <span class="tag">#PersistentDiskCSI</span>
+        <span class="tag">#CSIDriver</span>
+        <span class="tag">#auditd</span>
+        <span class="tag">#GOMAXPROCS</span>
+        <span class="tag">#OOMKilled</span>
+        <span class="tag">#TPU</span>
+        <span class="tag">#GPU</span>
+        <span class="tag">#TransparentHugepages</span>
+        <span class="tag">#KnownIssue</span>
+        <span class="tag">#Fixed</span>
+        <span class="tag">#Kubernetes</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124',
+        fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>
