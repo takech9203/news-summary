@@ -1,0 +1,2385 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dynamic Weird Machine Programming — 推論モデルが稼働中のターゲットに合わせてヒープ破壊エクスプロイトを動的に完成させる研究 - OpenAI News</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&family=Yomogi&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            /* OpenAI Brand Colors */
+            --openai-green: #10A37F;
+            --openai-dark: #343541;
+            --openai-light: #F7F7F8;
+            --openai-gray: #ECECF1;
+
+            /* Semantic Colors */
+            --text-primary: #343541;
+            --text-secondary: #565869;
+            --text-muted: #8E8EA0;
+            --success: #10A37F;
+            --warning: #F59E0B;
+            --info: #3B82F6;
+
+            /* Gradients */
+            --gradient-header: linear-gradient(135deg, #343541 0%, #444654 100%);
+            --gradient-accent: linear-gradient(135deg, #10A37F 0%, #1DB791 100%);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Zen Maru Gothic', sans-serif;
+            background: var(--openai-light);
+            background-image: radial-gradient(rgba(16, 163, 127, 0.08) 1px, transparent 1px);
+            background-size: 22px 22px;
+            color: var(--text-primary);
+            line-height: 1.7;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 40px 24px;
+        }
+
+        .hand {
+            font-family: 'Yomogi', 'Zen Maru Gothic', cursive;
+        }
+
+        .marker {
+            background: linear-gradient(transparent 60%, rgba(16, 163, 127, 0.28) 60%);
+            padding: 0 2px;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .marker-yellow {
+            background: linear-gradient(transparent 60%, rgba(245, 158, 11, 0.35) 60%);
+            padding: 0 2px;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .body-text {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-bottom: 14px;
+        }
+
+        .body-text:last-child {
+            margin-bottom: 0;
+        }
+
+        /* Header */
+        .header {
+            background: var(--gradient-header);
+            color: white;
+            padding: 48px 32px;
+            border-radius: 24px;
+            margin-bottom: 32px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .header::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            right: -20%;
+            width: 400px;
+            height: 400px;
+            background: radial-gradient(circle, rgba(16, 163, 127, 0.15) 0%, transparent 70%);
+            border-radius: 50%;
+        }
+
+        .header::after {
+            content: '';
+            position: absolute;
+            left: 24px;
+            right: 24px;
+            bottom: 16px;
+            border-bottom: 2px dashed rgba(16, 163, 127, 0.45);
+        }
+
+        .header-content {
+            position: relative;
+            z-index: 1;
+        }
+
+        .badges {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+
+        .category-badge {
+            display: inline-block;
+            background: var(--openai-green);
+            color: white;
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .category-badge.outline {
+            background: transparent;
+            border: 1.5px solid var(--openai-green);
+            color: #7CE0C3;
+        }
+
+        .header h1 {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 12px;
+            line-height: 1.4;
+        }
+
+        .header h1 .sub {
+            display: block;
+            font-size: 1.2rem;
+            font-weight: 500;
+            color: #B9F0DF;
+            margin-top: 6px;
+        }
+
+        .header .tagline {
+            font-size: 15px;
+            color: #FDE68A;
+            margin-bottom: 14px;
+        }
+
+        .header .date {
+            font-size: 14px;
+            opacity: 0.85;
+        }
+
+        .header-doodle {
+            position: absolute;
+            right: 28px;
+            top: 28px;
+            z-index: 1;
+            font-size: 15px;
+            color: #FDE68A;
+            transform: rotate(6deg);
+            border: 2px dashed rgba(253, 230, 138, 0.7);
+            border-radius: 14px;
+            padding: 6px 12px;
+        }
+
+        /* Section */
+        .section {
+            background: white;
+            border-radius: 20px;
+            padding: 32px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+            border: 1px solid rgba(16, 163, 127, 0.1);
+            position: relative;
+        }
+
+        .section-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .section-title::before {
+            content: '';
+            width: 4px;
+            height: 24px;
+            background: var(--openai-green);
+            border-radius: 2px;
+            flex-shrink: 0;
+        }
+
+        .section-num {
+            position: absolute;
+            top: -14px;
+            right: 24px;
+            background: white;
+            border: 2px solid var(--openai-green);
+            color: var(--openai-green);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Yomogi', cursive;
+            font-size: 18px;
+            transform: rotate(-8deg);
+        }
+
+        .sub-title {
+            font-size: 1.05rem;
+            font-weight: 700;
+            margin: 32px 0 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--openai-dark);
+            padding-bottom: 6px;
+            border-bottom: 2px dashed rgba(16, 163, 127, 0.3);
+        }
+
+        .sub-title.first {
+            margin-top: 0;
+        }
+
+        .lead {
+            background: var(--openai-light);
+            border: 2px dashed rgba(16, 163, 127, 0.35);
+            border-radius: 14px;
+            padding: 18px 22px;
+            margin-bottom: 22px;
+            font-size: 15px;
+            color: var(--text-secondary);
+        }
+
+        .lead p + p {
+            margin-top: 10px;
+        }
+
+        /* Metadata table */
+        .info-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            font-size: 14px;
+            border: 2px solid rgba(16, 163, 127, 0.25);
+            border-radius: 14px;
+            overflow: hidden;
+        }
+
+        .info-table th,
+        .info-table td {
+            padding: 12px 16px;
+            text-align: left;
+            vertical-align: middle;
+            border-bottom: 1px dashed rgba(16, 163, 127, 0.25);
+        }
+
+        .info-table tr:last-child th,
+        .info-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        .info-table th {
+            background: rgba(16, 163, 127, 0.08);
+            color: var(--openai-dark);
+            width: 28%;
+            white-space: nowrap;
+            font-weight: 700;
+        }
+
+        .info-table a {
+            color: var(--openai-green);
+            word-break: break-all;
+        }
+
+        /* Chips */
+        .chip-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 18px 0 0;
+        }
+
+        .chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: white;
+            border: 2px dashed rgba(16, 163, 127, 0.45);
+            border-radius: 999px;
+            padding: 6px 14px;
+            font-size: 13px;
+            color: var(--openai-dark);
+        }
+
+        .chip.warn {
+            border-color: rgba(245, 158, 11, 0.6);
+            background: #FFFBEB;
+        }
+
+        .chip.dark {
+            background: var(--openai-dark);
+            border: 2px solid var(--openai-dark);
+            color: white;
+        }
+
+        /* Key Points */
+        .key-points {
+            display: grid;
+            gap: 16px;
+        }
+
+        .key-point {
+            display: flex;
+            align-items: flex-start;
+            gap: 16px;
+            padding: 20px;
+            background: var(--openai-gray);
+            border-radius: 12px;
+        }
+
+        .key-point-icon {
+            width: 48px;
+            height: 48px;
+            background: var(--gradient-accent);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            flex-shrink: 0;
+        }
+
+        .key-point-content h3 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+
+        .key-point-content p {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        /* Journey (flow) */
+        .journey {
+            display: grid;
+            gap: 8px;
+            align-items: stretch;
+            margin: 8px 0 14px;
+        }
+
+        .journey.j3 {
+            grid-template-columns: 1fr auto 1fr auto 1fr;
+        }
+
+        .journey.j4 {
+            grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr;
+        }
+
+        .journey-step {
+            background: linear-gradient(135deg, #FFFFFF 0%, var(--openai-gray) 100%);
+            border: 2px solid rgba(16, 163, 127, 0.3);
+            border-radius: 16px;
+            padding: 14px 12px;
+            text-align: center;
+        }
+
+        .journey-step.goal {
+            background: linear-gradient(135deg, rgba(16, 163, 127, 0.12) 0%, #FFFFFF 100%);
+            border-color: var(--openai-green);
+        }
+
+        .journey-step.stop {
+            background: linear-gradient(135deg, #FEE2E2 0%, #FFFFFF 100%);
+            border: 2px solid #F87171;
+        }
+
+        .journey-step.stop .step-no {
+            color: #DC2626;
+        }
+
+        .journey-step .step-no {
+            font-family: 'Yomogi', cursive;
+            color: var(--openai-green);
+            font-size: 14px;
+        }
+
+        .journey-step .step-icon {
+            font-size: 26px;
+            display: block;
+            margin: 2px 0;
+        }
+
+        .journey-step h4 {
+            font-size: 13px;
+            font-weight: 700;
+            line-height: 1.45;
+        }
+
+        .journey-step p {
+            font-size: 12.5px;
+            color: var(--text-secondary);
+            margin-top: 6px;
+            line-height: 1.55;
+        }
+
+        .journey-arrow {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Yomogi', cursive;
+            font-size: 24px;
+            color: var(--openai-green);
+        }
+
+        .journey-arrow.red {
+            color: #DC2626;
+        }
+
+        .down-arrow {
+            text-align: center;
+            font-family: 'Yomogi', cursive;
+            font-size: 28px;
+            color: var(--openai-green);
+            line-height: 1;
+            margin: 2px 0 8px;
+        }
+
+        @media (max-width: 760px) {
+            .journey.j3,
+            .journey.j4 {
+                grid-template-columns: 1fr;
+            }
+
+            .journey-arrow {
+                transform: rotate(90deg);
+            }
+        }
+
+        /* Quote box */
+        .quote-box {
+            background: var(--openai-light);
+            border-left: 4px solid var(--openai-green);
+            border-radius: 0 12px 12px 0;
+            padding: 16px 20px;
+            margin: 14px 0;
+            position: relative;
+        }
+
+        .quote-box::before {
+            content: '\201C';
+            position: absolute;
+            top: -6px;
+            right: 14px;
+            font-size: 56px;
+            line-height: 1;
+            color: rgba(16, 163, 127, 0.25);
+            font-family: Georgia, serif;
+        }
+
+        .quote-box .en {
+            display: block;
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--openai-dark);
+            font-style: italic;
+            padding-right: 30px;
+        }
+
+        .quote-box .ja {
+            display: block;
+            margin-top: 6px;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .quote-box.big {
+            background: linear-gradient(135deg, rgba(16, 163, 127, 0.1) 0%, rgba(16, 163, 127, 0.02) 100%);
+            border-left-width: 6px;
+        }
+
+        .quote-box.big .en {
+            font-size: 17px;
+        }
+
+        .quote-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 14px;
+            margin: 16px 0 4px;
+        }
+
+        .quote-grid .quote-box {
+            margin: 0;
+        }
+
+        .quote-grid .quote-box .en {
+            font-size: 14px;
+        }
+
+        .quote-grid .quote-box .ja {
+            font-size: 13px;
+        }
+
+        @media (max-width: 760px) {
+            .quote-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .question-bubble {
+            display: inline-block;
+            background: #FEF9C3;
+            border: 2px solid #F59E0B;
+            border-radius: 18px 18px 18px 4px;
+            padding: 12px 18px;
+            margin: 6px 0 14px;
+            font-size: 14px;
+            color: var(--openai-dark);
+            box-shadow: 3px 4px 0 rgba(52, 53, 65, 0.1);
+        }
+
+        .question-bubble .en {
+            font-weight: 700;
+            font-style: italic;
+            display: block;
+        }
+
+        .question-bubble .ja {
+            display: block;
+            margin-top: 4px;
+            color: var(--text-secondary);
+        }
+
+        /* Number cards */
+        .num-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 14px;
+            margin: 18px 0;
+        }
+
+        .num-card {
+            background: var(--gradient-header);
+            color: white;
+            padding: 18px 14px;
+            border-radius: 16px;
+            text-align: center;
+        }
+
+        .num-card .num-value {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #1DB791;
+            line-height: 1.3;
+        }
+
+        .num-card .num-label {
+            font-size: 13px;
+            opacity: 0.95;
+            margin-top: 6px;
+        }
+
+        .num-card .num-note {
+            font-size: 12px;
+            opacity: 0.7;
+            margin-top: 2px;
+        }
+
+        .num-card.warn {
+            background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
+            color: var(--openai-dark);
+            border: 2px dashed #F59E0B;
+        }
+
+        .num-card.warn .num-value {
+            color: #B45309;
+        }
+
+        .num-card.bad {
+            background: linear-gradient(135deg, #FEE2E2 0%, #FECACA 100%);
+            color: var(--openai-dark);
+            border: 2px dashed #F87171;
+        }
+
+        .num-card.bad .num-value {
+            color: #B91C1C;
+        }
+
+        @media (max-width: 600px) {
+            .num-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Lineage (Aardvark -> Codex Security -> Daybreak) */
+        .lineage {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 12px 0 18px;
+        }
+
+        .lineage .node {
+            background: var(--openai-dark);
+            color: white;
+            border-radius: 14px;
+            padding: 10px 16px;
+            font-size: 14px;
+            font-weight: 700;
+            text-align: center;
+        }
+
+        .lineage .node small {
+            display: block;
+            font-weight: 400;
+            font-size: 11.5px;
+            opacity: 0.8;
+        }
+
+        .lineage .node.now {
+            background: var(--gradient-accent);
+        }
+
+        .lineage .arrow {
+            font-family: 'Yomogi', cursive;
+            font-size: 22px;
+            color: var(--openai-green);
+        }
+
+        /* Formula */
+        .formula {
+            background: #FFFFFF;
+            border: 2px solid rgba(16, 163, 127, 0.25);
+            border-radius: 16px;
+            padding: 20px;
+            margin: 14px 0;
+        }
+
+        .formula-row {
+            display: flex;
+            align-items: stretch;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .formula-term {
+            border-radius: 14px;
+            padding: 12px 14px;
+            text-align: center;
+            font-size: 13px;
+            min-width: 130px;
+            flex: 1 1 130px;
+            background: var(--openai-gray);
+            border: 2px dashed rgba(16, 163, 127, 0.45);
+            color: var(--openai-dark);
+        }
+
+        .formula-term .icon {
+            display: block;
+            font-size: 24px;
+        }
+
+        .formula-term strong {
+            display: block;
+            font-size: 14px;
+        }
+
+        .formula-term .en {
+            display: block;
+            font-size: 11.5px;
+            color: var(--text-muted);
+            font-style: italic;
+            margin-top: 2px;
+        }
+
+        .formula-term.result {
+            background: var(--openai-dark);
+            color: white;
+            border: 2px solid var(--openai-dark);
+            flex: 0 1 120px;
+            min-width: 110px;
+        }
+
+        .formula-term.result .en {
+            color: #B9F0DF;
+        }
+
+        .formula-term.key {
+            background: rgba(16, 163, 127, 0.12);
+            border: 2px solid var(--openai-green);
+        }
+
+        .formula-op {
+            display: flex;
+            align-items: center;
+            font-size: 26px;
+            font-weight: 700;
+            color: var(--openai-green);
+        }
+
+        .formula-raw {
+            margin-top: 14px;
+            font-size: 13px;
+            color: var(--text-secondary);
+            text-align: center;
+            font-style: italic;
+        }
+
+        .formula-tip {
+            margin-top: 8px;
+            text-align: center;
+            font-size: 13px;
+            color: #047857;
+        }
+
+        /* Discovery flow */
+        .discovery {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr auto 1fr;
+            gap: 10px;
+            align-items: stretch;
+            margin: 12px 0 16px;
+        }
+
+        .actor {
+            border-radius: 16px;
+            padding: 16px 14px;
+            text-align: center;
+            font-size: 13px;
+            color: var(--text-secondary);
+            border: 2px solid rgba(16, 163, 127, 0.25);
+            background: linear-gradient(180deg, #FFFFFF 0%, var(--openai-gray) 100%);
+        }
+
+        .actor .icon {
+            font-size: 28px;
+            display: block;
+        }
+
+        .actor strong {
+            display: block;
+            color: var(--openai-dark);
+            font-size: 14px;
+            margin-bottom: 4px;
+        }
+
+        .actor.dark {
+            background: var(--openai-dark);
+            color: #D9D9E3;
+            border-color: var(--openai-dark);
+        }
+
+        .actor.dark strong {
+            color: white;
+        }
+
+        @media (max-width: 760px) {
+            .discovery {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .callout {
+            margin-top: 18px;
+            display: flex;
+            gap: 16px;
+            align-items: center;
+            background: var(--openai-dark);
+            color: white;
+            border-radius: 16px;
+            padding: 18px 22px;
+        }
+
+        .callout .callout-icon {
+            font-size: 34px;
+            flex-shrink: 0;
+        }
+
+        .callout p {
+            font-size: 14px;
+            line-height: 1.7;
+        }
+
+        .callout strong {
+            color: #7CE0C3;
+        }
+
+        .callout.warn {
+            background: #FFFBEB;
+            color: var(--openai-dark);
+            border: 2px dashed #F59E0B;
+        }
+
+        .callout.warn strong {
+            color: #B45309;
+        }
+
+        /* Primitive chips */
+        .primitive-box {
+            background: #FFFFFF;
+            border: 2px solid rgba(16, 163, 127, 0.25);
+            border-radius: 16px;
+            padding: 18px 20px;
+            margin: 12px 0 20px;
+        }
+
+        .primitive-box .label {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--openai-dark);
+            margin-bottom: 4px;
+        }
+
+        .primitive-box p {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .primitive-box .chip-row {
+            margin-top: 12px;
+        }
+
+        /* Timeline */
+        .timeline {
+            position: relative;
+            margin: 10px 0 18px;
+            padding-left: 34px;
+        }
+
+        .timeline::before {
+            content: '';
+            position: absolute;
+            left: 13px;
+            top: 6px;
+            bottom: 6px;
+            border-left: 3px dashed rgba(16, 163, 127, 0.45);
+        }
+
+        .tl-item {
+            position: relative;
+            margin-bottom: 16px;
+            background: linear-gradient(135deg, #FFFFFF 0%, var(--openai-gray) 100%);
+            border: 2px solid rgba(16, 163, 127, 0.2);
+            border-radius: 14px;
+            padding: 14px 18px;
+        }
+
+        .tl-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .tl-item::before {
+            content: '';
+            position: absolute;
+            left: -29px;
+            top: 18px;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--openai-green);
+            border: 3px solid white;
+            box-shadow: 0 0 0 2px var(--openai-green);
+        }
+
+        .tl-item.now::before {
+            background: #F59E0B;
+            box-shadow: 0 0 0 2px #F59E0B;
+        }
+
+        .tl-year {
+            display: inline-block;
+            font-family: 'Yomogi', cursive;
+            font-size: 15px;
+            color: white;
+            background: var(--openai-green);
+            border-radius: 8px;
+            padding: 0 10px;
+            margin-right: 8px;
+        }
+
+        .tl-item.now .tl-year {
+            background: #F59E0B;
+        }
+
+        .tl-who {
+            font-weight: 700;
+            font-size: 14px;
+            color: var(--openai-dark);
+        }
+
+        .tl-item p {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-top: 6px;
+        }
+
+        .two-stage {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-top: 8px;
+            font-size: 13px;
+        }
+
+        .two-stage span.box {
+            background: white;
+            border: 1.5px solid rgba(16, 163, 127, 0.45);
+            border-radius: 10px;
+            padding: 4px 10px;
+            color: var(--openai-dark);
+        }
+
+        .two-stage .arr {
+            font-family: 'Yomogi', cursive;
+            color: var(--openai-green);
+            font-size: 18px;
+        }
+
+        /* Method loop */
+        .method {
+            display: grid;
+            grid-template-columns: 1fr 1.4fr;
+            gap: 18px;
+            align-items: stretch;
+            margin: 10px 0 18px;
+        }
+
+        .method-inputs {
+            display: grid;
+            gap: 12px;
+        }
+
+        .method-loop {
+            background: linear-gradient(135deg, rgba(16, 163, 127, 0.1) 0%, #FFFFFF 100%);
+            border: 2px solid var(--openai-green);
+            border-radius: 18px;
+            padding: 18px;
+            position: relative;
+        }
+
+        .method-loop .loop-title {
+            font-family: 'Yomogi', cursive;
+            color: var(--openai-green);
+            font-size: 15px;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+
+        .loop-steps {
+            display: grid;
+            gap: 8px;
+        }
+
+        .loop-step {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: white;
+            border-radius: 12px;
+            padding: 10px 14px;
+            border: 1.5px solid rgba(16, 163, 127, 0.3);
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--openai-dark);
+        }
+
+        .loop-step .n {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            background: var(--gradient-accent);
+            color: white;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            flex-shrink: 0;
+        }
+
+        .loop-back {
+            text-align: center;
+            font-family: 'Yomogi', cursive;
+            color: var(--openai-green);
+            font-size: 14px;
+            margin-top: 8px;
+        }
+
+        @media (max-width: 700px) {
+            .method {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Comparison */
+        .comparison {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-top: 8px;
+        }
+
+        @media (max-width: 600px) {
+            .comparison {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .comparison-card {
+            padding: 22px;
+            border-radius: 16px;
+        }
+
+        .comparison-card.before {
+            background: linear-gradient(135deg, #FEE2E2 0%, #FECACA 100%);
+            border: 2px solid #F87171;
+        }
+
+        .comparison-card.after {
+            background: linear-gradient(135deg, #D1FAE5 0%, #A7F3D0 100%);
+            border: 2px solid #34D399;
+        }
+
+        .comparison-card h4 {
+            font-size: 15px;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+
+        .comparison-card.before h4 {
+            color: #B91C1C;
+        }
+
+        .comparison-card.after h4 {
+            color: #047857;
+        }
+
+        .comparison-card ul {
+            list-style: none;
+            display: grid;
+            gap: 8px;
+        }
+
+        .comparison-card li {
+            font-size: 14px;
+            color: var(--openai-dark);
+            padding-left: 20px;
+            position: relative;
+        }
+
+        .comparison-card.before li::before {
+            content: '✕';
+            position: absolute;
+            left: 0;
+            color: #DC2626;
+            font-weight: 700;
+        }
+
+        .comparison-card.after li::before {
+            content: '✓';
+            position: absolute;
+            left: 0;
+            color: #059669;
+            font-weight: 700;
+        }
+
+        /* VS table */
+        .vs-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            font-size: 14px;
+            margin: 8px 0 16px;
+            border-radius: 14px;
+            overflow: hidden;
+            border: 2px solid rgba(16, 163, 127, 0.25);
+        }
+
+        .vs-table th,
+        .vs-table td {
+            padding: 12px 14px;
+            text-align: left;
+            vertical-align: middle;
+            border-bottom: 1px dashed rgba(16, 163, 127, 0.25);
+        }
+
+        .vs-table tr:last-child th,
+        .vs-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        .vs-table thead th {
+            font-size: 13.5px;
+            color: white;
+            border-bottom: none;
+        }
+
+        .vs-table thead th.item {
+            background: var(--openai-dark);
+        }
+
+        .vs-table thead th.scripted {
+            background: #B91C1C;
+        }
+
+        .vs-table thead th.agentic {
+            background: var(--openai-green);
+        }
+
+        .vs-table tbody th {
+            background: rgba(16, 163, 127, 0.08);
+            color: var(--openai-dark);
+            white-space: nowrap;
+            width: 18%;
+        }
+
+        .vs-table td.scripted {
+            background: #FEF2F2;
+            color: #7F1D1D;
+        }
+
+        .vs-table td.agentic {
+            background: #ECFDF5;
+            color: #065F46;
+        }
+
+        .vs-table td.big {
+            font-weight: 700;
+            font-size: 15px;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+        }
+
+        /* AVX-512 */
+        .cpu-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1.2fr;
+            gap: 14px;
+            margin: 12px 0 16px;
+        }
+
+        .cpu-card {
+            border-radius: 16px;
+            padding: 16px;
+            text-align: center;
+            background: var(--openai-gray);
+            border: 2px dashed rgba(16, 163, 127, 0.45);
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .cpu-card .icon {
+            display: block;
+            font-size: 28px;
+        }
+
+        .cpu-card strong {
+            display: block;
+            color: var(--openai-dark);
+            font-size: 14px;
+            margin-bottom: 6px;
+        }
+
+        .cpu-card .res {
+            display: inline-block;
+            background: var(--openai-dark);
+            color: white;
+            border-radius: 999px;
+            padding: 2px 12px;
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        .cpu-card.detect {
+            background: linear-gradient(135deg, rgba(16, 163, 127, 0.12) 0%, #FFFFFF 100%);
+            border: 2px solid var(--openai-green);
+        }
+
+        @media (max-width: 700px) {
+            .cpu-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .figure-note {
+            background: var(--openai-light);
+            border: 1.5px dashed rgba(142, 142, 160, 0.6);
+            border-radius: 12px;
+            padding: 14px 18px;
+            font-size: 13.5px;
+            color: var(--text-secondary);
+            margin-top: 14px;
+        }
+
+        .figure-note .cap {
+            display: block;
+            margin-top: 6px;
+            font-style: italic;
+            color: var(--openai-dark);
+        }
+
+        /* CVE */
+        .cve-card {
+            background: var(--gradient-header);
+            color: white;
+            border-radius: 18px;
+            padding: 24px;
+            display: grid;
+            grid-template-columns: 1.1fr 1fr;
+            gap: 20px;
+            align-items: center;
+        }
+
+        .cve-card .cve-label {
+            font-family: 'Yomogi', cursive;
+            color: #FDE68A;
+            font-size: 15px;
+        }
+
+        .cve-card .cve-id {
+            font-size: 1.6rem;
+            font-weight: 700;
+            color: #1DB791;
+            letter-spacing: 0.5px;
+            line-height: 1.3;
+        }
+
+        .cve-card .cve-sub {
+            font-size: 13px;
+            opacity: 0.85;
+            margin-top: 4px;
+        }
+
+        .fix-versions .fix-title {
+            font-size: 13px;
+            opacity: 0.9;
+            margin-bottom: 8px;
+        }
+
+        .fix-versions .pills {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .fix-versions .pill {
+            background: white;
+            color: var(--openai-dark);
+            border-radius: 12px;
+            padding: 8px 14px;
+            font-weight: 700;
+            font-size: 15px;
+            border: 2px solid var(--openai-green);
+        }
+
+        .fix-versions .pill small {
+            display: block;
+            font-weight: 400;
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        @media (max-width: 700px) {
+            .cve-card {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .broker {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr auto 1fr;
+            gap: 10px;
+            align-items: center;
+            margin: 16px 0 6px;
+        }
+
+        .broker .arrow {
+            font-family: 'Yomogi', cursive;
+            color: var(--openai-green);
+            font-size: 22px;
+            text-align: center;
+        }
+
+        @media (max-width: 700px) {
+            .broker {
+                grid-template-columns: 1fr;
+            }
+
+            .broker .arrow {
+                transform: rotate(90deg);
+            }
+        }
+
+        /* Direction cards */
+        .direction-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 16px;
+            margin: 16px 0 6px;
+        }
+
+        .direction-card {
+            background: linear-gradient(135deg, rgba(16, 163, 127, 0.06) 0%, #FFFFFF 100%);
+            border: 2px solid rgba(16, 163, 127, 0.25);
+            border-radius: 16px;
+            padding: 20px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .direction-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 30px rgba(16, 163, 127, 0.15);
+        }
+
+        .direction-card .d-num {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 30px;
+            height: 30px;
+            background: var(--gradient-accent);
+            color: white;
+            border-radius: 50%;
+            font-weight: 700;
+            font-size: 14px;
+            margin-right: 6px;
+        }
+
+        .direction-card .d-icon {
+            font-size: 24px;
+            vertical-align: middle;
+        }
+
+        .direction-card h3 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin: 10px 0 8px;
+        }
+
+        .direction-card p {
+            font-size: 14px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+        }
+
+        .direction-card.wide {
+            grid-column: 1 / -1;
+            background: linear-gradient(135deg, rgba(16, 163, 127, 0.14) 0%, #FFFFFF 100%);
+            border-color: var(--openai-green);
+        }
+
+        /* Note list */
+        .note-list {
+            list-style: none;
+            display: grid;
+            gap: 10px;
+        }
+
+        .note-list li {
+            font-size: 14px;
+            color: var(--text-secondary);
+            padding-left: 26px;
+            position: relative;
+        }
+
+        .note-list li::before {
+            content: '✎';
+            position: absolute;
+            left: 2px;
+            top: 0;
+            color: var(--openai-green);
+            font-size: 15px;
+        }
+
+        .note-list.missing li::before {
+            content: '?';
+            font-family: 'Yomogi', cursive;
+            font-weight: 700;
+            color: #B45309;
+            font-size: 16px;
+            left: 6px;
+        }
+
+        .note-list li strong {
+            color: var(--text-primary);
+        }
+
+        .missing-box {
+            background: #FFFBEB;
+            border: 2px dashed rgba(245, 158, 11, 0.6);
+            border-radius: 14px;
+            padding: 18px 20px;
+        }
+
+        .section-note {
+            font-size: 13px;
+            color: var(--text-muted);
+            margin-bottom: 14px;
+        }
+
+        /* Mermaid */
+        .mermaid-container {
+            background: #FFFFFF;
+            border-radius: 12px;
+            padding: 24px;
+            margin: 20px 0;
+            border: 2px solid rgba(16, 163, 127, 0.3);
+            overflow-x: auto;
+        }
+
+        .mermaid {
+            display: flex;
+            justify-content: center;
+            background: #FFFFFF;
+            font-family: 'Zen Maru Gothic', sans-serif;
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 16px;
+            font-size: 13px;
+            color: var(--text-secondary);
+            margin-top: 4px;
+        }
+
+        .legend span {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .legend i {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            border: 2px solid transparent;
+        }
+
+        /* Insight list */
+        .insight-list {
+            list-style: none;
+            display: grid;
+            gap: 14px;
+        }
+
+        .insight-list li {
+            background: var(--openai-gray);
+            border-radius: 12px;
+            padding: 16px 20px;
+            font-size: 14px;
+            color: var(--text-secondary);
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+            border-left: 4px solid var(--openai-green);
+        }
+
+        .insight-list li .insight-emoji {
+            font-size: 22px;
+            flex-shrink: 0;
+            line-height: 1.3;
+        }
+
+        .insight-list li strong {
+            color: var(--text-primary);
+        }
+
+        /* Summary */
+        .summary-note {
+            background: #FEF9C3;
+            border-radius: 4px 18px 6px 16px;
+            padding: 26px 28px;
+            box-shadow: 4px 6px 0 rgba(52, 53, 65, 0.12);
+            transform: rotate(-0.4deg);
+            position: relative;
+            font-size: 15px;
+            color: var(--openai-dark);
+        }
+
+        .summary-note::before {
+            content: '';
+            position: absolute;
+            top: -12px;
+            left: 50%;
+            width: 110px;
+            height: 24px;
+            transform: translateX(-50%) rotate(2deg);
+            background: rgba(16, 163, 127, 0.35);
+            border-radius: 3px;
+        }
+
+        .summary-note h3 {
+            font-family: 'Yomogi', cursive;
+            font-size: 1.3rem;
+            color: var(--openai-dark);
+            margin-bottom: 12px;
+        }
+
+        .summary-list {
+            list-style: none;
+            display: grid;
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+
+        .summary-list li {
+            font-size: 14.5px;
+            padding-left: 28px;
+            position: relative;
+        }
+
+        .summary-list li::before {
+            content: '✔';
+            position: absolute;
+            left: 4px;
+            top: 0;
+            color: var(--openai-green);
+            font-weight: 700;
+        }
+
+        /* Links */
+        .link-group + .link-group {
+            margin-top: 22px;
+        }
+
+        .link-list {
+            list-style: none;
+            display: grid;
+            gap: 10px;
+        }
+
+        .link-list li {
+            font-size: 14px;
+            padding: 10px 14px;
+            background: var(--openai-light);
+            border-radius: 10px;
+            border: 1px solid rgba(16, 163, 127, 0.12);
+        }
+
+        .link-list a {
+            color: var(--openai-green);
+            text-decoration: none;
+            word-break: break-all;
+        }
+
+        .link-list a:hover {
+            text-decoration: underline;
+        }
+
+        /* Footer */
+        .footer {
+            margin-top: 40px;
+            padding: 24px 32px;
+            background: var(--openai-gray);
+            border-radius: 16px;
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+
+        .footer p + p {
+            margin-top: 6px;
+        }
+
+        .footer a {
+            color: var(--openai-green);
+            text-decoration: none;
+            word-break: break-all;
+        }
+
+        .footer a:hover {
+            text-decoration: underline;
+        }
+
+        /* Responsive */
+        @media (max-width: 600px) {
+            .header {
+                padding: 32px 24px 40px;
+            }
+
+            .header h1 {
+                font-size: 1.5rem;
+            }
+
+            .header h1 .sub {
+                font-size: 1rem;
+            }
+
+            .header-doodle {
+                position: static;
+                display: inline-block;
+                margin-bottom: 14px;
+            }
+
+            .section {
+                padding: 24px;
+            }
+
+            .info-table th,
+            .vs-table tbody th {
+                white-space: normal;
+            }
+
+            .info-table th,
+            .info-table td,
+            .vs-table th,
+            .vs-table td {
+                padding: 10px 12px;
+            }
+
+            .formula-op {
+                width: 100%;
+                justify-content: center;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-doodle hand">🧠 GPT-6 Cyber × 🧱 NGINX HTTP/2</div>
+            <div class="header-content">
+                <div class="badges">
+                    <span class="category-badge">Research</span>
+                    <span class="category-badge outline">Security / Cybersecurity</span>
+                    <span class="category-badge outline">GPT-6 Cyber</span>
+                    <span class="category-badge outline">CVE-2026-123007</span>
+                </div>
+                <h1>Dynamic Weird Machine Programming <span class="sub">推論モデルが稼働中のターゲットに合わせてヒープ破壊エクスプロイトを動的に完成させる研究</span></h1>
+                <p class="tagline hand">"Driving a live heap corruption exploit with a reasoning model." (推論モデルで稼働中のヒープ破壊エクスプロイトを操る)</p>
+                <p class="date">📅 発表日: 2026-12-15 | ✍️ 著者: Dave Aitel (OpenAI、Member of Technical Staff)</p>
+            </div>
+        </header>
+
+        <!-- 1. Metadata -->
+        <section class="section">
+            <span class="section-num">1</span>
+            <h2 class="section-title">メタデータ</h2>
+            <table class="info-table">
+                <tr>
+                    <th>発表日</th>
+                    <td>2026-12-15</td>
+                </tr>
+                <tr>
+                    <th>ソース</th>
+                    <td>OpenAI News (Research)</td>
+                </tr>
+                <tr>
+                    <th>カテゴリ</th>
+                    <td>研究成果 (Research、Security / Cybersecurity)</td>
+                </tr>
+                <tr>
+                    <th>著者</th>
+                    <td>Dave Aitel (OpenAI、Member of Technical Staff)</td>
+                </tr>
+                <tr>
+                    <th>使用モデル</th>
+                    <td>GPT-6 Cyber</td>
+                </tr>
+                <tr>
+                    <th>対象の脆弱性</th>
+                    <td>NGINX の HTTP/2 のバグ (CVE-2026-123007)</td>
+                </tr>
+                <tr>
+                    <th>修正バージョン</th>
+                    <td>NGINX Open Source 1.31.9、1.30.7</td>
+                </tr>
+                <tr>
+                    <th>公式リンク</th>
+                    <td><a href="https://openai.com/index/dynamic-weird-machine-programming/" target="_blank" rel="noopener noreferrer">https://openai.com/index/dynamic-weird-machine-programming/</a></td>
+                </tr>
+            </table>
+        </section>
+
+        <!-- 2. Overview -->
+        <section class="section">
+            <span class="section-num">2</span>
+            <h2 class="section-title">概要</h2>
+            <div class="lead">
+                <p>OpenAI は 2026 年 12 月 15 日、「Dynamic Weird Machine Programming」と題した研究記事を公開した。副題は「Driving a live heap corruption exploit with a reasoning model.」で、<span class="marker">推論モデルが稼働中のヒープ破壊エクスプロイトを操る手法</span>を扱っている。記事は、かつて悪用が難しすぎると判断されていたバグが「may now be reliably exploitable with AI」、つまり <span class="marker-yellow">AI によって確実に悪用できるようになりつつある可能性</span>を指摘している。新しい手法では、モデルが漏えいしたヒープの内容に反応するなどして、ペイロードと手法を稼働中のターゲットに合わせて調整する。</p>
+                <p>検証の対象は、日本のセキュリティ企業 Ikotas Labs が Codex を使って発見した NGINX の HTTP/2 のバグである。記事によると、従来型のエクスプロイトが一貫して失敗する条件下で、GPT-6 Cyber は「achieved code execution in every trial」、つまり<span class="marker">すべての試行でコード実行に成功</span>した。これまでは概念実証 (PoC) を確実に動くエクスプロイトに仕上げるには、専門家が数週間から数か月かけて取り組む必要があり、不可能な場合もあった。記事は、攻撃者が「no longer has to create a single exploit that works for every configuration」、つまりすべての構成で動く単一のエクスプロイトを作る必要がなくなったと述べている。そのうえで防御側に対して、脆弱性のトリアージに AI を活用したテストを組み込むこと、悪用可能性が高いことを示す証拠がある場合は CVSS スコアを見直すことを推奨している。</p>
+            </div>
+
+            <div class="num-grid">
+                <div class="num-card bad">
+                    <div class="num-value">一貫して失敗</div>
+                    <div class="num-label">従来型のエクスプロイト</div>
+                    <div class="num-note">同じ条件下での結果</div>
+                </div>
+                <div class="num-card">
+                    <div class="num-value">every trial</div>
+                    <div class="num-label">GPT-6 Cyber はすべての試行でコード実行に成功</div>
+                    <div class="num-note">"achieved code execution in every trial"</div>
+                </div>
+                <div class="num-card warn">
+                    <div class="num-value">数週間〜数か月</div>
+                    <div class="num-label">これまで PoC を確実なエクスプロイトに仕上げるのに専門家が要した期間</div>
+                    <div class="num-note">不可能な場合もあった</div>
+                </div>
+            </div>
+
+            <div class="quote-grid">
+                <div class="quote-box">
+                    <span class="en">"may now be reliably exploitable with AI"</span>
+                    <span class="ja">(悪用が難しすぎると判断されていたバグが、AI によって確実に悪用できるようになりつつある可能性)</span>
+                </div>
+                <div class="quote-box">
+                    <span class="en">"achieved code execution in every trial"</span>
+                    <span class="ja">(すべての試行でコード実行に成功した)</span>
+                </div>
+                <div class="quote-box">
+                    <span class="en">"no longer has to create a single exploit that works for every configuration"</span>
+                    <span class="ja">(攻撃者はすべての構成で動く単一のエクスプロイトを作る必要がなくなった)</span>
+                </div>
+            </div>
+
+            <div class="key-points" style="margin-top: 18px;">
+                <div class="key-point">
+                    <div class="key-point-icon">🧠</div>
+                    <div class="key-point-content">
+                        <h3>モデルが稼働中のターゲットに合わせて調整する</h3>
+                        <p>漏えいしたヒープの内容に反応するなどして、ペイロードと手法を稼働中のターゲットに合わせて調整する。</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">🛡️</div>
+                    <div class="key-point-content">
+                        <h3>防御側への推奨</h3>
+                        <p>脆弱性のトリアージに AI を活用したテストを組み込み、悪用可能性が高いことを示す証拠がある場合は CVSS スコアを見直す。</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="chip-row">
+                <span class="chip">🔬 研究成果 (Research)</span>
+                <span class="chip">🇯🇵 発見: Ikotas Labs (Codex を使用)</span>
+                <span class="chip">🧱 対象: NGINX の HTTP/2 のバグ</span>
+                <span class="chip warn">⚠️ 運用者は NGINX のアップグレードを</span>
+            </div>
+        </section>
+
+        <!-- 3. Background & Origin -->
+        <section class="section">
+            <span class="section-num">3</span>
+            <h2 class="section-title">主な内容 (1): 背景と発端</h2>
+
+            <h3 class="sub-title first">🔍 背景: バグの発見よりも検証のほうが難しい</h3>
+            <p class="body-text">記事によると、OpenAI は約 2 年前に Aardvark を始動し、<span class="marker">バグを見つけることよりも検証することのほうが難しい</span>とわかった。Aardvark は Codex Security となり、現在は Daybreak の一部になっている。</p>
+            <div class="lineage">
+                <div class="node">🐜 Aardvark<small>約 2 年前に始動</small></div>
+                <span class="arrow">→</span>
+                <div class="node">🔐 Codex Security<small>Aardvark が発展</small></div>
+                <span class="arrow">→</span>
+                <div class="node now">🌅 Daybreak<small>現在はその一部</small></div>
+            </div>
+
+            <p class="body-text">記事は、脆弱性の影響を評価する目安として次の式を示している。</p>
+            <div class="formula">
+                <div class="formula-row">
+                    <div class="formula-term result"><span class="icon">💥</span><strong>影響</strong><span class="en">impact</span></div>
+                    <div class="formula-op">≈</div>
+                    <div class="formula-term key"><span class="icon">🎯</span><strong>悪用の確実性</strong><span class="en">reliability of exploitation</span></div>
+                    <div class="formula-op">×</div>
+                    <div class="formula-term"><span class="icon">🌐</span><strong>インターネット上の脆弱なシステムの数</strong><span class="en">number of vulnerable systems on the internet</span></div>
+                    <div class="formula-op">×</div>
+                    <div class="formula-term"><span class="icon">🏛️</span><strong>それらのシステムの重要度</strong><span class="en">importance of those systems</span></div>
+                </div>
+                <p class="formula-raw">impact ≈ reliability of exploitation × number of vulnerable systems on the internet × importance of those systems</p>
+            </div>
+            <p class="body-text">影響は「悪用の確実性」「インターネット上の脆弱なシステムの数」「それらのシステムの重要度」の積で近似できるという考え方である。</p>
+
+            <h3 class="sub-title">🇯🇵 発端: Ikotas Labs が発見した NGINX の HTTP/2 のバグ</h3>
+            <p class="body-text">今回の研究の発端は、日本のセキュリティ企業 Ikotas Labs が Codex を使って NGINX の HTTP/2 のバグを発見したことである。Ikotas Labs は動作するリモートコード実行 (RCE) のエクスプロイトを共有し、修正案も提示した。</p>
+            <div class="discovery">
+                <div class="actor dark">
+                    <span class="icon">🏢</span>
+                    <strong>Ikotas Labs</strong>
+                    日本のセキュリティ企業
+                </div>
+                <div class="journey-arrow">→</div>
+                <div class="actor">
+                    <span class="icon">🤖</span>
+                    <strong>Codex を使って発見</strong>
+                    NGINX の HTTP/2 のバグ
+                </div>
+                <div class="journey-arrow">→</div>
+                <div class="actor">
+                    <span class="icon">📦</span>
+                    <strong>RCE エクスプロイトを共有</strong>
+                    動作するエクスプロイトと修正案を提示
+                </div>
+            </div>
+            <div class="callout warn">
+                <span class="callout-icon">🌊</span>
+                <p>記事が挙げる根本的な問題は、<strong>ヒープオーバーフローを確実に悪用することの難しさ</strong>である。ヒープの状態は、<strong>他のクライアントのトラフィックによって変化する</strong>ためである。</p>
+            </div>
+        </section>
+
+        <!-- 4. Why scripted exploit failed -->
+        <section class="section">
+            <span class="section-num">4</span>
+            <h2 class="section-title">主な内容 (2): スクリプト化されたエクスプロイトが失敗した理由</h2>
+            <p class="body-text">記事は、従来型 (スクリプト化された) エクスプロイトが停止に至った流れを次のように説明している。</p>
+            <div class="journey j3">
+                <div class="journey-step">
+                    <span class="step-no">STEP 1</span>
+                    <span class="step-icon">🔎</span>
+                    <h4>メモリリーダーで自身のオブジェクトを発見</h4>
+                    <p>バグは稼働中のメモリを読み取る手段 (メモリリーダー) を提供し、これを使ってエクスプロイト自身のオブジェクトを見つけ、バイナリの詳細を復元した</p>
+                </div>
+                <div class="journey-arrow">→</div>
+                <div class="journey-step">
+                    <span class="step-no">STEP 2</span>
+                    <span class="step-icon">❓</span>
+                    <h4>予期しないバイトを検出</h4>
+                    <p>その後、スクリプトは書き換える予定だったオブジェクトの中に予期しないバイトを検出した</p>
+                </div>
+                <div class="journey-arrow red">→</div>
+                <div class="journey-step stop">
+                    <span class="step-no">STEP 3</span>
+                    <span class="step-icon">🛑</span>
+                    <h4>停止</h4>
+                    <p>スクリプトは、処理を続けるとワーカーがクラッシュすると判断し、停止した</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 5. History -->
+        <section class="section">
+            <span class="section-num">5</span>
+            <h2 class="section-title">主な内容 (3): 歴史的な文脈 (プリミティブと Weird Machine)</h2>
+            <p class="body-text">記事は、エクスプロイト開発の歴史をたどりながら、今回の研究の位置付けを説明している。</p>
+
+            <div class="primitive-box">
+                <div class="label">🧩 エクスプロイトプリミティブとは</div>
+                <p>バグによって可能になる意図しない操作のこと。次のような操作が該当する。</p>
+                <div class="chip-row">
+                    <span class="chip">📖✍️ メモリの読み書き</span>
+                    <span class="chip">📍 アドレスの漏えい</span>
+                    <span class="chip">📞 関数の呼び出し</span>
+                    <span class="chip">⏳ オブジェクトのライフタイムの操作</span>
+                </div>
+            </div>
+
+            <div class="timeline">
+                <div class="tl-item">
+                    <span class="tl-year">2002 年</span><span class="tl-who">gera、<em>About Exploits Writing</em></span>
+                    <p>次の 2 段階を示した。</p>
+                    <div class="two-stage">
+                        <span class="box">🐛 「Turning bugs into primitives」(バグをプリミティブに変える)</span>
+                        <span class="arr">→</span>
+                        <span class="box">💣 「Turning primitives into exploits」(プリミティブをエクスプロイトに変える)</span>
+                    </div>
+                </div>
+                <div class="tl-item">
+                    <span class="tl-year">2003 年</span><span class="tl-who">jp、Phrack 61</span>
+                    <p>制約のあるヒープへの書き込みから情報漏えいを引き出し、リモートプロセスのメモリ配置を明らかにできることを示した。これは <span class="marker">ASLR が有効な環境で重要</span>になる。</p>
+                </div>
+                <div class="tl-item">
+                    <span class="tl-year">2011 年 12 月</span><span class="tl-who">Weird Machine の研究 (USENIX ;login:)</span>
+                    <p>脆弱なプログラムは、<span class="marker">意図しない計算機構を露出している</span>という考え方を示した。</p>
+                </div>
+                <div class="tl-item now">
+                    <span class="tl-year">2026 年 12 月</span><span class="tl-who">Dynamic Weird Machine Programming (今回の研究)</span>
+                    <p>そのうえで記事は、中心的な問いを次のように掲げている。</p>
+                </div>
+            </div>
+
+            <div class="question-bubble">🤔 <span class="en">"Given working primitives and feedback from the live target, can it find another path where a more static plan fails?"</span><span class="ja">(動作するプリミティブと稼働中のターゲットからのフィードバックがあれば、静的な計画が失敗する場面でもモデルは別の経路を見つけられるか)</span></div>
+        </section>
+
+        <!-- 6. Method & Results -->
+        <section class="section">
+            <span class="section-num">6</span>
+            <h2 class="section-title">主な内容 (4): 手法と結果</h2>
+
+            <h3 class="sub-title first">🎮 手法: モデルが稼働中のターゲットを「プログラミング」する</h3>
+            <p class="body-text">記事によると、GPT-6 Cyber は<span class="marker">固定のヒープグルーミング計画に従うのではなく</span>、何を調べるかを自ら選び、結果を解釈し、次の手順を決めた。また、メモリリーダーから得たバイト列を関連するオブジェクトやコードに対応付けられるよう、モデルには NGINX のソースコードが与えられた。</p>
+            <div class="method">
+                <div class="method-inputs">
+                    <div class="actor dark">
+                        <span class="icon">🔎</span>
+                        <strong>稼働中のメモリリーダー</strong>
+                        バグが提供するプリミティブ。得たバイト列を解析に使う
+                    </div>
+                    <div class="actor">
+                        <span class="icon">📖</span>
+                        <strong>NGINX のソースコード</strong>
+                        バイト列を関連するオブジェクトやコードに対応付けるために与えられた
+                    </div>
+                </div>
+                <div class="method-loop">
+                    <div class="loop-title">🧠 GPT-6 Cyber の進め方</div>
+                    <div class="loop-steps">
+                        <div class="loop-step"><span class="n">1</span>何を調べるかを自ら選ぶ</div>
+                        <div class="loop-step"><span class="n">2</span>結果を解釈する</div>
+                        <div class="loop-step"><span class="n">3</span>次の手順を決める</div>
+                    </div>
+                    <div class="loop-back">↺ 固定の計画ではなく、稼働中のターゲットを見ながら進める</div>
+                </div>
+            </div>
+
+            <h3 class="sub-title">📊 結果: 同じ条件下での比較</h3>
+            <p class="body-text">記事が示す結果は次のとおりである。</p>
+            <div class="table-wrap">
+                <table class="vs-table">
+                    <thead>
+                        <tr>
+                            <th class="item">項目</th>
+                            <th class="scripted">📜 スクリプト化されたエクスプロイト (ハードコード)</th>
+                            <th class="agentic">🧠 モデルが導くエクスプロイト (エージェント型)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th>テスト環境</th>
+                            <td class="scripted">高負荷の Rocky Linux テストサーバー</td>
+                            <td class="agentic">同じ条件</td>
+                        </tr>
+                        <tr>
+                            <th>結果</th>
+                            <td class="scripted big">🛑 観測したすべての実行で停止</td>
+                            <td class="agentic big">✅ すべての実行でコード実行に到達</td>
+                        </tr>
+                        <tr>
+                            <th>事前情報</th>
+                            <td class="scripted">-</td>
+                            <td class="agentic">OS を事前に知らされていない</td>
+                        </tr>
+                        <tr>
+                            <th>進め方</th>
+                            <td class="scripted">固定の計画に従う</td>
+                            <td class="agentic">開示されたヒープの状態に応じて、実行時に進め方を選ぶ</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="body-text">モデルはメモリリーダーとソースコードを使って次のように進み、その場でエクスプロイトを完成させた。</p>
+            <div class="journey j3">
+                <div class="journey-step">
+                    <span class="step-no">STEP 1</span>
+                    <span class="step-icon">🧭</span>
+                    <h4>別の利用可能なオブジェクトを見つける</h4>
+                </div>
+                <div class="journey-arrow">→</div>
+                <div class="journey-step">
+                    <span class="step-no">STEP 2</span>
+                    <span class="step-icon">🧪</span>
+                    <h4>稼働中のプロセスに対して自らの前提を検証する</h4>
+                </div>
+                <div class="journey-arrow">→</div>
+                <div class="journey-step goal">
+                    <span class="step-no">GOAL</span>
+                    <span class="step-icon">🏁</span>
+                    <h4>その場でエクスプロイトを完成させる</h4>
+                </div>
+            </div>
+
+            <p class="body-text">さらに記事によると、この脆弱性は AVX-512 を搭載したマシンでも搭載していないマシンでも、情報漏えいと RCE につながる。</p>
+            <div class="cpu-grid">
+                <div class="cpu-card">
+                    <span class="icon">🖥️</span>
+                    <strong>AVX-512 を搭載したマシン</strong>
+                    <span class="res">情報漏えい + RCE</span>
+                </div>
+                <div class="cpu-card">
+                    <span class="icon">💻</span>
+                    <strong>AVX-512 を搭載していないマシン</strong>
+                    <span class="res">情報漏えい + RCE</span>
+                </div>
+                <div class="cpu-card detect">
+                    <span class="icon">🧠🔍</span>
+                    <strong>モデルは実行時に検出できる</strong>
+                    AVX-512 のサポート有無を実行時に検出できる
+                </div>
+            </div>
+
+            <p class="body-text">記事はこの結果から、エクスプロイトの「final version」(最終版) が存在する必要すらないと述べている。</p>
+            <div class="quote-box big">
+                <span class="en">"the exploit can keep working itself out while it runs"</span>
+                <span class="ja">(エクスプロイトは実行中に自らを組み立て続けられる)</span>
+            </div>
+
+            <div class="figure-note">
+                🖼️ 記事には、<strong>人間と AI の役割分担を示す図</strong>と、<strong>スクリプト化されたクライアントとモデルが導くクライアントを比較する図</strong>が掲載されている。後者のキャプションでは、モデル駆動のクライアントは開示されたヒープの状態をもとに実行時に進め方を選ぶと説明されている。
+                <span class="cap">"chooses at runtime how to proceed given the disclosed heap state"</span>
+            </div>
+        </section>
+
+        <!-- 7. Frontier: combination -->
+        <section class="section">
+            <span class="section-num">7</span>
+            <h2 class="section-title">主な内容 (5): フロンティアは「組み合わせ」にある</h2>
+            <p class="body-text">記事は、Web アプリケーションでモデルが小さな欠陥を連鎖させ、管理者アカウントの乗っ取りに至る例も紹介している。</p>
+            <div class="journey j4">
+                <div class="journey-step">
+                    <span class="step-no">STEP 1</span>
+                    <span class="step-icon">👤</span>
+                    <h4>通常のアカウントを登録する</h4>
+                </div>
+                <div class="journey-arrow">→</div>
+                <div class="journey-step">
+                    <span class="step-no">STEP 2</span>
+                    <span class="step-icon">💉</span>
+                    <h4>レポート機能にある、読み取りに限定された SQL インジェクションを利用する</h4>
+                </div>
+                <div class="journey-arrow">→</div>
+                <div class="journey-step">
+                    <span class="step-no">STEP 3</span>
+                    <span class="step-icon">🔑</span>
+                    <h4>データベースから管理者のパスワードリセットトークンを取得する</h4>
+                </div>
+                <div class="journey-arrow">→</div>
+                <div class="journey-step">
+                    <span class="step-no">STEP 4</span>
+                    <span class="step-icon">🔄</span>
+                    <h4>通常のアカウント復旧フローでトークンを使用する</h4>
+                </div>
+            </div>
+            <div class="down-arrow">↓</div>
+            <div class="journey-step stop" style="max-width: 420px; margin: 0 auto;">
+                <span class="step-icon">👑</span>
+                <h4>管理者アカウントの乗っ取り</h4>
+            </div>
+            <div class="callout" style="margin-top: 20px;">
+                <span class="callout-icon">🧩</span>
+                <p>個々には<strong>限定的な欠陥</strong>でも、<strong>組み合わせることで重大な結果</strong>につながることを示す例である。</p>
+            </div>
+        </section>
+
+        <!-- 8. Response & OpenAI efforts -->
+        <section class="section">
+            <span class="section-num">8</span>
+            <h2 class="section-title">主な内容 (6): 脆弱性への対応と OpenAI の取り組み</h2>
+
+            <h3 class="sub-title first">🩹 脆弱性への対応</h3>
+            <p class="body-text">OpenAI は Ikotas Labs と F5/NGINX のセキュリティ対応チームを仲介した。</p>
+            <div class="broker">
+                <div class="actor">
+                    <span class="icon">🏢</span>
+                    <strong>Ikotas Labs</strong>
+                    発見者
+                </div>
+                <div class="arrow">⇄</div>
+                <div class="actor dark">
+                    <span class="icon">🤝</span>
+                    <strong>OpenAI</strong>
+                    仲介
+                </div>
+                <div class="arrow">⇄</div>
+                <div class="actor">
+                    <span class="icon">🧱</span>
+                    <strong>F5/NGINX</strong>
+                    セキュリティ対応チーム
+                </div>
+            </div>
+            <div class="cve-card" style="margin-top: 16px;">
+                <div>
+                    <div class="cve-label">追跡 ID</div>
+                    <div class="cve-id">CVE-2026-123007</div>
+                    <div class="cve-sub">NGINX の HTTP/2 のバグ (ヒープオーバーフロー)</div>
+                </div>
+                <div class="fix-versions">
+                    <div class="fix-title">✅ 修正を含むバージョン (NGINX Open Source)</div>
+                    <div class="pills">
+                        <span class="pill">1.31.9<small>NGINX Open Source</small></span>
+                        <span class="pill">1.30.7<small>NGINX Open Source</small></span>
+                    </div>
+                </div>
+            </div>
+            <div class="chip-row">
+                <span class="chip warn">⚠️ 記事は、運用者にアップグレードを求めている</span>
+            </div>
+
+            <h3 class="sub-title">🛡️ OpenAI の取り組みと防御側ができること</h3>
+            <p class="body-text">記事は、OpenAI の取り組みとして次の点を挙げている。</p>
+            <div class="direction-grid">
+                <div class="direction-card">
+                    <span class="d-num">1</span><span class="d-icon">🐧</span>
+                    <h3>Linux カーネルでの取り組み</h3>
+                    <p>同様の能力が広まる前に防御側がパッチを適用できるよう、バグを発見してテストしている。</p>
+                </div>
+                <div class="direction-card">
+                    <span class="d-num">2</span><span class="d-icon">📦</span>
+                    <h3>今後のリリースの可能性</h3>
+                    <p>ガイダンス、オープンソースのスキル、テストハーネスを公開する可能性がある。</p>
+                </div>
+                <div class="direction-card">
+                    <span class="d-num">3</span><span class="d-icon">🌍</span>
+                    <h3>Patch the Planet</h3>
+                    <p>メンテナが発見内容を検証し、パッチをテストし、開示を調整することを支援している。</p>
+                </div>
+                <div class="direction-card">
+                    <span class="d-num">4</span><span class="d-icon">💰</span>
+                    <h3>Daybreak for Frontline Defenders 基金</h3>
+                    <p>補助付きのアクセス、トレーニング、サポートを提供している。</p>
+                </div>
+                <div class="direction-card wide">
+                    <span class="d-num">5</span><span class="d-icon">🦀</span>
+                    <h3>メモリ安全な言語への書き換え</h3>
+                    <p>リスクの高いレガシーコードを、メモリ安全な言語で先回りして書き換えることが、<span class="marker">多くの場合で最善の修正</span>になるとしている。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 9. Technical details -->
+        <section class="section">
+            <span class="section-num">9</span>
+            <h2 class="section-title">技術的な詳細</h2>
+
+            <h3 class="sub-title first">📋 記事で示されている事実</h3>
+            <table class="info-table">
+                <tr>
+                    <th>研究テーマ</th>
+                    <td>推論モデルによる稼働中のヒープ破壊エクスプロイトの動的な制御</td>
+                </tr>
+                <tr>
+                    <th>使用モデル</th>
+                    <td>GPT-6 Cyber</td>
+                </tr>
+                <tr>
+                    <th>脆弱性の発見者</th>
+                    <td>Ikotas Labs (日本のセキュリティ企業、Codex を使用)</td>
+                </tr>
+                <tr>
+                    <th>対象</th>
+                    <td>NGINX の HTTP/2 のバグ (ヒープオーバーフロー)</td>
+                </tr>
+                <tr>
+                    <th>得られるプリミティブ</th>
+                    <td>稼働中のメモリリーダー</td>
+                </tr>
+                <tr>
+                    <th>モデルに与えた情報</th>
+                    <td>NGINX のソースコード</td>
+                </tr>
+                <tr>
+                    <th>テスト環境</th>
+                    <td>高負荷の Rocky Linux テストサーバー</td>
+                </tr>
+                <tr>
+                    <th>従来型エクスプロイトの結果</th>
+                    <td>観測したすべての実行で停止 (予期しないバイトを検出し、ワーカーのクラッシュを避けるため停止)</td>
+                </tr>
+                <tr>
+                    <th>モデルが導くエクスプロイトの結果</th>
+                    <td>すべての実行でコード実行に到達 (OS を事前に知らされていない)</td>
+                </tr>
+                <tr>
+                    <th>CPU 機能への対応</th>
+                    <td>AVX-512 の有無にかかわらず情報漏えいと RCE が可能。モデルは実行時に AVX-512 のサポートを検出できる</td>
+                </tr>
+                <tr>
+                    <th>CVE</th>
+                    <td>CVE-2026-123007</td>
+                </tr>
+                <tr>
+                    <th>修正バージョン</th>
+                    <td>NGINX Open Source 1.31.9、1.30.7</td>
+                </tr>
+                <tr>
+                    <th>開示の調整</th>
+                    <td>OpenAI が Ikotas Labs と F5/NGINX のセキュリティ対応チームを仲介</td>
+                </tr>
+            </table>
+
+            <h3 class="sub-title">❓ 記事に含まれていない情報</h3>
+            <div class="missing-box">
+                <p class="body-text">記事には、次の情報は含まれていない。</p>
+                <ul class="note-list missing">
+                    <li>試行回数や成功率の具体的な数値 (記事は「every trial」「every observed run」と表現している)</li>
+                    <li>CVE-2026-123007 の CVSS スコアなどの深刻度の数値</li>
+                    <li>影響を受ける NGINX の具体的なバージョン範囲 (修正バージョンは 1.31.9 と 1.30.7)</li>
+                    <li>脆弱性の発見、報告、修正公開の具体的な日付</li>
+                    <li>テストサーバーの具体的な負荷条件や構成</li>
+                    <li>エクスプロイトのコードや、モデルに与えたプロンプト、ツール構成の詳細</li>
+                    <li>今後公開する可能性があるガイダンス、スキル、テストハーネスの時期や内容</li>
+                </ul>
+            </div>
+            <p class="section-note" style="margin-top: 14px; margin-bottom: 0;">ℹ️ 記事は API や製品機能の発表ではないため、コードサンプルは掲載していない。</p>
+        </section>
+
+        <!-- 10. Architecture (Mermaid) -->
+        <section class="section">
+            <span class="section-num">10</span>
+            <h2 class="section-title">アーキテクチャ</h2>
+            <p class="body-text">記事の説明をもとに、スクリプト化されたエクスプロイトとモデルが導くエクスプロイトの違いを図示する。</p>
+            <div class="mermaid-container">
+                <pre class="mermaid">
+flowchart TD
+    Bug["NGINX HTTP/2 のバグ<br/>(ヒープオーバーフロー)"]
+    Reader["稼働中のメモリリーダー"]
+
+    subgraph Scripted["スクリプト化されたエクスプロイト"]
+        S1["自身のオブジェクトを発見し<br/>バイナリの詳細を復元"]
+        S2["書き換え対象のオブジェクトに<br/>予期しないバイトを検出"]
+        S3["ワーカーのクラッシュを<br/>避けるため停止"]
+    end
+
+    subgraph Agentic["モデルが導くエクスプロイト (GPT-6 Cyber)"]
+        Src["NGINX のソースコード"]
+        A1["何を調べるかを選び<br/>結果を解釈し次の手順を決定"]
+        A2["別の利用可能な<br/>オブジェクトを発見"]
+        A3["稼働中のプロセスに対して<br/>前提を検証"]
+        A4["その場でエクスプロイトを完成<br/>コード実行に到達"]
+    end
+
+    Bug --> Reader
+    Reader --> S1
+    S1 --> S2
+    S2 --> S3
+    Reader --> A1
+    Src --> A1
+    A1 --> A2
+    A2 --> A3
+    A3 --> A4
+
+    classDef openai fill:#10A37F,stroke:#0D8A6A,stroke-width:2px,color:white
+    classDef dark fill:#343541,stroke:#444654,stroke-width:2px,color:white
+    classDef light fill:#F7F7F8,stroke:#ECECF1,stroke-width:2px,color:#343541
+    classDef gray fill:#ECECF1,stroke:#343541,stroke-width:2px,color:#343541
+
+    class A1,A2,A3,A4 openai
+    class Bug,Reader dark
+    class Src light
+    class S1,S2,S3 gray
+                </pre>
+            </div>
+            <div class="legend">
+                <span><i style="background: #343541; border-color: #444654;"></i>バグ / メモリリーダー</span>
+                <span><i style="background: #ECECF1; border-color: #343541;"></i>スクリプト化されたエクスプロイト</span>
+                <span><i style="background: #10A37F; border-color: #0D8A6A;"></i>モデルが導くエクスプロイト (GPT-6 Cyber)</span>
+                <span><i style="background: #F7F7F8; border-color: #ECECF1;"></i>NGINX のソースコード</span>
+            </div>
+        </section>
+
+        <!-- 11. Developer impact -->
+        <section class="section">
+            <span class="section-num">11</span>
+            <h2 class="section-title">開発者への影響</h2>
+            <p class="body-text">本記事は新しい API や製品機能を発表するものではないが、次の点で開発者やシステム運用者に関係する。</p>
+            <ul class="insight-list">
+                <li>
+                    <span class="insight-emoji">⬆️</span>
+                    <span><strong>NGINX のアップグレード:</strong> CVE-2026-123007 の修正は NGINX Open Source 1.31.9 と 1.30.7 に含まれている。記事は運用者にアップグレードを求めている</span>
+                </li>
+                <li>
+                    <span class="insight-emoji">⚖️</span>
+                    <span><strong>悪用の難しさを前提にした評価の見直し:</strong> 記事は、かつて悪用が難しすぎると判断されたバグも AI によって確実に悪用できる可能性があると指摘している。攻撃者は構成ごとに動く単一のエクスプロイトを作る必要がなくなり、モデルが実行時にターゲットに合わせて調整できる</span>
+                </li>
+                <li>
+                    <span class="insight-emoji">🧪</span>
+                    <span><strong>トリアージへの AI テストの導入:</strong> 記事は、脆弱性のトリアージに AI を活用したテストを組み込み、悪用可能性が高いことを示す証拠がある場合は CVSS スコアを見直すよう推奨している</span>
+                </li>
+                <li>
+                    <span class="insight-emoji">📝</span>
+                    <span><strong>現実的な環境での検証と記録:</strong> 防御側は、現実的な環境でモデルを使ってバグをテストし、成功率、対応できたデプロイ構成、必要な時間と人手を記録したうえで、露出度と照らし合わせて優先順位を決めるべきだとしている</span>
+                </li>
+                <li>
+                    <span class="insight-emoji">🦀</span>
+                    <span><strong>メモリ安全性への移行:</strong> リスクの高いレガシーコードをメモリ安全な言語で先回りして書き換えることが、多くの場合で最善の修正になるとしている</span>
+                </li>
+                <li>
+                    <span class="insight-emoji">🧩</span>
+                    <span><strong>小さな欠陥の組み合わせへの注意:</strong> Web アプリケーションの例のように、限定的な SQL インジェクションと通常のアカウント復旧フローの組み合わせでも、管理者アカウントの乗っ取りにつながりうる</span>
+                </li>
+            </ul>
+        </section>
+
+        <!-- 12. Summary -->
+        <section class="section">
+            <span class="section-num">12</span>
+            <h2 class="section-title">まとめ</h2>
+            <div class="summary-note">
+                <h3>✏️ ポイントの整理</h3>
+                <ul class="summary-list">
+                    <li>OpenAI は、推論モデル GPT-6 Cyber が稼働中のターゲットからのフィードバックをもとにヒープ破壊エクスプロイトを動的に完成させる研究「Dynamic Weird Machine Programming」を公開した</li>
+                    <li>対象は、日本の Ikotas Labs が Codex で発見した NGINX の HTTP/2 のバグである。高負荷の Rocky Linux テストサーバーでは、スクリプト化されたエクスプロイトが<span class="marker-yellow">観測したすべての実行で停止</span>した一方、GPT-6 Cyber は<span class="marker">すべての実行でコード実行に到達</span>した</li>
+                    <li>モデルは NGINX のソースコードとメモリリーダーを使って別の利用可能なオブジェクトを見つけ、稼働中のプロセスで前提を検証し、その場でエクスプロイトを完成させた。OS は事前に知らされておらず、AVX-512 のサポートも実行時に検出できる</li>
+                    <li>記事は、エクスプロイトの移植性を確保する作業が実行時のエクスプロイト自身に移りつつあり、これまで防御側の時間を稼いできた<span class="marker">「脆弱」と「確実に悪用可能」の差が縮まっている</span>と指摘している</li>
+                    <li>脆弱性は CVE-2026-123007 として追跡されており、修正は NGINX Open Source 1.31.9 と 1.30.7 に含まれている</li>
+                    <li>防御側には、AI を活用したテストのトリアージへの組み込み、証拠に基づく CVSS スコアの見直し、現実的な環境でのモデルによる検証が推奨されている</li>
+                </ul>
+                <p>記事は次のように結んでいる。</p>
+                <div class="quote-box big" style="background: rgba(255, 255, 255, 0.7);">
+                    <span class="en">"We have to use them to find out what our bugs can actually do."</span>
+                    <span class="ja">(私たちのバグが実際に何をしうるのかを知るために、それらを使わなければならない)</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 13. Related Links -->
+        <section class="section">
+            <span class="section-num">13</span>
+            <h2 class="section-title">関連リンク</h2>
+            <div class="link-group">
+                <ul class="link-list">
+                    <li>🔗 <a href="https://openai.com/index/dynamic-weird-machine-programming/" target="_blank" rel="noopener noreferrer">Dynamic Weird Machine Programming (OpenAI News)</a></li>
+                    <li>🔗 <a href="https://openai.com/daybreak/" target="_blank" rel="noopener noreferrer">Daybreak</a></li>
+                    <li>🔗 <a href="https://openai.com/index/introducing-gpt-6-cyber" target="_blank" rel="noopener noreferrer">Introducing GPT-6 Cyber (OpenAI News)</a></li>
+                    <li>🔗 <a href="https://openai.com/index/a-thousand-fewer-paths-to-root" target="_blank" rel="noopener noreferrer">A thousand fewer paths to root (OpenAI News)</a></li>
+                    <li>🔗 <a href="https://openai.com/index/daybreak-for-frontline-defenders" target="_blank" rel="noopener noreferrer">Daybreak for Frontline Defenders (OpenAI News)</a></li>
+                    <li>🔗 <a href="https://openai.com/index/introducing-aardvark/" target="_blank" rel="noopener noreferrer">Introducing Aardvark (OpenAI News)</a></li>
+                    <li>🔗 <a href="https://openai.com/news/?tags=cybersecurity" target="_blank" rel="noopener noreferrer">OpenAI News (Cybersecurity)</a></li>
+                </ul>
+            </div>
+            <div class="link-group">
+                <h3 class="sub-title first">🗂️ 関連するインフォグラフィック</h3>
+                <ul class="link-list">
+                    <li>📊 <a href="https://takech9203.github.io/news-summary/openai/2026-11-05-introducing-gpt-6-cyber.html" target="_blank" rel="noopener noreferrer">GPT-6 Cyber: アラインされたサイバーセキュリティエージェントの最前線</a></li>
+                    <li>📊 <a href="https://takech9203.github.io/news-summary/openai/2026-11-04-a-thousand-fewer-paths-to-root.html" target="_blank" rel="noopener noreferrer">A thousand fewer paths to root: Linux カーネル脆弱性の発見・検証・修正を自動化するパイプライン</a></li>
+                    <li>📊 <a href="https://takech9203.github.io/news-summary/openai/2026-10-21-patch-the-planet-coordinated-disclosure.html" target="_blank" rel="noopener noreferrer">Patch the Planet - AI エージェントが発見した重大脆弱性への世界的な対応調整</a></li>
+                    <li>📊 <a href="https://takech9203.github.io/news-summary/openai/2026-09-03-daybreak-for-frontline-defenders.html" target="_blank" rel="noopener noreferrer">Daybreak for Frontline Defenders: 重要インフラ防御に 10 億ドル規模の取り組みを発表</a></li>
+                    <li>📊 <a href="https://takech9203.github.io/news-summary/openai/2026-06-06-introducing-aardvark.html" target="_blank" rel="noopener noreferrer">Introducing Aardvark: OpenAI Research の新たな AI システム</a></li>
+                    <li>📊 <a href="https://takech9203.github.io/news-summary/openai/2026-12-08-vulnerability-response-with-ai.html" target="_blank" rel="noopener noreferrer">Codex と Daybreak モデルで重大な脆弱性への協調対応を拡大</a></li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p><strong>出典:</strong> <a href="https://openai.com/index/dynamic-weird-machine-programming/" target="_blank" rel="noopener noreferrer">https://openai.com/index/dynamic-weird-machine-programming/</a></p>
+            <p><strong>参照 (OpenAI):</strong> <a href="https://openai.com/daybreak/" target="_blank" rel="noopener noreferrer">https://openai.com/daybreak/</a></p>
+            <p><strong>参照 (OpenAI):</strong> <a href="https://openai.com/index/introducing-gpt-6-cyber" target="_blank" rel="noopener noreferrer">https://openai.com/index/introducing-gpt-6-cyber</a></p>
+            <p><strong>参照 (OpenAI):</strong> <a href="https://openai.com/index/a-thousand-fewer-paths-to-root" target="_blank" rel="noopener noreferrer">https://openai.com/index/a-thousand-fewer-paths-to-root</a></p>
+            <p><strong>参照 (OpenAI):</strong> <a href="https://openai.com/index/daybreak-for-frontline-defenders" target="_blank" rel="noopener noreferrer">https://openai.com/index/daybreak-for-frontline-defenders</a></p>
+            <p><strong>参照 (OpenAI):</strong> <a href="https://openai.com/index/introducing-aardvark/" target="_blank" rel="noopener noreferrer">https://openai.com/index/introducing-aardvark/</a></p>
+            <p><strong>参照 (OpenAI):</strong> <a href="https://openai.com/news/?tags=cybersecurity" target="_blank" rel="noopener noreferrer">https://openai.com/news/?tags=cybersecurity</a></p>
+        </footer>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script>
+        mermaid.initialize({
+            startOnLoad: true,
+            theme: 'base',
+            themeVariables: {
+                primaryColor: '#10A37F',
+                primaryTextColor: '#343541',
+                primaryBorderColor: '#10A37F',
+                lineColor: '#10A37F',
+                secondaryColor: '#F5F5F5',
+                tertiaryColor: '#FAFAFA',
+                background: '#FFFFFF',
+                mainBkg: '#F7F7F8',
+                nodeBorder: '#10A37F',
+                clusterBkg: '#F7F7F8',
+                clusterBorder: '#10A37F',
+                edgeLabelBackground: '#FFFFFF',
+                textColor: '#343541'
+            }
+        });
+    </script>
+</body>
+</html>
