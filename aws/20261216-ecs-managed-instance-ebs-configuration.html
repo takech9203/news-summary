@@ -1,0 +1,2158 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon ECS Managed Instances - EBS データボリュームのボリュームタイプ、IOPS、スループットを設定可能に</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --ok-text: #4CAF50;
+  --ng-text: #FF6B4A;
+  --teal-text: #4FC3E8;
+  --purple-text: #B794FF;
+  --bar-color: #E07F00;
+  --muted-text: #A9B3B3;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid var(--ok-text);
+}
+
+.service-badge.teal {
+  background: rgba(0, 161, 201, 0.18);
+  color: #9FE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+h1 .h1-sub {
+  display: block;
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.subtitle { font-size: 15px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+strong.w { color: var(--aws-white); }
+
+/* storageConfiguration の差分 */
+.cfg-diff {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 18px 0;
+  align-items: stretch;
+}
+
+.cfg-card {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 13px;
+}
+
+.cfg-card.before { background: rgba(209, 50, 18, 0.08); border: 1px solid rgba(255, 107, 74, 0.5); }
+.cfg-card.after { background: rgba(29, 129, 2, 0.1); border: 1px solid rgba(76, 175, 80, 0.6); }
+
+.cfg-card .cfg-title { font-weight: 700; color: var(--aws-white); font-size: 14px; margin-bottom: 4px; }
+.cfg-card .cfg-path {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 12px;
+  color: var(--muted-text);
+  margin-bottom: 10px;
+  word-break: break-all;
+}
+
+.param-list { display: flex; flex-direction: column; gap: 6px; }
+
+.param-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.param-chip .pc-name {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-weight: 700;
+  color: var(--aws-white);
+  font-size: 13px;
+}
+
+.param-chip .pc-desc { font-size: 12px; text-align: right; }
+
+.param-chip.new { background: rgba(29, 129, 2, 0.18); border: 1px solid var(--ok-text); }
+.param-chip.missing { background: transparent; border: 1px dashed rgba(255, 107, 74, 0.6); color: var(--muted-text); }
+.param-chip.missing .pc-name { color: var(--muted-text); text-decoration: line-through; text-decoration-color: var(--ng-text); }
+
+.new-tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--ok-text);
+  color: var(--aws-squid-ink);
+  border-radius: 6px;
+  padding: 0 6px;
+  margin-left: 6px;
+  vertical-align: 1px;
+  font-family: 'Noto Sans JP', sans-serif;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 10px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 14px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: var(--ng-text); }
+.after-box h3 { color: var(--ok-text); }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* インスタンスとボリュームの構成 */
+.anatomy {
+  border: 2px solid rgba(255, 173, 51, 0.6);
+  background: rgba(255, 173, 51, 0.05);
+  border-radius: 10px;
+  padding: 14px 16px 16px 16px;
+  margin: 14px 0;
+}
+
+.an-head { color: var(--aws-white); font-weight: 700; font-size: 15px; margin-bottom: 10px; }
+
+.an-vols {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 12px;
+}
+
+.an-vol { border-radius: 8px; padding: 12px; font-size: 13px; }
+.an-vol.root { background: rgba(0, 161, 201, 0.08); border: 1px dashed rgba(0, 161, 201, 0.6); }
+.an-vol.data { background: rgba(29, 129, 2, 0.12); border: 2px solid var(--ok-text); }
+
+.an-vol .an-title { display: block; color: var(--aws-white); font-weight: 700; font-size: 15px; }
+
+.an-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+  margin: 4px 4px 6px 0;
+}
+
+.an-tag.teal { background: rgba(0, 161, 201, 0.25); color: #9FE3F5; border: 1px solid var(--aws-teal); }
+.an-tag.green { background: rgba(29, 129, 2, 0.3); color: #A5E3A7; border: 1px solid var(--ok-text); }
+.an-tag.orange { background: rgba(255, 153, 0, 0.2); color: #FFD08A; border: 1px solid var(--aws-orange); }
+
+.an-vol ul { margin: 4px 0 0 0; padding-left: 18px; }
+.an-vol li { margin: 3px 0; }
+
+.an-contents {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.an-item {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.an-item strong { display: block; color: var(--aws-white); font-size: 13px; }
+.an-item .an-icon { font-size: 20px; display: block; }
+
+.formula {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.formula .f-box {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 4px 10px;
+  color: var(--aws-white);
+}
+
+.formula .f-box.result { background: rgba(255, 153, 0, 0.15); border-color: var(--aws-orange); font-weight: 700; }
+.formula .f-op { color: var(--aws-orange); font-weight: 700; font-size: 16px; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: var(--ok-text); border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.feature-stack { display: flex; flex-direction: column; gap: 16px; margin: 16px 0; }
+
+.feature-body {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.feature-visual {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.fv-title { color: var(--aws-white); font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+
+/* ボリュームタイプのチップ */
+.vt-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.vt-chip {
+  border-radius: 8px;
+  padding: 8px 6px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 11px;
+}
+
+.vt-chip .vt-name {
+  display: block;
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--aws-white);
+}
+
+.vt-chip.default { background: rgba(255, 153, 0, 0.14); border: 2px solid var(--aws-orange); }
+
+.vt-default-tag {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  border-radius: 6px;
+  padding: 0 6px;
+}
+
+.map-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.map-line .ml-box {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 3px 8px;
+  color: var(--aws-white);
+}
+
+.map-line .ml-arrow { color: var(--aws-orange); font-weight: 700; }
+
+/* 対応状況の行 */
+.support-list { display: flex; flex-direction: column; gap: 6px; }
+
+.support-row {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 8px;
+  align-items: center;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.support-row .sr-name {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-weight: 700;
+  color: var(--aws-white);
+  font-size: 14px;
+}
+
+.support-row.req { background: rgba(140, 79, 255, 0.16); border: 1px solid var(--aws-purple); }
+.support-row.opt { background: rgba(29, 129, 2, 0.16); border: 1px solid var(--ok-text); }
+.support-row.no { background: rgba(255, 255, 255, 0.02); border: 1px dashed rgba(255, 255, 255, 0.3); color: var(--muted-text); }
+.support-row.no .sr-name { color: var(--muted-text); }
+
+/* 適用フロー */
+.apply-flow {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.af-step {
+  flex: 1;
+  min-width: 90px;
+  border-radius: 6px;
+  padding: 8px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.af-step small { display: block; font-weight: 500; color: var(--aws-light-gray); font-size: 11px; margin-top: 2px; }
+.af-step.check { background: rgba(140, 79, 255, 0.16); border: 2px solid var(--aws-purple); }
+.af-step.ok { background: rgba(29, 129, 2, 0.18); border: 2px solid var(--ok-text); }
+.af-arrow { display: flex; align-items: center; color: var(--aws-orange); font-weight: 700; }
+
+.tx-result {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--ok-text);
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.tx-result.ng { background: rgba(209, 50, 18, 0.1); border-left-color: var(--ng-text); }
+.tx-result.hold { background: rgba(0, 161, 201, 0.1); border-left-color: var(--aws-teal); }
+.tx-result strong { color: var(--aws-white); }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+td.mono { font-family: 'Courier New', 'Noto Sans JP', monospace; color: var(--aws-smile-orange); font-size: 13px; }
+td.center { text-align: center; }
+
+.mark {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 1px 10px;
+  white-space: nowrap;
+}
+
+.mark.req { background: rgba(140, 79, 255, 0.25); color: #D8C6FF; border: 1px solid var(--aws-purple); }
+.mark.opt { background: rgba(29, 129, 2, 0.3); color: #A5E3A7; border: 1px solid var(--ok-text); }
+.mark.no { background: transparent; color: var(--muted-text); border: 1px dashed rgba(255, 255, 255, 0.35); }
+
+.mark-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; margin-top: 6px; }
+
+/* 棒グラフ */
+.chart-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.chart {
+  margin: 0;
+  background: var(--aws-dark-squid);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 14px 16px 12px 16px;
+}
+
+.chart-title { color: var(--aws-white); font-weight: 700; font-size: 15px; margin-bottom: 2px; }
+.chart-sub { font-size: 12px; color: var(--muted-text); margin-bottom: 10px; }
+
+.bar-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  align-items: center;
+  height: 34px;
+  outline: none;
+  cursor: default;
+}
+
+.bar-row:focus-visible { box-shadow: 0 0 0 2px var(--aws-teal); border-radius: 4px; }
+
+.bar-label {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-weight: 700;
+  color: var(--aws-white);
+  font-size: 14px;
+}
+
+.bar-track {
+  position: relative;
+  height: 100%;
+  margin-right: 76px;
+  background-image: linear-gradient(to right, rgba(255, 255, 255, 0.1) 1px, transparent 1px);
+  background-size: 25% 100%;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.bar {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  height: 18px;
+  transform: translateY(-50%);
+  background: var(--bar-color);
+  border-radius: 0 4px 4px 0;
+}
+
+.bar-value {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aws-white);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-tip {
+  display: none;
+  position: absolute;
+  z-index: 5;
+  left: 44px;
+  bottom: calc(100% - 2px);
+  max-width: 300px;
+  background: #0F1720;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--aws-light-gray);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.bar-tip strong { color: var(--aws-white); }
+.bar-row:hover .bar-tip, .bar-row:focus .bar-tip { display: block; }
+.bar-row:hover .bar-track, .bar-row:focus .bar-track { background-color: rgba(255, 255, 255, 0.03); }
+
+.axis-row {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  height: 22px;
+}
+
+.axis-ticks {
+  position: relative;
+  margin-right: 76px;
+  border-top: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.axis-ticks span {
+  position: absolute;
+  top: 3px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--muted-text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.axis-unit { font-size: 11px; color: var(--muted-text); text-align: right; margin-top: 4px; }
+
+.chart-note { font-size: 12px; color: var(--muted-text); margin: 8px 0 0 0; }
+
+/* サイジングの目安 */
+.sizing-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.sizing-tile {
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.12), rgba(255, 153, 0, 0.06));
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 12px;
+}
+
+.sizing-tile .st-name {
+  display: block;
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--aws-white);
+}
+
+.sizing-tile .st-value { display: block; font-size: 18px; font-weight: 700; color: var(--aws-white); margin: 2px 0; line-height: 1.35; }
+.sizing-tile .st-value small { font-size: 12px; font-weight: 600; }
+.sizing-tile .st-note { display: block; font-size: 11px; margin-top: 4px; }
+
+.sizing-example {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 1px 8px;
+  background: rgba(255, 153, 0, 0.15);
+  color: #FFD08A;
+  border: 1px solid rgba(255, 153, 0, 0.6);
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.cross-icon { color: var(--ng-text); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* 手順 */
+.step-map {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.sm-chip {
+  flex: 1;
+  min-width: 150px;
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.sm-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.sm-arrow { display: flex; align-items: center; color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+
+/* 更新時の移行 */
+.drain-flow {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 8px;
+  align-items: stretch;
+  margin: 12px 0;
+}
+
+.df-box {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.df-box strong { display: block; color: var(--aws-white); font-size: 13px; margin-bottom: 2px; }
+.df-box.old { background: rgba(0, 161, 201, 0.1); border: 1px dashed rgba(0, 161, 201, 0.7); }
+.df-box.drain { background: rgba(255, 153, 0, 0.1); border: 1px solid rgba(255, 153, 0, 0.6); }
+.df-box.new { background: rgba(29, 129, 2, 0.15); border: 2px solid var(--ok-text); }
+.df-arrow { display: flex; align-items: center; justify-content: center; color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* メリット */
+.merit-col { border-radius: 8px; padding: 16px; font-size: 14px; }
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: var(--teal-text); }
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .label { color: var(--aws-white); font-weight: 600; }
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--ok-text);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.uc-visual {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.cmp-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.cmp-box { border-radius: 6px; padding: 8px 10px; font-size: 12px; text-align: center; }
+.cmp-box strong { display: block; color: var(--aws-white); font-size: 18px; }
+.cmp-box.base { background: rgba(255, 255, 255, 0.04); border: 1px dashed rgba(255, 255, 255, 0.35); }
+.cmp-box.up { background: rgba(29, 129, 2, 0.16); border: 2px solid var(--ok-text); }
+.cmp-arrow { display: flex; align-items: center; color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+.cluster-box {
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-radius: 10px;
+  padding: 10px 12px 12px 12px;
+}
+
+.cluster-box .cb-title { font-weight: 700; color: var(--aws-white); font-size: 13px; margin-bottom: 8px; }
+
+.cp-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.cp-card { border-radius: 8px; padding: 10px 12px; font-size: 12px; }
+.cp-card .cp-name { display: block; font-family: 'Courier New', 'Noto Sans JP', monospace; font-weight: 700; color: var(--aws-white); font-size: 13px; }
+.cp-card .cp-wl { display: block; font-weight: 700; margin: 2px 0 6px 0; }
+.cp-card.general { background: rgba(0, 161, 201, 0.1); border: 1px solid rgba(0, 161, 201, 0.6); }
+.cp-card.general .cp-wl { color: var(--teal-text); }
+.cp-card.io { background: rgba(255, 153, 0, 0.12); border: 2px solid var(--aws-orange); }
+.cp-card.io .cp-wl { color: var(--aws-smile-orange); }
+
+.mini-chip {
+  display: inline-block;
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  font-size: 12px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin: 2px 2px 2px 0;
+}
+
+/* 料金とリージョン */
+.free-banner, .region-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-radius: 8px;
+  padding: 14px 18px;
+  margin: 12px 0;
+}
+
+.free-banner { background: rgba(29, 129, 2, 0.14); border: 2px solid rgba(76, 175, 80, 0.7); }
+.region-banner { background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1)); border: 1px solid rgba(0, 161, 201, 0.45); }
+.free-banner .fb-icon, .region-banner .rb-icon { font-size: 36px; }
+.free-banner .fb-main, .region-banner .rb-main { color: var(--aws-white); font-weight: 700; font-size: 18px; display: block; }
+.free-banner .fb-sub, .region-banner .rb-sub { font-size: 14px; display: block; }
+
+.price-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.price-tile {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.price-tile .pt-type { display: block; font-weight: 700; color: var(--aws-smile-orange); font-size: 13px; }
+.price-tile .pt-value { display: block; font-size: 20px; font-weight: 700; color: var(--aws-white); margin: 2px 0; }
+.price-tile .pt-unit { display: block; font-size: 11px; }
+
+.calc-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.calc-card {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.calc-card.gp3 { border-top: 3px solid var(--aws-teal); }
+.calc-card.gp3up { border-top: 3px solid var(--aws-orange); }
+.calc-card.io2 { border-top: 3px solid var(--aws-purple); }
+
+.calc-card .cc-head { color: var(--aws-white); font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+.calc-card .cc-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-variant-numeric: tabular-nums;
+}
+
+.calc-card .cc-line span:last-child { color: var(--aws-white); white-space: nowrap; }
+.calc-card .cc-total { display: flex; justify-content: space-between; margin-top: 6px; font-weight: 700; color: var(--aws-white); font-size: 15px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; font-size: 14px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 900px) {
+  .feature-body { grid-template-columns: 1fr; }
+  .stat-row, .sizing-tiles { grid-template-columns: 1fr 1fr; }
+  .price-grid { grid-template-columns: repeat(3, 1fr); }
+  .calc-cards { grid-template-columns: 1fr; }
+  .chart-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 760px) {
+  .before-after, .cfg-diff, .cmp-row { grid-template-columns: 1fr; }
+  .ba-arrow, .cmp-arrow { transform: rotate(90deg); justify-content: center; }
+  .grid-2, .consider-grid, .an-vols, .cp-split, .related-grid { grid-template-columns: 1fr; }
+  .an-contents { grid-template-columns: 1fr; }
+  .vt-grid { grid-template-columns: 1fr 1fr; }
+  .drain-flow { grid-template-columns: 1fr; }
+  .df-arrow { transform: rotate(90deg); }
+  .price-grid { grid-template-columns: 1fr 1fr; }
+  .sm-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon ECS</span>
+      <span class="service-badge">ECS Managed Instances</span>
+      <span class="service-badge">Amazon EBS</span>
+      <span class="service-badge outline">💾 volumeType</span>
+      <span class="service-badge outline">⚡ iops</span>
+      <span class="service-badge outline">🚀 throughputMiBps</span>
+      <span class="service-badge ok">💰 機能自体は追加料金なし</span>
+      <span class="service-badge teal">🌏 すべての商用リージョンと GovCloud (US)</span>
+    </div>
+    <h1>
+      <span class="h1-sub">🐳 Amazon ECS Managed Instances</span>
+      EBS データボリュームのボリュームタイプ、IOPS、スループットを設定可能に
+    </h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 16 日</span> | 🔧 サービス: Amazon Elastic Container Service (Amazon ECS) | 🎯 インスタンスタイプを変えずに、キャパシティプロバイダー単位でストレージ性能とコストを最適化
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      Amazon ECS Managed Instances で、各インスタンスにアタッチされる Amazon Elastic Block Store (Amazon EBS) <span class="highlight">データボリュームのボリュームタイプ、IOPS (1 秒あたりの I/O 操作数)、スループット</span>を設定できるようになりました。大きなコンテナイメージをプルするワークロードや、バインドマウントへの書き込みが多いワークロードなど、I/O 負荷の高いワークロードに必要なストレージ性能を提供しつつ、<strong class="w">使用しない性能に対する支払いを避けられます。</strong>
+    </p>
+
+    <div class="cfg-diff">
+      <div class="cfg-card before">
+        <div class="cfg-title">❌ アップデート前の <code class="inline">storageConfiguration</code></div>
+        <div class="cfg-path">managedInstancesProvider.instanceLaunchTemplate.storageConfiguration</div>
+        <div class="param-list">
+          <div class="param-chip"><span class="pc-name">storageSizeGiB</span><span class="pc-desc">サイズのみ指定可能</span></div>
+          <div class="param-chip missing"><span class="pc-name">volumeType</span><span class="pc-desc">指定不可</span></div>
+          <div class="param-chip missing"><span class="pc-name">iops</span><span class="pc-desc">指定不可</span></div>
+          <div class="param-chip missing"><span class="pc-name">throughputMiBps</span><span class="pc-desc">指定不可</span></div>
+        </div>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="cfg-card after">
+        <div class="cfg-title">✅ アップデート後の <code class="inline">storageConfiguration</code></div>
+        <div class="cfg-path">managedInstancesProvider.instanceLaunchTemplate.storageConfiguration</div>
+        <div class="param-list">
+          <div class="param-chip"><span class="pc-name">storageSizeGiB</span><span class="pc-desc">30〜16,384 GiB (デフォルト 80 GiB)</span></div>
+          <div class="param-chip new"><span class="pc-name">volumeType<span class="new-tag">NEW</span></span><span class="pc-desc">gp2、gp3、io1、io2</span></div>
+          <div class="param-chip new"><span class="pc-name">iops<span class="new-tag">NEW</span></span><span class="pc-desc">gp3、io1、io2</span></div>
+          <div class="param-chip new"><span class="pc-name">throughputMiBps<span class="new-tag">NEW</span></span><span class="pc-desc">gp3 のみ</span></div>
+        </div>
+      </div>
+    </div>
+
+    <p>
+      設定は<strong class="w">キャパシティプロバイダー単位</strong>で行い、実行するインスタンスタイプを変更せずにストレージを調整できます。選択できるボリュームタイプは SSD の gp2、gp3、io1、io2 の 4 種類です。gp3、io1、io2 ではプロビジョンド IOPS を、gp3 ではさらにスループットを設定できます。設定したデータボリュームは、そのキャパシティプロバイダーが起動するすべての Managed Instance に適用されます。
+    </p>
+    <p>
+      本機能は、ECS Managed Instances 上で I/O 負荷の高いコンテナワークロードを運用するプラットフォームチームや、ストレージ性能とコストのバランスを最適化したいユーザーを対象としています。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">💾</div>
+        <div class="stat-value">4<small> 種類</small></div>
+        <div class="stat-label">選択できる SSD ボリュームタイプ (gp2、gp3、io1、io2)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📏</div>
+        <div class="stat-value">16,384<small> GiB</small></div>
+        <div class="stat-label">データボリュームサイズの上限 (30 GiB から、デフォルト 80 GiB)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⚡</div>
+        <div class="stat-value">3,000<small> IOPS</small></div>
+        <div class="stat-label">gp3 のデフォルト IOPS (スループットは 125 MiB/s、追加料金なし)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">$0</div>
+        <div class="stat-label">本機能自体の追加料金 (ボリュームには標準の EBS 料金)</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>キャパシティプロバイダーの <code class="inline">storageConfiguration</code> で指定できるのはデータボリュームのサイズ (<code class="inline">storageSizeGiB</code>) のみで、ボリュームタイプ、IOPS、スループットは指定できなかった</li>
+          <li>データボリュームの性能をワークロードの I/O 特性に合わせて調整する手段がなかった</li>
+          <li>大きなコンテナイメージのプルやバインドマウントへの大量書き込みなど、I/O 負荷の高いワークロードでストレージ性能を確保しにくかった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li><code class="inline">storageConfiguration</code> に <code class="inline">volumeType</code>、<code class="inline">iops</code>、<code class="inline">throughputMiBps</code> が追加され、データボリュームのボリュームタイプ、IOPS、スループットを指定できるようになった</li>
+          <li>インスタンスタイプを変更せずに、キャパシティプロバイダーごとにストレージ性能を調整できるようになった</li>
+          <li>キャパシティプロバイダーの作成時と更新時に設定が検証されるため、インスタンス起動前に設定の誤りを検出できるようになった</li>
+          <li>設定を指定しない既存のキャパシティプロバイダーは、引き続きデフォルトの gp3 ボリュームを使用するため、既存環境への影響はない</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption" style="margin-top: 0;">🔄 ストレージ設定の検証とデータボリュームへの適用</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    User(["👤 ユーザー"])
+
+    subgraph Tools["🛠️ 設定手段"]
+        direction LR
+        Console["🖥️ マネジメントコンソール"]
+        CLI["⌨️ AWS CLI / SDK"]
+        IaC["📜 CloudFormation / CDK"]
+        Console ~~~ CLI ~~~ IaC
+    end
+
+    subgraph ECS["☁️ Amazon ECS"]
+        CP["⚙️ キャパシティプロバイダー<br/>storageConfiguration<br/>volumeType / iops / throughputMiBps"]
+        Validate{"🔍 設定の検証<br/>作成時と更新時"}
+        Err["⚠️ 無効な設定は<br/>インスタンス起動前に検出"]
+    end
+
+    subgraph MI["🖥️ ECS Managed Instance"]
+        Inst["🖥️ EC2 インスタンス"]
+        subgraph Vols["💾 EBS ボリューム"]
+            direction LR
+            Root[("💽 ルートボリューム<br/>ECS が管理<br/>プラットフォームコンポーネント用")]
+            Data[("🗄️ データボリューム<br/>gp2 / gp3 / io1 / io2<br/>コンテナイメージ<br/>書き込み可能レイヤー<br/>バインドマウント")]
+            Root ~~~ Data
+        end
+    end
+
+    User --> Tools
+    Tools --> CP
+    CP --> Validate
+    Validate -->|検証 OK| Inst
+    Validate -.->|検証 NG| Err
+    Inst --> Root
+    Inst --> Data
+
+    classDef boundary fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+
+    class Tools,ECS,MI boundary
+    class Vols layer
+    class User user
+    class Console,CLI,IaC input
+    class CP process
+    class Validate decision
+    class Err warning
+    class Inst compute
+    class Root internal
+    class Data storage
+      </pre>
+    </div>
+    <div class="diagram-note">
+      キャパシティプロバイダーの <code class="inline">storageConfiguration</code> に設定したボリュームタイプ、IOPS、スループットは<strong>作成時と更新時に検証</strong>され、そのキャパシティプロバイダーが起動する Managed Instance のデータボリュームに適用されます。データボリュームは ECS が管理するルートボリュームとは別のボリュームです。
+    </div>
+
+    <p class="diagram-caption">🧩 Managed Instance のボリューム構成 (概念図)</p>
+    <div class="anatomy">
+      <div class="an-head">🖥️ ECS Managed Instance (EC2 インスタンス)</div>
+      <div class="an-vols">
+        <div class="an-vol root">
+          <span class="an-title">💽 ルートボリューム</span>
+          <span class="an-tag teal">ECS が管理</span>
+          <ul>
+            <li>プラットフォームコンポーネント用</li>
+            <li><code class="inline">storageConfiguration</code> の設定対象はデータボリューム (ルートボリュームとは別)</li>
+          </ul>
+        </div>
+        <div class="an-vol data">
+          <span class="an-title">🗄️ データボリューム (Amazon EBS)</span>
+          <span class="an-tag green">storageConfiguration で設定</span>
+          <span class="an-tag orange">gp2 / gp3 / io1 / io2</span>
+          <div class="an-contents">
+            <div class="an-item"><span class="an-icon">📦</span><strong>コンテナイメージ</strong>プル済みの圧縮イメージと展開後のイメージ</div>
+            <div class="an-item"><span class="an-icon">✍️</span><strong>書き込み可能レイヤー</strong>コンテナの書き込み可能レイヤー</div>
+            <div class="an-item"><span class="an-icon">📂</span><strong>バインドマウント</strong>同一インスタンス上のタスクが利用</div>
+          </div>
+          <div class="formula">
+            <span class="f-box">データボリュームの容量</span>
+            <span class="f-op">−</span>
+            <span class="f-box">コンテナイメージの使用量</span>
+            <span class="f-op">=</span>
+            <span class="f-box result">バインドマウントで使用できる容量</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="info-box">
+      💡 ローカルストレージ (<code class="inline">localStorageConfiguration</code> の <code class="inline">useLocalStorage</code> を <code class="inline">true</code>) を有効にし、インスタンスにインスタンスストアボリュームがある場合は、<strong>EBS データボリュームの代わりにインスタンスストアが使用されます。</strong>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="feature-stack">
+
+      <div class="card">
+        <span class="card-icon">💾</span>
+        <h4><span class="card-num">1</span>ボリュームタイプの選択</h4>
+        <div class="feature-body">
+          <ul>
+            <li>データボリュームのボリュームタイプとして、SSD の gp2、gp3、io1、io2 から選択できます</li>
+            <li>ボリュームタイプを指定しない場合、Amazon ECS は <strong class="w">gp3</strong> を使用します</li>
+            <li><code class="inline">volumeType</code> は Amazon EC2 CreateVolume API の <code class="inline">VolumeType</code> パラメータに 1 対 1 で対応します</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">🧱 選択できる SSD ボリュームタイプ</div>
+            <div class="vt-grid">
+              <div class="vt-chip"><span class="vt-name">gp2</span>汎用 SSD</div>
+              <div class="vt-chip default"><span class="vt-name">gp3</span>汎用 SSD<br><span class="vt-default-tag">デフォルト</span></div>
+              <div class="vt-chip"><span class="vt-name">io1</span>プロビジョンド IOPS SSD</div>
+              <div class="vt-chip"><span class="vt-name">io2</span>プロビジョンド IOPS SSD</div>
+            </div>
+            <div class="map-line">
+              <span class="ml-box">volumeType</span>
+              <span class="ml-arrow">⇔ 1 対 1</span>
+              <span class="ml-box">CreateVolume: VolumeType</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card purple">
+        <span class="card-icon">⚡</span>
+        <h4><span class="card-num">2</span>プロビジョンド IOPS の設定</h4>
+        <div class="feature-body">
+          <ul>
+            <li>gp3、io1、io2 ボリュームで IOPS を設定できます</li>
+            <li>io1 と io2 ボリュームでは <strong class="w">IOPS の指定が必須</strong>です</li>
+            <li>IOPS を指定しない場合は、ボリュームタイプのデフォルト値が使用されます (gp3 のデフォルトは 3,000 IOPS で、追加料金なし)</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">🎛️ <code class="inline">iops</code> の指定可否</div>
+            <div class="support-list">
+              <div class="support-row no"><span class="sr-name">gp2</span><span>設定不可 (サイズに比例して決まる)</span></div>
+              <div class="support-row opt"><span class="sr-name">gp3</span><span>任意。省略時は 3,000 IOPS (追加料金なし)</span></div>
+              <div class="support-row req"><span class="sr-name">io1</span><span>必須</span></div>
+              <div class="support-row req"><span class="sr-name">io2</span><span>必須</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card teal">
+        <span class="card-icon">🚀</span>
+        <h4><span class="card-num">3</span>スループットの設定</h4>
+        <div class="feature-body">
+          <ul>
+            <li><strong class="w">gp3 ボリュームでのみ</strong>スループット (MiB/s) を設定できます</li>
+            <li>スループットを指定しない場合は、ボリュームタイプのデフォルト値が使用されます (gp3 のデフォルトは 125 MiB/s)</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">🎛️ <code class="inline">throughputMiBps</code> の指定可否</div>
+            <div class="support-list">
+              <div class="support-row no"><span class="sr-name">gp2</span><span>設定不可</span></div>
+              <div class="support-row opt"><span class="sr-name">gp3</span><span>任意。省略時は 125 MiB/s</span></div>
+              <div class="support-row no"><span class="sr-name">io1</span><span>設定不可</span></div>
+              <div class="support-row no"><span class="sr-name">io2</span><span>設定不可</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card green">
+        <span class="card-icon">🔍</span>
+        <h4><span class="card-num">4</span>キャパシティプロバイダー単位での適用と事前検証</h4>
+        <div class="feature-body">
+          <ul>
+            <li>設定はキャパシティプロバイダーごとに行い、そのキャパシティプロバイダーが起動する<strong class="w">すべての Managed Instance に同じデータボリューム</strong>がプロビジョニングされます</li>
+            <li>Amazon ECS はキャパシティプロバイダーの作成時と更新時、インスタンスの起動前に設定を検証します</li>
+            <li>更新内容は更新後に起動する新しいインスタンスに適用され、既存のインスタンスは元の設定のまま稼働します</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">🧭 設定から適用までの流れ</div>
+            <div class="apply-flow">
+              <div class="af-step">📝 作成 / 更新<small>キャパシティプロバイダー</small></div>
+              <span class="af-arrow">→</span>
+              <div class="af-step check">🔍 設定の検証<small>インスタンス起動前</small></div>
+              <span class="af-arrow">→</span>
+              <div class="af-step ok">🚀 新しいインスタンス<small>新しい設定のデータボリューム</small></div>
+            </div>
+            <div class="tx-result ng">⚠️ 無効な設定はインスタンス起動前に検出されます</div>
+            <div class="tx-result hold">⏸️ 既存のインスタンスは元の設定のまま稼働します</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📋 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🗂️ データボリュームの設定項目</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 28%;">項目</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr><td>対象ボリューム</td><td>各 Managed Instance にアタッチされる EBS データボリューム (ECS が管理するルートボリュームとは別)</td></tr>
+          <tr><td>データボリュームの用途</td><td>コンテナイメージ (プル済みの圧縮イメージと展開後のイメージ)、コンテナの書き込み可能レイヤー、バインドマウント</td></tr>
+          <tr><td><code class="inline">storageSizeGiB</code></td><td>30 GiB から 16,384 GiB。デフォルトは 80 GiB</td></tr>
+          <tr class="focus"><td><code class="inline">volumeType</code></td><td>gp2、gp3、io1、io2。デフォルトは gp3</td></tr>
+          <tr class="focus"><td><code class="inline">iops</code></td><td>gp3、io1、io2 で設定可能。io1 と io2 では必須</td></tr>
+          <tr class="focus"><td><code class="inline">throughputMiBps</code></td><td>gp3 でのみ設定可能</td></tr>
+          <tr><td>検証タイミング</td><td>キャパシティプロバイダーの作成時と更新時 (インスタンス起動前)</td></tr>
+          <tr><td>設定手段</td><td>AWS マネジメントコンソール、AWS CLI、AWS SDK、AWS CloudFormation、AWS CDK</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🎛️ ボリュームタイプとパラメータの対応</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 22%;">ボリュームタイプ</th><th class="center">iops</th><th class="center">throughputMiBps</th><th>省略時の動作</th></tr></thead>
+        <tbody>
+          <tr><td>gp2</td><td class="center"><span class="mark no">設定不可</span></td><td class="center"><span class="mark no">設定不可</span></td><td>サイズによりベースライン性能が決まる</td></tr>
+          <tr class="focus"><td>gp3 (デフォルト)</td><td class="center"><span class="mark opt">任意</span></td><td class="center"><span class="mark opt">任意</span></td><td>3,000 IOPS、125 MiB/s (追加料金なし)</td></tr>
+          <tr><td>io1</td><td class="center"><span class="mark req">必須</span></td><td class="center"><span class="mark no">設定不可</span></td><td>IOPS の指定が必要</td></tr>
+          <tr><td>io2</td><td class="center"><span class="mark req">必須</span></td><td class="center"><span class="mark no">設定不可</span></td><td>IOPS の指定が必要</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📈 各ボリュームタイプの主な性能仕様 (Amazon EBS ドキュメントより)</h3>
+    <p style="font-size: 14px;">ECS Managed Instances のデータボリュームサイズの上限は 16,384 GiB であるため、ボリュームサイズはこの範囲内で指定します。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 14%;">ボリュームタイプ</th><th style="width: 26%;">IOPS</th><th style="width: 26%;">スループット</th><th>IOPS とサイズの関係</th></tr></thead>
+        <tbody>
+          <tr class="focus"><td>gp3</td><td>3,000 (ベースライン) から最大 80,000</td><td>125 MiB/s (ベースライン) から最大 2,000 MiB/s</td><td>1 GiB あたり最大 500 IOPS。スループットはプロビジョンド IOPS 1 あたり最大 0.25 MiB/s</td></tr>
+          <tr><td>gp2</td><td>設定不可 (1 GiB あたり 3 IOPS で、100 から 16,000 の範囲でサイズに比例)</td><td>128 MiB/s から 250 MiB/s (サイズに依存)</td><td>サイズによりベースライン性能が決まる</td></tr>
+          <tr><td>io1</td><td>100 から 64,000</td><td>最大 1,000 MiB/s</td><td>1 GiB あたり最大 50 IOPS</td></tr>
+          <tr><td>io2</td><td>100 から 256,000</td><td>最大 4,000 MiB/s</td><td>1 GiB あたり最大 1,000 IOPS</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">
+      🔩 io2 で 256,000 IOPS を達成できるのは <strong>Nitro ベースのインスタンスのみ</strong>で、その他のインスタンスでは最大 32,000 IOPS です。io1 で 64,000 IOPS を達成できるのも Nitro ベースのインスタンスのみです。
+    </div>
+
+    <h3>📊 ボリュームタイプ別の最大性能</h3>
+    <div class="chart-grid">
+      <figure class="chart" aria-label="ボリュームタイプ別の最大 IOPS の横棒グラフ">
+        <div class="chart-title">⚡ 最大 IOPS</div>
+        <div class="chart-sub">各ボリュームタイプの上限値。gp2 はサイズに比例する上限</div>
+        <div class="bar-row" tabindex="0" aria-label="gp3: 最大 80,000 IOPS">
+          <span class="bar-label">gp3</span>
+          <div class="bar-track">
+            <div class="bar" style="width: 31.25%;"></div>
+            <span class="bar-value" style="left: calc(31.25% + 6px);">80,000</span>
+          </div>
+          <div class="bar-tip"><strong>gp3</strong>: 3,000 (ベースライン) から最大 80,000 IOPS。1 GiB あたり最大 500 IOPS</div>
+        </div>
+        <div class="bar-row" tabindex="0" aria-label="gp2: 最大 16,000 IOPS">
+          <span class="bar-label">gp2</span>
+          <div class="bar-track">
+            <div class="bar" style="width: 6.25%;"></div>
+            <span class="bar-value" style="left: calc(6.25% + 6px);">16,000</span>
+          </div>
+          <div class="bar-tip"><strong>gp2</strong>: 設定不可。1 GiB あたり 3 IOPS で、100 から 16,000 の範囲でサイズに比例</div>
+        </div>
+        <div class="bar-row" tabindex="0" aria-label="io1: 最大 64,000 IOPS">
+          <span class="bar-label">io1</span>
+          <div class="bar-track">
+            <div class="bar" style="width: 25%;"></div>
+            <span class="bar-value" style="left: calc(25% + 6px);">64,000</span>
+          </div>
+          <div class="bar-tip"><strong>io1</strong>: 100 から 64,000 IOPS。64,000 IOPS は Nitro ベースのインスタンスのみ。1 GiB あたり最大 50 IOPS</div>
+        </div>
+        <div class="bar-row" tabindex="0" aria-label="io2: 最大 256,000 IOPS">
+          <span class="bar-label">io2</span>
+          <div class="bar-track">
+            <div class="bar" style="width: 100%;"></div>
+            <span class="bar-value" style="left: calc(100% + 6px);">256,000</span>
+          </div>
+          <div class="bar-tip"><strong>io2</strong>: 100 から 256,000 IOPS。256,000 IOPS は Nitro ベースのインスタンスのみで、その他は最大 32,000 IOPS</div>
+        </div>
+        <div class="axis-row">
+          <span></span>
+          <div class="axis-ticks">
+            <span style="left: 0%;">0</span>
+            <span style="left: 25%;">64K</span>
+            <span style="left: 50%;">128K</span>
+            <span style="left: 75%;">192K</span>
+            <span style="left: 100%;">256K</span>
+          </div>
+        </div>
+        <div class="axis-unit">IOPS</div>
+      </figure>
+
+      <figure class="chart" aria-label="ボリュームタイプ別の最大スループットの横棒グラフ">
+        <div class="chart-title">🚀 最大スループット</div>
+        <div class="chart-sub">各ボリュームタイプの上限値。gp2 はサイズに依存する上限</div>
+        <div class="bar-row" tabindex="0" aria-label="gp3: 最大 2,000 MiB/s">
+          <span class="bar-label">gp3</span>
+          <div class="bar-track">
+            <div class="bar" style="width: 50%;"></div>
+            <span class="bar-value" style="left: calc(50% + 6px);">2,000</span>
+          </div>
+          <div class="bar-tip"><strong>gp3</strong>: 125 MiB/s (ベースライン) から最大 2,000 MiB/s。プロビジョンド IOPS 1 あたり最大 0.25 MiB/s</div>
+        </div>
+        <div class="bar-row" tabindex="0" aria-label="gp2: 最大 250 MiB/s">
+          <span class="bar-label">gp2</span>
+          <div class="bar-track">
+            <div class="bar" style="width: 6.25%;"></div>
+            <span class="bar-value" style="left: calc(6.25% + 6px);">250</span>
+          </div>
+          <div class="bar-tip"><strong>gp2</strong>: 128 MiB/s から 250 MiB/s (サイズに依存)</div>
+        </div>
+        <div class="bar-row" tabindex="0" aria-label="io1: 最大 1,000 MiB/s">
+          <span class="bar-label">io1</span>
+          <div class="bar-track">
+            <div class="bar" style="width: 25%;"></div>
+            <span class="bar-value" style="left: calc(25% + 6px);">1,000</span>
+          </div>
+          <div class="bar-tip"><strong>io1</strong>: 最大 1,000 MiB/s</div>
+        </div>
+        <div class="bar-row" tabindex="0" aria-label="io2: 最大 4,000 MiB/s">
+          <span class="bar-label">io2</span>
+          <div class="bar-track">
+            <div class="bar" style="width: 100%;"></div>
+            <span class="bar-value" style="left: calc(100% + 6px);">4,000</span>
+          </div>
+          <div class="bar-tip"><strong>io2</strong>: 最大 4,000 MiB/s</div>
+        </div>
+        <div class="axis-row">
+          <span></span>
+          <div class="axis-ticks">
+            <span style="left: 0%;">0</span>
+            <span style="left: 25%;">1,000</span>
+            <span style="left: 50%;">2,000</span>
+            <span style="left: 75%;">3,000</span>
+            <span style="left: 100%;">4,000</span>
+          </div>
+        </div>
+        <div class="axis-unit">MiB/s</div>
+      </figure>
+    </div>
+    <p class="chart-note">※ 各値は上の性能仕様の表と同じです。バーにカーソルを合わせるか、キーボードでフォーカスすると詳細を表示します。io1 と io2 の最大 IOPS は Nitro ベースのインスタンスの場合の値です。</p>
+
+    <h3>📐 IOPS とサイズの関係 (サイジングの目安)</h3>
+    <div class="sizing-tiles">
+      <div class="sizing-tile">
+        <span class="st-name">gp3</span>
+        <span class="st-value">500<small> IOPS / GiB</small></span>
+        <span class="st-note">1 GiB あたり最大 500 IOPS。スループットはプロビジョンド IOPS 1 あたり最大 0.25 MiB/s</span>
+        <span class="sizing-example">例: 500 MiB/s には 2,000 IOPS 以上</span>
+      </div>
+      <div class="sizing-tile">
+        <span class="st-name">gp2</span>
+        <span class="st-value">3<small> IOPS / GiB</small></span>
+        <span class="st-note">100 から 16,000 の範囲でサイズに比例。IOPS は設定不可</span>
+      </div>
+      <div class="sizing-tile">
+        <span class="st-name">io1</span>
+        <span class="st-value">50<small> IOPS / GiB</small></span>
+        <span class="st-note">1 GiB あたり最大 50 IOPS</span>
+      </div>
+      <div class="sizing-tile">
+        <span class="st-name">io2</span>
+        <span class="st-value">1,000<small> IOPS / GiB</small></span>
+        <span class="st-note">1 GiB あたり最大 1,000 IOPS</span>
+        <span class="sizing-example">例: 200 GiB で最大 200,000 IOPS</span>
+      </div>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 16%;">日付</th><th style="width: 12%;">サービス</th><th>変更内容</th></tr></thead>
+        <tbody>
+          <tr><td>2026/12/16</td><td><a href="https://awsapichanges.com/archive/changes/b4d0d2-ecs.html" target="_blank" rel="noopener noreferrer" class="aws-link">ecs</a></td><td>4 updated api methods - <code class="inline">CreateCapacityProvider</code>、<code class="inline">UpdateCapacityProvider</code>、<code class="inline">DescribeCapacityProviders</code>、<code class="inline">DeleteCapacityProvider</code> の <code class="inline">managedInstancesProvider.instanceLaunchTemplate.storageConfiguration</code> に <code class="inline">volumeType</code>、<code class="inline">iops</code>、<code class="inline">throughputMiBps</code> を追加</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 storageConfiguration の設定例</h3>
+    <p style="font-size: 14px;">以下は Amazon ECS 開発者ガイドに掲載されている、gp3 ボリュームで IOPS とスループットを指定する例です。</p>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">gp3 で IOPS とスループットを指定</span></div>
+      <pre><code class="language-json">{
+    "managedInstancesProvider": {
+        "infrastructureRoleArn": "arn:aws:iam::123456789012:role/ecsInfrastructureRole",
+        "instanceLaunchTemplate": {
+            "ec2InstanceProfileArn": "arn:aws:iam::123456789012:instance-profile/ecsInstanceProfile",
+            "networkConfiguration": {
+                "subnets": [
+                    "subnet-abcdef01234567",
+                    "subnet-bcdefa98765432"
+                ],
+                "securityGroups": [
+                    "sg-0123456789abcdef"
+                ]
+            },
+            "storageConfiguration": {
+                "storageSizeGiB": 200,
+                "volumeType": "gp3",
+                "iops": 6000,
+                "throughputMiBps": 250
+            }
+        }
+    }
+}</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>ECS Managed Instances を使用する Amazon ECS クラスターが作成済みであること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>ECS Managed Instances に必要な IAM ロール (インフラストラクチャロールとインスタンスプロファイル) が作成済みであること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>最新バージョンの AWS CLI を使用すること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-map">
+      <div class="sm-chip">🆕 ステップ 1<small>ストレージ設定を含むキャパシティプロバイダーを作成</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip">🔄 ステップ 2<small>既存のキャパシティプロバイダーのストレージ設定を更新</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip">🔍 ステップ 3<small>設定内容を確認</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>ストレージ設定を含むキャパシティプロバイダーを作成する</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">キャパシティプロバイダーの作成</span></div>
+          <pre><code class="language-bash">aws ecs create-capacity-provider --cli-input-json file://capacity-provider-definition.json</code></pre>
+        </div>
+        <p><code class="inline">capacity-provider-definition.json</code> に定義したキャパシティプロバイダーを作成します。以下は、gp3 のデータボリュームに 6,000 IOPS と 250 MiB/s のスループットを指定する定義例です。</p>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">capacity-provider-definition.json</span></div>
+          <pre><code class="language-json">{
+    "name": "my-mi-io-optimized",
+    "cluster": "my-cluster",
+    "managedInstancesProvider": {
+        "infrastructureRoleArn": "arn:aws:iam::123456789012:role/ecsInfrastructureRole",
+        "instanceLaunchTemplate": {
+            "ec2InstanceProfileArn": "arn:aws:iam::123456789012:instance-profile/ecsInstanceProfile",
+            "networkConfiguration": {
+                "subnets": [
+                    "subnet-abcdef01234567",
+                    "subnet-bcdefa98765432"
+                ],
+                "securityGroups": [
+                    "sg-0123456789abcdef"
+                ]
+            },
+            "storageConfiguration": {
+                "storageSizeGiB": 200,
+                "volumeType": "gp3",
+                "iops": 6000,
+                "throughputMiBps": 250
+            }
+        },
+        "propagateTags": "CAPACITY_PROVIDER"
+    }
+}</code></pre>
+        </div>
+        <p>作成時に Amazon ECS がストレージ設定を検証するため、<span class="highlight">インスタンスが起動する前に設定の誤りを検出できます。</span></p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>既存のキャパシティプロバイダーのストレージ設定を更新する</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">キャパシティプロバイダーの更新</span></div>
+          <pre><code class="language-bash">aws ecs update-capacity-provider --cli-input-json file://capacity-provider-update.json</code></pre>
+        </div>
+        <p>既存のキャパシティプロバイダーのストレージ設定を変更します。以下は、データボリュームを io2 (10,000 IOPS) に変更する定義例です。この例では、既存のインスタンスプロファイルとネットワーク設定もあわせて指定しています。</p>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">capacity-provider-update.json</span></div>
+          <pre><code class="language-json">{
+    "name": "my-mi-io-optimized",
+    "cluster": "my-cluster",
+    "managedInstancesProvider": {
+        "infrastructureRoleArn": "arn:aws:iam::123456789012:role/ecsInfrastructureRole",
+        "instanceLaunchTemplate": {
+            "ec2InstanceProfileArn": "arn:aws:iam::123456789012:instance-profile/ecsInstanceProfile",
+            "networkConfiguration": {
+                "subnets": [
+                    "subnet-abcdef01234567",
+                    "subnet-bcdefa98765432"
+                ],
+                "securityGroups": [
+                    "sg-0123456789abcdef"
+                ]
+            },
+            "storageConfiguration": {
+                "storageSizeGiB": 200,
+                "volumeType": "io2",
+                "iops": 10000
+            }
+        }
+    }
+}</code></pre>
+        </div>
+        <p><code class="inline">UpdateCapacityProvider</code> API では <code class="inline">infrastructureRoleArn</code> と <code class="inline">instanceLaunchTemplate</code> が<strong class="w">必須</strong>です。ストレージ設定の変更は更新後に起動する新しいインスタンスにのみ適用され、既存のインスタンスは元の設定のまま稼働します。io2 の場合、IOPS は 1 GiB あたり最大 1,000 のため、200 GiB では最大 200,000 IOPS まで指定できます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>設定内容を確認する</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">ストレージ設定のみを抽出して表示</span></div>
+          <pre><code class="language-bash">aws ecs describe-capacity-providers \
+    --cluster my-cluster \
+    --capacity-providers my-mi-io-optimized \
+    --query "capacityProviders[0].managedInstancesProvider.instanceLaunchTemplate.storageConfiguration"</code></pre>
+        </div>
+        <p>キャパシティプロバイダーの情報を取得し、<code class="inline">--query</code> オプションでストレージ設定 (<code class="inline">storageSizeGiB</code>、<code class="inline">volumeType</code>、<code class="inline">iops</code>、<code class="inline">throughputMiBps</code>) のみを抽出して表示します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>💰 コストの最適化</strong>
+          ワークロードに必要な性能だけをプロビジョニングでき、使用しない性能に対する支払いを避けられます
+        </div>
+        <div class="merit-item">
+          <strong>🧩 インスタンス選択の自由度</strong>
+          インスタンスタイプを変更せずにストレージ性能を調整できるため、コンピューティング要件とストレージ要件を個別に最適化できます
+        </div>
+        <div class="merit-item">
+          <strong>🛡️ 既存環境への影響なし</strong>
+          設定を指定しないキャパシティプロバイダーは引き続き gp3 をデフォルトとして使用するため、既存のワークロードを変更せずに段階的に導入できます
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item">
+          <strong>⚡ I/O 性能の向上</strong>
+          大きなコンテナイメージのプルやバインドマウントへの大量書き込みなど、I/O 負荷の高い処理に十分な IOPS とスループットを割り当てられます
+        </div>
+        <div class="merit-item">
+          <strong>🔍 事前検証による安全性</strong>
+          キャパシティプロバイダーの作成時と更新時に設定が検証されるため、インスタンス起動後に設定エラーが判明するリスクを低減できます
+        </div>
+        <div class="merit-item">
+          <strong>🗂️ ワークロード別の構成</strong>
+          キャパシティプロバイダーごとに異なるストレージ設定を持てるため、ワークロードの I/O 特性に応じてキャパシティプロバイダーを使い分けられます
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>選択できるボリュームタイプは SSD の gp2、gp3、io1、io2 の 4 種類です</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>IOPS は gp3、io1、io2 でのみ設定でき、io1 と io2 では必須です</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>スループットは gp3 でのみ設定できます</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>データボリュームのサイズは 30 GiB から 16,384 GiB の範囲です</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>設定の変更は更新後に起動する新しいインスタンスにのみ適用され、既存のインスタンスには反映されません</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>ローカルストレージ (<code class="inline">localStorageConfiguration</code> の <code class="inline">useLocalStorage</code> を <code class="inline">true</code>) を有効にし、インスタンスにインスタンスストアボリュームがある場合は、EBS データボリュームの代わりにインスタンスストアが使用されます</span></div>
+    </div>
+
+    <h3>🔄 設定更新後のインスタンスの移行</h3>
+    <div class="drain-flow">
+      <div class="df-box old"><strong>📦 既存のインスタンス</strong>更新前の元の設定のまま稼働</div>
+      <div class="df-arrow">→</div>
+      <div class="df-box drain"><strong>⏳ 最大 14 日でドレイン開始</strong>インスタンスの置き換えが進む</div>
+      <div class="df-arrow">→</div>
+      <div class="df-box new"><strong>🆕 置き換え後のインスタンス</strong>新しいストレージ設定で起動</div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>📐 IOPS とサイズの関係</h4>
+        <p>指定できる IOPS とスループットの範囲はボリュームタイプとサイズに依存するため、必要な IOPS に応じてボリュームサイズも設定します (例: gp3 は 1 GiB あたり最大 500 IOPS、io1 は 1 GiB あたり最大 50 IOPS)</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔌 インスタンス側の EBS 帯域幅</h4>
+        <p>ECS Managed Instances にアタッチされる EBS ボリュームの性能は、対応する EC2 インスタンスの EBS 最適化性能に従うため、インスタンス側の EBS 帯域幅も考慮します。キャパシティプロバイダーの <code class="inline">instanceRequirements</code> では <code class="inline">baselineEbsBandwidthMbps</code> を指定できます</p>
+      </div>
+      <div class="consider-card">
+        <h4>⏳ 既存インスタンスの移行</h4>
+        <p>ECS Managed Instances は最大 14 日でインスタンスのドレインが開始されるため、ストレージ設定を更新した場合でも、既存インスタンスはインスタンスの置き換えに伴って新しい設定に移行していきます</p>
+      </div>
+      <div class="consider-card">
+        <h4>💸 プロビジョンド IOPS の料金</h4>
+        <p>io1 と io2 はプロビジョンド IOPS に対して料金が発生するため、必要以上の IOPS を指定しないよう注意します</p>
+      </div>
+      <div class="consider-card">
+        <h4>📂 バインドマウントで使用できる容量</h4>
+        <p>データボリュームにはコンテナイメージも保存されるため、バインドマウントで使用できる容量は、データボリュームの容量からコンテナイメージの使用量を差し引いた値になります</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>📦 ユースケース 1: 大きなコンテナイメージを使用するワークロードの起動高速化</h4>
+      <p><span class="label">シナリオ:</span> 機械学習の推論コンテナなど、サイズの大きいコンテナイメージをプルするワークロードで、イメージのプルと展開にかかる時間を短縮したい。</p>
+      <div class="uc-visual">
+        <div class="cmp-row">
+          <div class="cmp-box base">gp3 のベースライン<strong>125 MiB/s</strong>3,000 IOPS</div>
+          <div class="cmp-arrow">➡</div>
+          <div class="cmp-box up">この例の設定<strong>500 MiB/s</strong>6,000 IOPS</div>
+        </div>
+        <div class="formula">
+          <span class="f-box">500 MiB/s</span>
+          <span class="f-op">÷</span>
+          <span class="f-box">0.25 MiB/s (IOPS 1 あたりの上限)</span>
+          <span class="f-op">=</span>
+          <span class="f-box result">2,000 IOPS 以上が必要 → 6,000 IOPS で条件を満たす ✓</span>
+        </div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">gp3 のスループットを 500 MiB/s に引き上げ</span></div>
+        <pre><code class="language-json">{
+    "storageConfiguration": {
+        "storageSizeGiB": 200,
+        "volumeType": "gp3",
+        "iops": 6000,
+        "throughputMiBps": 500
+    }
+}</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> gp3 のスループットをベースラインの 125 MiB/s から引き上げることで、イメージの書き込みに必要なストレージ性能を確保できます。gp3 のスループットはプロビジョンド IOPS 1 あたり最大 0.25 MiB/s のため、500 MiB/s には 2,000 IOPS 以上が必要であり、この例の 6,000 IOPS は条件を満たしています。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>✍️ ユースケース 2: バインドマウントへの書き込みが多いワークロード</h4>
+      <p><span class="label">シナリオ:</span> 複数のタスクがバインドマウントに一時データを大量に書き込むバッチ処理やデータ変換ワークロードで、安定した I/O 性能を確保したい。</p>
+      <div class="uc-visual">
+        <div class="cluster-box">
+          <div class="cb-title">🖥️ Managed Instance (同一インスタンス上の複数タスク)</div>
+          <div class="formula" style="margin-top: 0;">
+            <span class="f-box">📋 タスク A</span>
+            <span class="f-box">📋 タスク B</span>
+            <span class="f-box">📋 タスク C</span>
+            <span class="f-op">→ 書き込み →</span>
+            <span class="f-box result">🗄️ 共有データボリューム: io2 / 500 GiB / 20,000 IOPS</span>
+          </div>
+        </div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">io2 でプロビジョンド IOPS を確保</span></div>
+        <pre><code class="language-json">{
+    "storageConfiguration": {
+        "storageSizeGiB": 500,
+        "volumeType": "io2",
+        "iops": 20000
+    }
+}</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> io2 のプロビジョンド IOPS により、同一インスタンス上の複数タスクが共有するデータボリュームで、書き込み負荷の高い処理に必要な IOPS を確保できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🗂️ ユースケース 3: ワークロード特性に応じたキャパシティプロバイダーの使い分け</h4>
+      <p><span class="label">シナリオ:</span> 同一クラスター内に、I/O 負荷の低い Web アプリケーションと I/O 負荷の高いデータ処理ジョブが混在しており、それぞれに適したストレージ性能とコストを両立したい。</p>
+      <div class="uc-visual">
+        <div class="cluster-box">
+          <div class="cb-title">☁️ 同一の Amazon ECS クラスター</div>
+          <div class="cp-split">
+            <div class="cp-card general">
+              <span class="cp-name">cp-general</span>
+              <span class="cp-wl">🌐 I/O 負荷の低い Web アプリケーション</span>
+              <span class="mini-chip">gp3 デフォルト</span><span class="mini-chip">性能を指定しない</span>
+              <div style="margin-top: 6px;">デフォルト性能のままコストを抑える</div>
+            </div>
+            <div class="cp-card io">
+              <span class="cp-name">cp-io-intensive</span>
+              <span class="cp-wl">⚙️ I/O 負荷の高いデータ処理ジョブ</span>
+              <span class="mini-chip">gp3</span><span class="mini-chip">iops 引き上げ</span><span class="mini-chip">throughputMiBps 引き上げ</span>
+              <div style="margin-top: 6px;">追加の性能をこのワークロードだけに割り当てる</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">用途ごとにキャパシティプロバイダーを作成</span></div>
+        <pre><code class="language-bash"># I/O 負荷の低いワークロード向け: ストレージ性能を指定せずデフォルトの gp3 を使用
+aws ecs create-capacity-provider --cli-input-json file://cp-general.json
+
+# I/O 負荷の高いワークロード向け: gp3 の IOPS とスループットを引き上げ
+aws ecs create-capacity-provider --cli-input-json file://cp-io-intensive.json</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> 用途ごとにキャパシティプロバイダーを分けることで、I/O 負荷の低いワークロードではデフォルト性能のままコストを抑え、I/O 負荷の高いワークロードにだけ追加の性能を割り当てられます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="free-banner">
+      <span class="fb-icon">🎁</span>
+      <div>
+        <span class="fb-main">本機能自体に追加料金はありません</span>
+        <span class="fb-sub">設定したボリュームには標準の Amazon EBS 料金が適用されます。ECS Managed Instances のインスタンスに関する料金は従来どおりです。</span>
+      </div>
+    </div>
+
+    <h3>🏷️ 料金例で使用する月額単価</h3>
+    <p style="font-size: 14px;">以下は、Amazon EBS 料金ページの計算例で示されている月額単価です。実際の単価はリージョンによって異なります。</p>
+    <div class="price-grid">
+      <div class="price-tile"><span class="pt-type">gp3 ストレージ</span><span class="pt-value">$0.08</span><span class="pt-unit">1 GB あたり</span></div>
+      <div class="price-tile"><span class="pt-type">gp3 IOPS</span><span class="pt-value">$0.005</span><span class="pt-unit">3,000 を超える分について 1 IOPS あたり</span></div>
+      <div class="price-tile"><span class="pt-type">gp3 スループット</span><span class="pt-value">$0.06</span><span class="pt-unit">125 MB/s を超える分について 1 MB/s あたり</span></div>
+      <div class="price-tile"><span class="pt-type">io2 ストレージ</span><span class="pt-value">$0.125</span><span class="pt-unit">1 GB あたり</span></div>
+      <div class="price-tile"><span class="pt-type">io2 IOPS</span><span class="pt-value">$0.065</span><span class="pt-unit">最初の 32,000 IOPS について 1 IOPS あたり</span></div>
+    </div>
+
+    <h3>🧮 料金例 (データボリューム 1 本を 1 か月間維持した場合の概算)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>使用量</th><th style="width: 46%;">月額料金 (概算)</th></tr></thead>
+        <tbody>
+          <tr><td>gp3 80 GiB (デフォルト性能: 3,000 IOPS、125 MiB/s)</td><td>$6.40</td></tr>
+          <tr class="focus"><td>gp3 200 GiB、6,000 IOPS、250 MiB/s</td><td>$38.50 (ストレージ $16.00 + IOPS $15.00 + スループット $7.50)</td></tr>
+          <tr><td>io2 200 GiB、10,000 IOPS</td><td>$675.00 (ストレージ $25.00 + IOPS $650.00)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="calc-cards">
+      <div class="calc-card gp3">
+        <div class="cc-head">🟦 gp3 80 GiB (デフォルト性能)</div>
+        <div class="cc-line"><span>ストレージ 80 × $0.08</span><span>$6.40</span></div>
+        <div class="cc-line"><span>IOPS 3,000 (追加なし)</span><span>$0.00</span></div>
+        <div class="cc-line"><span>スループット 125 (追加なし)</span><span>$0.00</span></div>
+        <div class="cc-total"><span>合計</span><span>$6.40</span></div>
+      </div>
+      <div class="calc-card gp3up">
+        <div class="cc-head">🟧 gp3 200 GiB、6,000 IOPS、250 MiB/s</div>
+        <div class="cc-line"><span>ストレージ 200 × $0.08</span><span>$16.00</span></div>
+        <div class="cc-line"><span>IOPS (6,000 − 3,000) × $0.005</span><span>$15.00</span></div>
+        <div class="cc-line"><span>スループット (250 − 125) × $0.06</span><span>$7.50</span></div>
+        <div class="cc-total"><span>合計</span><span>$38.50</span></div>
+      </div>
+      <div class="calc-card io2">
+        <div class="cc-head">🟪 io2 200 GiB、10,000 IOPS</div>
+        <div class="cc-line"><span>ストレージ 200 × $0.125</span><span>$25.00</span></div>
+        <div class="cc-line"><span>IOPS 10,000 × $0.065</span><span>$650.00</span></div>
+        <div class="cc-total"><span>合計</span><span>$675.00</span></div>
+      </div>
+    </div>
+    <div class="warn-box">
+      📌 データボリュームは <strong>Managed Instance ごとにプロビジョニング</strong>されるため、実際の費用はインスタンス数と稼働時間に応じて変動します。正確な料金は <a href="https://aws.amazon.com/ebs/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon EBS 料金ページ</a> または AWS Pricing Calculator で確認してください。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <div class="region-banner">
+      <span class="rb-icon">🌐</span>
+      <div>
+        <span class="rb-main">すべての AWS 商用リージョンと AWS GovCloud (US) リージョン</span>
+        <span class="rb-sub">提供状況の詳細は <a href="https://aws.amazon.com/about-aws/whats-new/2026/12/ecs-managed-instance-ebs-configuration/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a> を参照してください。</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🐳 Amazon ECS Managed Instances</strong>AWS がインスタンスのプロビジョニング、スケーリング、パッチ適用を管理する ECS のコンピューティングオプション。本機能の対象となる実行環境です</div>
+      <div class="related-card"><strong>💾 Amazon EBS</strong>データボリュームとして使用されるブロックストレージサービス。ボリュームタイプごとに性能特性と料金が異なります</div>
+      <div class="related-card"><strong>⚡ Amazon EC2 インスタンスストア (ローカルストレージ)</strong>ECS Managed Instances では <code class="inline">localStorageConfiguration</code> によりインスタンスストアをデータボリュームとして使用でき、EBS データボリュームの代替となります</div>
+      <div class="related-card"><strong>🔐 Amazon EBS 暗号化</strong>EBS のデフォルト暗号化を有効にしている場合、データボリュームはデフォルト暗号化に指定された AWS KMS キーで暗号化されます</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Amazon ECS Managed Instances で EBS データボリュームのボリュームタイプ、IOPS、スループットを<span class="highlight">キャパシティプロバイダー単位</span>で設定できるようになり、インスタンスタイプを変更せずにストレージ性能とコストを最適化できるようになりました。大きなコンテナイメージを扱うワークロードやバインドマウントへの書き込みが多いワークロードを運用している場合は、ワークロードの I/O 特性を確認したうえで、専用のキャパシティプロバイダーに適切なストレージ設定を適用することを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>🔍 I/O 特性を確認</strong>
+        コンテナイメージのサイズやバインドマウントへの書き込み量など、ワークロードの I/O 特性を把握する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>🗂️ 専用のキャパシティプロバイダーを用意</strong>
+        I/O 負荷の高いワークロード向けに <code class="inline">volumeType</code>、<code class="inline">iops</code>、<code class="inline">throughputMiBps</code> を指定する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>🔌 EBS 帯域幅とサイズを確認</strong>
+        IOPS とサイズの関係や、インスタンス側の <code class="inline">baselineEbsBandwidthMbps</code> もあわせて確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 4</span>
+        <strong>💰 コストを見積もる</strong>
+        データボリュームはインスタンスごとに作成されるため、インスタンス数を踏まえて EBS 料金を試算する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/ecs-managed-instance-ebs-configuration/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/12/ecs-managed-instance-ebs-configuration/</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ManagedInstances.html#managed-instances-storage" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon ECS Managed Instances のインスタンスストレージ</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/create-capacity-provider-managed-instances.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon ECS Managed Instances のキャパシティプロバイダーの作成</a></li>
+      <li><a href="https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon EBS ボリュームタイプ</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_CreateVolume.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: Amazon EC2 CreateVolume</a></li>
+    </ul>
+    <h4>API 変更履歴</h4>
+    <ul>
+      <li><a href="https://awsapichanges.com/archive/changes/b4d0d2-ecs.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: ecs (2026/12/16)</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/ebs/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon EBS 料金ページ</a></li>
+      <li><a href="https://aws.amazon.com/ecs/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon ECS 料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

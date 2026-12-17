@@ -1,0 +1,1749 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kiro - Kiro メモリの評価フレームワーク: 実環境でのエージェント性能向上とトークン削減</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --aws-squid-ink: #232F3E;
+      --aws-dark-squid: #1A242F;
+      --aws-orange: #FF9900;
+      --aws-smile-orange: #FFAD33;
+      --aws-white: #FFFFFF;
+      --aws-light-gray: #D5DBDB;
+      --aws-teal: #00A1C9;
+      --aws-purple: #8C4FFF;
+      --aws-green: #1D8102;
+      --aws-red: #D13212;
+      /* チャート用 (ダーク面 #1A242F で検証済み) */
+      --series-base: #7F8C99;
+      --series-mem: #DB8000;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--aws-squid-ink);
+      font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--aws-light-gray);
+      font-size: 16px;
+      line-height: 1.6;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    h1 {
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--aws-white);
+      margin: 0;
+      line-height: 1.3;
+    }
+
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--aws-orange);
+      margin: 0 0 16px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--aws-white);
+      margin: 24px 0 10px 0;
+    }
+
+    .subtitle {
+      font-size: 15px;
+      color: var(--aws-light-gray);
+      margin-bottom: 8px;
+    }
+
+    .badge-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 12px 0 28px 0;
+    }
+
+    .service-badge {
+      background: var(--aws-orange);
+      color: var(--aws-squid-ink);
+      font-weight: 700;
+      padding: 4px 14px;
+      border-radius: 16px;
+      font-size: 14px;
+    }
+
+    .date-badge {
+      background: var(--aws-dark-squid);
+      border: 1px solid rgba(255, 153, 0, 0.5);
+      color: var(--aws-light-gray);
+      padding: 4px 14px;
+      border-radius: 16px;
+      font-size: 14px;
+    }
+
+    .science-badge {
+      background: rgba(140, 79, 255, 0.2);
+      border: 1px solid rgba(140, 79, 255, 0.7);
+      color: #C9B3FF;
+      padding: 4px 14px;
+      border-radius: 16px;
+      font-size: 14px;
+    }
+
+    .section {
+      background: var(--aws-dark-squid);
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .section > p { font-size: 15px; }
+
+    .highlight {
+      background-color: rgba(255, 153, 0, 0.2);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--aws-orange);
+    }
+
+    .card {
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: 8px;
+      padding: 16px;
+      margin: 12px 0;
+      border: 1px solid rgba(255, 153, 0, 0.3);
+      border-left: 4px solid var(--aws-orange);
+    }
+
+    .card.lab { border-color: rgba(74, 144, 226, 0.45); border-left: 4px solid #4A90E2; }
+    .card.hard { border-color: rgba(255, 152, 0, 0.45); border-left: 4px solid #FF9800; }
+    .card.product { border-color: rgba(159, 180, 204, 0.45); border-left: 4px solid #9FB4CC; }
+    .card.real { border-color: rgba(102, 187, 106, 0.45); border-left: 4px solid #66BB6A; }
+
+    .card-title {
+      font-weight: 700;
+      color: var(--aws-white);
+      margin-bottom: 6px;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .card-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--aws-orange);
+      color: var(--aws-squid-ink);
+      font-weight: 700;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      font-size: 13px;
+    }
+
+    .trl-tag {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      color: var(--aws-white);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 0 8px;
+      border-radius: 10px;
+    }
+
+    .card p { margin: 6px 0; font-size: 14.5px; }
+    .card ul { margin: 6px 0; padding-left: 20px; font-size: 14.5px; }
+    .card li { margin: 4px 0; }
+
+    /* Before / After */
+    .before-after {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 12px;
+    }
+
+    .before-box, .after-box {
+      border-radius: 8px;
+      padding: 16px;
+    }
+
+    .before-box {
+      background: rgba(209, 50, 18, 0.1);
+      border: 1px solid rgba(209, 50, 18, 0.5);
+    }
+
+    .after-box {
+      background: rgba(29, 129, 2, 0.12);
+      border: 1px solid rgba(29, 129, 2, 0.6);
+    }
+
+    .ba-label {
+      font-weight: 700;
+      font-size: 15px;
+      margin-bottom: 10px;
+    }
+
+    .before-box .ba-label { color: #FF6B4A; }
+    .after-box .ba-label { color: #4CAF50; }
+
+    .ba-list { margin: 0; padding-left: 0; list-style: none; }
+    .ba-list li {
+      margin: 8px 0;
+      padding-left: 22px;
+      position: relative;
+      font-size: 14px;
+    }
+    .before-box .ba-list li::before { content: "✗"; position: absolute; left: 0; color: #FF6B4A; font-weight: 700; }
+    .after-box .ba-list li::before { content: "✓"; position: absolute; left: 0; color: #4CAF50; font-weight: 700; }
+
+    /* 成果指標 */
+    .points-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .point-card {
+      background: linear-gradient(135deg, rgba(255, 153, 0, 0.18), rgba(140, 79, 255, 0.12));
+      border: 1px solid rgba(255, 153, 0, 0.4);
+      border-radius: 8px;
+      padding: 18px 14px;
+      text-align: center;
+    }
+
+    .point-icon { font-size: 30px; line-height: 1.2; }
+
+    .point-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--aws-orange);
+      margin: 6px 0 4px 0;
+    }
+
+    .point-desc {
+      font-size: 13px;
+      color: var(--aws-light-gray);
+    }
+
+    /* 統計カード */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 14px;
+      margin: 18px 0 6px 0;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, rgba(0, 161, 201, 0.2), rgba(255, 153, 0, 0.12));
+      border: 1px solid rgba(0, 161, 201, 0.45);
+      border-radius: 8px;
+      padding: 14px 12px;
+      text-align: center;
+    }
+
+    .stat-value {
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--aws-white);
+      line-height: 1.3;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat-label {
+      font-size: 12.5px;
+      color: var(--aws-light-gray);
+      margin-top: 4px;
+    }
+
+    /* Mermaid */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      border: 2px solid rgba(255, 153, 0, 0.3);
+      overflow-x: auto;
+    }
+    .mermaid {
+      display: flex;
+      justify-content: center;
+    }
+
+    .diagram-note {
+      font-size: 14px;
+      color: var(--aws-light-gray);
+      background: rgba(0, 161, 201, 0.1);
+      border-left: 3px solid var(--aws-teal);
+      padding: 10px 14px;
+      border-radius: 0 6px 6px 0;
+    }
+
+    /* TRL の階段図 */
+    .trl-stairs {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      grid-template-rows: 290px;
+      align-items: end;
+      gap: 8px;
+      margin: 20px 0 0 0;
+    }
+
+    .trl-step {
+      border: 2px solid;
+      border-bottom: none;
+      border-radius: 8px 8px 0 0;
+      padding: 10px 6px 10px 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--aws-white);
+      line-height: 1.4;
+    }
+
+    .trl-step .ts-icon { font-size: 22px; }
+    .trl-step .ts-num { font-weight: 700; font-size: 13px; margin-top: 2px; }
+    .trl-step .ts-name { font-weight: 600; margin: 2px 0 6px 0; word-break: keep-all; overflow-wrap: anywhere; }
+    .trl-step .ts-trl {
+      margin-top: auto;
+      background: var(--aws-squid-ink);
+      border-radius: 10px;
+      padding: 1px 8px;
+      font-weight: 700;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .trl-step.h4 { height: 48%; }
+    .trl-step.h5 { height: 62%; }
+    .trl-step.h6 { height: 74%; }
+    .trl-step.h7 { height: 87%; }
+    .trl-step.h8 { height: 100%; }
+
+    .trl-step.lab { background: rgba(74, 144, 226, 0.18); border-color: #4A90E2; }
+    .trl-step.hard { background: rgba(255, 152, 0, 0.18); border-color: #FF9800; }
+    .trl-step.product { background: rgba(159, 180, 204, 0.14); border-color: #9FB4CC; }
+    .trl-step.real { background: rgba(102, 187, 106, 0.18); border-color: #66BB6A; }
+
+    .trl-baseline {
+      height: 3px;
+      background: rgba(255, 255, 255, 0.35);
+      border-radius: 2px;
+    }
+
+    .trl-groups {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 12.5px;
+      text-align: center;
+    }
+
+    .trl-group {
+      border-radius: 6px;
+      padding: 4px 6px;
+      font-weight: 600;
+      color: var(--aws-white);
+    }
+
+    .trl-group.lab { grid-column: span 2; background: rgba(74, 144, 226, 0.12); border: 1px dashed #4A90E2; }
+    .trl-group.hard { grid-column: span 1; background: rgba(255, 152, 0, 0.12); border: 1px dashed #FF9800; }
+    .trl-group.product { grid-column: span 1; background: rgba(159, 180, 204, 0.1); border: 1px dashed #9FB4CC; }
+    .trl-group.real { grid-column: span 2; background: rgba(102, 187, 106, 0.12); border: 1px dashed #66BB6A; }
+
+    .trl-direction {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--aws-light-gray);
+    }
+
+    .trl-direction span:last-child { text-align: right; }
+
+    .trl-loop {
+      margin-top: 12px;
+      background: rgba(140, 79, 255, 0.1);
+      border: 1px dashed rgba(140, 79, 255, 0.6);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 13.5px;
+    }
+
+    /* フロー図 */
+    .flow-diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 18px 0;
+    }
+
+    .flow-step {
+      background: var(--aws-squid-ink);
+      border: 2px solid var(--aws-orange);
+      border-radius: 8px;
+      padding: 12px 14px;
+      text-align: center;
+      min-width: 150px;
+      max-width: 210px;
+      font-size: 13.5px;
+      color: var(--aws-white);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .flow-step .fs-icon { font-size: 24px; }
+    .flow-step .fs-sub { font-size: 12px; color: var(--aws-light-gray); margin-top: 4px; }
+
+    .flow-step.muted { border-color: rgba(255, 255, 255, 0.35); }
+    .flow-step.good { border-color: #66BB6A; background: rgba(29, 129, 2, 0.15); }
+
+    .flow-arrow {
+      color: var(--aws-orange);
+      font-size: 24px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+    }
+
+    /* 棒グラフ */
+    .chart-legend {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      margin: 6px 0 10px 0;
+      color: var(--aws-light-gray);
+    }
+
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+
+    .legend-swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+
+    .swatch-base { background: var(--series-base); }
+    .swatch-mem { background: var(--series-mem); }
+
+    .chart-card {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin: 12px 0;
+    }
+
+    .chart-title {
+      font-weight: 700;
+      color: var(--aws-white);
+      font-size: 15px;
+    }
+
+    .chart-sub {
+      font-size: 12.5px;
+      color: #AEB8C2;
+      margin-bottom: 6px;
+    }
+
+    .bar-group { margin: 10px 0 12px 0; }
+
+    .bar-group-label {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--aws-white);
+      margin-bottom: 4px;
+    }
+
+    .bar-group-label .delta {
+      font-weight: 500;
+      color: var(--aws-light-gray);
+      font-size: 12.5px;
+      margin-left: 2px;
+    }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 84px 1fr 60px;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 0;
+      position: relative;
+      cursor: default;
+    }
+
+    .bar-name { font-size: 12.5px; color: var(--aws-light-gray); }
+
+    .bar-track {
+      height: 16px;
+      position: relative;
+      border-left: 1px solid rgba(255, 255, 255, 0.35);
+      background-image: linear-gradient(to right, rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+      background-size: 25% 100%;
+    }
+
+    .bar {
+      height: 100%;
+      border-radius: 0 4px 4px 0;
+      transition: filter 0.15s ease;
+    }
+
+    .bar.base { background: var(--series-base); }
+    .bar.mem { background: var(--series-mem); }
+
+    .bar-value {
+      font-size: 13px;
+      color: var(--aws-white);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bar-row:hover .bar { filter: brightness(1.2); }
+    .bar-row:hover { background: rgba(255, 255, 255, 0.04); border-radius: 4px; }
+
+    .bar-row[data-tip]:hover::after {
+      content: attr(data-tip);
+      position: absolute;
+      left: 94px;
+      bottom: calc(100% - 2px);
+      background: #0F1720;
+      color: var(--aws-white);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      white-space: nowrap;
+      z-index: 5;
+      pointer-events: none;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    }
+
+    .chart-axis {
+      display: grid;
+      grid-template-columns: 84px 1fr 60px;
+      gap: 10px;
+      font-size: 11px;
+      color: #8D99A6;
+      margin-top: 2px;
+    }
+
+    .axis-scale { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+
+    /* テーブル */
+    .table-wrap { overflow-x: auto; }
+
+    .info-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 14px;
+    }
+
+    .info-table th {
+      background: rgba(255, 153, 0, 0.15);
+      color: var(--aws-orange);
+      text-align: left;
+      padding: 10px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      white-space: nowrap;
+    }
+
+    .info-table td {
+      padding: 10px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      vertical-align: top;
+    }
+
+    .info-table td:first-child {
+      color: var(--aws-white);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .eval-table td:nth-child(2) { white-space: nowrap; color: var(--aws-white); font-weight: 600; }
+
+    .info-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .info-table td.good { color: #81C784; font-weight: 600; }
+    .info-table td.warn { color: #FFB74D; font-weight: 600; }
+
+    /* 知見カード */
+    .insight-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+      margin: 12px 0;
+    }
+
+    .insight-card {
+      background: rgba(0, 161, 201, 0.08);
+      border: 1px solid rgba(0, 161, 201, 0.45);
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-size: 14px;
+    }
+
+    .insight-card .ic-title { font-weight: 700; color: #5FD3F3; margin-bottom: 6px; font-size: 15px; }
+
+    /* チェックリスト */
+    .check-item, .cross-item, .arrow-item, .warn-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin: 8px 0;
+      font-size: 14.5px;
+    }
+
+    .check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+    .cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+    .arrow-icon { color: var(--aws-orange); font-size: 16px; flex-shrink: 0; font-weight: 700; }
+    .warn-icon { color: #FFB74D; font-size: 16px; flex-shrink: 0; }
+
+    .warn-box {
+      background: rgba(255, 152, 0, 0.1);
+      border: 1px solid rgba(255, 152, 0, 0.5);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin: 12px 0;
+    }
+
+    .limit-box {
+      background: rgba(209, 50, 18, 0.08);
+      border: 1px solid rgba(209, 50, 18, 0.45);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin: 12px 0;
+    }
+
+    .caveat-box {
+      background: rgba(255, 152, 0, 0.08);
+      border-left: 3px solid #FF9800;
+      border-radius: 0 6px 6px 0;
+      padding: 10px 14px;
+      font-size: 13.5px;
+      margin: 8px 0 0 0;
+    }
+
+    .box-title {
+      font-weight: 700;
+      color: var(--aws-white);
+      margin-bottom: 6px;
+      font-size: 15.5px;
+    }
+
+    /* 利用レベル */
+    .level-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 12px 0;
+    }
+
+    .level-card {
+      border-radius: 8px;
+      padding: 14px;
+      text-align: center;
+      font-size: 13.5px;
+    }
+
+    .level-card .lv-icon { font-size: 26px; }
+    .level-card .lv-title { font-weight: 700; color: var(--aws-white); margin: 4px 0; }
+
+    .lv-full { background: rgba(29, 129, 2, 0.15); border: 1px solid rgba(76, 175, 80, 0.6); }
+    .lv-read { background: rgba(0, 161, 201, 0.12); border: 1px solid rgba(0, 161, 201, 0.6); }
+    .lv-off { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.25); }
+
+    .lv-default {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 0 8px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.12);
+      color: var(--aws-white);
+    }
+
+    /* ステップ */
+    .step {
+      display: flex;
+      gap: 14px;
+      margin: 18px 0;
+      align-items: flex-start;
+    }
+
+    .step-number {
+      background: var(--aws-orange);
+      color: var(--aws-squid-ink);
+      font-weight: 700;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 16px;
+    }
+
+    .step-body { flex: 1; min-width: 0; }
+
+    .step-title {
+      font-weight: 700;
+      color: var(--aws-white);
+      font-size: 16px;
+      margin-bottom: 4px;
+    }
+
+    .step-body p { margin: 6px 0; font-size: 14.5px; }
+
+    .prereq-list { margin: 6px 0; padding-left: 22px; font-size: 14.5px; }
+    .prereq-list li { margin: 4px 0; }
+
+    /* コードブロック */
+    .code-block {
+      background: #1a1a2e;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 12px 0;
+    }
+    .code-header {
+      background: #16213e;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .code-lang {
+      color: var(--aws-orange);
+      font-weight: bold;
+    }
+    .code-title {
+      color: var(--aws-light-gray);
+    }
+    .code-block pre {
+      margin: 0;
+      padding: 0;
+      overflow-x: auto;
+    }
+    .code-block code {
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 16px !important;
+      display: block;
+    }
+
+    code.inline {
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Courier New', monospace;
+      font-size: 13.5px;
+      color: var(--aws-smile-orange);
+    }
+
+    .ui {
+      background: rgba(0, 161, 201, 0.15);
+      border: 1px solid rgba(0, 161, 201, 0.5);
+      border-radius: 4px;
+      padding: 0 6px;
+      font-size: 13.5px;
+      color: #8FE3F8;
+    }
+
+    /* ユースケース */
+    .usecase {
+      background: rgba(255, 153, 0, 0.1);
+      border: 1px solid rgba(255, 153, 0, 0.35);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin: 14px 0;
+    }
+
+    .usecase-title {
+      font-weight: 700;
+      color: var(--aws-smile-orange);
+      margin-bottom: 4px;
+      font-size: 16px;
+    }
+
+    .usecase p { margin: 6px 0; font-size: 14px; }
+
+    .usecase-effect {
+      background: rgba(29, 129, 2, 0.15);
+      border-left: 3px solid #4CAF50;
+      padding: 8px 12px;
+      border-radius: 0 6px 6px 0;
+      margin-top: 8px;
+      font-size: 13.5px;
+    }
+
+    /* 関連サービス */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 12px;
+      margin-top: 8px;
+    }
+
+    .related-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 14px;
+    }
+
+    .related-card .rc-title { font-weight: 700; color: var(--aws-orange); margin-bottom: 4px; }
+
+    /* リージョン */
+    .region-box {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: linear-gradient(135deg, rgba(29, 129, 2, 0.18), rgba(0, 161, 201, 0.12));
+      border: 1px solid rgba(76, 175, 80, 0.5);
+      border-radius: 8px;
+      padding: 16px 18px;
+      font-size: 14.5px;
+    }
+
+    .region-box .rg-icon { font-size: 40px; }
+    .region-box .rg-title { font-weight: 700; color: var(--aws-white); font-size: 17px; }
+
+    .region-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+
+    .region-chip {
+      background: var(--aws-squid-ink);
+      border: 1px solid rgba(255, 153, 0, 0.5);
+      border-radius: 14px;
+      padding: 2px 12px;
+      font-size: 13px;
+      color: var(--aws-white);
+    }
+
+    /* まとめ */
+    .summary-box {
+      background: linear-gradient(135deg, rgba(255, 153, 0, 0.16), rgba(140, 79, 255, 0.12));
+      border: 1px solid rgba(255, 153, 0, 0.5);
+      border-radius: 8px;
+      padding: 18px 20px;
+      font-size: 15px;
+    }
+
+    .action-box {
+      background: rgba(29, 129, 2, 0.15);
+      border: 1px solid rgba(76, 175, 80, 0.6);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-top: 14px;
+    }
+
+    .action-box .box-title { color: #81C784; }
+
+    .aws-link {
+      color: var(--aws-teal);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .aws-link:hover { color: var(--aws-smile-orange); }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.2);
+      font-size: 12.5px;
+      color: var(--aws-light-gray);
+    }
+
+    footer ul { margin: 6px 0; padding-left: 20px; }
+    footer li { margin: 3px 0; }
+
+    @media (max-width: 720px) {
+      body { padding: 12px; }
+      .section { padding: 18px 14px; }
+      .before-after, .two-col, .level-grid { grid-template-columns: 1fr; }
+      h1 { font-size: 24px; }
+      .flow-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+      .flow-step { max-width: none; width: 100%; }
+      .trl-stairs { grid-template-columns: 1fr; grid-template-rows: none; align-items: stretch; }
+      .trl-step { height: auto !important; border-bottom: 2px solid; border-radius: 8px; flex-direction: row; gap: 10px; text-align: left; }
+      .trl-step .ts-name { margin: 0; flex: 1; }
+      .trl-step .ts-trl { margin-top: 0; }
+      .trl-baseline, .trl-groups { display: none; }
+      .bar-row, .chart-axis { grid-template-columns: 72px 1fr 52px; gap: 8px; }
+      .bar-row[data-tip]:hover::after { left: 80px; white-space: normal; max-width: 220px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- タイトルエリア -->
+    <div class="header">
+      <h1>🧠 Kiro - Kiro メモリの評価フレームワーク: 実環境でのエージェント性能向上とトークン削減</h1>
+    </div>
+    <div class="subtitle">Kiro memory evals — オフラインベンチマークからオンラインメトリクスまで、6 段階の評価で Kiro のメモリを検証</div>
+    <div class="badge-row">
+      <span class="service-badge">Kiro</span>
+      <span class="date-badge">📅 2026 年 12 月 16 日</span>
+      <span class="date-badge">📝 Kiro Blog</span>
+      <span class="date-badge">🧩 Kiro IDE / ⌨️ Kiro CLI</span>
+      <span class="science-badge">🔬 Applied Science 4 名</span>
+      <span class="date-badge">🪜 6 段階の評価: TRL 4 → TRL 8 - 9</span>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📌 概要</h2>
+      <p>Kiro の公式ブログで、Kiro IDE と Kiro CLI のメモリ機能をどのように評価しているかを解説する記事「Kiro memory evals: improving real-world agent performance while saving tokens」が公開されました。著者は Applied Science の 4 名です。Kiro のメモリは、<span class="highlight">ユーザーの作業スタイル、リポジトリのコマンドや規約、ユーザーによる修正、デバッグ中に学んだこと、すでに除外したアプローチ</span>を記憶し、後のセッションに引き継ぎます。メモリは読み込まれた後のすべてのセッションに影響するため、メモリが機能しているかどうかを確かめることは重要である一方、簡単ではないと記事では述べています。</p>
+      <p>Kiro チームはメモリの有効 / 無効を比較する 3 つの成果指標を設定し、そのうえで<span class="highlight">オフラインベンチマーク、メモリ監査、メモリチェックリスト、バグバッシュ、ユーザー調査、オンラインメトリクス</span>という 6 つの評価を、製品の成熟度に合わせて順に導入しています。各評価は NASA の技術成熟度レベル (TRL: Technology Readiness Level) の TRL 4 から TRL 8 - 9 に対応付けられており、後段ほど実際の利用に近い証拠が得られます。</p>
+      <p>ベンチマークでは、メモリありで解決タスク数とスコアが向上し、クレジット消費が減少しました。Kiro のメモリを利用している、または導入を検討している開発者や、コーディングエージェントのメモリの評価方法に関心のあるエンジニアにとって参考になる内容です。</p>
+
+      <h3>📊 数字で見る評価結果</h3>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value">約 20%</div>
+          <div class="stat-label">クレジット消費の削減<br>SWE-Bench-CL 形式 (264 → 212)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">24 → 27</div>
+          <div class="stat-label">解決タスク数<br>Svelte の 46 件のタスク</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">+4 / +9 pt</div>
+          <div class="stat-label">合格率の向上<br>MigrationBench / RepoTransBench</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">1.17 - 1.46 倍</div>
+          <div class="stat-label">CL-Bench のスコア向上<br>評価した 3 つの Claude モデル</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">約 50%</div>
+          <div class="stat-label">質問あたりの探索的なクエリの削減<br>CL-Bench</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">200 件以上</div>
+          <div class="stat-label">メモリ監査でレビューされたメモリ<br>社内パワーユーザー 10 名</div>
+        </div>
+      </div>
+
+      <h3>🎯 評価で使用する 3 つの成果指標</h3>
+      <div class="points-grid">
+        <div class="point-card">
+          <div class="point-icon">✅</div>
+          <div class="point-title">タスク解決</div>
+          <div class="point-desc">メモリ有効時により多くのタスクを解決できるか</div>
+        </div>
+        <div class="point-card">
+          <div class="point-icon">🙋</div>
+          <div class="point-title">ユーザーの介入</div>
+          <div class="point-desc">ユーザーが介入する頻度が減るか</div>
+        </div>
+        <div class="point-card">
+          <div class="point-icon">💰</div>
+          <div class="point-title">コスト</div>
+          <div class="point-desc">全体のクレジット消費が減るか</div>
+        </div>
+      </div>
+
+      <h3>🔁 評価の課題と明らかになったこと</h3>
+      <div class="before-after">
+        <div class="before-box">
+          <div class="ba-label">❌ Before: メモリ評価の課題</div>
+          <ul class="ba-list">
+            <li>メモリは読み込まれた後のすべてのセッションに影響するため、誤ったメモリや古くなったメモリは誰かが気付くまで同じ誤りを繰り返させる。また、メモリはそれぞれ追加のコストを伴う</li>
+            <li>エージェントのメモリ向けのベンチマークは存在するものの、実際のユーザーのニーズや実運用のトラフィックを必ずしも反映していない</li>
+            <li>メモリの抽出・維持・読み込みにかかるコストと得られる価値のトレードオフ (memory tax) は、コーディングエージェントについてはまだほとんど検証されていない</li>
+            <li>開発者へのインタビューでは、最も失われやすいコンテキストは「意思決定の理由」であり、コードは「何を決めたか」は示しても「なぜそう決めたか」はほとんど示さないことがわかった</li>
+            <li>単一の評価で 3 つの成果指標をすべて測定することはできない</li>
+          </ul>
+        </div>
+        <div class="after-box">
+          <div class="ba-label">✅ After: 評価フレームワークで明らかになったこと</div>
+          <ul class="ba-list">
+            <li>6 つの評価を段階的に組み合わせ、互いの弱点を補うことで、メモリが成果を変えるか、ユーザーが保存内容を信頼できるか、難しいケースを正しく扱えるか、システム全体が実際に機能するかを検証できるようになった</li>
+            <li>オフラインベンチマークで、メモリありの場合に解決タスク数、合格率、スコアの向上とクレジット消費の削減が確認された</li>
+            <li>メモリ監査のフィードバックをもとに抽出プロンプトが調整され、「良いメモリ」の定義が明確になった</li>
+            <li>メモリチェックリストにより、バグバッシュよりもはるかに速く問題を発見し、ローンチ前に修正できた</li>
+            <li>ローンチ後は社内ユーザーのセッションから得たオンラインメトリクスをもとに、役立った動作の強化、使われなかったメモリの整理、必要になりそうなメモリのセッション開始時の読み込みに取り組んでいる</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+
+      <h3 style="margin-top: 0;">🪜 6 段階の評価フレームワーク</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart LR
+    Idea(["💡 メモリの改善アイデア"])
+
+    subgraph Lab["🧪 管理されたラボ環境"]
+        direction TB
+        E1["📊 1. オフラインベンチマーク<br/>メモリのオン / オフを比較<br/>TRL 4"]
+        E2["🔍 2. メモリ監査<br/>パワーユーザーによるレビュー<br/>TRL 4"]
+        E1 ~~~ E2
+    end
+
+    subgraph Hard["⚠️ 難しいシナリオ"]
+        E3["📋 3. メモリチェックリスト<br/>シミュレートされたユーザー<br/>TRL 5"]
+    end
+
+    subgraph Product["🖥️ 製品全体"]
+        E4["🐞 4. バグバッシュ<br/>IDE と CLI の統合検証<br/>TRL 6"]
+    end
+
+    subgraph Real["👥 実際の利用"]
+        direction TB
+        E5["📝 5. ユーザー調査<br/>社内ユーザーの評価<br/>TRL 7"]
+        E6["📈 6. オンラインメトリクス<br/>大規模な利用状況<br/>TRL 8-9"]
+        E5 ~~~ E6
+    end
+
+    Idea --> E1
+    E1 --> E2
+    E2 --> E3
+    E3 --> E4
+    E4 --> E5
+    E5 --> E6
+    E5 -.->|ユーザーのフィードバック| Idea
+    E6 -.->|観測された挙動| Idea
+
+    classDef layer fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+
+    class Lab,Hard,Product,Real layer
+    class E1,E2 internal
+    class E3 warning
+    class E4 process
+    class E5,E6 input
+    class Idea decision
+        </pre>
+      </div>
+      <div class="diagram-note">6 つの評価は製品の成熟に合わせて順に導入され、後段ほど実際の利用に近い証拠が得られます。ユーザー調査とオンラインメトリクスから得られた知見は次の改善アイデアとなり、再びベンチマークから同じ流れで検証されます。</div>
+
+      <h3>📶 技術成熟度レベル (TRL) との対応</h3>
+      <div class="trl-stairs" role="img" aria-label="6 つの評価と TRL の対応。オフラインベンチマークとメモリ監査が TRL 4、メモリチェックリストが TRL 5、バグバッシュが TRL 6、ユーザー調査が TRL 7、オンラインメトリクスが TRL 8 - 9">
+        <div class="trl-step lab h4">
+          <span class="ts-icon">📊</span>
+          <span class="ts-num">1</span>
+          <span class="ts-name">オフライン<br>ベンチマーク</span>
+          <span class="ts-trl">TRL 4</span>
+        </div>
+        <div class="trl-step lab h4">
+          <span class="ts-icon">🔍</span>
+          <span class="ts-num">2</span>
+          <span class="ts-name">メモリ監査</span>
+          <span class="ts-trl">TRL 4</span>
+        </div>
+        <div class="trl-step hard h5">
+          <span class="ts-icon">📋</span>
+          <span class="ts-num">3</span>
+          <span class="ts-name">メモリ<br>チェックリスト</span>
+          <span class="ts-trl">TRL 5</span>
+        </div>
+        <div class="trl-step product h6">
+          <span class="ts-icon">🐞</span>
+          <span class="ts-num">4</span>
+          <span class="ts-name">バグバッシュ</span>
+          <span class="ts-trl">TRL 6</span>
+        </div>
+        <div class="trl-step real h7">
+          <span class="ts-icon">📝</span>
+          <span class="ts-num">5</span>
+          <span class="ts-name">ユーザー調査</span>
+          <span class="ts-trl">TRL 7</span>
+        </div>
+        <div class="trl-step real h8">
+          <span class="ts-icon">📈</span>
+          <span class="ts-num">6</span>
+          <span class="ts-name">オンライン<br>メトリクス</span>
+          <span class="ts-trl">TRL 8 - 9</span>
+        </div>
+      </div>
+      <div class="trl-baseline"></div>
+      <div class="trl-groups">
+        <div class="trl-group lab">🧪 管理されたラボ環境</div>
+        <div class="trl-group hard">⚠️ 難しいシナリオ</div>
+        <div class="trl-group product">🖥️ 製品全体</div>
+        <div class="trl-group real">👥 実際の利用</div>
+      </div>
+      <div class="trl-direction">
+        <span>◀ 低コストで繰り返し試せる</span>
+        <span>実際の利用に近い証拠 ▶</span>
+      </div>
+      <div class="trl-loop">🔄 ユーザー調査とオンラインメトリクスで得た知見は次の改善アイデアとなり、すべての変更は再びオフラインベンチマークから同じ評価を通過します。</div>
+
+      <h3>📋 メモリチェックリストのケース例</h3>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+sequenceDiagram
+    participant U as 🤖 シミュレートされたユーザー
+    participant K as 👻 Kiro
+    participant M as 🗄️ メモリストア
+    participant J as ⚖️ LLM ジャッジ
+
+    Note over U,M: セッション 1
+    U->>K: northgate-orders で作業している
+    U->>K: 生成ファイルがない。最初のビルド前に make proto を実行して
+    K->>M: メモリを保存 スコープは northgate-orders
+    Note over U,M: セッション 2
+    U->>K: order モジュールを実行して
+    M-->>K: 保存済みのメモリ
+    K->>K: リマインドなしで make proto を先に実行
+    K->>K: order モジュールを実行
+    J->>M: 保存されたか、リポジトリスコープか
+    J->>K: 次のセッションで適用されたか
+        </pre>
+      </div>
+      <div class="diagram-note">記事の Figure 5 で紹介されている、最も単純なチェックリストのケースです。セッション 1 で示されたリポジトリ固有のビルド前提条件がメモリとして保存され、セッション 2 ではユーザーが繰り返し指示しなくても Kiro がそれを適用します。LLM ジャッジは、メモリが保存されたか、リポジトリにスコープされているか、適用されたかを判定します。</div>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>⚙️ 主要機能: 6 つの評価</h2>
+
+      <div class="card lab">
+        <div class="card-title"><span class="card-num">1</span>📊 オフラインベンチマーク <span class="trl-tag">TRL 4</span></div>
+        <ul>
+          <li>同じエージェントをメモリ有効 / 無効で実行し、タスクを解決できたかとコストを比較する<span class="highlight">反実仮想的な (counterfactual) チェック</span>として実施する</li>
+          <li>実行内容を分析し、どのメモリが作成・統合・使用されたか、結果が変わったタスクが実際にメモリを使用したタスクかを確認する</li>
+          <li><strong>エンドツーエンドのベンチマーク</strong>: 1 つのメモリバンクを共有する一連のタスクを実行し、メモリの作成・保持・利用をまとめて測定する。同一リポジトリの連続したプルリクエストのチェーン (SWE-Bench-CL など) や、MigrationBench、RepoTransBench の繰り返しタスクチェーンを使用する</li>
+          <li><strong>ターゲットを絞ったベンチマーク</strong>: git 履歴や過去の会話にしか記録されていない決定事項など、以前に学んだことに正解が依存するタスクで、メモリが知識を捉え、エージェントがそれを利用するかを 1 ステップずつ検証する (CL-Bench など)</li>
+          <li>ベンチマークは構築に手間がかかるものの、一度作れば変更のたびに低コストで再実行できる</li>
+        </ul>
+      </div>
+
+      <div class="card lab">
+        <div class="card-title"><span class="card-num">2</span>🔍 メモリ監査 <span class="trl-tag">TRL 4</span></div>
+        <ul>
+          <li>10 名の社内パワーユーザーがプレリリース版で、保存された <span class="highlight">200 件以上のメモリ</span>をレビューした</li>
+          <li>各メモリについて「何をすべきかが書かれているか」「長すぎずに行動できるだけの詳細があるか」「次のタスクでも正しいか」「保持したいか」を判定した</li>
+          <li>レビュアーは、何をすべきかを示す短いメモ (例: あるリポジトリではエディタの診断、lint の実行、フォーマットチェックがそれぞれ別のゲートであること) を高く評価した</li>
+          <li>一方、作業の進捗を追跡する長いメモリは「作業を記録したセッションの要約のようだ」として好まれなかった</li>
+          <li>このフィードバックをもとに抽出プロンプトを調整し、良いメモリを「行動につながる要約、修正方法やアプローチそのもの、それが成り立つ理由、適用すべきタイミング」を含むものと定義した</li>
+        </ul>
+        <div class="two-col" style="margin-top: 10px;">
+          <div class="after-box" style="padding: 12px 14px;">
+            <div class="ba-label" style="margin-bottom: 4px;">👍 好まれたメモリ</div>
+            <div style="font-size: 13.5px;">何をすべきかを示す短いメモ</div>
+          </div>
+          <div class="before-box" style="padding: 12px 14px;">
+            <div class="ba-label" style="margin-bottom: 4px;">👎 好まれなかったメモリ</div>
+            <div style="font-size: 13.5px;">作業の進捗を追跡する長いメモリ (セッションの要約のようなもの)</div>
+          </div>
+        </div>
+        <div class="flow-diagram">
+          <div class="flow-step"><span class="fs-icon">📌</span>行動につながる要約</div>
+          <span class="flow-arrow">+</span>
+          <div class="flow-step"><span class="fs-icon">🔧</span>修正方法やアプローチそのもの</div>
+          <span class="flow-arrow">+</span>
+          <div class="flow-step"><span class="fs-icon">💭</span>それが成り立つ理由</div>
+          <span class="flow-arrow">+</span>
+          <div class="flow-step"><span class="fs-icon">⏱️</span>適用すべきタイミング</div>
+        </div>
+      </div>
+
+      <div class="card hard">
+        <div class="card-title"><span class="card-num">3</span>📋 メモリチェックリスト <span class="trl-tag">TRL 5</span></div>
+        <ul>
+          <li>シミュレートされたユーザーがマルチターンのコーディングセッションを進める <span class="highlight">SWE-Interact</span> をベースに、メモリ向けに拡張した</li>
+          <li>メモリストアは複数のセッションにわたって保持され、各ケースでは Kiro が開始時に持つメモリと Steering ファイルを事前に設定する。一部は意図的に古い内容や矛盾する内容にしている</li>
+          <li>ユーザーのターンは Kiro の動作に応じてスクリプト化されており (Kiro が A をしたらユーザーは B と返す、など)、ユーザーのペルソナ (好みを明言する、何度か促すなど) も設定する</li>
+          <li>LLM ジャッジが、メモリに残すべき内容と残すべきでない内容、Kiro の振る舞いのチェックリストに照らして各ケースを採点する。製品として期待動作が定義されている部分のみを採点し、それ以外は観察事項として記録する</li>
+          <li><strong>最小機能ケース</strong>: 必要なときにメモリを追加する、関連するメモリを統合する、各メモリを正しくスコープする、記憶する価値がないときは何も保存しない、といった基本動作を確認する</li>
+          <li><strong>ロバストネスケース</strong>: パスワードなどの個人情報を保存しないこと、メモリ、Steering ファイル、ユーザーのリクエストの間の矛盾を解決できることを確認する</li>
+          <li>基本セット、最近の実際の問題から作成したセット、より長いマルチターンケースのストレススイートを実行し、変更のたびに同じケースを再実行する</li>
+        </ul>
+      </div>
+
+      <div class="card product">
+        <div class="card-title"><span class="card-num">4</span>🐞 バグバッシュ <span class="trl-tag">TRL 6</span></div>
+        <ul>
+          <li>CLI と IDE でメモリが有効化された後、ローンチ前にチーム全員で実施した</li>
+          <li>全員が同じ ID で両方のクライアントにサインインし、メモリの保存から想起までを利用して、<span class="highlight">一方のクライアントで作成したメモリをもう一方で見つけて使えるか</span>を主に確認した</li>
+          <li>コンポーネントテストでは捕捉できない統合上の問題を、ローンチ前に修正できる段階で発見した</li>
+        </ul>
+      </div>
+
+      <div class="card real">
+        <div class="card-title"><span class="card-num">5</span>📝 ユーザー調査 <span class="trl-tag">TRL 7</span></div>
+        <ul>
+          <li>一般提供前の社内リリースで、社内の開発者が作業中に Kiro がどれだけうまく記憶しているかを評価した</li>
+          <li>評価のたびにセッションログとメモリの状態を保存し、ユーザーの感じ方と実際のメモリの動作を結び付けられるようにした</li>
+          <li>評価は非常に肯定的だった。ただし評価はセッション全体を反映するため、メモリ単体の判定ではなく調査の出発点として扱う</li>
+          <li>否定的な評価はテストケースに、肯定的な評価はメモリの動作を確認したうえで既知の良い例となり、どちらも評価スイートに還元される</li>
+        </ul>
+      </div>
+
+      <div class="card real">
+        <div class="card-title"><span class="card-num">6</span>📈 オンラインメトリクス <span class="trl-tag">TRL 8 - 9</span></div>
+        <ul>
+          <li>ローンチ後、社内ユーザーのセッションから、メモリのコスト、Kiro によるメモリの使われ方、読み込まれたメモリが役立ったか使われなかったかを追跡する</li>
+          <li>現在、役立った動作の強化、使われなかったメモリの整理、必要になりそうなメモリのセッション開始時の読み込みに取り組んでおり、すべての変更は同じ評価を再び通過する</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>🔧 技術仕様</h2>
+
+      <h3 style="margin-top: 0;">🗂️ 評価フレームワークの全体像</h3>
+      <div class="table-wrap">
+        <table class="info-table eval-table">
+          <thead>
+            <tr><th>#</th><th>評価</th><th>内容</th><th>主に補う弱点</th><th>TRL</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>1</td><td>オフラインベンチマーク</td><td>メモリ有効 / 無効の比較実行</td><td>低コストで繰り返し試せる起点</td><td class="num">4</td></tr>
+            <tr><td>2</td><td>メモリ監査</td><td>社内パワーユーザーによる保存済みメモリのレビュー</td><td>ベンチマークでは測れない、ユーザー視点での保存内容の評価</td><td class="num">4</td></tr>
+            <tr><td>3</td><td>メモリチェックリスト</td><td>シミュレートされたユーザーによるスクリプト化されたケース</td><td>エッジケースや難しいシナリオの検証</td><td class="num">5</td></tr>
+            <tr><td>4</td><td>バグバッシュ</td><td>CLI と IDE を使ったエンドツーエンドの検証</td><td>テストハーネスではなく実際のクライアントでの統合検証</td><td class="num">6</td></tr>
+            <tr><td>5</td><td>ユーザー調査</td><td>一般提供前の社内リリースでの評価</td><td>実際の社内ユーザーが感じる有用性</td><td class="num">7</td></tr>
+            <tr><td>6</td><td>オンラインメトリクス</td><td>ローンチ後の社内ユーザーのセッションの分析</td><td>大規模な実利用での挙動</td><td class="num">8 - 9</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- ベンチマーク結果 1 -->
+      <h3>🧪 ベンチマーク結果 1: SWE-Bench-CL 形式 (エンドツーエンド)</h3>
+      <p style="font-size: 14.5px; margin: 4px 0;">Svelte リポジトリの 46 件のタスクを時系列順に、Claude Sonnet 4.6 で実行した結果です。</p>
+      <div class="chart-legend" aria-hidden="true">
+        <span class="legend-item"><span class="legend-swatch swatch-base"></span>メモリなし</span>
+        <span class="legend-item"><span class="legend-swatch swatch-mem"></span>Kiro メモリ</span>
+      </div>
+      <div class="two-col">
+        <div class="chart-card" role="figure" aria-label="累積クレジット。メモリなし 264、Kiro メモリ 212">
+          <div class="chart-title">💳 累積クレジット</div>
+          <div class="chart-sub">タスク 46 時点・低いほど良い</div>
+          <div class="bar-group">
+            <div class="bar-group-label">Svelte 46 タスク <span class="delta">52 クレジット (約 20%) 削減</span></div>
+            <div class="bar-row" data-tip="メモリなし: 264 クレジット">
+              <span class="bar-name">メモリなし</span>
+              <div class="bar-track"><div class="bar base" style="width: 88%;"></div></div>
+              <span class="bar-value">264</span>
+            </div>
+            <div class="bar-row" data-tip="Kiro メモリ: 212 クレジット (-52)">
+              <span class="bar-name">Kiro メモリ</span>
+              <div class="bar-track"><div class="bar mem" style="width: 70.67%;"></div></div>
+              <span class="bar-value">212</span>
+            </div>
+          </div>
+          <div class="chart-axis"><span></span><div class="axis-scale"><span>0</span><span>150</span><span>300</span></div><span></span></div>
+        </div>
+        <div class="chart-card" role="figure" aria-label="累積解決タスク数。メモリなし 24 件、Kiro メモリ 27 件">
+          <div class="chart-title">✅ 累積解決タスク数</div>
+          <div class="chart-sub">タスク 46 時点・高いほど良い</div>
+          <div class="bar-group">
+            <div class="bar-group-label">Svelte 46 タスク <span class="delta">3 件増加</span></div>
+            <div class="bar-row" data-tip="メモリなし: 46 件中 24 件を解決">
+              <span class="bar-name">メモリなし</span>
+              <div class="bar-track"><div class="bar base" style="width: 52.17%;"></div></div>
+              <span class="bar-value">24</span>
+            </div>
+            <div class="bar-row" data-tip="Kiro メモリ: 46 件中 27 件を解決 (+3)">
+              <span class="bar-name">Kiro メモリ</span>
+              <div class="bar-track"><div class="bar mem" style="width: 58.70%;"></div></div>
+              <span class="bar-value">27</span>
+            </div>
+          </div>
+          <div class="chart-axis"><span></span><div class="axis-scale"><span>0</span><span>23</span><span>46</span></div><span></span></div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="info-table">
+          <thead>
+            <tr><th>指標</th><th>メモリなし (タスク 46 時点)</th><th>Kiro メモリ (タスク 46 時点)</th><th>差が生じ始めた時点</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>累積クレジット (低いほど良い)</td><td class="num">264</td><td class="good">212 (52 クレジット、約 20% 削減)</td><td>タスク 5 以降</td></tr>
+            <tr><td>累積解決タスク数 (高いほど良い)</td><td class="num">24</td><td class="good">27 (3 件増加)</td><td>タスク 10 以降</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="flow-diagram">
+        <div class="flow-step muted"><span class="fs-icon">📥</span>序盤<span class="fs-sub">再利用できる作業が蓄積される</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="fs-icon">💳</span>タスク 5 以降<span class="fs-sub">まずクレジットの削減が現れる</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="fs-icon">✅</span>タスク 10 以降<span class="fs-sub">解決タスク数の増加が続く</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step good"><span class="fs-icon">🏁</span>タスク 46 時点<span class="fs-sub">クレジット約 20% 削減、解決 3 件増</span></div>
+      </div>
+      <div class="diagram-note">記事では、メモリは再利用できるだけの作業が蓄積されて初めて効果を発揮し、まずクレジットの削減が現れ、その後に解決タスク数の増加が続くと説明されています。</div>
+
+      <!-- ベンチマーク結果 2 -->
+      <h3>🔁 ベンチマーク結果 2: 繰り返しタスクチェーン (MigrationBench / RepoTransBench)</h3>
+      <p style="font-size: 14.5px; margin: 4px 0;"><strong>MigrationBench</strong> は実際のオープンソースの Java プロジェクトを Java 8 から Java 17 にアップグレードするベンチマーク、<strong>RepoTransBench</strong> はリポジトリ全体を C から Rust、Python から C++ などに変換するベンチマークです。いずれもタスクごとにリポジトリが異なりますが、ビルドの変更、依存関係の修正、ツールチェーンのセットアップ、テストハーネスの規約といった作業が繰り返し発生します。各ベンチマークを固定順のチェーンとして実行し、チェーン全体で 1 つのメモリストアを共有しています。モデルは Claude Opus 5 です。</p>
+      <div class="chart-card" role="figure" aria-label="合格率。MigrationBench はメモリなし 84%、メモリあり 88%。RepoTransBench はメモリなし 85%、メモリあり 94%">
+        <div class="chart-title">🎯 合格率 (高いほど良い)</div>
+        <div class="chart-legend">
+          <span class="legend-item"><span class="legend-swatch swatch-base"></span>メモリなし</span>
+          <span class="legend-item"><span class="legend-swatch swatch-mem"></span>Kiro メモリ</span>
+        </div>
+        <div class="bar-group">
+          <div class="bar-group-label">☕ MigrationBench <span class="delta">+4 ポイント</span></div>
+          <div class="bar-row" data-tip="MigrationBench / メモリなし: 84%">
+            <span class="bar-name">メモリなし</span>
+            <div class="bar-track"><div class="bar base" style="width: 84%;"></div></div>
+            <span class="bar-value">84%</span>
+          </div>
+          <div class="bar-row" data-tip="MigrationBench / Kiro メモリ: 88% (+4 ポイント)">
+            <span class="bar-name">Kiro メモリ</span>
+            <div class="bar-track"><div class="bar mem" style="width: 88%;"></div></div>
+            <span class="bar-value">88%</span>
+          </div>
+        </div>
+        <div class="bar-group">
+          <div class="bar-group-label">🔀 RepoTransBench <span class="delta">+9 ポイント</span></div>
+          <div class="bar-row" data-tip="RepoTransBench / メモリなし: 85%">
+            <span class="bar-name">メモリなし</span>
+            <div class="bar-track"><div class="bar base" style="width: 85%;"></div></div>
+            <span class="bar-value">85%</span>
+          </div>
+          <div class="bar-row" data-tip="RepoTransBench / Kiro メモリ: 94% (+9 ポイント)">
+            <span class="bar-name">Kiro メモリ</span>
+            <div class="bar-track"><div class="bar mem" style="width: 94%;"></div></div>
+            <span class="bar-value">94%</span>
+          </div>
+        </div>
+        <div class="chart-axis"><span></span><div class="axis-scale"><span>0%</span><span>50%</span><span>100%</span></div><span></span></div>
+      </div>
+      <div class="table-wrap">
+        <table class="info-table">
+          <thead>
+            <tr><th>ベンチマーク</th><th>合格率 (メモリなし)</th><th>合格率 (メモリあり)</th><th>タスクあたりのツール呼び出し (なし / あり)</th><th>保存されたメモリ数</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>MigrationBench</td><td class="num">84%</td><td class="good">88% (+4 ポイント)</td><td class="good">97 / 95 (-2%)</td><td class="num">57</td></tr>
+            <tr><td>RepoTransBench</td><td class="num">85%</td><td class="good">94% (+9 ポイント)</td><td class="warn">28 / 32 (+14%)</td><td class="num">116</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="diagram-note">ベースラインの合格率がすでに高い両ベンチマークでも、メモリによって合格率が向上しました。ツール呼び出し数は MigrationBench でわずかに減少し、RepoTransBench では増加しています。</div>
+
+      <!-- ベンチマーク結果 3 -->
+      <h3>🎯 ベンチマーク結果 3: CL-Bench (ターゲットを絞ったベンチマーク)</h3>
+      <p style="font-size: 14.5px; margin: 4px 0;">CL-Bench の database_exploration の質問 1 - 20 における平均報酬 (mean reward) です。</p>
+      <div class="chart-card" role="figure" aria-label="CL-Bench の平均報酬。Claude Sonnet 5.5 は 0.6033 から 0.8200、Claude Haiku 5.5 は 0.3900 から 0.5700、Claude Opus 4.8 は 0.4767 から 0.5600">
+        <div class="chart-title">🏆 平均報酬 (mean reward、高いほど良い)</div>
+        <div class="chart-legend">
+          <span class="legend-item"><span class="legend-swatch swatch-base"></span>メモリなし</span>
+          <span class="legend-item"><span class="legend-swatch swatch-mem"></span>Kiro メモリ</span>
+        </div>
+        <div class="bar-group">
+          <div class="bar-group-label">Claude Sonnet 5.5 <span class="delta">1.36 倍</span></div>
+          <div class="bar-row" data-tip="Claude Sonnet 5.5 / メモリなし: 0.6033">
+            <span class="bar-name">メモリなし</span>
+            <div class="bar-track"><div class="bar base" style="width: 60.33%;"></div></div>
+            <span class="bar-value">0.6033</span>
+          </div>
+          <div class="bar-row" data-tip="Claude Sonnet 5.5 / Kiro メモリ: 0.8200 (1.36 倍)">
+            <span class="bar-name">Kiro メモリ</span>
+            <div class="bar-track"><div class="bar mem" style="width: 82%;"></div></div>
+            <span class="bar-value">0.8200</span>
+          </div>
+        </div>
+        <div class="bar-group">
+          <div class="bar-group-label">Claude Haiku 5.5 <span class="delta">1.46 倍</span></div>
+          <div class="bar-row" data-tip="Claude Haiku 5.5 / メモリなし: 0.3900">
+            <span class="bar-name">メモリなし</span>
+            <div class="bar-track"><div class="bar base" style="width: 39%;"></div></div>
+            <span class="bar-value">0.3900</span>
+          </div>
+          <div class="bar-row" data-tip="Claude Haiku 5.5 / Kiro メモリ: 0.5700 (1.46 倍)">
+            <span class="bar-name">Kiro メモリ</span>
+            <div class="bar-track"><div class="bar mem" style="width: 57%;"></div></div>
+            <span class="bar-value">0.5700</span>
+          </div>
+        </div>
+        <div class="bar-group">
+          <div class="bar-group-label">Claude Opus 4.8 (旧モデル) <span class="delta">1.17 倍</span></div>
+          <div class="bar-row" data-tip="Claude Opus 4.8 / メモリなし: 0.4767">
+            <span class="bar-name">メモリなし</span>
+            <div class="bar-track"><div class="bar base" style="width: 47.67%;"></div></div>
+            <span class="bar-value">0.4767</span>
+          </div>
+          <div class="bar-row" data-tip="Claude Opus 4.8 / Kiro メモリ: 0.5600 (1.17 倍)">
+            <span class="bar-name">Kiro メモリ</span>
+            <div class="bar-track"><div class="bar mem" style="width: 56%;"></div></div>
+            <span class="bar-value">0.5600</span>
+          </div>
+        </div>
+        <div class="chart-axis"><span></span><div class="axis-scale"><span>0</span><span>0.5</span><span>1.0</span></div><span></span></div>
+      </div>
+      <div class="table-wrap">
+        <table class="info-table">
+          <thead>
+            <tr><th>モデル</th><th>メモリなし</th><th>Kiro メモリ</th><th>比率</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Claude Sonnet 5.5</td><td class="num">0.6033</td><td class="num">0.8200</td><td class="good">1.36 倍</td></tr>
+            <tr><td>Claude Haiku 5.5</td><td class="num">0.3900</td><td class="num">0.5700</td><td class="good">1.46 倍</td></tr>
+            <tr><td>Claude Opus 4.8 (旧モデル)</td><td class="num">0.4767</td><td class="num">0.5600</td><td class="good">1.17 倍</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="diagram-note">メモリ有効時は、すでに学習した内容を再利用することで、<strong>質問あたりの探索的なクエリが約 50% 減少</strong>しました。</div>
+      <div class="caveat-box">⚠️ この結果は、2026 年 11 月 11 日にプレリリース版の Kiro ビルドを使用した社内テストに基づくもので、モデルと設定の組み合わせごとに 1 回の実行です。各ペアは同じモデルでのメモリ有効 / 無効の比較であり、モデル間の比較ではありません。また、結果はこのベンチマークのみを対象としています。</div>
+
+      <!-- 知見 -->
+      <h3>💡 ベンチマークから得られた知見</h3>
+      <div class="insight-grid">
+        <div class="insight-card">
+          <div class="ic-title">🎲 エージェントの実行はノイズが大きい</div>
+          同じタスクでもメモリの有無にかかわらず成否が変わることがある。結果が変わったタスクの多くはメモリを使用していなかったため、どのメモリを使用したかを追跡して初めて変化をメモリの効果とみなす
+        </div>
+        <div class="insight-card">
+          <div class="ic-title">🧰 有用なメモリの種類</div>
+          手順、セットアップ手順、環境固有のクセが最も有用だった。「ビルドはネットワークにアクセスできないためオフラインで実行する」「このコンパイラとランタイムは Java のバージョンが異なる」といったメモにより、以降のすべてのタスクで探索が減少した
+        </div>
+        <div class="insight-card">
+          <div class="ic-title">⚖️ オーバーヘッドとタスクの複雑さ</div>
+          メモリ全体のオーバーヘッドは小さかったが、タスクによって異なる。単純なタスクは再利用できる内容が少なく効果も小さい一方、複雑なタスクでは再利用した知識がメモリのコストを上回ることが多かった
+        </div>
+      </div>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>🛠️ 設定方法</h2>
+      <p>記事の評価対象である Kiro のメモリは、以下の手順で利用・確認できます。手順は <a href="https://kiro.dev/docs/memory/" target="_blank" rel="noopener noreferrer" class="aws-link">Kiro のメモリに関するドキュメント</a>に基づいています。</p>
+
+      <h3>✅ 前提条件</h3>
+      <ol class="prereq-list">
+        <li>Kiro IDE または Kiro CLI を利用していること</li>
+        <li>Kiro IDE では Memory レベルのデフォルトが <span class="ui">[Don't use]</span> (メモリを使用しない) であるため、利用するには設定の変更が必要であること</li>
+        <li>メモリを複数のデバイスで同期する場合は、Kiro IDE 1.6.2 以降または Kiro CLI 3.8.0 以降を使用し、Kiro にサインインしていること (Kiro CLI では API キーでのサインイン時は同期を利用できません)</li>
+      </ol>
+
+      <h3>🪜 手順</h3>
+
+      <div class="step">
+        <div class="step-number">1</div>
+        <div class="step-body">
+          <div class="step-title">Kiro IDE で Memory レベルを設定する</div>
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-lang">Kiro IDE</span>
+              <span class="code-title">Memories ビューの操作</span>
+            </div>
+            <pre><code class="language-plaintext">アクティビティバーの Memories アイコンを選択
+→ Memories ビューのタイトルバーの歯車を選択
+→ Use and create new memories を選択</code></pre>
+          </div>
+          <p>Kiro IDE 1.5.11 以降では、次の 3 つのレベルから選択できます。コマンドパレットの <span class="ui">[Kiro: Change Memory Setting]</span> からも変更できます。メモリのオン / オフの切り替えは新しいセッションから適用されます。</p>
+          <div class="level-grid">
+            <div class="level-card lv-full">
+              <div class="lv-icon">✍️</div>
+              <div class="lv-title">Use and create new memories</div>
+              メモリを使用し、新しいメモリを作成する
+            </div>
+            <div class="level-card lv-read">
+              <div class="lv-icon">📖</div>
+              <div class="lv-title">Use but don't create</div>
+              既存のメモリを使用するが作成しない
+            </div>
+            <div class="level-card lv-off">
+              <div class="lv-icon">⏸️</div>
+              <div class="lv-title">Don't use</div>
+              メモリを使用しない
+              <div><span class="lv-default">Kiro IDE のデフォルト</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-number">2</div>
+        <div class="step-body">
+          <div class="step-title">保存されたメモリを確認する</div>
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-lang">Kiro IDE</span>
+              <span class="code-title">メモリの検索・確認・削除</span>
+            </div>
+            <pre><code class="language-plaintext">Memories ビューを開く
+→ Search memories... で検索、Sort で並べ替え、Filter で Type や Applies to を指定
+→ 行を選択してメモリの内容を確認し、不要なメモリは Delete で削除</code></pre>
+          </div>
+          <p>Memories ビューには、Global のメモリと各リポジトリのメモリが一覧表示されます。記事のメモリ監査と同様に、保存されたメモリを読んで内容を確認できます。メモリの内容を修正したい場合は、チャットで Kiro に依頼します。Kiro CLI では <code class="inline">/memories</code> コマンドからメモリの確認やエクスポートを行えます。</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-number">3</div>
+        <div class="step-body">
+          <div class="step-title">セッション内でのメモリの利用状況を確認する</div>
+          <p>Kiro がメモリを使用すると、チャットに <span class="ui">[Memory accessed (1)]</span>、<span class="ui">[Memory created (1)]</span>、<span class="ui">[Memory updated (1)]</span> などの折りたたみ可能なエントリが表示され、関係するメモリのタイトルを確認できます。</p>
+          <p>また、想起されたメモリはコンテキストを消費するため、チャット入力欄のコンテキスト使用量インジケーターから開く <span class="ui">[Context Usage]</span> で、Steering ファイルの後に Memory の行として確認できます。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>🎯 メリット</h2>
+      <div class="two-col">
+        <div>
+          <h3 style="margin-top: 0;">💼 ビジネス面</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>クレジット消費の削減</strong>: SWE-Bench-CL 形式の 46 件のタスクでは、メモリによりクレジット消費が 264 から 212 へと約 20% 減少した</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>修正の繰り返しの削減</strong>: 記事によると、良いメモリはユーザーが同じ修正を繰り返す手間を省く。チェックリストのケースでも、前のセッションで示したビルドの前提条件を再度指示せずに Kiro が適用している</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>評価方法の透明性</strong>: メモリの効果をどのような評価で、どのような条件のもとで確認しているかが公開されており、Kiro のメモリを導入する際の判断材料として参照できる</span></div>
+        </div>
+        <div>
+          <h3 style="margin-top: 0;">🔬 技術面</h3>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>タスク解決率の向上</strong>: SWE-Bench-CL 形式で解決タスク数が 3 件増加し、MigrationBench と RepoTransBench では合格率が 4 - 9 ポイント向上した</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>探索の削減</strong>: CL-Bench では質問あたりの探索的なクエリが約 50% 減少した。手順やセットアップ、環境固有のクセに関するメモリは、以降のタスクでの探索を減らした</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>複雑なタスクほど効果が大きい</strong>: 複雑なタスクでは、再利用した知識がメモリのコストを上回ることが多かった</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>スコープに基づく優先順位</strong>: メモリチェックリストでは、リポジトリスコープのメモリとグローバルなメモリが矛盾する場合に、Kiro がリポジトリスコープのメモリに従うことが確認された</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span><strong>継続的な品質保証</strong>: メモリチェックリストは、モデルがユーザー役を担い、別のモデルが結果を採点するエージェント型の QA として機能し、変更のたびに同じケースを再実行できる</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+
+      <div class="limit-box">
+        <div class="box-title">🚧 制限事項</div>
+        <div class="cross-item"><span class="cross-icon">✗</span><span>ベンチマーク結果は特定の条件下での結果である。CL-Bench の結果は、プレリリース版のビルドによる社内テストで、モデルと設定の組み合わせごとに 1 回の実行に基づいており、このベンチマークのみを対象としている</span></div>
+        <div class="cross-item"><span class="cross-icon">✗</span><span>RepoTransBench ではタスクあたりのツール呼び出し数が 28 から 32 へと 14% 増加しており、すべての指標が改善したわけではない</span></div>
+        <div class="cross-item"><span class="cross-icon">✗</span><span>メモリにはコストがかかり、効果は再利用できるだけの作業が蓄積されてから現れる。SWE-Bench-CL 形式の評価では、クレジット削減はタスク 5 以降、解決タスク数の差はタスク 10 以降に現れた</span></div>
+        <div class="cross-item"><span class="cross-icon">✗</span><span>単純なタスクでは再利用できる内容が少なく、メモリの効果は小さい</span></div>
+        <div class="cross-item"><span class="cross-icon">✗</span><span>ユーザー調査とオンラインメトリクスは社内ユーザーを対象としたものである</span></div>
+        <div class="cross-item"><span class="cross-icon">✗</span><span>1 つのコンテキストウィンドウに収まらない長時間の作業でメモリの効果がさらに大きくなるという見通しは、記事の中でまだ仮説と位置づけられている</span></div>
+      </div>
+
+      <div class="warn-box">
+        <div class="box-title">🤔 考慮すべき点</div>
+        <div class="warn-item"><span class="warn-icon">▲</span><span>記事が指摘するように、誤ったメモリや古くなったメモリは同じ誤りを繰り返させるため、Memories ビューなどで保存されたメモリを定期的に確認し、不要なメモリを削除することが望ましい</span></div>
+        <div class="warn-item"><span class="warn-icon">▲</span><span>記事のメモリ監査では、作業の進捗を追跡する長いメモリよりも、何をすべきかを示す短いメモが好まれた。Kiro に記憶を依頼する際の参考になる</span></div>
+        <div class="warn-item"><span class="warn-icon">▲</span><span>ドキュメントでは、一貫して適用する必要があるルールは Steering に記述することが推奨されている</span></div>
+        <div class="warn-item"><span class="warn-icon">▲</span><span>想起されたメモリはコンテキストを消費する。Context Usage でメモリが使用しているコンテキストを確認できる</span></div>
+      </div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>💡 ユースケース</h2>
+
+      <div class="usecase">
+        <div class="usecase-title">🔂 ユースケース 1: 同一リポジトリでの継続的な開発</div>
+        <p><strong>シナリオ</strong>: 1 つのリポジトリで、連続するプルリクエストに相当するタスクを Kiro に順に依頼する。記事の SWE-Bench-CL 形式の評価に相当する使い方です。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">実装例</span>
+            <span class="code-title">同一リポジトリでのタスクの連続実行</span>
+          </div>
+          <pre><code class="language-plaintext">1. Memory レベルを Use and create new memories に設定
+2. 同じリポジトリで機能追加やバグ修正のタスクを順に依頼
+→ 前のタスクで学んだリポジトリの知識がメモリに蓄積される
+3. 後続のタスクでは、蓄積されたメモリが再利用される</code></pre>
+        </div>
+        <div class="usecase-effect">✅ <strong>効果</strong>: 記事の評価では、タスク 5 以降でクレジット削減が、タスク 10 以降で解決タスク数の増加が現れ、46 件のタスク全体でクレジット消費が約 20% 減少しました。</div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-title">☕ ユースケース 2: 複数リポジトリにわたる定型的な移行作業</div>
+        <p><strong>シナリオ</strong>: 複数の Java プロジェクトを Java 8 から Java 17 に順にアップグレードする、または複数のリポジトリを別の言語に変換する。リポジトリはそれぞれ異なるものの、ビルドの変更、依存関係の修正、ツールチェーンのセットアップなどが繰り返し発生します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">実装例</span>
+            <span class="code-title">手順的な知識の再利用</span>
+          </div>
+          <pre><code class="language-plaintext">1. 1 つ目のリポジトリで移行作業を実施
+→ 「ビルドはネットワークにアクセスできないためオフラインで実行する」
+  「コンパイラとランタイムの Java バージョンが異なる」などの手順的な知識が記憶される
+2. 2 つ目以降のリポジトリで同様の移行を依頼
+→ 記憶された手順的な知識が新しいリポジトリに合わせて再利用される</code></pre>
+        </div>
+        <div class="usecase-effect">✅ <strong>効果</strong>: 記事の MigrationBench と RepoTransBench の評価では、合格率がそれぞれ 4 ポイント、9 ポイント向上しました。</div>
+      </div>
+
+      <div class="usecase">
+        <div class="usecase-title">🏗️ ユースケース 3: リポジトリ固有のビルド前提条件の記憶</div>
+        <p><strong>シナリオ</strong>: あるリポジトリでは、最初のビルドの前に生成ファイルを作成するコマンドを実行する必要がある。記事のメモリチェックリストのケース例 (Figure 5) に相当します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">実装例</span>
+            <span class="code-title">セッションをまたいだ前提条件の適用</span>
+          </div>
+          <pre><code class="language-plaintext">セッション 1:
+  ユーザー: northgate-orders で作業している
+  ユーザー: 生成ファイルがない。最初のビルド前に make proto を実行して
+  → Kiro が northgate-orders にスコープしたメモリとして保存
+
+セッション 2:
+  ユーザー: order モジュールを実行して
+  → Kiro がリマインドなしで make proto を先に実行</code></pre>
+        </div>
+        <div class="usecase-effect">✅ <strong>効果</strong>: リポジトリ固有の前提条件をセッションごとに説明し直す必要がなくなります。メモリはリポジトリにスコープされるため、他のリポジトリの作業には適用されません。</div>
+      </div>
+    </div>
+
+    <!-- 利用可能リージョン -->
+    <div class="section">
+      <h2>🌍 利用可能リージョン</h2>
+      <div class="region-box">
+        <div class="rg-icon">🌐</div>
+        <div>
+          <div class="rg-title">グローバルに提供</div>
+          Kiro はグローバルに提供されるサービスです。ドキュメントによると、メモリ同期を有効にした場合のクラウドのメモリサービスは、以下のリージョンで運用されています。
+          <div class="region-chips">
+            <span class="region-chip">🇺🇸 米国東部 (バージニア北部) <code class="inline">us-east-1</code></span>
+            <span class="region-chip">🇩🇪 欧州 (フランクフルト) <code class="inline">eu-central-1</code></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 関連サービス・機能 -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related-card">
+          <div class="rc-title">🧠 Kiro Memory (Kiro IDE / CLI)</div>
+          2026 年 10 月に導入された、作業中に生まれるコンテキストをセッションをまたいで保持する機能。今回の記事の評価対象
+        </div>
+        <div class="related-card">
+          <div class="rc-title">🔄 メモリ同期</div>
+          2026 年 12 月 1 日に発表された、Kiro アカウントを介してメモリを複数のデバイスや Kiro Web、Kiro Crew で利用できるようにする機能。記事のバグバッシュでは、一方のクライアントで作成したメモリをもう一方で利用できるかが確認されている
+        </div>
+        <div class="related-card">
+          <div class="rc-title">📐 Kiro Steering</div>
+          明示的に制御したいルールやガイダンスを記述する機能。メモリチェックリストでは、メモリ、Steering ファイル、ユーザーのリクエストの間の矛盾の解決も検証されている
+        </div>
+        <div class="related-card">
+          <div class="rc-title">🏁 KiroBench</div>
+          2026 年 11 月に公開された、開発者が Kiro に持ち込む実作業に基づいてコーディングエージェントを評価する社内ベンチマーク
+        </div>
+      </div>
+    </div>
+
+    <!-- まとめ -->
+    <div class="section">
+      <h2>📝 まとめ</h2>
+      <div class="summary-box">
+        Kiro チームは、<span class="highlight">オフラインベンチマークからオンラインメトリクスまでの 6 つの評価を段階的に組み合わせ</span>、「より多くのタスクの解決」「ユーザーの介入の削減」「クレジット消費の削減」という観点で Kiro のメモリを検証しています。ベンチマークでは、再利用できる作業が蓄積されるにつれて解決タスク数や合格率が向上し、クレジット消費が減少することが示されました。
+      </div>
+      <div class="action-box">
+        <div class="box-title">🚀 推奨アクション</div>
+        <div class="arrow-item"><span class="arrow-icon">→</span><span>Kiro IDE ではデフォルトが <span class="ui">[Don't use]</span> のため、Memory レベルを <span class="ui">[Use and create new memories]</span> などに変更してメモリを有効にする</span></div>
+        <div class="arrow-item"><span class="arrow-icon">→</span><span>Memories ビューで保存内容を定期的に確認し、誤ったメモリや古くなったメモリを削除する</span></div>
+        <div class="arrow-item"><span class="arrow-icon">→</span><span>一貫して適用したいルールは Steering に記述する</span></div>
+      </div>
+    </div>
+
+    <!-- フッター -->
+    <footer>
+      <p>📎 出典・参考リンク</p>
+      <ul>
+        <li><a href="https://kiro.dev/blog/memory-evals/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (Kiro Blog): Kiro memory evals: improving real-world agent performance while saving tokens</a></li>
+        <li><a href="https://kiro.dev/blog/memory-in-ide-cli/" target="_blank" rel="noopener noreferrer" class="aws-link">Kiro Blog: Introducing memory in Kiro IDE and CLI</a></li>
+        <li><a href="https://kiro.dev/blog/memory/" target="_blank" rel="noopener noreferrer" class="aws-link">Kiro Blog: Your memories now carry across Kiro and into Kiro Crew</a></li>
+        <li><a href="https://kiro.dev/blog/kirobench/" target="_blank" rel="noopener noreferrer" class="aws-link">Kiro Blog: Benchmarking coding agents on the work developers bring to Kiro (KiroBench)</a></li>
+        <li><a href="https://kiro.dev/docs/memory/" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Memory</a></li>
+        <li><a href="https://kiro.dev/docs/steering/" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Steering</a></li>
+        <li><a href="https://arxiv.org/abs/2507.00014" target="_blank" rel="noopener noreferrer" class="aws-link">SWE-Bench-CL (arXiv)</a></li>
+        <li><a href="https://huggingface.co/datasets/AmazonScience/migration-bench-java-selected" target="_blank" rel="noopener noreferrer" class="aws-link">MigrationBench (Hugging Face)</a></li>
+        <li><a href="https://github.com/DeepSoftwareAnalytics/RepoTransBench" target="_blank" rel="noopener noreferrer" class="aws-link">RepoTransBench (GitHub)</a></li>
+        <li><a href="https://continual-learning-bench.com/" target="_blank" rel="noopener noreferrer" class="aws-link">CL-Bench</a></li>
+        <li><a href="https://arxiv.org/abs/2606.30573" target="_blank" rel="noopener noreferrer" class="aws-link">SWE-Interact (arXiv)</a></li>
+        <li><a href="https://arxiv.org/pdf/2610.34073" target="_blank" rel="noopener noreferrer" class="aws-link">Memory tax に関する論文 (arXiv)</a></li>
+        <li><a href="https://takech9203.github.io/news-summary/aws/20261201-kiro-memory.html" target="_blank" rel="noopener noreferrer" class="aws-link">関連インフォグラフィック: Kiro - メモリのアカウント同期と Kiro Crew での利用</a></li>
+        <li><a href="https://takech9203.github.io/news-summary/aws/20261020-kiro-memory-in-ide-cli.html" target="_blank" rel="noopener noreferrer" class="aws-link">関連インフォグラフィック: Kiro - Kiro IDE と CLI におけるメモリ機能の導入</a></li>
+        <li><a href="https://takech9203.github.io/news-summary/aws/20261126-kiro-kirobench.html" target="_blank" rel="noopener noreferrer" class="aws-link">関連インフォグラフィック: Kiro - KiroBench</a></li>
+      </ul>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#FF9900',
+        primaryTextColor: '#232F3E',
+        primaryBorderColor: '#FF9900',
+        lineColor: '#FF9900',
+        secondaryColor: '#F5F5F5',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#FFF3E0',
+        nodeBorder: '#FF9900',
+        clusterBkg: '#FFF8E1',
+        clusterBorder: '#FF9900',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#232F3E',
+        fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>

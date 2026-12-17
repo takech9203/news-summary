@@ -1,0 +1,1642 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS IAM Identity Center - 複数の外部 ID プロバイダーのサポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --mono: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline { background: transparent; color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.service-badge.free { background: rgba(29, 129, 2, 0.25); color: #A5E3A7; border: 1px solid #4CAF50; }
+.service-badge.info { background: rgba(0, 161, 201, 0.2); color: #9EE3F5; border: 1px solid var(--aws-teal); }
+.service-badge.sec { background: rgba(140, 79, 255, 0.2); color: #D6C2FF; border: 1px solid var(--aws-purple); }
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle { font-size: 16px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.w { color: var(--aws-white); }
+
+code.inline {
+  font-family: var(--mono);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.ui {
+  display: inline-block;
+  font-size: 0.9em;
+  font-weight: 600;
+  color: #9EE3F5;
+  background: rgba(0, 161, 201, 0.15);
+  border: 1px solid rgba(0, 161, 201, 0.6);
+  border-radius: 4px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-row > * { min-width: 0; }
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value { font-size: 24px; font-weight: 700; color: var(--aws-white); margin-top: 4px; line-height: 1.3; }
+.stat-card .stat-value small { font-size: 14px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* フロー */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 130px;
+  max-width: 190px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.purple { border-color: var(--aws-purple); }
+
+.flow-arrow { color: var(--aws-orange); font-size: 22px; font-weight: bold; }
+
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+/* 対象者 */
+.audience-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.audience {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.55);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.audience .au-icon { font-size: 30px; flex-shrink: 0; }
+.audience strong { display: block; color: var(--aws-white); font-size: 15px; }
+
+/* 変わらないもの */
+.keep-box {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px dashed rgba(0, 161, 201, 0.7);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin: 16px 0;
+  font-size: 14px;
+}
+
+.keep-box .k-title { color: var(--aws-white); font-weight: 700; margin-bottom: 6px; display: block; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* Before/After 図 */
+.ba-visual {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin: 18px 0 8px 0;
+}
+
+.ba-visual > * { min-width: 0; }
+
+.ba-panel {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.ba-panel.before { background: rgba(209, 50, 18, 0.08); border: 2px dashed rgba(255, 107, 74, 0.6); }
+.ba-panel.after { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.7); }
+.ba-panel .ba-title { display: block; font-weight: 700; font-size: 14px; margin-bottom: 8px; }
+.ba-panel.before .ba-title { color: #FF6B4A; }
+.ba-panel.after .ba-title { color: #A5E3A7; }
+
+.ba-option {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 6px 0;
+}
+
+.ba-option strong { color: var(--aws-white); }
+
+.ba-cost {
+  margin-top: 8px;
+  text-align: center;
+  font-weight: 700;
+  color: #FFB3A3;
+  border-top: 1px dashed rgba(255, 107, 74, 0.5);
+  padding-top: 8px;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.mini-idps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.mini-idps > * { min-width: 0; }
+
+.mini-node {
+  text-align: center;
+  border-radius: 6px;
+  padding: 6px 4px;
+  font-size: 12px;
+  background: rgba(76, 175, 80, 0.12);
+  border: 1px solid rgba(76, 175, 80, 0.7);
+  color: var(--aws-white);
+}
+
+.mini-node small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+
+.mini-down { text-align: center; color: var(--aws-orange); font-weight: 700; font-size: 18px; line-height: 1.2; }
+
+.mini-center {
+  text-align: center;
+  border-radius: 8px;
+  padding: 8px;
+  background: rgba(255, 153, 0, 0.14);
+  border: 2px solid var(--aws-orange);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.mini-center small { display: block; color: var(--aws-light-gray); font-weight: 500; font-size: 11px; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+.card.wide { grid-column: 1 / -1; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .before-after > *, .action-grid > *, .region-grid > *, .audience-row > *, .related-grid > *, .scope-grid > *, .iso-grid > *, .route-grid > * { min-width: 0; }
+
+/* 認証スコープ */
+.scope-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 12px 0 4px 0;
+}
+
+.scope-box {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.scope-box .s-name { display: block; font-family: var(--mono); font-weight: 700; color: var(--aws-white); font-size: 15px; }
+.scope-box .s-default { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 8px; padding: 0 8px; margin: 4px 0 6px 0; }
+.scope-box.restrict { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.7); }
+.scope-box.restrict .s-default { background: rgba(29, 129, 2, 0.25); color: #A5E3A7; border: 1px solid rgba(76, 175, 80, 0.7); }
+.scope-box.open { background: rgba(255, 152, 0, 0.08); border: 2px solid rgba(255, 152, 0, 0.7); }
+.scope-box.open .s-default { background: rgba(255, 152, 0, 0.2); color: #FFCC80; border: 1px solid rgba(255, 152, 0, 0.7); }
+
+/* プロビジョニングの分離 */
+.iso-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 12px 0 4px 0;
+}
+
+.iso {
+  border-radius: 8px;
+  padding: 8px;
+  text-align: center;
+  font-size: 12px;
+  background: rgba(140, 79, 255, 0.08);
+  border: 1px solid rgba(140, 79, 255, 0.6);
+}
+
+.iso strong { display: block; color: var(--aws-white); font-size: 13px; }
+.iso .iso-arrow { display: block; color: var(--aws-orange); font-weight: 700; }
+.iso .iso-own { display: block; background: rgba(255, 255, 255, 0.05); border-radius: 6px; padding: 4px; color: var(--aws-white); }
+
+/* ルーティング */
+.route-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 12px 0 4px 0;
+}
+
+.route {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.6);
+}
+
+.route strong { display: block; color: var(--aws-white); font-size: 14px; margin-bottom: 4px; }
+.route .r-path { display: block; color: #9EE3F5; font-size: 12px; margin-top: 4px; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  align-items: center;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+  white-space: nowrap;
+}
+
+.chip.code { font-family: var(--mono); color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.sec { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+.chip.dim { color: var(--aws-light-gray); border-style: dashed; }
+
+/* 注記ボックス */
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+td.nowrap { white-space: nowrap; }
+
+/* 認証スコープのマトリクス */
+table.matrix th, table.matrix td { text-align: center; vertical-align: middle; }
+table.matrix td:first-child { text-align: left; }
+td.m-ok { background: rgba(29, 129, 2, 0.16); color: #A5E3A7; font-weight: 700; }
+td.m-ng { background: rgba(209, 50, 18, 0.16); color: #FFB3A3; font-weight: 700; }
+td.m-redir { background: rgba(0, 161, 201, 0.14); color: #9EE3F5; font-weight: 700; }
+.matrix-legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; margin: 6px 0; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid { display: flex; justify-content: center; }
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: #FFCC80; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.teal { border-color: var(--aws-teal); }
+.step-chip.green { border-color: #4CAF50; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step { display: flex; gap: 14px; margin: 24px 0; align-items: flex-start; }
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+.step-body ol { margin: 6px 0; padding-left: 22px; font-size: 14px; }
+.step-body li { margin: 6px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* 料金・リージョン */
+.price-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(29, 129, 2, 0.12);
+  border: 2px solid rgba(76, 175, 80, 0.7);
+  margin: 12px 0;
+}
+
+.price-tag .p-value { font-size: 26px; font-weight: 700; color: #A5E3A7; display: block; }
+.price-tag small { font-size: 13px; }
+
+.plan-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 10px 0 0 0;
+}
+
+.region-area {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 16px 0 6px 0;
+}
+
+.region-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 6px 0;
+}
+
+.region {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.5);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.region .r-code { display: block; font-family: var(--mono); color: #9EE3F5; font-weight: 700; font-size: 13px; }
+.region.tokyo { background: rgba(255, 153, 0, 0.15); border: 2px solid var(--aws-orange); }
+.region.tokyo .r-code { color: var(--aws-smile-orange); }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer .footer-title { color: var(--aws-white); font-size: 14px; font-weight: 600; margin: 0 0 6px 0; }
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .action-grid, .related-grid, .audience-row, .scope-grid, .route-grid { grid-template-columns: 1fr; }
+  .ba-visual { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 19px; }
+  .region-grid { grid-template-columns: 1fr 1fr; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+  .chip { white-space: normal; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS IAM Identity Center</span>
+      <span class="service-badge outline">🏢 最大 3 つの外部 IdP</span>
+      <span class="service-badge sec">🔐 SAML 2.0 + SCIM</span>
+      <span class="service-badge free">💰 追加料金なし</span>
+      <span class="service-badge info">🌏 東京、大阪リージョン対応</span>
+    </div>
+    <h1>🔐 AWS IAM Identity Center - 複数の外部 ID プロバイダーのサポート</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 16 日</span> | AWS IAM Identity Center | 複数の外部 ID プロバイダー (IdP) の接続 (Connect multiple external identity providers)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS IAM Identity Center で、<span class="highlight">1 つのインスタンスに複数の外部 ID プロバイダー (IdP) を接続</span>できるようになりました。接続できる IdP は<strong class="w">最大 3 つ</strong>で、Okta、Microsoft Entra ID、Ping Identity などの SAML 2.0 対応 IdP を利用できます。各 IdP はそれぞれのユーザーとグループを System for Cross-Domain Identity Management (SCIM) でプロビジョニングします。ユーザーは既存の認証情報でサインインし、割り当てられた AWS アカウントとアプリケーションにアクセスします。
+    </p>
+    <p>
+      ドキュメントによると、各 IdP には<strong class="w">「認証スコープ」</strong>が設定され、その IdP 経由でサインインできるユーザーの範囲を制御します。追加の IdP はデフォルトで、自身がプロビジョニングしたユーザーのみをサインインさせます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🏢</div>
+        <div class="stat-value">最大 3 <small>つ</small></div>
+        <div class="stat-label">1 インスタンスに接続できる<br>外部 IdP (引き上げ可能)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔑</div>
+        <div class="stat-value">SAML 2.0</div>
+        <div class="stat-label">認証プロトコル<br>(OIDC の IdP は非対応)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔄</div>
+        <div class="stat-value" style="font-size: 20px;">IdP ごと</div>
+        <div class="stat-label">SCIM エンドポイントと<br>最大 2 つのアクセストークン</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📜</div>
+        <div class="stat-value">最大 2 <small>つ</small></div>
+        <div class="stat-label">IdP ごとの SAML 証明書<br>(無停止ローテーション用)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🛡️</div>
+        <div class="stat-value" style="font-size: 20px;">Restrict</div>
+        <div class="stat-label">追加の IdP の<br>デフォルト認証スコープ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧭</div>
+        <div class="stat-value" style="font-size: 20px;">ユーザー名</div>
+        <div class="stat-label">でプロビジョニング元の<br>IdP へ自動ルーティング</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌏</div>
+        <div class="stat-value">17</div>
+        <div class="stat-label">デフォルトで有効な<br>商用 AWS リージョン</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value" style="font-size: 20px;">追加料金なし</div>
+        <div class="stat-label">外部 IdP と SCIM を<br>ID ソースとする場合</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🧭 ひと目でわかるサインインの流れ</p>
+    <div class="flow-diagram">
+      <div class="flow-step teal">👤 ユーザー<small>既存の認証情報でサインイン</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">🔐 外部 IdP (最大 3 つ)<small>Okta、Entra ID、Ping Identity など</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">☁️ IAM Identity Center<small>1 つのインスタンスで一元管理</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">🎯 アクセス先<small>AWS アカウントとアプリケーション</small></div>
+    </div>
+
+    <p>主な対象は、以下のような組織です。1 つの Identity Center インスタンスで、接続されたすべてのユーザーのアクセスを一元的に管理できます。</p>
+    <div class="audience-row">
+      <div class="audience">
+        <span class="au-icon">🏢</span>
+        <div><strong>子会社、事業部門</strong>それぞれが独自の IdP を運用している</div>
+      </div>
+      <div class="audience">
+        <span class="au-icon">🤝</span>
+        <div><strong>買収した企業</strong>独自の IdP を運用したまま、共有のインスタンスに参加させたい</div>
+      </div>
+      <div class="audience">
+        <span class="au-icon">🧑‍💻</span>
+        <div><strong>外部パートナー</strong>パートナー自身の IdP を使ったアクセスを提供したい</div>
+      </div>
+    </div>
+
+    <div class="keep-box">
+      <span class="k-title">🔒 IdP を追加しても変わらないもの</span>
+      <div class="chip-row" style="margin: 0;">
+        <span class="chip info">既存の IdP のユーザーのサインイン方法</span>
+        <span class="chip info">アイデンティティストア ID</span>
+        <span class="chip info">AWS アクセスポータル URL</span>
+        <span class="chip info">既存のユーザー</span>
+        <span class="chip info">既存のグループ</span>
+        <span class="chip info">既存の割り当て</span>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔁 Before / After のイメージ</p>
+    <div class="ba-visual">
+      <div class="ba-panel before">
+        <span class="ba-title">⚠️ これまで: 外部 IdP は 1 インスタンスに 1 つのみ</span>
+        複数の IdP にユーザーが分散している組織は、以下のいずれかが必要でした。
+        <div class="ba-option"><span>🔀</span><span><strong>IdP の統合</strong>: ユーザーを 1 つの IdP に統合する</span></div>
+        <div class="ba-option"><span>🧩</span><span><strong>ブローカーの導入</strong>: サードパーティのブローカーを利用する</span></div>
+        <div class="ba-option"><span>🗂️</span><span><strong>インスタンスの分割</strong>: IdP ごとに別々の Identity Center インスタンスを運用する</span></div>
+        <div class="ba-cost">💸 いずれもコストと管理の負担が増加</div>
+      </div>
+      <div class="ba-arrow">→</div>
+      <div class="ba-panel after">
+        <span class="ba-title">✅ これから: 1 インスタンスに最大 3 つの IdP</span>
+        <div class="mini-idps">
+          <div class="mini-node">🔐 IdP A<small>本社など</small></div>
+          <div class="mini-node">🔐 IdP B<small>子会社など</small></div>
+          <div class="mini-node">🔐 IdP C<small>パートナーなど</small></div>
+        </div>
+        <div class="mini-down">↓ ↓ ↓</div>
+        <div class="mini-center">☁️ IAM Identity Center インスタンス (1 つ)<small>IdP ごとの認証スコープとプロビジョニングの分離</small></div>
+        <div class="mini-down">↓</div>
+        <div class="mini-center" style="border-color: var(--aws-purple); background: rgba(140, 79, 255, 0.12);">🎯 AWS アカウント、アプリケーション<small>割り当てを一元管理</small></div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>1 つの Identity Center インスタンスに接続できる外部 IdP は 1 つのみだった</li>
+          <li>複数の IdP にユーザーが分散している組織は、ユーザーを 1 つの IdP に統合するか、サードパーティのブローカーを利用するか、IdP ごとに別々の Identity Center インスタンスを運用する必要があった</li>
+          <li>いずれの方法もコストと管理の負担を増やしていた</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>1 つの Identity Center インスタンスに<strong class="w">最大 3 つの外部 IdP</strong> を接続できるようになった</li>
+          <li>子会社、事業部門、買収企業の IdP を共有の Identity Center インスタンスに統合し、アクセスを<strong class="w">一元的に管理</strong>できるようになった</li>
+          <li>外部パートナーが自社の IdP を使って AWS アカウントやアプリケーションにアクセスできるようになった</li>
+          <li>IdP ごとに<strong class="w">認証スコープ</strong>を設定し、サインインを IdP 単位で制御できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">🧩 コンポーネント構成</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    User(["👤 ユーザー"])
+
+    subgraph IdPs["🏢 外部 IdP 最大 3 つ"]
+        direction LR
+        IdPA["🔐 IdP A 最初の IdP<br/>例: Okta<br/>認証スコープ: Do not restrict"]
+        IdPB["🔐 IdP B 追加の IdP<br/>例: Microsoft Entra ID<br/>認証スコープ: Restrict"]
+        IdPC["🔐 IdP C 追加の IdP<br/>例: パートナー企業の IdP<br/>認証スコープ: Restrict"]
+        IdPA ~~~ IdPB ~~~ IdPC
+    end
+
+    subgraph IDC["☁️ IAM Identity Center インスタンス"]
+        direction LR
+        SAML["🔑 SAML 2.0<br/>共通の ACS URL と発行者 URL"]
+        SCIM["🔄 SCIM エンドポイント<br/>IdP ごとに個別"]
+        Store[("👥 アイデンティティストア<br/>ユーザーとグループ")]
+        SAML ~~~ SCIM ~~~ Store
+    end
+
+    subgraph Targets["🎯 アクセス先"]
+        direction LR
+        Accounts["🏛️ AWS アカウント<br/>許可セット"]
+        Apps["📱 アプリケーション"]
+        Accounts ~~~ Apps
+    end
+
+    User --> IdPs
+    IdPs -->|SAML 認証| SAML
+    IdPs -.->|SCIM プロビジョニング| SCIM
+    SCIM --> Store
+    SAML --> Store
+    Store --> Accounts
+    Store --> Apps
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class IdPs,IDC,Targets cloud
+    class IdPA,IdPB,IdPC input
+    class SAML,SCIM internal
+    class Store database
+    class Accounts,Apps process
+    class User user
+      </pre>
+    </div>
+    <div class="diagram-note">
+      各 IdP は<strong>共通のサービスプロバイダーメタデータ (ACS URL と発行者 URL)</strong> で SAML 2.0 認証を行い、<strong>IdP ごとに発行される SCIM エンドポイントとアクセストークン</strong>でユーザーとグループをプロビジョニングします。割り当ては単一 IdP の場合と同様に、AWS アカウントとアプリケーションに対して一元的に行います。
+    </div>
+
+    <p class="diagram-caption">🔄 サービスプロバイダー起点のサインインフロー</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 ユーザー
+    participant P as 🌐 AWS アクセスポータル または AWS CLI
+    participant I as ☁️ IAM Identity Center
+    participant B as 🔐 プロビジョニング元の IdP
+
+    U->>P: サインインを開始
+    P->>I: サインインページへ遷移
+    I->>U: ユーザー名の入力を要求
+    U->>I: ユーザー名を入力
+    Note over I: ユーザーをプロビジョニングした IdP を判定
+    I->>B: IdP へリダイレクト
+    U->>B: 既存の認証情報と IdP の MFA で認証
+    B->>I: SAML アサーションを送信
+    Note over I: 発行者で IdP を識別し NameID でユーザーを特定
+    I-->>U: 割り当て済みのアカウントとアプリケーションへのアクセス
+      </pre>
+    </div>
+    <div class="diagram-note">
+      インスタンスに 2 つ以上の IdP がある場合、AWS 側から開始するサインインでは、ユーザーが Identity Center のサインインページで<strong>ユーザー名を入力</strong>し、Identity Center がプロビジョニング元の IdP へリダイレクトします。<strong>ユーザーはリダイレクト先の IdP を選択できません</strong>。
+    </div>
+
+    <p class="diagram-caption">🌐 IdP 起点のサインイン (補足)</p>
+    <div class="flow-diagram">
+      <div class="flow-step green">🖥️ IdP のポータル<small>Identity Center アプリケーションを開く</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">📨 SAML アサーション<small>Identity Center に送信</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step teal">🔎 発行者 (Issuer)<small>どの IdP かを識別</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">👤 NameID<small>サインインするユーザーを特定</small></div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <span class="card-icon">🏢</span>
+        <h4><span class="card-num">1</span>最大 3 つの外部 IdP の接続</h4>
+        <ul>
+          <li>SAML 2.0 と SCIM に対応した外部 IdP を、1 つの Identity Center インスタンスに<strong class="w">最大 3 つ</strong>接続できます</li>
+          <li>上限の引き上げは AWS サポートへのリクエストで申請できます</li>
+          <li>各 IdP は個別の名前、IdP メタデータ (IdP サインイン URL、IdP 発行者 URL、証明書)、SCIM エンドポイント、アクセストークンを持ちます</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip ok">📛 IdP 名</span>
+          <span class="chip ok">📄 IdP メタデータ</span>
+          <span class="chip ok">🔄 SCIM エンドポイント</span>
+          <span class="chip ok">🎟️ アクセストークン</span>
+        </div>
+      </div>
+
+      <div class="card teal">
+        <span class="card-icon">🛡️</span>
+        <h4><span class="card-num">2</span>認証スコープによるサインイン制御</h4>
+        <div class="scope-grid">
+          <div class="scope-box restrict">
+            <span class="s-name">Restrict</span>
+            <span class="s-default">追加の IdP のデフォルト</span><br>
+            その IdP が<strong class="w">プロビジョニングしたユーザーのみ</strong>がサインインできます
+          </div>
+          <div class="scope-box open">
+            <span class="s-name">Do not restrict</span>
+            <span class="s-default">最初の IdP のデフォルト</span><br>
+            IdP が送信する <code class="inline">NameID</code> とユーザー名が一致する<strong class="w">インスタンス内のすべてのユーザー</strong>をサインインさせます。他の IdP がプロビジョニングしたユーザーや、IdP に接続されていないユーザーも対象になります
+          </div>
+        </div>
+        <p>📌 認証スコープは<strong class="w">サインインのみに適用</strong>され、自動プロビジョニングには影響しません。</p>
+      </div>
+
+      <div class="card purple">
+        <span class="card-icon">🧱</span>
+        <h4><span class="card-num">3</span>プロビジョニングの分離 (Provisioning isolation)</h4>
+        <ul>
+          <li>2 つ目の IdP を追加すると、既存の IdP を含む<strong class="w">すべての IdP</strong> でプロビジョニングの分離が有効になります</li>
+          <li>各 IdP の SCIM は、自身がプロビジョニングしたユーザーとグループのみを読み取り、更新、削除できます</li>
+          <li>IdP を削除して 1 つだけになると、プロビジョニングの分離は即座に無効になり、<strong class="w">元に戻せません</strong></li>
+        </ul>
+        <div class="iso-grid">
+          <div class="iso"><strong>🔐 IdP A の SCIM</strong><span class="iso-arrow">↓</span><span class="iso-own">IdP A のユーザーとグループのみ</span></div>
+          <div class="iso"><strong>🔐 IdP B の SCIM</strong><span class="iso-arrow">↓</span><span class="iso-own">IdP B のユーザーとグループのみ</span></div>
+          <div class="iso"><strong>🔐 IdP C の SCIM</strong><span class="iso-arrow">↓</span><span class="iso-own">IdP C のユーザーとグループのみ</span></div>
+        </div>
+      </div>
+
+      <div class="card green">
+        <span class="card-icon">🧭</span>
+        <h4><span class="card-num">4</span>サインインのルーティング</h4>
+        <div class="route-grid">
+          <div class="route">
+            <strong>☁️ サービスプロバイダー起点</strong>
+            AWS アクセスポータル、AWS Command Line Interface (AWS CLI)、AWS マネージドアプリケーションから開始し、ユーザー名に基づいてプロビジョニング元の IdP へリダイレクトされます
+            <span class="r-path">ユーザー名 → プロビジョニング元の IdP</span>
+          </div>
+          <div class="route">
+            <strong>🔐 IdP 起点</strong>
+            IdP のポータルから Identity Center アプリケーションを開くと、SAML アサーションの発行者 (Issuer) で IdP を識別し、<code class="inline">NameID</code> でサインインするユーザーを特定します
+            <span class="r-path">Issuer → IdP、NameID → ユーザー</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card wide">
+        <span class="card-icon">📈</span>
+        <h4><span class="card-num">5</span>IdP ごとの監視</h4>
+        <ul>
+          <li>コンソールの <span class="ui">[Identity source]</span> タブにある <span class="ui">[Identity providers]</span> テーブルで、対応が必要な IdP にステータスアイコンが表示されます (SAML 証明書や自動プロビジョニングの認証情報の期限切れが近い場合など)</li>
+          <li>AWS CloudTrail の <code class="inline">CredentialVerification</code> イベントの <code class="inline">IdentityProviderId</code> で、サインインを認証した IdP を確認できます</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📐 主な仕様と制約</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>項目</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr class="focus"><td>接続可能な IdP 数</td><td>1 インスタンスあたり最大 3 つ (AWS サポートに引き上げをリクエスト可能)</td></tr>
+          <tr><td>認証プロトコル</td><td>SAML 2.0 のみ。OpenID Connect (OIDC) の IdP は ID ソースとしてサポートされない</td></tr>
+          <tr><td>プロビジョニング</td><td>SCIM による自動プロビジョニング。IdP ごとに SCIM エンドポイントと最大 2 つのアクセストークン</td></tr>
+          <tr><td>SAML 証明書</td><td>IdP ごとに同時に最大 2 つ (ダウンタイムなしのローテーション用)</td></tr>
+          <tr><td>サービスプロバイダーメタデータ</td><td>すべての IdP で同じ ACS URL と発行者 URL を使用</td></tr>
+          <tr><td>IdP 発行者 URL</td><td>IdP ごとに一意である必要がある</td></tr>
+          <tr class="focus"><td>一意性の要件</td><td>ユーザー名、メールアドレス、グループ名はすべての IdP で一意である必要がある</td></tr>
+          <tr><td>グループメンバーシップ</td><td>グループには同じ IdP がプロビジョニングしたユーザーのみを含められる</td></tr>
+          <tr><td>MFA とセッション</td><td>MFA とセッションポリシーは各 IdP が適用。AWS アクセスポータルのセッション期間は全ユーザーに共通</td></tr>
+          <tr><td>クォータ</td><td>サインインと自動プロビジョニングのリクエストクォータは、インスタンス内のすべての IdP で共有</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧮 認証スコープのデフォルト設定時の動作</h3>
+    <p>ドキュメントでは、最初の IdP (IdP A) が <code class="inline">Do not restrict</code>、追加の IdP (IdP B) が <code class="inline">Restrict</code> というデフォルト設定の場合の動作が、以下のとおり示されています。</p>
+    <div class="matrix-legend">
+      <span class="chip ok">✓ サインイン可能</span>
+      <span class="chip ng">✗ 失敗</span>
+      <span class="chip info">↪ リダイレクト</span>
+    </div>
+    <div class="table-wrap">
+      <table class="matrix">
+        <thead>
+          <tr>
+            <th>ユーザー</th>
+            <th>IdP A からサインイン<br><small>Do not restrict</small></th>
+            <th>IdP B からサインイン<br><small>Restrict</small></th>
+            <th>AWS アクセスポータル、AWS CLI、AWS マネージドアプリケーションから</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>IdP A がプロビジョニングしたユーザー</td><td class="m-ok">✓ サインイン可能</td><td class="m-ng">✗ 失敗</td><td class="m-redir">↪ IdP A へリダイレクト</td></tr>
+          <tr><td>IdP B がプロビジョニングしたユーザー</td><td class="m-ok">✓ サインイン可能</td><td class="m-ok">✓ サインイン可能</td><td class="m-redir">↪ IdP B へリダイレクト</td></tr>
+          <tr><td>IdP に接続されていないユーザー</td><td class="m-ok">✓ サインイン可能</td><td class="m-ng">✗ 失敗</td><td class="m-redir">↪ IdP A へリダイレクト</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">
+      📌 IdP A の認証スコープを <strong>Restrict</strong> に変更すると、IdP A は IdP B がプロビジョニングしたユーザーをサインインさせられなくなり、<strong>IdP に接続されていないユーザーもサインインできなくなります</strong>。
+    </div>
+
+    <h3>🧾 API 変更履歴</h3>
+    <div class="info-box">
+      2026 年 12 月 16 日時点の AWS API Changes (awsapichanges.com) のフィードでは、本アップデートに関連する IAM Identity Center (SSO Admin、Identity Store) の API 変更は確認できませんでした。
+    </div>
+
+    <h3>🔍 ユーザーのプロビジョニング元 IdP の確認</h3>
+    <p>AWS CLI の <code class="inline">aws identitystore describe-user</code> コマンドのレスポンスに含まれる <code class="inline">ExternalIds</code> 属性で、ユーザーをプロビジョニングした IdP を確認できます。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">Bash</span>
+        <span class="code-title">ユーザーの詳細を取得</span>
+      </div>
+      <pre><code class="language-bash">aws identitystore describe-user \
+  --identity-store-id d-1234567890 \
+  --user-id 94482488-3041-7026-18f3-be45837cd0e4</code></pre>
+    </div>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">出力例 (ドキュメント記載)</span>
+      </div>
+      <pre><code class="language-json">{
+    "UserName": "jane@example.com",
+    "UserId": "94482488-3041-7026-18f3-be45837cd0e4",
+    "ExternalIds": [
+        {
+            "Issuer": "arn:aws:identitystore::111122223333:identitystore/d-1234567890/provisioningtenant/a1b2c3d4-5678-90ab-cdef-EXAMPLE11111",
+            "Id": "00u1a2b3c4d5EXAMPLE"
+        }
+    ],
+    "IdentityStoreId": "d-1234567890"
+}</code></pre>
+    </div>
+    <div class="flow-diagram">
+      <div class="flow-step">🏷️ Issuer<small>プロビジョニングテナントの ARN</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step teal">✂️ ARN の末尾<small>テナント ID</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">🔄 SCIM エンドポイントと照合<small>各 IdP の詳細ページ</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">✅ IdP を特定</div>
+    </div>
+    <div class="diagram-note">
+      <code class="inline">Issuer</code> にはプロビジョニングテナントの ARN が含まれ、ARN の末尾がテナント ID です。各 IdP の詳細ページに表示される SCIM エンドポイントにこのテナント ID が含まれているかを照合して、IdP を特定します。<strong><code class="inline">ExternalIds</code> がレスポンスに含まれない場合</strong>、そのユーザーは Identity Center コンソールまたは Identity Store API で作成されたユーザーです。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>ID ソースが外部 IdP であること (ID ソースが Identity Center ディレクトリまたは Microsoft Active Directory の場合は、複数の外部 IdP を接続できません)</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>現在の IdP が SCIM による自動プロビジョニングでユーザーとグループをプロビジョニングしていること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>各 IdP が SAML 2.0 と SCIM の要件を満たしていること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>Identity Center を追加のリージョンにレプリケートしている場合は、各 IdP が複数の ACS URL をサポートし、各リージョンの ACS URL を各 IdP に登録すること</span></div>
+    <div class="check-item"><span class="prereq-num">5</span><span>新しい IdP に、Identity Center 用の SAML アプリケーションを作成済みであること</span></div>
+
+    <h3>🪜 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">🧰 STEP 1<small>現在の IdP を準備</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip teal">➕ STEP 2<small>追加の外部 IdP を登録</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔄 STEP 3<small>自動プロビジョニングを設定</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip green">✅ STEP 4<small>サインインを確認</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>現在の IdP を準備する</h4>
+        <ol>
+          <li>Identity Center コンソールで <span class="ui">[Settings]</span> を選択し、<span class="ui">[Identity source]</span> タブを開きます</li>
+          <li><span class="ui">[Identity providers]</span> テーブルで現在の IdP の名前を選択し、<span class="ui">[Edit]</span> から <span class="ui">[Identity provider name]</span> に一意の名前 (例: <code class="inline">Example-Organization-IdP</code>) を入力して <span class="ui">[Save changes]</span> を選択します</li>
+          <li><span class="ui">[Automatic provisioning]</span> で、Identity Center に表示される SCIM エンドポイントと、IdP 側のプロビジョニング設定 (IdP によっては <span class="ui">[Tenant URL]</span> など) の SCIM エンドポイントを比較し、<span class="ui">[Confirm]</span> を選択します</li>
+        </ol>
+        <div class="info-box">
+          この準備は IdP を追加する前に <strong>1 回だけ</strong>実施します。既存のユーザーとグループが現在の IdP に関連付けられ、<span class="ui">[Users]</span> と <span class="ui">[Groups]</span> ページの <span class="ui">[Identity provider]</span> 列に IdP 名が表示されるようになります。現在の IdP の SCIM エンドポイントとアクセストークンは変わりません。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>追加の外部 IdP を登録する</h4>
+        <ol>
+          <li><span class="ui">[Identity source]</span> タブの <span class="ui">[Identity providers]</span> セクションで <span class="ui">[Add identity provider]</span> を選択します</li>
+          <li><span class="ui">[Identity provider name]</span> に新しい IdP の名前 (例: <code class="inline">Example-Organization-IdP-2</code>) を入力します</li>
+          <li><span class="ui">[Service provider metadata]</span> から ACS URL と発行者 URL をコピーするか、<span class="ui">[Download metadata file]</span> でメタデータファイルをダウンロードし、外部 IdP の Identity Center アプリケーションに設定します</li>
+          <li>外部 IdP からダウンロードした SAML メタデータファイルを <span class="ui">[Identity provider metadata]</span> の <span class="ui">[Choose file]</span> でアップロードします</li>
+          <li><span class="ui">[Authentication scope]</span> はデフォルトの <span class="ui">[Restrict]</span> のまま <span class="ui">[Next]</span> を選択し、<span class="ui">[Review and create]</span> ページで <code class="inline">ACCEPT</code> と入力して <span class="ui">[Add identity provider]</span> を選択します</li>
+        </ol>
+        <p>IdP によって設定項目の名称は異なります。ドキュメントによると、以下のように呼ばれます。</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Identity Center の項目</th><th>Microsoft Entra ID</th><th>Okta</th></tr></thead>
+            <tbody>
+              <tr><td>ACS URL</td><td><span class="ui">[Reply URL]</span></td><td><span class="ui">[Single sign-on URL]</span></td></tr>
+              <tr><td>発行者 URL</td><td><span class="ui">[Identifier (Entity ID)]</span></td><td><span class="ui">[Audience URI (SP Entity ID)]</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="warn-box">
+          📌 IdP 発行者 URL は、<strong>接続済みの他の IdP と異なる</strong>必要があります。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>自動プロビジョニングを設定する</h4>
+        <ol>
+          <li><span class="ui">[Identity source]</span> タブで追加した IdP を選択し、<span class="ui">[Automatic provisioning]</span> の <span class="ui">[SCIM endpoint]</span> をコピーします</li>
+          <li><span class="ui">[Generate token]</span> を選択し、表示されたアクセストークンをコピーします</li>
+          <li>外部 IdP の自動プロビジョニング設定に SCIM エンドポイントとアクセストークンを設定し、プロビジョニングするユーザーとグループを割り当てます</li>
+        </ol>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Text</span>
+            <span class="code-title">SCIM エンドポイントの形式 (ドキュメント記載の例)</span>
+          </div>
+          <pre><code class="language-plaintext">https://scim.{region}.amazonaws.com/{tenant-id}/scim/v2</code></pre>
+        </div>
+        <div class="danger-box">
+          🔒 アクセストークンを確認できるのは<strong>生成時の 1 回のみ</strong>です。Identity Center はトークンでプロビジョニング元の IdP を識別するため、トークンは<strong>その IdP 専用</strong>として使用します。
+        </div>
+        <p>プロビジョニング後、<span class="ui">[Users]</span> ページにはすべての IdP のユーザーが同じ一覧に表示され、<span class="ui">[Identity provider]</span> 列でプロビジョニング元の IdP を確認できます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>サインインを確認する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI から Identity Center にサインイン</span>
+          </div>
+          <pre><code class="language-bash">aws sso login</code></pre>
+        </div>
+        <p>このコマンドは AWS CLI から Identity Center にサインインします。複数の IdP が接続されている場合はブラウザで Identity Center のサインインページが開き、<strong class="w">ユーザー名を入力するとプロビジョニング元の IdP へリダイレクト</strong>されます。</p>
+        <p>ドキュメントによると、この動作は以下の両方のフローに適用されます。</p>
+        <div class="chip-row">
+          <span class="chip info">🔐 PKCE を使用する認可コードフロー (AWS CLI バージョン 2.22.0 以降のデフォルト)</span>
+          <span class="chip sec">📟 デバイス認可フロー (<code class="inline">--use-device-code</code>)</span>
+        </div>
+        <div class="info-box">
+          💡 ブラウザが別のコンピュータで動作するリモート環境やヘッドレス環境では、<code class="inline">--use-device-code</code> を使用します。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🚀 メリット</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>💼 ビジネス面</h4>
+        <ul>
+          <li><strong class="w">組織再編や M&amp;A への対応</strong>: 子会社、事業部門、買収企業がそれぞれの IdP を維持したまま、共有の Identity Center インスタンスに参加できます</li>
+          <li><strong class="w">運用コストと管理負担の軽減</strong>: IdP の統合、サードパーティのブローカーの導入、IdP ごとの Identity Center インスタンスの運用が不要になります</li>
+          <li><strong class="w">外部パートナーとの協業</strong>: パートナーが自社の IdP でサインインし、割り当てられた AWS アカウントやアプリケーションにアクセスできます</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <ul>
+          <li><strong class="w">アクセス管理の一元化</strong>: どの IdP から来たユーザーでも、AWS アカウントとアプリケーションへの権限を 1 か所で割り当てられます</li>
+          <li><strong class="w">既存環境への影響が小さい</strong>: IdP を追加しても、アイデンティティストア ID、AWS アクセスポータル URL、既存のユーザー、グループ、割り当て、既存 IdP の認証スコープは変わりません</li>
+          <li><strong class="w">IdP ごとの分離</strong>: プロビジョニングの分離により、各 IdP は自身がプロビジョニングしたユーザーとグループのみを管理します。認証スコープを Restrict にすると、サインインも IdP ごとに分離できます</li>
+          <li><strong class="w">監査性</strong>: CloudTrail のサインインイベントと SCIM イベントで、サインインを認証した IdP とプロビジョニングを実行した IdP を確認できます</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>接続できる外部 IdP は 1 インスタンスあたり最大 3 つです (AWS サポートへのリクエストで引き上げ可能)</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>SAML 2.0 の IdP のみがサポートされ、OIDC の IdP は ID ソースとして使用できません</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>複数の外部 IdP とオプトインリージョンは、同じ Identity Center インスタンスで<strong class="w">併用できません</strong>。オプトインリージョンへのレプリケーションの前に追加の IdP を削除する必要があり、オプトインリージョンにレプリケート済みの場合は、2 つ目の IdP を追加する前にそのリージョンを削除する必要があります</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>ユーザー名、メールアドレス、グループ名は全 IdP で一意である必要があり、重複するユーザーやグループのプロビジョニングは競合エラーで失敗します</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>IdP がプロビジョニングしたユーザーとグループは、Identity Center コンソールで編集できません</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>Identity Center には IdP 間でユーザーを移動する機能がありません。移動する場合は元の IdP でプロビジョニングを解除し、新しい IdP で再プロビジョニングします。移動後のユーザーには新しいユーザー ID が割り当てられ、AWS アカウントやアプリケーションへの割り当てとグループメンバーシップは引き継がれません</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>削除した IdP は復元できません。再接続する場合は、新しい外部 IdP として追加します</span></div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">認証スコープのセキュリティ</strong>: Do not restrict の IdP は、他の IdP がプロビジョニングしたユーザーでも <code class="inline">NameID</code> が一致すればサインインさせます。ドキュメントでは、完全に管理下にない IdP は Restrict に設定し、IdP を追加した後に最初の IdP の認証スコープも見直すことが推奨されています</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">IdP に接続されていないユーザー</strong>: Identity Center コンソールや Identity Store API で作成したユーザーは、Do not restrict の IdP 経由でのみサインインできます。すべての IdP を Restrict にする前に、これらのユーザーを IdP からプロビジョニングする必要があります</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">サインイン体験の変化</strong>: 2 つ目の IdP を追加すると、サービスプロバイダー起点のサインインではユーザー名の入力が必須になります。ログインヒントでユーザー名を事前に渡すスクリプトやワークフローは、IdP に直接遷移しなくなるため見直しが必要です。ユーザー名の列挙対策として、サインインリクエストのスロットリングや CAPTCHA が適用される場合があります</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">SAML と SCIM の属性の一致</strong>: 各 IdP で、SAML の <code class="inline">Subject NameID</code> として送信する属性と、SCIM 設定で <span class="ui">[Username]</span> にマッピングする属性を一致させる必要があります。一致しない場合はサインインに失敗します</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">共有クォータ</strong>: SCIM のスロットリング制限はインスタンス単位で全 IdP に共有されるため、複数の IdP で大規模な同期を行う場合は実行時間をずらすか、AWS サポートに引き上げをリクエストします</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">マルチリージョン構成</strong>: Identity Center を追加のリージョンにレプリケートしている場合、後からリージョンを追加する際にすべての IdP の ACS URL を更新する必要があります</span></div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 1</span>🏢 グループ会社や買収企業の IdP 統合</h4>
+      <p><span class="uc-label">シナリオ</span>: 本社は Okta、買収した子会社は Microsoft Entra ID を利用しており、両社の従業員に AWS アカウントへのアクセスを提供したい場合</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-plaintext">Identity Center インスタンス (1 つ)
+├── IdP A: 本社の Okta          認証スコープ: Do not restrict (最初の IdP のデフォルト)
+└── IdP B: 子会社の Entra ID    認証スコープ: Restrict (追加の IdP のデフォルト)
+
+割り当て:
+- 本社の Okta グループ「Platform-Admins」   → 許可セット AdministratorAccess
+- 子会社の Entra ID グループ「Sub-Admins」  → 許可セット AdministratorAccess
+  (グループには同じ IdP のユーザーのみ含められるため、IdP ごとのグループを同じ許可セットに割り当てる)</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: 子会社の IdP を本社の IdP に統合する作業や、子会社用の Identity Center インスタンスの運用が不要になり、両社のユーザーの AWS アクセスを 1 つのインスタンスで管理できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 2</span>🤝 外部パートナーへのアクセス提供</h4>
+      <p><span class="uc-label">シナリオ</span>: 開発を委託しているパートナー企業のエンジニアに、特定の AWS アカウントへのアクセスを付与したい場合</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-plaintext">IdP C: パートナー企業の IdP
+- 認証スコープ: Restrict (パートナーがプロビジョニングしたユーザーのみサインイン可能)
+- SCIM: パートナー専用の SCIM エンドポイントとアクセストークン
+- 割り当て: パートナーのグループ → 開発用アカウントの許可セットのみ
+
+監査:
+- CloudTrail (イベントソース signin.amazonaws.com) の CredentialVerification イベントで
+  IdentityProviderId を確認し、パートナー IdP 経由のサインインを追跡</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: パートナーは自社の IdP の認証情報と MFA でサインインでき、自社の IdP にパートナー用のアカウントを作成する必要がなくなります。Restrict により、パートナーの IdP から自社ユーザーとしてサインインされることを防げます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 3</span>🔀 IdP 間でのユーザーの移動</h4>
+      <p><span class="uc-label">シナリオ</span>: 組織変更により、IdP B に所属していたユーザーを IdP A の管理下に移したい場合</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-plaintext">1. IdP B で、ユーザーの Identity Center アプリケーションへの割り当てを解除 (プロビジョニング解除)
+2. Identity Center コンソールの [Users] ページで、ユーザーが削除されたことを確認
+3. IdP A で、ユーザーを Identity Center アプリケーションに割り当て (プロビジョニング)
+4. IdP A で、ユーザーをグループに追加
+5. Identity Center コンソールで、AWS アカウントとアプリケーションを再度割り当て</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: ドキュメントに記載された手順で、ユーザーの管理元 IdP を切り替えられます。移動後のユーザーは新しいユーザー ID で作成され、割り当てとグループメンバーシップは引き継がれないため、再割り当てを計画的に行う必要があります。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-tag">
+      <span class="p-value">追加料金なし</span>
+      <small>外部 IdP と SCIM による自動プロビジョニングを ID ソースとして使用している Identity Center インスタンスの場合</small>
+      <div class="plan-row">
+        <span class="chip ok">🔐 ID ソース: 外部 IdP</span>
+        <span class="chip ok">🔄 SCIM による自動プロビジョニング</span>
+      </div>
+    </div>
+    <p>発表によると、上記の条件を満たす Identity Center インスタンスでは、本機能を追加料金なしで利用できます。</p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p><span class="highlight">デフォルトで有効な 17 の商用 AWS リージョン</span>で利用できます。AWS Account Management のドキュメントによると、デフォルトで有効なリージョンには、アジアパシフィック (東京) ap-northeast-1 とアジアパシフィック (大阪) ap-northeast-3 が含まれます。</p>
+    <p style="font-size: 14px;">以下は、AWS Account Management のドキュメントでデフォルトで有効とされているリージョンです。</p>
+
+    <p class="region-area">🌏 アジアパシフィック</p>
+    <div class="region-grid">
+      <div class="region tokyo"><span class="r-code">ap-northeast-1</span>東京</div>
+      <div class="region tokyo"><span class="r-code">ap-northeast-3</span>大阪</div>
+      <div class="region"><span class="r-code">ap-northeast-2</span>ソウル</div>
+      <div class="region"><span class="r-code">ap-south-1</span>ムンバイ</div>
+      <div class="region"><span class="r-code">ap-southeast-1</span>シンガポール</div>
+      <div class="region"><span class="r-code">ap-southeast-2</span>シドニー</div>
+    </div>
+    <p class="region-area">🇺🇸 米国</p>
+    <div class="region-grid">
+      <div class="region"><span class="r-code">us-east-1</span>バージニア北部</div>
+      <div class="region"><span class="r-code">us-east-2</span>オハイオ</div>
+      <div class="region"><span class="r-code">us-west-1</span>北カリフォルニア</div>
+      <div class="region"><span class="r-code">us-west-2</span>オレゴン</div>
+    </div>
+    <p class="region-area">🇨🇦 カナダ</p>
+    <div class="region-grid">
+      <div class="region"><span class="r-code">ca-central-1</span>カナダ中部</div>
+    </div>
+    <p class="region-area">🇪🇺 欧州</p>
+    <div class="region-grid">
+      <div class="region"><span class="r-code">eu-central-1</span>フランクフルト</div>
+      <div class="region"><span class="r-code">eu-west-1</span>アイルランド</div>
+      <div class="region"><span class="r-code">eu-west-2</span>ロンドン</div>
+      <div class="region"><span class="r-code">eu-west-3</span>パリ</div>
+      <div class="region"><span class="r-code">eu-north-1</span>ストックホルム</div>
+    </div>
+    <p class="region-area">🌎 南米</p>
+    <div class="region-grid">
+      <div class="region"><span class="r-code">sa-east-1</span>サンパウロ</div>
+    </div>
+
+    <div class="warn-box">
+      📍 <strong>オプトインリージョン</strong>では、外部 IdP を 1 つだけ使用できます。複数の外部 IdP とオプトインリージョンは、同じ Identity Center インスタンスで併用できません。
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <h4>🔄 IAM Identity Center の自動プロビジョニング (SCIM)</h4>
+        各 IdP からユーザーとグループを同期する仕組みで、本機能の前提条件です
+      </div>
+      <div class="related">
+        <h4>🌐 IAM Identity Center のマルチリージョンレプリケーション</h4>
+        追加リージョンへのレプリケーションと併用する場合、各 IdP に全リージョンの ACS URL を登録する必要があります
+      </div>
+      <div class="related">
+        <h4>📜 AWS CloudTrail</h4>
+        サインインを認証した IdP (<code class="inline">IdentityProviderId</code>) とプロビジョニングを実行した IdP を記録し、IdP ごとの監査に利用できます
+      </div>
+      <div class="related">
+        <h4>💻 AWS CLI、AWS SDK、IDE ツールキット</h4>
+        <code class="inline">aws sso login</code>、AWS Toolkit、Amazon Q Developer などのサインインも、ユーザー名の入力を経由する同じサインインページを使用します
+      </div>
+      <div class="related">
+        <h4>🏛️ AWS Organizations</h4>
+        Identity Center の許可セットを通じて、組織内の複数の AWS アカウントへのアクセスを一元的に割り当てられます
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>
+      AWS IAM Identity Center で 1 つのインスタンスに<strong class="w">最大 3 つの外部 IdP</strong> を接続できるようになり、IdP の統合やインスタンスの分割を行わずに、子会社、買収企業、外部パートナーのアクセスを一元管理できるようになりました。導入にあたっては、以下の点を確認することが推奨されます。
+    </p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">POINT 1</span>
+        <strong>🛡️ 追加の IdP は Restrict のまま運用</strong>
+        追加の IdP は、デフォルトの Restrict のまま運用する
+      </div>
+      <div class="action">
+        <span class="a-num">POINT 2</span>
+        <strong>🔍 最初の IdP の認証スコープを見直す</strong>
+        最初の IdP の認証スコープ (デフォルトは Do not restrict) を、IdP の追加後に見直す
+      </div>
+      <div class="action">
+        <span class="a-num">POINT 3</span>
+        <strong>📋 影響を事前に確認</strong>
+        ユーザー名の一意性、オプトインリージョンとの併用制限、ログインヒントを使うスクリプトへの影響を事前に確認する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p class="footer-title">📎 出典・参考リンク</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/iam-identity-center-multiple-idps/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/singlesignon/latest/userguide/connect-multiple-idps.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Connect multiple external identity providers</a></li>
+      <li><a href="https://docs.aws.amazon.com/singlesignon/latest/userguide/connect-additional-idp.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Connect an additional external identity provider</a></li>
+      <li><a href="https://docs.aws.amazon.com/singlesignon/latest/userguide/configure-idp-authentication-scope.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Configure authentication scope for an external identity provider</a></li>
+      <li><a href="https://docs.aws.amazon.com/singlesignon/latest/userguide/saml-scim-multiple-idps.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Using SAML and SCIM with multiple external identity providers</a></li>
+      <li><a href="https://docs.aws.amazon.com/singlesignon/latest/userguide/sign-in-multiple-idps.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: How users sign in with multiple external identity providers</a></li>
+      <li><a href="https://docs.aws.amazon.com/singlesignon/latest/userguide/manage-users-groups-multiple-idps.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Manage users and groups with multiple IdPs</a></li>
+      <li><a href="https://docs.aws.amazon.com/singlesignon/latest/userguide/monitor-multiple-idps.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Monitor multiple external identity providers</a></li>
+      <li><a href="https://docs.aws.amazon.com/singlesignon/latest/userguide/remove-external-idp.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Remove an external identity provider</a></li>
+      <li><a href="https://docs.aws.amazon.com/singlesignon/latest/userguide/limits.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Quotas and limits in IAM Identity Center</a></li>
+      <li><a href="https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-regions.html#manage-acct-regions-regional-availability" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: デフォルトで有効なリージョン一覧</a></li>
+    </ul>
+    <h4>リージョン</h4>
+    <ul>
+      <li><a href="https://builder.aws.com/build/capabilities/explore" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Capabilities by Region</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

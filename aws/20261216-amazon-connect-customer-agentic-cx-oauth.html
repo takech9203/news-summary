@@ -1,0 +1,1611 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Connect Customer - agentic CX designer のデータリクエストで OAuth 2.0 認証を簡素化</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --mono: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline { background: transparent; color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.service-badge.free { background: rgba(29, 129, 2, 0.25); color: #A5E3A7; border: 1px solid #4CAF50; }
+.service-badge.info { background: rgba(0, 161, 201, 0.2); color: #9EE3F5; border: 1px solid var(--aws-teal); }
+.service-badge.ai { background: rgba(140, 79, 255, 0.2); color: #D6C2FF; border: 1px solid var(--aws-purple); }
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle { font-size: 16px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.w { color: var(--aws-white); }
+
+code.inline {
+  font-family: var(--mono);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.ui {
+  display: inline-block;
+  font-size: 0.9em;
+  font-weight: 600;
+  color: #9EE3F5;
+  background: rgba(0, 161, 201, 0.15);
+  border: 1px solid rgba(0, 161, 201, 0.6);
+  border-radius: 4px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value { font-size: 26px; font-weight: 700; color: var(--aws-white); margin-top: 4px; line-height: 1.3; }
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* フロー */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 130px;
+  max-width: 200px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.purple { border-color: var(--aws-purple); }
+.flow-step.gray { border-color: #9AA5B1; border-style: dashed; }
+
+.flow-arrow { color: var(--aws-orange); font-size: 22px; font-weight: bold; }
+
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+/* 対象者 */
+.audience-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.audience {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.55);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.audience .au-icon { font-size: 30px; flex-shrink: 0; }
+.audience strong { display: block; color: var(--aws-white); font-size: 15px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.gray { border-left-color: #9AA5B1; border-color: rgba(154, 165, 177, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+.card.wide { grid-column: 1 / -1; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .before-after > *, .action-grid > *, .region-grid > *, .audience-row > *, .decision-branches > *, .related-grid > *, .field-grid > * { min-width: 0; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  align-items: center;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+  white-space: nowrap;
+}
+
+.chip.code { font-family: var(--mono); color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.ai { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+.chip.main { border-color: var(--aws-orange); color: var(--aws-squid-ink); background: var(--aws-orange); font-weight: 700; }
+.chip.dim { color: var(--aws-light-gray); border-style: dashed; }
+
+/* 実装タイプ */
+.impl-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.impl-row > * { min-width: 0; }
+
+.impl {
+  border-radius: 8px;
+  padding: 8px 6px;
+  text-align: center;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: var(--aws-light-gray);
+}
+
+.impl .i-icon { display: block; font-size: 20px; }
+.impl .i-name { display: block; font-weight: 700; color: var(--aws-white); font-size: 13px; overflow-wrap: anywhere; }
+.impl.target { background: rgba(0, 161, 201, 0.12); border: 2px solid rgba(0, 161, 201, 0.7); }
+.impl.oauth { background: rgba(255, 153, 0, 0.18); border: 2px solid var(--aws-orange); }
+.impl.oauth .i-name { color: var(--aws-smile-orange); }
+
+/* ヘッダー置き換えデモ */
+.header-demo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0 4px 0;
+  font-size: 13px;
+}
+
+.header-demo .hv {
+  border-radius: 8px;
+  padding: 6px 10px;
+  text-align: center;
+  font-family: var(--mono);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+  overflow-wrap: anywhere;
+}
+
+.header-demo .hv small { display: block; font-family: 'Noto Sans JP', sans-serif; font-size: 11px; color: var(--aws-light-gray); }
+.header-demo .hv.new { border: 2px solid #4CAF50; background: rgba(29, 129, 2, 0.15); }
+.header-demo .hv.cross { border: 1px dashed rgba(255, 107, 74, 0.7); color: #FFB3A3; text-decoration: line-through; }
+.header-demo .h-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* トークン判断 */
+.decision {
+  margin: 14px 0 4px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.decision .d-start, .decision .d-end {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 20px;
+  padding: 8px 18px;
+  color: var(--aws-white);
+  font-size: 14px;
+  text-align: center;
+}
+
+.decision .d-end { border-color: #4CAF50; }
+
+.decision .d-q {
+  background: rgba(140, 79, 255, 0.15);
+  border: 2px solid var(--aws-purple);
+  border-radius: 10px;
+  padding: 8px 18px;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 14px;
+  text-align: center;
+}
+
+.decision .d-q small { display: block; font-weight: 500; font-size: 12px; color: var(--aws-light-gray); }
+.decision .d-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; line-height: 1; }
+
+.decision-branches {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  width: 100%;
+}
+
+.branch {
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.branch .b-tag { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 8px; padding: 0 10px; margin-bottom: 4px; }
+.branch .b-name { display: block; color: var(--aws-white); font-weight: 700; font-size: 14px; }
+.branch.reuse { background: rgba(29, 129, 2, 0.12); border: 2px solid rgba(76, 175, 80, 0.8); }
+.branch.reuse .b-tag { background: rgba(76, 175, 80, 0.3); color: #A5E3A7; }
+.branch.fetch { background: rgba(255, 152, 0, 0.1); border: 2px solid rgba(255, 152, 0, 0.8); }
+.branch.fetch .b-tag { background: rgba(255, 152, 0, 0.3); color: #FFCC80; }
+
+/* 保護ポイント */
+.shield-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 10px 0 0 0;
+}
+
+.shield-grid > * { min-width: 0; }
+
+.shield {
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 13px;
+  text-align: center;
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.5);
+}
+
+.shield .s-icon { display: block; font-size: 22px; }
+.shield strong { display: block; color: var(--aws-white); font-size: 14px; }
+
+/* レスポンスフィールド */
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.field {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+}
+
+.field .f-name { display: block; font-family: var(--mono); color: var(--aws-white); font-weight: 700; font-size: 14px; margin-bottom: 4px; overflow-wrap: anywhere; }
+.field.sensitive { border: 2px solid rgba(255, 107, 74, 0.8); background: rgba(209, 50, 18, 0.1); }
+
+.tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+.tag.sens { background: rgba(255, 107, 74, 0.25); color: #FFB3A3; border: 1px solid rgba(255, 107, 74, 0.7); }
+.tag.ro { background: rgba(154, 165, 177, 0.2); color: var(--aws-light-gray); border: 1px solid rgba(154, 165, 177, 0.6); }
+.tag.warn { background: rgba(255, 193, 7, 0.2); color: #FFE082; border: 1px solid rgba(255, 193, 7, 0.7); }
+.tag.err { background: rgba(255, 107, 74, 0.2); color: #FFB3A3; border: 1px solid rgba(255, 107, 74, 0.7); }
+.tag.opt { background: rgba(0, 161, 201, 0.2); color: #9EE3F5; border: 1px solid rgba(0, 161, 201, 0.7); }
+.tag.fixed { background: rgba(255, 153, 0, 0.25); color: #FFCC80; border: 1px solid rgba(255, 153, 0, 0.7); }
+
+/* 注記ボックス */
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+tr.warn-row td { background: rgba(255, 193, 7, 0.06); }
+td .big { font-size: 18px; font-weight: 700; color: var(--aws-white); }
+td.nowrap { white-space: nowrap; }
+td.msg { font-family: var(--mono); font-size: 13px; color: #FFCC80; font-weight: 600; }
+
+/* 文字数上限 */
+.limit-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.limit-grid > * { min-width: 0; }
+
+.limit {
+  border-radius: 8px;
+  padding: 12px 10px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(0, 161, 201, 0.5);
+  font-size: 12px;
+}
+
+.limit .l-name { display: block; font-weight: 700; color: var(--aws-white); font-size: 13px; }
+.limit .l-value { display: block; font-size: 22px; font-weight: 700; color: #9EE3F5; line-height: 1.3; margin: 4px 0; }
+.limit .l-value small { font-size: 12px; font-weight: 600; }
+.limit.secret { border: 2px solid var(--aws-orange); background: rgba(255, 153, 0, 0.1); }
+.limit.secret .l-value { color: var(--aws-smile-orange); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid { display: flex; justify-content: center; }
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 150px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step { display: flex; gap: 14px; margin: 24px 0; align-items: flex-start; }
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* UI パス */
+.ui-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.ui-path .p-arrow { color: var(--aws-orange); font-weight: 700; }
+
+/* 失敗エッジ */
+.edge-demo {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0;
+}
+
+.edge-demo > * { min-width: 0; }
+
+.edge-node {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 12px;
+  text-align: center;
+  color: var(--aws-white);
+  font-size: 14px;
+}
+
+.edge-node small { display: block; color: var(--aws-light-gray); font-size: 12px; }
+
+.edge-arrows { display: flex; flex-direction: column; gap: 22px; color: var(--aws-orange); font-weight: 700; font-size: 18px; text-align: center; }
+
+.edge-targets { display: flex; flex-direction: column; gap: 8px; }
+
+.edge-target { border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+.edge-target strong { color: var(--aws-white); }
+.edge-target.ok { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(76, 175, 80, 0.7); }
+.edge-target.ng { background: rgba(209, 50, 18, 0.12); border: 2px solid rgba(255, 107, 74, 0.8); }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* 料金・リージョン */
+.price-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.1);
+  border: 2px solid rgba(0, 161, 201, 0.6);
+  margin: 12px 0;
+}
+
+.price-tag .p-value { font-size: 22px; font-weight: 700; color: #9EE3F5; display: block; }
+.price-tag small { font-size: 13px; }
+
+.region-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.region {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.5);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.region .r-code { display: block; font-family: var(--mono); color: #9EE3F5; font-weight: 700; font-size: 13px; }
+.region .r-area { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.region.tokyo { background: rgba(255, 153, 0, 0.15); border: 2px solid var(--aws-orange); }
+.region.tokyo .r-code { color: var(--aws-smile-orange); }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer .footer-title { color: var(--aws-white); font-size: 14px; font-weight: 600; margin: 0 0 6px 0; }
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .action-grid, .related-grid, .audience-row, .decision-branches { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 19px; }
+  .impl-row { grid-template-columns: repeat(3, 1fr); }
+  .shield-grid { grid-template-columns: 1fr; }
+  .field-grid, .limit-grid { grid-template-columns: 1fr 1fr; }
+  .region-grid { grid-template-columns: 1fr 1fr; }
+  .edge-demo { grid-template-columns: 1fr; }
+  .edge-arrows { flex-direction: row; justify-content: center; transform: rotate(90deg); }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+  .chip { white-space: normal; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon Connect Customer</span>
+      <span class="service-badge outline">🎨 agentic CX designer</span>
+      <span class="service-badge ai">🔐 OAuth 2.0</span>
+      <span class="service-badge info">🧰 External / MCP データリクエスト</span>
+      <span class="service-badge free">東京リージョン対応</span>
+    </div>
+    <h1>🔐 Amazon Connect Customer - agentic CX designer のデータリクエストで OAuth 2.0 認証を簡素化</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 16 日</span> | Amazon Connect Customer | agentic CX designer の OAuth データリクエスト (OAuth implementation)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon Connect Customer の agentic CX designer で、<span class="highlight">データリクエストから OAuth 2.0 をより簡単に利用</span>できるようになりました。データリクエストは、会話の途中で外部システムとデータを送受信するためのカスタム統合です。注文状況、アカウント情報、保険請求情報などを業務システムから取得し、顧客体験に組み込めます。
+    </p>
+    <p>
+      今回のアップデートにより、<strong class="w">OAuth データリクエストを External または MCP (Model Context Protocol) データリクエストに関連付け</strong>られるようになりました。関連付けを行うと、Connect Customer が認証処理を担い、同じ OAuth 構成を使用するデータリクエスト間でキャッシュ済みのトークンを再利用します。OAuth データリクエストは、クライアント ID とクライアントシークレットをトークンエンドポイントでアクセストークンと交換する<span class="highlight">クライアントクレデンシャルグラント</span>を使用します。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🔗</div>
+        <div class="stat-value">2 <small>種類</small></div>
+        <div class="stat-label">関連付け先のデータリクエスト<br>External / MCP</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🎫</div>
+        <div class="stat-value">1 <small>グラント</small></div>
+        <div class="stat-label">クライアントクレデンシャルに固定<br>(変更不可)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">♻️</div>
+        <div class="stat-value">自動</div>
+        <div class="stat-label">トークンの取得、キャッシュ、再利用<br>期限切れ時の再取得</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧩</div>
+        <div class="stat-value">5 <small>種類</small></div>
+        <div class="stat-label">データリクエストの実装タイプ<br>(OAuth を含む)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔑</div>
+        <div class="stat-value">4,096 <small>文字</small></div>
+        <div class="stat-label">Client secret の上限<br>(シークレット参照のみ)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌏</div>
+        <div class="stat-value">9 <small>リージョン</small></div>
+        <div class="stat-label">利用可能リージョン<br>(東京を含む)</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🧭 ひと目でわかる関連付けのしくみ</p>
+    <div class="flow-diagram">
+      <div class="flow-step teal">🔑 シークレット<small>クライアントシークレットを保存</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔐 OAuth データリクエスト<small>シークレット参照で設定</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">🔗 [Authentication token]<small>で関連付け</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🌐 External / 🧰 MCP<small>データリクエスト</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">🏢 保護された API<small>Bearer トークンで自動認証</small></div>
+    </div>
+
+    <p>
+      OAuth 2.0 で保護された API や MCP サーバーを agentic CX designer の会話フローやエージェントから呼び出したいコンタクトセンターの開発者や、CX アプリケーションの認証情報管理を担うセキュリティ担当者が主な対象です。
+    </p>
+    <div class="audience-row">
+      <div class="audience">
+        <span class="au-icon">👩‍💻</span>
+        <div><strong>コンタクトセンターの開発者</strong>会話フローやエージェントから OAuth 2.0 で保護された API や MCP サーバーを呼び出したい</div>
+      </div>
+      <div class="audience">
+        <span class="au-icon">🛡️</span>
+        <div><strong>セキュリティ担当者</strong>CX アプリケーションの認証情報 (クライアントシークレット、アクセストークン) を安全に管理したい</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>OAuth 2.0 で保護された API を呼び出す際の認証処理 (アクセストークンの取得と Authorization ヘッダーへの設定) を、Connect Customer に任せる仕組みがなかった</li>
+          <li>同じ OAuth 構成を使用する複数のデータリクエスト間で、取得済みのトークンを共有して再利用する仕組みがなかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>OAuth データリクエストを External または MCP データリクエストに関連付けるだけで、アクセストークンが <code class="inline">Authorization: Bearer &lt;access_token&gt;</code> として自動的に送信されるようになった</li>
+          <li>会話内で有効なトークンを取得済みの場合は再利用され、有効なトークンがない場合は関連付けた OAuth データリクエストが自動的に先に実行されるようになった</li>
+          <li>クライアントシークレットはシークレット参照として保存され、平文で入力、保存されず、ブラウザにも返されない。アクセストークンはシークレットとして扱われ、ログ上で秘匿 (redact) される</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">🔗 リソースの関連付け</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Workspace["🎨 agentic CX designer ワークスペース"]
+        subgraph Auth["🔐 認証リソース"]
+            direction LR
+            Secret[("🔑 シークレット<br/>クライアントシークレット")]
+            OAuth["🔐 OAuth データリクエスト<br/>クライアントクレデンシャルグラント"]
+            Secret ~~~ OAuth
+        end
+        subgraph DRs["🔌 データリクエスト"]
+            direction LR
+            Ext["🌐 External データリクエスト<br/>例: 注文状況の取得"]
+            MCP["🧰 MCP データリクエスト<br/>例: 請求情報ツール"]
+            Ext ~~~ MCP
+        end
+        Flow["🔀 フロー<br/>データリクエストノード<br/>エージェントノードのツール"]
+    end
+
+    Secret -.->|シークレット参照| OAuth
+    OAuth -.->|Authentication token で関連付け| Ext
+    OAuth -.->|Authentication token で関連付け| MCP
+    Flow --> Ext
+    Flow --> MCP
+    OAuth -->|トークン要求| Token{{"🏛️ 認可サーバー<br/>トークンエンドポイント"}}
+    Ext -->|Bearer トークン| API{{"🏢 保護された業務 API"}}
+    MCP -->|Bearer トークン| MCPS{{"🧩 MCP サーバー"}}
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef external fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+
+    class Workspace container
+    class Auth,DRs layer
+    class Ext,MCP,Flow process
+    class OAuth decision
+    class Secret storage
+    class Token,API,MCPS external
+      </pre>
+    </div>
+    <div class="diagram-note"><strong>1 つの OAuth データリクエスト</strong>を複数の External または MCP データリクエストに関連付けることで、同じ OAuth 構成を共有できます。クライアントシークレットはシークレット参照として OAuth データリクエストに設定します。</div>
+
+    <p class="diagram-caption">⏱️ 実行時のトークン取得と再利用</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant C as 👤 顧客
+    participant F as 🔀 フロー
+    participant D as 🌐 External データリクエスト
+    participant O as 🔐 OAuth データリクエスト
+    participant T as 🏛️ トークンエンドポイント
+    participant A as 🏢 保護された API
+
+    C->>F: 注文状況を問い合わせ
+    F->>D: データリクエストを実行
+    alt 会話内に有効なトークンがない
+        D->>O: 関連付けた OAuth データリクエストを先に実行
+        O->>T: クライアント ID とシークレットを送信
+        T-->>O: access_token と expires_in を返却
+        O-->>D: アクセストークンを提供
+    else 有効なトークンを取得済み
+        Note over D,O: キャッシュ済みトークンを再利用
+    end
+    D->>A: Authorization Bearer ヘッダー付きで呼び出し
+    A-->>D: 注文情報を返却
+    D-->>F: レスポンスモデルに沿った結果
+    F-->>C: 注文状況を案内
+      </pre>
+    </div>
+    <div class="diagram-note">External データリクエストの実行時に、会話内で有効なトークンがなければ OAuth データリクエストが先に実行されてトークンを取得し、有効なトークンがあればそれを再利用して保護された API を呼び出します。トークンを再利用できるかどうかは、トークンレスポンスの <code class="inline">expires_in</code> に基づいて判断されます。</div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+
+    <div class="grid-2">
+      <div class="card wide">
+        <span class="card-icon">🧩</span>
+        <h4><span class="card-num">1</span>OAuth 実装タイプ</h4>
+        <p>データリクエストの実装タイプは以下の 5 種類です。OAuth は、保護された API が OAuth 2.0 アクセストークンを必要とする場合に使用します。</p>
+        <div class="impl-row">
+          <div class="impl"><span class="i-icon">📄</span><span class="i-name">Static</span></div>
+          <div class="impl target"><span class="i-icon">🌐</span><span class="i-name">External</span>関連付け先</div>
+          <div class="impl target"><span class="i-icon">🧰</span><span class="i-name">MCP</span>関連付け先</div>
+          <div class="impl"><span class="i-icon">🔀</span><span class="i-name">Connect flow module</span></div>
+          <div class="impl oauth"><span class="i-icon">🔐</span><span class="i-name">OAuth</span>トークンを提供</div>
+        </div>
+        <ul>
+          <li>OAuth データリクエストは、クライアントクレデンシャルグラントを使用してクライアント ID とクライアントシークレットをアクセストークンと交換する</li>
+          <li>グラントタイプはクライアントクレデンシャルに固定されており、変更できない</li>
+        </ul>
+      </div>
+
+      <div class="card teal wide">
+        <span class="card-icon">🔗</span>
+        <h4><span class="card-num">2</span>External および MCP データリクエストへの関連付け</h4>
+        <ul>
+          <li>External または MCP データリクエストで <span class="ui">[Authentication token]</span> オプションを有効化し、OAuth データリクエストを選択する</li>
+          <li>ピッカーには OAuth データリクエストのみが表示される</li>
+          <li>関連付けると、Connect Customer がアクセストークンを Authorization (Bearer) 認証情報として自動的に付与する</li>
+          <li>Authorization ヘッダーを手動で設定している場合は、管理されたトークンが優先され、手動の設定は上書きされる</li>
+        </ul>
+        <div class="header-demo">
+          <div class="hv cross">Authorization: 手動設定<small>上書きされる</small></div>
+          <span class="h-arrow">→</span>
+          <div class="hv new">Authorization: Bearer &lt;access_token&gt;<small>✓ 管理されたトークンを自動付与</small></div>
+        </div>
+      </div>
+
+      <div class="card green wide">
+        <span class="card-icon">♻️</span>
+        <h4><span class="card-num">3</span>トークンのキャッシュと再利用</h4>
+        <ul>
+          <li>トークンエンドポイントから返されたアクセストークンと有効期限は、キャッシュされて再利用される</li>
+          <li>会話内で有効なトークンを取得済みの場合は再利用され、ない場合は関連付けた OAuth データリクエストが先に実行されて新しいトークンを自動的に取得する</li>
+          <li>What's New によると、同じ OAuth 構成を使用するデータリクエスト間でキャッシュ済みトークンが再利用される</li>
+        </ul>
+        <div class="decision">
+          <div class="d-start">▶ External / MCP データリクエストを実行</div>
+          <span class="d-arrow">↓</span>
+          <div class="d-q">❓ 会話内に有効なトークンがある?<small><code class="inline">expires_in</code> に基づいて判断</small></div>
+          <span class="d-arrow">↓</span>
+          <div class="decision-branches">
+            <div class="branch reuse">
+              <span class="b-tag">はい</span>
+              <span class="b-name">♻️ キャッシュ済みトークンを再利用</span>
+              トークンエンドポイントへの要求は発生しない
+            </div>
+            <div class="branch fetch">
+              <span class="b-tag">いいえ</span>
+              <span class="b-name">🔐 OAuth データリクエストを先に実行</span>
+              新しいアクセストークンを自動的に取得
+            </div>
+          </div>
+          <span class="d-arrow">↓</span>
+          <div class="d-end">🏢 <code class="inline">Authorization: Bearer &lt;access_token&gt;</code> 付きで API を呼び出し</div>
+        </div>
+      </div>
+
+      <div class="card purple">
+        <span class="card-icon">🛡️</span>
+        <h4><span class="card-num">4</span>認証情報の保護</h4>
+        <ul>
+          <li>クライアントシークレットはシークレット参照としてのみ入力でき、値を直接入力することはできない</li>
+          <li>クライアントシークレットは平文で入力、保存されることはなく、ブラウザにも返されない</li>
+          <li>アクセストークンはシークレットとして扱われ、ログ上で秘匿される</li>
+        </ul>
+        <div class="shield-grid">
+          <div class="shield"><span class="s-icon">🔑</span><strong>シークレット参照</strong>値の直接入力は不可</div>
+          <div class="shield"><span class="s-icon">🚫</span><strong>平文を扱わない</strong>保存せずブラウザにも返さない</div>
+          <div class="shield"><span class="s-icon">🙈</span><strong>ログで秘匿</strong>アクセストークンを redact</div>
+        </div>
+      </div>
+
+      <div class="card gray">
+        <span class="card-icon">📤</span>
+        <h4><span class="card-num">5</span>トークンレスポンスの参照</h4>
+        <ul>
+          <li>OAuth データリクエストのレスポンスフィールドは、他のデータリクエストのフィールドと同様に <code class="inline">{</code> ピッカーから後続のノードで参照できる</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip code">access_token</span>
+          <span class="chip code">token_type</span>
+          <span class="chip code">expires_in</span>
+          <span class="chip code">scope</span>
+          <span class="flow-arrow" style="font-size: 16px;">→</span>
+          <span class="chip info">🔀 後続のノードで参照</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🧾 OAuth データリクエストの設定項目</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td class="nowrap">Grant type <span class="tag fixed">固定</span></td><td>Client credentials に固定 (変更不可)</td></tr>
+          <tr><td class="nowrap">Token endpoint URL</td><td>認可サーバーのトークンエンドポイントの HTTPS URL</td></tr>
+          <tr><td class="nowrap">Client ID</td><td>認可サーバーが発行したクライアント識別子</td></tr>
+          <tr class="focus"><td class="nowrap">Client secret</td><td>シークレット参照として入力。<span class="ui">[Enter secret reference]</span> を選択してシークレットを指定し、値は直接入力しない</td></tr>
+          <tr><td class="nowrap">Scopes <span class="tag opt">任意</span></td><td>スペース区切りのスコープ一覧 (例: <code class="inline">read:orders write:orders</code>)。動的な <code class="inline">{placeholder}</code> を挿入可能で、プレースホルダーはコンテキスト変数とシークレットに限定される</td></tr>
+          <tr><td class="nowrap">Client authentication method</td><td>クライアント認証情報をトークンエンドポイントへ渡す方法。<strong class="w">Basic authentication header</strong> または <strong class="w">Request body</strong> を選択</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📏 入力値の制限</h3>
+    <div class="limit-grid">
+      <div class="limit"><span class="l-name">Token endpoint URL</span><span class="l-value">2,048 <small>文字</small></span>1 から 2,048 文字<br>HTTPS URL であること</div>
+      <div class="limit"><span class="l-name">Client ID</span><span class="l-value">2,048 <small>文字</small></span>1 から 2,048 文字</div>
+      <div class="limit secret"><span class="l-name">Client secret</span><span class="l-value">4,096 <small>文字</small></span>1 から 4,096 文字<br>シークレット参照であること</div>
+      <div class="limit"><span class="l-name">Scopes</span><span class="l-value">2,048 <small>文字</small></span>0 から 2,048 文字</div>
+    </div>
+
+    <h3>📤 レスポンスモデル</h3>
+    <p style="font-size: 14px;">OAuth データリクエストのレスポンスモデルは<span class="tag ro">読み取り専用</span>で、OAuth 2.0 のトークンレスポンス形式に従います。フィールドの構成は変更できず、編集できるのは各フィールドの機密 (Sensitive) 設定のみです。</p>
+    <div class="field-grid">
+      <div class="field sensitive">
+        <span class="f-name">access_token</span>
+        <span class="tag sens">機密</span><br>
+        保護された API の呼び出しに使用する認証情報。各データリクエストで <code class="inline">Authorization: Bearer &lt;access_token&gt;</code> として自動送信される。不透明な文字列または JWT の場合がある
+      </div>
+      <div class="field">
+        <span class="f-name">token_type</span>
+        アクセストークンを API に提示する方法。ほとんどの場合 <code class="inline">Bearer</code> で、大文字と小文字は区別されない
+      </div>
+      <div class="field">
+        <span class="f-name">expires_in</span>
+        トークンの発行時点から有効期限までの秒数。キャッシュ済みトークンを再利用するか、新しいトークンを要求するかの判断に使用される
+      </div>
+      <div class="field">
+        <span class="f-name">scope</span>
+        認可サーバーが実際に付与したスペース区切りの権限一覧。要求したスコープより狭い場合がある。要求と完全に一致する場合は省略される
+      </div>
+    </div>
+    <p style="font-size: 14px;">以下は OAuth 2.0 トークンレスポンス形式の例です (値はダミーです)。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">OAuth 2.0 トークンレスポンスの例</span>
+      </div>
+      <pre><code class="language-json">{
+  "access_token": "eyJhbGciOi...",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "scope": "read:orders"
+}</code></pre>
+    </div>
+
+    <h3>🔄 API 変更履歴</h3>
+    <div class="info-box">本アップデートに直接関連する API 変更は、awsapichanges.com では確認できませんでした。</div>
+
+    <h3>💬 設定時に表示されるメッセージ</h3>
+    <p style="font-size: 14px;">ドキュメントでは、OAuth データリクエストの構築時に表示される以下のメッセージと対処方法が説明されています。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>メッセージ</th><th>原因</th><th>対処方法</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="msg"><span class="tag err">エラー</span><br>The client secret must be a secret reference.</td><td>シークレット参照ではなく値を直接入力した</td><td><span class="ui">[Enter secret reference]</span> を選択してシークレットを指定する</td></tr>
+          <tr><td class="msg"><span class="tag err">エラー</span><br>The associated data request must be an OAuth data request.</td><td>関連付け先が OAuth データリクエストではなくなった、または別のタイプに変更された</td><td><span class="ui">[Authentication token]</span> ピッカーで OAuth データリクエストを選択し直すか、OAuth データリクエストを再作成する</td></tr>
+          <tr><td class="msg"><span class="tag err">エラー</span><br>The token endpoint URL is not valid.</td><td>トークンエンドポイントの URL の形式が不正、または HTTPS ではない</td><td>正しい形式の HTTPS URL を入力する</td></tr>
+          <tr><td class="msg"><span class="tag err">エラー</span><br>A required field is empty.</td><td>Token endpoint URL、Client ID、Client secret などの必須項目が空欄</td><td>すべての必須項目を入力してから保存する</td></tr>
+          <tr class="warn-row"><td class="msg"><span class="tag warn">警告</span><br>An Authorization header is set manually while an OAuth association is present.</td><td>手動の Authorization ヘッダーと OAuth の関連付けが両方存在する</td><td>手動の Authorization ヘッダーを削除する</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>agentic CX designer が利用可能なリージョンの Amazon Connect Customer インスタンスと、agentic CX designer のワークスペース</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>認可サーバーに登録済みのクライアント (クライアント ID とクライアントシークレット) と、クライアントクレデンシャルグラントに対応したトークンエンドポイント</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>呼び出し先となる OAuth 2.0 で保護された API、または MCP サーバー</span></div>
+
+    <h3>🪜 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">🔑 STEP 1<small>シークレットを保存</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔐 STEP 2<small>OAuth データリクエストを作成</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔗 STEP 3<small>External / MCP に関連付け</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔀 STEP 4<small>フローで利用し失敗時の処理を設計</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>クライアントシークレットをシークレットとして保存する</h4>
+        <div class="ui-path">
+          <span class="ui">[Resources]</span><span class="p-arrow">›</span>
+          <span class="ui">[Secrets]</span><span class="p-arrow">›</span>
+          <span class="ui">[Add secret]</span><span class="p-arrow">›</span>
+          <span class="chip">名前と値を入力</span><span class="p-arrow">›</span>
+          <span class="ui">[Sensitive]</span> <span class="chip ok">有効のまま</span><span class="p-arrow">›</span>
+          <span class="ui">[Create secret]</span>
+        </div>
+        <p>ワークスペースメニューから <span class="ui">[Resources]</span> を開き、<span class="ui">[Secrets]</span> を選択します。<span class="ui">[Add secret]</span> を選択し、わかりやすい名前とクライアントシークレットの値を入力します。値を秘匿するため <span class="ui">[Sensitive]</span> を有効にしたまま <span class="ui">[Create secret]</span> を選択します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>OAuth データリクエストを作成する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Text</span>
+            <span class="code-title">OAuth データリクエストの設定例</span>
+          </div>
+          <pre><code class="language-plaintext">Resources &gt; Data requests &gt; New data request
+  Name                         : GetOrdersApiToken
+  Implementation               : OAuth
+  Grant type                   : Client credentials (固定)
+  Token endpoint URL           : https://auth.example.com/oauth2/token
+  Client ID                    : &lt;認可サーバーが発行したクライアント ID&gt;
+  Client secret                : [Enter secret reference] でステップ 1 のシークレットを選択
+  Scopes                       : read:orders
+  Client authentication method : Basic authentication header または Request body</code></pre>
+        </div>
+        <p><span class="ui">[Resources]</span> から <span class="ui">[Data requests]</span> を選択し、<span class="ui">[New data request]</span> で新しいデータリクエストを作成します。上記は設定項目の例で、URL や名前は架空の値です。<span class="ui">[Implementation]</span> で OAuth を選択し、トークンエンドポイント、クライアント ID、シークレット参照、スコープ、クライアント認証方法を設定します。保存後、<span class="ui">[Test]</span> で設定が正しいことを確認します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>External または MCP データリクエストに関連付ける</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Text</span>
+            <span class="code-title">External または MCP データリクエストの設定</span>
+          </div>
+          <pre><code class="language-plaintext">External または MCP データリクエストの設定
+  Authentication token : オン
+  OAuth data request   : GetOrdersApiToken
+  Authorization ヘッダー : 手動で設定している場合は削除</code></pre>
+        </div>
+        <p>保護された API を呼び出す External データリクエスト、または MCP データリクエストを開き、<span class="ui">[Authentication token]</span> オプションを有効にして、ステップ 2 で作成した OAuth データリクエストを選択します。関連付け後は Connect Customer がアクセストークンを Bearer 認証情報として自動的に付与するため、<strong class="w">手動で設定した Authorization ヘッダーは削除</strong>します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>フローまたはエージェントで利用し、失敗時の処理を設計する</h4>
+        <p>フローにデータリクエストノードを追加するか、エージェントノードにカスタムデータリクエストツールとして追加します。データリクエストノードの失敗エッジを、顧客への応答または会話の回復を行うステップに接続します。</p>
+        <div class="edge-demo">
+          <div class="edge-node">🔌 データリクエストノード<small>または エージェントノードのツール</small></div>
+          <div class="edge-arrows"><span>→</span><span>→</span></div>
+          <div class="edge-targets">
+            <div class="edge-target ok">✅ <strong>成功エッジ</strong>: 取得した結果で次のステップへ</div>
+            <div class="edge-target ng">⚠️ <strong>失敗エッジ</strong>: 顧客への応答または会話の回復を行うステップへ接続</div>
+          </div>
+        </div>
+        <div class="warn-box">📌 ドキュメントでは、<strong>失敗エッジの処理を設計することは任意ではなく必須</strong>とされています。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🚀 メリット</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>💼 ビジネス面</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">業務システム連携の迅速化</strong>: OAuth 2.0 で保護された既存の業務 API や MCP サーバーを、認証処理を個別に実装することなく会話体験へ組み込めます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">セキュリティ要件への適合</strong>: クライアントシークレットの平文保存を避け、アクセストークンをログ上で秘匿できるため、認証情報の取り扱いに関する社内要件を満たしやすくなります</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">顧客体験の向上</strong>: 注文状況やアカウント情報などのリアルタイムな情報を、会話の中で安全に取得して顧客へ提示できます</span></div>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">トークン管理の自動化</strong>: トークンの取得、キャッシュ、再利用、期限切れ時の再取得を Connect Customer が担うため、フロー側でトークンの状態を管理する必要がありません</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">OAuth 構成の一元化</strong>: 1 つの OAuth データリクエストを複数の External または MCP データリクエストに関連付けることで、同じ OAuth 構成を共有できます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">不要なトークン要求の削減</strong>: 会話内で有効なトークンを再利用するため、データリクエストのたびにトークンを要求する必要がありません</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">構成の安全性</strong>: トークンエンドポイントは HTTPS に限定され、クライアントシークレットはシークレット参照としてのみ設定できるため、認証情報を平文で構成に含めずに済みます</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>グラントタイプはクライアントクレデンシャルに固定されており、変更できません</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>OAuth データリクエストを関連付けられるのは External または MCP データリクエストです</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>レスポンスモデルは OAuth 2.0 トークンレスポンス形式に固定されており、編集できるのは各フィールドの機密設定のみです</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>トークンエンドポイントは HTTPS URL である必要があり、各項目には文字数の上限があります (Token endpoint URL と Client ID は 2,048 文字、Client secret は 4,096 文字、Scopes は 2,048 文字)</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>OAuth の関連付けがある場合、手動で設定した Authorization ヘッダーは管理されたトークンで上書きされます</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>利用可能なリージョンは 9 リージョンに限られます</span></div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="grid-2">
+      <div class="card">
+        <h4>⏳ 初回はトークン取得の処理が追加される</h4>
+        <p>会話内で有効なトークンがない場合は、関連付けた OAuth データリクエストが先に実行されるため、その分の処理が追加されます。ドキュメントでは、顧客の待ち時間を抑えるために<strong class="w">データリクエストノードの連鎖を浅く保つ</strong>ことが推奨されています。</p>
+      </div>
+      <div class="card purple">
+        <h4>📘 ドキュメントのベストプラクティス</h4>
+        <p>OAuth データリクエストについて、以下の 3 点が挙げられています。</p>
+        <div class="check-item" style="font-size: 14px;"><span class="check-icon">✓</span><span>クライアントシークレットをシークレット参照として保存する</span></div>
+        <div class="check-item" style="font-size: 14px;"><span class="check-icon">✓</span><span>必要なスコープのみを要求する</span></div>
+        <div class="check-item" style="font-size: 14px;"><span class="check-icon">✓</span><span>失敗パスを設計する</span></div>
+      </div>
+      <div class="card gray wide">
+        <h4>🔍 付与されるスコープの確認</h4>
+        <p>認可サーバーが実際に付与するスコープは要求より狭い場合があるため、必要に応じて <code class="inline">scope</code> フィールドを確認する設計を検討します。</p>
+        <div class="chip-row">
+          <span class="chip code">要求: read:orders write:orders</span>
+          <span class="flow-arrow" style="font-size: 16px;">→</span>
+          <span class="chip warn">付与: read:orders のみの場合もある (例)</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 1</span>🛒 EC サイトの注文状況の確認</h4>
+      <p><span class="uc-label">シナリオ:</span> 顧客がチャットや音声で注文状況を問い合わせた際に、OAuth 2.0 で保護された注文管理 API からリアルタイムに情報を取得して回答したい。</p>
+      <div class="flow-diagram" style="margin: 10px 0;">
+        <div class="flow-step purple">💬 顧客<small>注文状況を問い合わせ</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">🌐 GetOrderStatus<small>External データリクエスト</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step teal">🔐 GetOrdersApiToken<small>read:orders</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">📦 注文状況を案内<small>失敗時はお詫びと代替手段</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-plaintext">1. OAuth データリクエスト GetOrdersApiToken を作成
+   - Scopes: read:orders
+2. External データリクエスト GetOrderStatus を作成
+   - Authentication token: GetOrdersApiToken を関連付け
+   - Request model: orderId
+3. フローのデータリクエストノードで GetOrderStatus を実行
+   - 成功エッジ: 注文状況を案内
+   - 失敗エッジ: お詫びと代替手段を案内</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> トークンの取得やヘッダー設定をフローに組み込むことなく、保護された注文管理 API を会話から安全に呼び出せます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 2</span>🏥 エージェントによる保険請求情報の照会</h4>
+      <p><span class="uc-label">シナリオ:</span> 保険会社のコンタクトセンターで、エージェントノードが会話の文脈に応じて、OAuth 2.0 で保護された MCP サーバーのツールを呼び出し、請求状況を照会したい。</p>
+      <div class="flow-diagram" style="margin: 10px 0;">
+        <div class="flow-step purple">🤖 エージェントノード<small>会話の文脈で判断</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">🧰 ClaimsTools<small>MCP データリクエスト</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step teal">🔐 ClaimsMcpToken<small>OAuth データリクエスト</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">🧩 MCP サーバー<small>請求状況を照会</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-plaintext">1. OAuth データリクエスト ClaimsMcpToken を作成
+2. MCP データリクエスト ClaimsTools を作成
+   - Authentication token: ClaimsMcpToken を関連付け
+   - Sync で MCP サーバーのツールを取得し、必要なツールのみ有効化
+3. エージェントノードに ClaimsTools をカスタムデータリクエストツールとして追加</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> エージェントがツールを呼び出す際の認証を Connect Customer が担うため、MCP サーバー側の OAuth 2.0 保護を維持したまま、エージェントに業務システムへのアクセスを提供できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 3</span>🔁 複数の API で同じ OAuth 構成を共有</h4>
+      <p><span class="uc-label">シナリオ:</span> 同じ認可サーバーで保護されたアカウント情報 API と注文履歴 API を、1 つの会話の中で続けて呼び出したい。</p>
+      <div class="flow-diagram" style="margin: 10px 0;">
+        <div class="flow-step teal">🔐 CustomerApiToken<small>OAuth データリクエスト 1 つ</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">👤 GetAccountDetails<small>1 回目: トークンを取得</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">📜 GetOrderHistory<small>2 回目以降: 有効なトークンを再利用</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-plaintext">1. OAuth データリクエスト CustomerApiToken を 1 つ作成
+2. External データリクエスト GetAccountDetails と GetOrderHistory の両方に
+   CustomerApiToken を関連付け
+3. 1 回目の呼び出しでトークンを取得し、2 回目以降は有効なトークンを再利用</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> OAuth 構成を 1 か所で管理でき、会話内では取得済みのトークンが再利用されるため、データリクエストごとのトークン要求が不要になります。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-tag">
+      <span class="p-value">📄 今回の発表には料金に関する記載なし</span>
+      <small>Amazon Connect Customer の料金は料金ページを参照</small>
+    </div>
+    <div class="info-box">💡 最新の料金体系は <a href="https://aws.amazon.com/products/connect/customer/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Connect Customer 料金ページ</a> を確認してください。</div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p>本機能は以下の <span class="highlight">9 つの AWS リージョン</span>で利用可能です。東京リージョンも含まれます。</p>
+    <div class="region-grid">
+      <div class="region"><span class="r-area">北米</span>🇺🇸 米国東部 (バージニア北部)<span class="r-code">us-east-1</span></div>
+      <div class="region"><span class="r-area">北米</span>🇺🇸 米国西部 (オレゴン)<span class="r-code">us-west-2</span></div>
+      <div class="region"><span class="r-area">北米</span>🇨🇦 カナダ (中部)<span class="r-code">ca-central-1</span></div>
+      <div class="region tokyo"><span class="r-area">アジアパシフィック</span>🇯🇵 アジアパシフィック (東京)<span class="r-code">ap-northeast-1</span></div>
+      <div class="region"><span class="r-area">アジアパシフィック</span>🇰🇷 アジアパシフィック (ソウル)<span class="r-code">ap-northeast-2</span></div>
+      <div class="region"><span class="r-area">アジアパシフィック</span>🇸🇬 アジアパシフィック (シンガポール)<span class="r-code">ap-southeast-1</span></div>
+      <div class="region"><span class="r-area">アジアパシフィック</span>🇦🇺 アジアパシフィック (シドニー)<span class="r-code">ap-southeast-2</span></div>
+      <div class="region"><span class="r-area">欧州</span>🇩🇪 欧州 (フランクフルト)<span class="r-code">eu-central-1</span></div>
+      <div class="region"><span class="r-area">欧州</span>🇬🇧 欧州 (ロンドン)<span class="r-code">eu-west-2</span></div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <h4>🎨 agentic CX designer</h4>
+        Amazon Connect Customer で会話型 AI アプリケーションを設計、テスト、デプロイするための環境です。データリクエストはそのリソースの 1 つです。
+      </div>
+      <div class="related">
+        <h4>🌐 データリクエスト (External / MCP)</h4>
+        外部 API や Webhook、MCP サーバーと連携する実装タイプです。今回の OAuth データリクエストの関連付け先となります。
+      </div>
+      <div class="related">
+        <h4>🔑 シークレット</h4>
+        API キーやトークンなどの機密値をワークスペースリソースとして保存し、プレースホルダーとして参照する機能です。OAuth データリクエストのクライアントシークレットはシークレット参照として設定します。
+      </div>
+      <div class="related">
+        <h4>🔀 Connect flow module データリクエスト</h4>
+        Connect Customer インスタンス内の公開済みフローモジュールを呼び出す実装タイプです。外部エンドポイントを構築せずに既存の会話ロジックを再利用する場合の選択肢となります。
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>今回のアップデートにより、agentic CX designer から OAuth 2.0 で保護された API や MCP サーバーを呼び出す際の<span class="highlight">認証処理を Connect Customer に任せられる</span>ようになり、トークンの取得、キャッシュ、再利用が自動化されました。クライアントシークレットがシークレット参照に限定され、アクセストークンがログ上で秘匿される点も、コンタクトセンターでの認証情報管理において重要です。OAuth 2.0 で保護された業務システムと連携している場合は、次の進め方をお勧めします。</p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">STEP 1</span>
+        <strong>🔐 開発環境で作成する</strong>
+        まず開発環境でクライアントシークレットをシークレットとして保存し、OAuth データリクエストを作成する
+      </div>
+      <div class="action">
+        <span class="a-num">STEP 2</span>
+        <strong>🔗 既存のデータリクエストに関連付ける</strong>
+        既存の External または MCP データリクエストに関連付け、手動の Authorization ヘッダーを削除する
+      </div>
+      <div class="action">
+        <span class="a-num">STEP 3</span>
+        <strong>🧪 失敗エッジを含めて検証する</strong>
+        失敗エッジの処理を含めて、フローやエージェントでの動作を検証する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p class="footer-title">📎 出典・参考リンク</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-connect-customer-agentic-cx-oauth/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/acxd-data-requests.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Data requests</a></li>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/acxd-data-requests-oauth.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: OAuth implementation</a></li>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/acxd-secrets.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Secrets</a></li>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/acxd.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: agentic CX designer</a></li>
+    </ul>
+    <h4>製品と料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/products/connect/customer/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Connect Customer 製品ページ</a></li>
+      <li><a href="https://aws.amazon.com/products/connect/customer/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

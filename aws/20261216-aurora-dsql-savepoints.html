@@ -1,0 +1,1766 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Aurora DSQL - セーブポイントのサポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --ok-text: #4CAF50;
+  --ng-text: #FF6B4A;
+  --teal-text: #4FC3E8;
+  --purple-text: #B794FF;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid var(--ok-text);
+}
+
+.service-badge.teal {
+  background: rgba(0, 161, 201, 0.18);
+  color: #9FE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+h1 .h1-sub {
+  display: block;
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.subtitle { font-size: 15px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+strong.w { color: var(--aws-white); }
+
+/* トランザクションのタイムライン */
+.tx-box {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 16px 0;
+}
+
+.tx-title {
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
+.tx-timeline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.tx-stmt {
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.tx-stmt small {
+  display: block;
+  font-family: 'Noto Sans JP', sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--aws-light-gray);
+  margin-top: 2px;
+}
+
+.tx-stmt.keep { background: rgba(29, 129, 2, 0.2); border: 1px solid var(--ok-text); }
+.tx-stmt.flag { background: rgba(255, 153, 0, 0.2); border: 2px solid var(--aws-orange); }
+.tx-stmt.undone { background: rgba(209, 50, 18, 0.1); border: 1px dashed var(--ng-text); }
+.tx-stmt.undone .st { text-decoration: line-through; text-decoration-color: var(--ng-text); }
+.tx-stmt.error { background: rgba(209, 50, 18, 0.22); border: 2px solid var(--ng-text); }
+.tx-stmt.rollback { background: rgba(140, 79, 255, 0.18); border: 2px solid var(--aws-purple); }
+.tx-stmt.release { background: rgba(0, 161, 201, 0.18); border: 2px solid var(--aws-teal); }
+.tx-stmt.ddl { background: rgba(255, 173, 51, 0.1); border: 1px dashed var(--aws-smile-orange); }
+.tx-stmt.ddl .st { text-decoration: line-through; text-decoration-color: var(--aws-smile-orange); }
+
+.tx-arrow {
+  display: flex;
+  align-items: center;
+  color: var(--aws-orange);
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.tx-result {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--ok-text);
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 8px;
+}
+
+.tx-result.ng {
+  background: rgba(209, 50, 18, 0.1);
+  border-left-color: var(--ng-text);
+}
+
+.tx-result strong { color: var(--aws-white); }
+
+.tx-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+.tx-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+
+.tx-legend .lg-keep::before { background: rgba(29, 129, 2, 0.5); border: 1px solid var(--ok-text); }
+.tx-legend .lg-flag::before { background: rgba(255, 153, 0, 0.4); border: 1px solid var(--aws-orange); }
+.tx-legend .lg-undone::before { background: rgba(209, 50, 18, 0.2); border: 1px dashed var(--ng-text); }
+.tx-legend .lg-rollback::before { background: rgba(140, 79, 255, 0.4); border: 1px solid var(--aws-purple); }
+.tx-legend .lg-release::before { background: rgba(0, 161, 201, 0.4); border: 1px solid var(--aws-teal); }
+
+/* 3 つのコマンド */
+.cmd-trio {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.cmd-card {
+  border-radius: 8px;
+  padding: 14px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.cmd-card .cmd-icon { font-size: 30px; display: block; }
+.cmd-card .cmd-name {
+  display: block;
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--aws-white);
+  margin: 4px 0 6px 0;
+}
+.cmd-card .cmd-role { display: block; font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+.cmd-card.sp { background: rgba(255, 153, 0, 0.1); border: 2px solid var(--aws-orange); }
+.cmd-card.sp .cmd-role { color: var(--aws-smile-orange); }
+.cmd-card.rb { background: rgba(140, 79, 255, 0.1); border: 2px solid var(--aws-purple); }
+.cmd-card.rb .cmd-role { color: var(--purple-text); }
+.cmd-card.rl { background: rgba(0, 161, 201, 0.1); border: 2px solid var(--aws-teal); }
+.cmd-card.rl .cmd-role { color: var(--teal-text); }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 10px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 14px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: var(--ng-text); }
+.after-box h3 { color: var(--ok-text); }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* エラーの対応表 */
+.err-map { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
+
+.err-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.err-cause, .err-action {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.err-cause { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.25); }
+.err-cause strong { color: var(--aws-white); display: block; font-size: 14px; }
+.err-action.ok { background: rgba(29, 129, 2, 0.14); border: 1px solid rgba(76, 175, 80, 0.7); }
+.err-action.ng { background: rgba(209, 50, 18, 0.1); border: 1px solid rgba(255, 107, 74, 0.6); }
+.err-action strong { color: var(--aws-white); display: block; font-size: 14px; }
+.err-arrow { display: flex; align-items: center; color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: var(--ok-text); border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.feature-stack { display: flex; flex-direction: column; gap: 16px; margin: 16px 0; }
+
+.feature-body {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.feature-visual {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.fv-title { color: var(--aws-white); font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+
+/* セーブポイントの状態リスト */
+.sp-list { display: flex; flex-direction: column; gap: 6px; }
+
+.sp-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.sp-item .sp-name {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-weight: 700;
+  color: var(--aws-white);
+  font-size: 13px;
+  min-width: 48px;
+}
+
+.sp-item.alive { background: rgba(29, 129, 2, 0.18); border: 1px solid var(--ok-text); }
+.sp-item.dead { background: rgba(209, 50, 18, 0.08); border: 1px dashed var(--ng-text); }
+.sp-item.dead .sp-name { text-decoration: line-through; text-decoration-color: var(--ng-text); }
+.sp-item.target { background: rgba(140, 79, 255, 0.16); border: 2px solid var(--aws-purple); }
+.sp-item.hidden { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.35); color: #A9B3B3; }
+
+/* 入れ子のボックス */
+.nest {
+  border-radius: 6px;
+  padding: 6px 10px 10px 10px;
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+.nest .nest-label { font-weight: 700; color: var(--aws-white); font-size: 12px; display: block; margin-bottom: 4px; }
+.nest.tx { border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.02); }
+.nest.sp1 { border: 2px solid var(--aws-orange); background: rgba(255, 153, 0, 0.06); }
+.nest.sp2 { border: 2px dashed var(--aws-teal); background: rgba(0, 161, 201, 0.08); }
+
+.mini-chip {
+  display: inline-block;
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 12px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin: 2px 2px 2px 0;
+}
+
+.mini-chip.merged { border-color: var(--aws-teal); background: rgba(0, 161, 201, 0.2); }
+
+.fv-arrow { text-align: center; color: var(--aws-orange); font-weight: 700; margin: 6px 0; font-size: 13px; }
+
+/* カウント比較 */
+.count-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.count-col { border-radius: 6px; padding: 8px 10px; font-size: 12px; }
+.count-col.in { background: rgba(255, 153, 0, 0.1); border: 1px solid rgba(255, 153, 0, 0.6); }
+.count-col.out { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(76, 175, 80, 0.7); }
+.count-col .cc-title { font-weight: 700; color: var(--aws-white); margin-bottom: 4px; font-size: 13px; }
+.count-col ul { margin: 0; padding-left: 16px; }
+.count-col li { margin: 3px 0; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+tr.danger td { background: rgba(209, 50, 18, 0.07); }
+tr.danger td:first-child { border-left: 3px solid var(--ng-text); }
+td.good { background: rgba(29, 129, 2, 0.1); }
+td.mono { font-family: 'Courier New', 'Noto Sans JP', monospace; color: var(--aws-smile-orange); font-size: 13px; }
+
+/* 同じ名前のセーブポイント */
+.same-name {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.sn-step {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+}
+
+.sn-step .sn-head {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  color: var(--aws-smile-orange);
+  font-weight: 700;
+  font-size: 13px;
+  margin-bottom: 6px;
+  display: block;
+}
+
+/* トランザクション制約のタイル */
+.limit-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.limit-tile {
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.12), rgba(255, 153, 0, 0.06));
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 12px;
+  position: relative;
+}
+
+.limit-tile .lt-icon { font-size: 22px; display: block; }
+.limit-tile .lt-label { font-size: 12px; display: block; }
+.limit-tile .lt-value { font-size: 20px; font-weight: 700; color: var(--aws-white); display: block; margin: 2px 0; line-height: 1.35; }
+.limit-tile .lt-note { font-size: 11px; display: block; }
+
+.limit-tile .lt-tag {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+  background: rgba(140, 79, 255, 0.25);
+  color: #D8C6FF;
+  border: 1px solid var(--aws-purple);
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.cross-icon { color: var(--ng-text); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* 手順 */
+.step-map {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.sm-chip {
+  flex: 1;
+  min-width: 150px;
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.sm-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.sm-chip.optional { border-style: dashed; }
+.sm-arrow { display: flex; align-items: center; color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col { border-radius: 8px; padding: 16px; font-size: 14px; }
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: var(--teal-text); }
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .label { color: var(--aws-white); font-weight: 600; }
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--ok-text);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.branch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+
+.branch {
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.branch strong { color: var(--aws-white); display: block; font-family: 'Courier New', 'Noto Sans JP', monospace; }
+.branch.ok { background: rgba(29, 129, 2, 0.14); border: 1px solid rgba(76, 175, 80, 0.7); }
+.branch.ng { background: rgba(209, 50, 18, 0.1); border: 1px solid rgba(255, 107, 74, 0.6); }
+
+/* 料金とリージョン */
+.free-banner, .region-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-radius: 8px;
+  padding: 14px 18px;
+  margin: 12px 0;
+}
+
+.free-banner { background: rgba(29, 129, 2, 0.14); border: 2px solid rgba(76, 175, 80, 0.7); }
+.region-banner { background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1)); border: 1px solid rgba(0, 161, 201, 0.45); }
+.free-banner .fb-icon, .region-banner .rb-icon { font-size: 36px; }
+.free-banner .fb-main, .region-banner .rb-main { color: var(--aws-white); font-weight: 700; font-size: 18px; display: block; }
+.free-banner .fb-sub, .region-banner .rb-sub { font-size: 14px; display: block; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; font-size: 14px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 900px) {
+  .feature-body { grid-template-columns: 1fr; }
+  .stat-row, .limit-tiles { grid-template-columns: 1fr 1fr; }
+  .err-row { grid-template-columns: 1fr; }
+  .err-arrow { transform: rotate(90deg); justify-content: center; }
+}
+
+@media (max-width: 760px) {
+  .before-after { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .grid-2, .consider-grid, .count-compare, .cmd-trio, .same-name, .branch-grid { grid-template-columns: 1fr; }
+  .sm-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon Aurora DSQL</span>
+      <span class="service-badge outline">🚩 SAVEPOINT</span>
+      <span class="service-badge outline">↩️ ROLLBACK TO SAVEPOINT</span>
+      <span class="service-badge outline">✅ RELEASE SAVEPOINT</span>
+      <span class="service-badge ok">💰 追加料金なし</span>
+      <span class="service-badge teal">🐘 PostgreSQL 互換の構文</span>
+      <span class="service-badge teal">🌏 Aurora DSQL が利用可能なすべての AWS リージョン</span>
+    </div>
+    <h1>
+      <span class="h1-sub">🗄️ Amazon Aurora DSQL</span>
+      セーブポイントのサポート
+    </h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 16 日</span> | 🔧 機能: Savepoints (<code class="inline">SAVEPOINT</code>、<code class="inline">RELEASE SAVEPOINT</code>、<code class="inline">ROLLBACK TO SAVEPOINT</code>) | 🎯 トランザクション全体をやり直さずに、一部の取り消しとエラーからの復旧が可能に
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      Amazon Aurora DSQL が、PostgreSQL のセーブポイントコマンドである <code class="inline">SAVEPOINT</code>、<code class="inline">RELEASE SAVEPOINT</code>、<code class="inline">ROLLBACK TO SAVEPOINT</code> をサポートしました。<span class="highlight">セーブポイントはトランザクション内に設定する目印</span>です。後続のステートメントが一意キー違反などで失敗した場合でも、セーブポイントまでロールバックすると、セーブポイント以降に実行したステートメントのみが取り消され、トランザクションを継続できます。これにより、トランザクション全体をやり直すことなく、トランザクションの一部を取り消したり、エラーから復旧したりできます。
+    </p>
+
+    <div class="tx-box">
+      <div class="tx-title">🚩 セーブポイントのしくみ (目印まで戻って処理を続ける)</div>
+      <div class="tx-timeline">
+        <div class="tx-stmt">BEGIN<small>開始</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt keep">INSERT 1<small>保持</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt flag">🚩 SAVEPOINT<small>my_savepoint</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt undone"><span class="st">INSERT 2</span><small>取り消し</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt rollback">↩️ ROLLBACK TO<small>🚩 まで戻る</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt keep">INSERT 3<small>保持</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt">COMMIT<small>確定</small></div>
+      </div>
+      <div class="tx-result">✅ <strong>結果:</strong> 値 <code class="inline">1</code> と <code class="inline">3</code> がコミットされ、セーブポイント以降に実行した値 <code class="inline">2</code> の挿入のみが取り消されます。</div>
+      <div class="tx-legend">
+        <span class="lg-keep">保持される変更</span>
+        <span class="lg-flag">セーブポイント</span>
+        <span class="lg-undone">取り消される変更</span>
+        <span class="lg-rollback">ロールバック</span>
+        <span class="lg-release">解放</span>
+      </div>
+    </div>
+
+    <p>
+      1 つのトランザクション内に<strong class="w">複数のセーブポイント</strong>を作成でき、セーブポイントを解放して変更を保持したり、同じセーブポイントに繰り返しロールバックしたりできます。
+    </p>
+
+    <div class="cmd-trio">
+      <div class="cmd-card sp">
+        <span class="cmd-icon">🚩</span>
+        <span class="cmd-name">SAVEPOINT</span>
+        <span class="cmd-role">目印を設定</span>
+        現在のトランザクション内に新しいセーブポイントを設定する
+      </div>
+      <div class="cmd-card rb">
+        <span class="cmd-icon">↩️</span>
+        <span class="cmd-name">ROLLBACK TO SAVEPOINT</span>
+        <span class="cmd-role">目印まで戻す</span>
+        セーブポイント以降のコマンドをロールバックする。セーブポイントは有効なまま残る
+      </div>
+      <div class="cmd-card rl">
+        <span class="cmd-icon">✅</span>
+        <span class="cmd-name">RELEASE SAVEPOINT</span>
+        <span class="cmd-role">目印を解放</span>
+        セーブポイントを解放する。セーブポイント以降の変更は保持される
+      </div>
+    </div>
+
+    <p>
+      Aurora DSQL 固有の動作として、<code class="inline">ROLLBACK TO SAVEPOINT</code> で取り消したステートメントは <span class="highlight">Aurora DSQL のトランザクション制約の対象外</span>となります。たとえば、DDL ステートメントをロールバックした後に同じトランザクションで DML ステートメントを実行でき、ロールバックした行はトランザクションあたり 3,000 行の上限にカウントされません。
+    </p>
+    <p>
+      この機能は Aurora DSQL が利用可能なすべての AWS リージョンで、<span class="highlight">追加料金なし</span>で利用できます。トランザクション内のエラー処理を細かく制御したい開発者や、PostgreSQL と同じトランザクション制御の構文を Aurora DSQL で使用したいユーザーにとって有用なアップデートです。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">⌨️</div>
+        <div class="stat-value">3<small> コマンド</small></div>
+        <div class="stat-label">新たにサポートされたセーブポイントのコマンド</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📏</div>
+        <div class="stat-value">0<small> 行</small></div>
+        <div class="stat-label"><code class="inline">ROLLBACK TO SAVEPOINT</code> で取り消した行が 3,000 行の上限に加算される数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">$0</div>
+        <div class="stat-label">セーブポイントの利用にかかる追加料金</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌏</div>
+        <div class="stat-value">全<small> リージョン</small></div>
+        <div class="stat-label">Aurora DSQL が利用可能なすべての AWS リージョンで利用可能</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>トランザクション内の 1 つのステートメントがエラーになるとトランザクションは中断状態となり、途中まで成功していた処理も含めてトランザクション全体を最初からやり直す必要があった</li>
+          <li>トランザクションの一部の処理だけを取り消す手段がなかった</li>
+          <li>Aurora DSQL では DDL と DML を別々のトランザクションで実行する必要があり、DDL を実行したトランザクションでは、そのステートメントを取り消して同じトランザクション内で DML を実行することができなかった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li><code class="inline">ROLLBACK TO SAVEPOINT</code> により、セーブポイント以降のステートメントのみを取り消し、トランザクションを継続できるようになった</li>
+          <li>1 つのトランザクション内に複数のセーブポイントを設定し、<code class="inline">RELEASE SAVEPOINT</code> による変更の確定や、同じセーブポイントへの繰り返しのロールバックができるようになった</li>
+          <li><code class="inline">ROLLBACK TO SAVEPOINT</code> でロールバックした行は、トランザクションの行数上限 (3,000 行) にカウントされない</li>
+          <li>DDL ステートメントをロールバックした後に、同じトランザクションで DML ステートメントを実行できるようになった (その逆も可能)</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption" style="margin-top: 0;">🔄 セーブポイントによるエラーからの復旧フロー</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant App as 👤 アプリケーション
+    participant DSQL as 🗄️ Aurora DSQL
+
+    App->>DSQL: BEGIN
+    App->>DSQL: INSERT 値 1
+    DSQL-->>App: 成功
+    App->>DSQL: SAVEPOINT my_savepoint
+    App->>DSQL: INSERT 値 1 を再度実行
+    DSQL-->>App: 一意キー違反エラー
+    Note over DSQL: トランザクションは中断状態
+    alt セーブポイントまでロールバック
+        App->>DSQL: ROLLBACK TO SAVEPOINT my_savepoint
+        Note over DSQL: セーブポイント以降のみ取り消し
+        App->>DSQL: INSERT 値 2
+        App->>DSQL: COMMIT
+        DSQL-->>App: 値 1 と 2 がコミットされる
+    else トランザクション全体をロールバック
+        App->>DSQL: ROLLBACK
+        DSQL-->>App: 値 1 を含むすべての変更を破棄
+    end
+      </pre>
+    </div>
+    <div class="diagram-note">
+      ステートメントがエラーになるとトランザクションは中断状態となり、実行できるのは <code class="inline">ROLLBACK</code> または <code class="inline">ROLLBACK TO SAVEPOINT</code> のいずれかになります。<strong><code class="inline">ROLLBACK TO SAVEPOINT</code> を選択すると、セーブポイントより前の変更を保持したままトランザクションを継続できます。</strong>
+    </div>
+
+    <p class="diagram-caption">🧭 エラーの種類に応じた対応の判断</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Start(["⚠️ トランザクション内でエラー発生"])
+    Check{"SQLSTATE 40001<br/>serialization_failure か"}
+    Partial["↩️ ROLLBACK TO SAVEPOINT<br/>セーブポイント以降のみ取り消し"]
+    Continue["▶️ トランザクションを継続"]
+    Commit["📝 COMMIT<br/>書き込み競合を検出"]
+    CommitCheck{"同時実行制御<br/>エラーが発生したか"}
+    Done(["✅ コミット完了"])
+    Full["🔁 トランザクション全体を<br/>ROLLBACK して再試行"]
+
+    Start --> Check
+    Check -->|いいえ 一意キー違反など| Partial
+    Check -->|はい| Full
+    Partial --> Continue
+    Continue --> Commit
+    Commit --> CommitCheck
+    CommitCheck -->|いいえ| Done
+    CommitCheck -->|はい| Full
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class Start user
+    class Check,CommitCheck decision
+    class Partial,Continue,Commit process
+    class Full error
+    class Done input
+      </pre>
+    </div>
+    <div class="diagram-note">
+      一意キー違反などのエラーは <code class="inline">ROLLBACK TO SAVEPOINT</code> で復旧できます。一方、シリアル化エラー (SQLSTATE <code class="inline">40001</code>) や <code class="inline">COMMIT</code> 時の同時実行制御エラーはセーブポイントでは復旧できないため、<strong>トランザクション全体をロールバックして再試行する必要があります。</strong>
+    </div>
+
+    <p class="diagram-caption">📋 エラーの種類と対応の早見表</p>
+    <div class="err-map">
+      <div class="err-row">
+        <div class="err-cause"><strong>🔑 一意キー違反などのステートメントのエラー</strong>トランザクションは中断状態になる</div>
+        <div class="err-arrow">→</div>
+        <div class="err-action ok"><strong>↩️ ROLLBACK TO SAVEPOINT で復旧</strong>セーブポイントより前の変更を保持したままトランザクションを継続できる</div>
+      </div>
+      <div class="err-row">
+        <div class="err-cause"><strong>🔀 シリアル化エラー</strong>SQLSTATE <code class="inline">40001</code>、<code class="inline">serialization_failure</code></div>
+        <div class="err-arrow">→</div>
+        <div class="err-action ng"><strong>🔁 トランザクション全体を ROLLBACK して再試行</strong>セーブポイントとの位置関係に関係なく、<code class="inline">ROLLBACK TO SAVEPOINT</code> ではエラーをクリアできない</div>
+      </div>
+      <div class="err-row">
+        <div class="err-cause"><strong>📝 COMMIT 時の同時実行制御エラー</strong>他のトランザクションとの書き込み競合</div>
+        <div class="err-arrow">→</div>
+        <div class="err-action ng"><strong>🔁 トランザクション全体を再試行</strong>セーブポイントでは復旧できない</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="feature-stack">
+
+      <div class="card">
+        <span class="card-icon">🚩</span>
+        <h4><span class="card-num">1</span>SAVEPOINT によるセーブポイントの設定</h4>
+        <div class="feature-body">
+          <ul>
+            <li>現在のトランザクション内に新しいセーブポイントを設定します</li>
+            <li>セーブポイントを設定した後は、それ以降に実行したすべてのコマンドをロールバックし、<strong class="w">トランザクションの状態をセーブポイント設定時点に戻せます</strong></li>
+            <li>セーブポイントは <code class="inline">BEGIN</code> または <code class="inline">START TRANSACTION</code> で開始したトランザクションブロック内でのみ設定でき、1 つのトランザクション内に複数設定できます</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">🧱 1 つのトランザクションに複数のセーブポイント</div>
+            <div class="tx-timeline">
+              <div class="tx-stmt">BEGIN</div>
+              <span class="tx-arrow">→</span>
+              <div class="tx-stmt flag">🚩 sp1</div>
+              <span class="tx-arrow">→</span>
+              <div class="tx-stmt keep">処理</div>
+              <span class="tx-arrow">→</span>
+              <div class="tx-stmt flag">🚩 sp2</div>
+              <span class="tx-arrow">→</span>
+              <div class="tx-stmt keep">処理</div>
+              <span class="tx-arrow">→</span>
+              <div class="tx-stmt flag">🚩 sp3</div>
+            </div>
+            <div class="tx-result ng">🚫 トランザクションブロックの外では設定できません</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card purple">
+        <span class="card-icon">↩️</span>
+        <h4><span class="card-num">2</span>ROLLBACK TO SAVEPOINT による部分的なロールバック</h4>
+        <div class="feature-body">
+          <ul>
+            <li>セーブポイント以降に実行したすべてのコマンドをロールバックします</li>
+            <li>ロールバック後も<strong class="w">セーブポイントは有効なまま残り</strong>、必要に応じて再度ロールバックできます</li>
+            <li>指定したセーブポイントより後に設定したすべてのセーブポイントは暗黙的に破棄されます</li>
+            <li>エラーによりトランザクションが中断状態になった場合でも、<code class="inline">ROLLBACK TO SAVEPOINT</code> でトランザクションを継続できます</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">🎯 <code class="inline">ROLLBACK TO SAVEPOINT sp1</code> を実行した場合</div>
+            <div class="sp-list">
+              <div class="sp-item target"><span class="sp-name">🚩 sp1</span><span>ロールバック先。<strong class="w">有効なまま残り</strong>、再度ロールバックできる</span></div>
+              <div class="sp-item dead"><span class="sp-name">sp2</span><span>sp1 より後に設定したため暗黙的に破棄</span></div>
+              <div class="sp-item dead"><span class="sp-name">sp3</span><span>sp1 より後に設定したため暗黙的に破棄</span></div>
+            </div>
+            <div class="tx-result">↩️ sp1 以降に実行したコマンドはすべてロールバックされ、トランザクションは継続します</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card teal">
+        <span class="card-icon">✅</span>
+        <h4><span class="card-num">3</span>RELEASE SAVEPOINT によるセーブポイントの解放</h4>
+        <div class="feature-body">
+          <ul>
+            <li>指定したセーブポイントと、それ以降に設定したすべてのセーブポイントを解放します</li>
+            <li>解放しても<strong class="w">セーブポイント以降のコマンドの効果は取り消されず</strong>、外側のトランザクションまたはセーブポイントに取り込まれます</li>
+            <li>不要になったセーブポイントを解放すると、トランザクションの終了前にシステムが一部のリソースを再利用できます</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">📥 <code class="inline">RELEASE SAVEPOINT sp2</code> で変更が外側に取り込まれる</div>
+            <div class="nest tx">
+              <span class="nest-label">🔷 トランザクション</span>
+              <span class="mini-chip">INSERT 1</span>
+              <div class="nest sp1">
+                <span class="nest-label">🚩 sp1</span>
+                <span class="mini-chip">INSERT 2</span>
+                <div class="nest sp2">
+                  <span class="nest-label">🚩 sp2</span>
+                  <span class="mini-chip">INSERT 3</span>
+                </div>
+              </div>
+            </div>
+            <div class="fv-arrow">↓ RELEASE SAVEPOINT sp2</div>
+            <div class="nest tx">
+              <span class="nest-label">🔷 トランザクション</span>
+              <span class="mini-chip">INSERT 1</span>
+              <div class="nest sp1">
+                <span class="nest-label">🚩 sp1</span>
+                <span class="mini-chip">INSERT 2</span>
+                <span class="mini-chip merged">INSERT 3 (取り込み)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card green">
+        <span class="card-icon">🧩</span>
+        <h4><span class="card-num">4</span>Aurora DSQL のトランザクション制約との連携</h4>
+        <div class="feature-body">
+          <ul>
+            <li><code class="inline">ROLLBACK TO SAVEPOINT</code> で取り消したステートメントは、<strong class="w">Aurora DSQL のトランザクション制約の対象外</strong>となります</li>
+            <li>DDL ステートメントをロールバックした後に同じトランザクションで DML ステートメントを実行でき、その逆も可能です</li>
+            <li>ロールバックした行はトランザクションの行数上限 (3,000 行) にカウントされません</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">🧱 DDL を取り消して同じトランザクションで DML</div>
+            <div class="tx-timeline">
+              <div class="tx-stmt flag">🚩 SAVEPOINT</div>
+              <span class="tx-arrow">→</span>
+              <div class="tx-stmt ddl"><span class="st">CREATE TABLE</span><small>DDL を取り消し</small></div>
+              <span class="tx-arrow">→</span>
+              <div class="tx-stmt rollback">↩️ ROLLBACK TO</div>
+              <span class="tx-arrow">→</span>
+              <div class="tx-stmt keep">INSERT<small>DML を実行</small></div>
+            </div>
+            <div class="fv-title" style="margin-top: 12px;">📏 3,000 行の上限へのカウント</div>
+            <div class="count-compare">
+              <div class="count-col in">
+                <div class="cc-title">➕ カウントされる</div>
+                <ul>
+                  <li>残りのステートメントが変更した行</li>
+                  <li><code class="inline">RELEASE SAVEPOINT</code> で解放したコマンドが変更した行</li>
+                </ul>
+              </div>
+              <div class="count-col out">
+                <div class="cc-title">🚫 カウントされない</div>
+                <ul>
+                  <li><code class="inline">ROLLBACK TO SAVEPOINT</code> でロールバックした行</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📋 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">⌨️ 対応コマンドと構文</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 22%;">コマンド</th><th style="width: 36%;">サポートされる構文</th><th>動作</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">SAVEPOINT</code></td><td class="mono">SAVEPOINT savepoint_name</td><td>現在のトランザクション内に新しいセーブポイントを設定する</td></tr>
+          <tr><td><code class="inline">RELEASE SAVEPOINT</code></td><td class="mono">RELEASE [ SAVEPOINT ] savepoint_name</td><td>指定したセーブポイントと、それ以降に設定したすべてのセーブポイントを解放する。セーブポイント以降の変更は保持される</td></tr>
+          <tr><td><code class="inline">ROLLBACK TO SAVEPOINT</code></td><td class="mono">ROLLBACK [ WORK | TRANSACTION ] TO [ SAVEPOINT ] savepoint_name</td><td>セーブポイント以降に実行したすべてのコマンドをロールバックする。セーブポイントは有効なまま残る</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🗄️ Aurora DSQL 固有の動作</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 28%;">項目</th><th>動作</th></tr></thead>
+        <tbody>
+          <tr class="focus"><td>トランザクション制約</td><td><code class="inline">ROLLBACK TO SAVEPOINT</code> で取り消したステートメントは制約の対象外。DDL をロールバックした後に同じトランザクションで DML を実行でき、その逆も可能。残りのステートメントには引き続き制約が適用される</td></tr>
+          <tr class="focus"><td>トランザクションの行数上限 (3,000 行)</td><td><code class="inline">ROLLBACK TO SAVEPOINT</code> でロールバックした行はカウントされない。<code class="inline">RELEASE SAVEPOINT</code> で解放したコマンドが変更した行はカウントされる</td></tr>
+          <tr><td>シーケンス (<code class="inline">nextval</code>)</td><td>PostgreSQL と同様に、<code class="inline">ROLLBACK TO SAVEPOINT</code> では <code class="inline">nextval</code> の呼び出しは取り消されない。セーブポイント以降に払い出されたシーケンス値は消費済みのまま</td></tr>
+          <tr class="danger"><td>シリアル化エラー (SQLSTATE <code class="inline">40001</code>、<code class="inline">serialization_failure</code>)</td><td>セーブポイントとの位置関係に関係なく、トランザクション全体のロールバックが必要。<code class="inline">ROLLBACK TO SAVEPOINT</code> ではエラーをクリアできず、以降のステートメントはロールバック後も同じエラーで失敗する</td></tr>
+          <tr class="danger"><td>コミット時の書き込み競合</td><td>Aurora DSQL は <code class="inline">COMMIT</code> 時に他のトランザクションとの書き込み競合を検出する。<code class="inline">COMMIT</code> が同時実行制御エラーで失敗した場合はセーブポイントでは復旧できないため、トランザクション全体を再試行する</td></tr>
+          <tr><td>カーソル</td><td>セーブポイントをロールバックすると、その中で開いたカーソルは閉じられる。FETCH によるカーソル位置の移動やカーソルのクローズは取り消されない。カーソルのクエリが呼び出した揮発性関数の副作用などは取り消される</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📐 セーブポイント操作のルール</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 36%;">状況</th><th>動作</th></tr></thead>
+        <tbody>
+          <tr><td>同じ名前のセーブポイントを設定した場合</td><td>古いセーブポイントは保持されるが、新しいセーブポイントを解放するまでアクセスできない。ロールバックや解放では新しい方が使用される</td></tr>
+          <tr><td>同じ名前の <code class="inline">RELEASE SAVEPOINT</code> を繰り返した場合</td><td>最も新しい未解放のセーブポイントから順に、古いセーブポイントが解放される</td></tr>
+          <tr><td>設定していないセーブポイント名を指定した場合</td><td>エラーとなる</td></tr>
+          <tr class="danger"><td>トランザクションが中断状態の場合</td><td><code class="inline">RELEASE SAVEPOINT</code> は実行できない。<code class="inline">ROLLBACK TO SAVEPOINT</code> を使用する</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="same-name">
+      <div class="sn-step">
+        <span class="sn-head">① SAVEPOINT a を 2 回設定</span>
+        <div class="sp-list">
+          <div class="sp-item alive"><span class="sp-name">a (新)</span><span>ロールバックや解放の対象</span></div>
+          <div class="sp-item hidden"><span class="sp-name">a (旧)</span><span>保持されるがアクセス不可</span></div>
+        </div>
+      </div>
+      <div class="sn-step">
+        <span class="sn-head">② RELEASE SAVEPOINT a</span>
+        <div class="sp-list">
+          <div class="sp-item dead"><span class="sp-name">a (新)</span><span>最も新しい未解放の a が解放される</span></div>
+          <div class="sp-item alive"><span class="sp-name">a (旧)</span><span>再び利用可能になる</span></div>
+        </div>
+      </div>
+      <div class="sn-step">
+        <span class="sn-head">③ RELEASE SAVEPOINT a (再度)</span>
+        <div class="sp-list">
+          <div class="sp-item dead"><span class="sp-name">a (旧)</span><span>古いセーブポイントが解放される</span></div>
+        </div>
+      </div>
+    </div>
+
+    <h3>📘 SQL 標準との互換性</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 28%;">項目</th><th>SQL 標準</th><th>Aurora DSQL と PostgreSQL</th></tr></thead>
+        <tbody>
+          <tr class="focus"><td>同じ名前のセーブポイントの設定</td><td>古いセーブポイントが自動的に破棄される</td><td>古いセーブポイントが保持される</td></tr>
+          <tr><td><code class="inline">SAVEPOINT</code> キーワード</td><td>必須</td><td class="good"><code class="inline">RELEASE</code> と <code class="inline">ROLLBACK TO</code> で省略できる</td></tr>
+          <tr><td><code class="inline">ROLLBACK</code> の後のノイズワード</td><td><code class="inline">WORK</code> のみ</td><td class="good"><code class="inline">WORK</code> に加えて <code class="inline">TRANSACTION</code> も使用できる</td></tr>
+          <tr><td>オプション句 <code class="inline">AND [ NO ] CHAIN</code></td><td>SQL 標準のオプション句</td><td>どちらもサポートしていない</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔒 関連するトランザクションの制約と上限</h3>
+    <p style="font-size: 14px;">セーブポイントを使用しても、残りのステートメントには以下の Aurora DSQL のトランザクション制約が引き続き適用されます。</p>
+    <div class="limit-tiles">
+      <div class="limit-tile">
+        <span class="lt-icon">🧪</span>
+        <span class="lt-label">トランザクション分離レベル</span>
+        <span class="lt-value">Repeatable Read</span>
+        <span class="lt-note">PostgreSQL の Repeatable Read に固定</span>
+      </div>
+      <div class="limit-tile">
+        <span class="lt-icon">🧱</span>
+        <span class="lt-label">DDL と DML</span>
+        <span class="lt-value">別々のトランザクション</span>
+        <span class="lt-note">別々のトランザクションで実行する必要がある</span>
+        <span class="lt-tag">↩️ 取り消したステートメントは対象外</span>
+      </div>
+      <div class="limit-tile">
+        <span class="lt-icon">🏗️</span>
+        <span class="lt-label">1 トランザクションあたりの DDL ステートメント</span>
+        <span class="lt-value">1 つ</span>
+      </div>
+      <div class="limit-tile">
+        <span class="lt-icon">📏</span>
+        <span class="lt-label">1 トランザクションで変更できる行数</span>
+        <span class="lt-value">3,000 行</span>
+        <span class="lt-note">セカンダリインデックスの数に関係なく、<code class="inline">INSERT</code>、<code class="inline">UPDATE</code>、<code class="inline">DELETE</code> のすべてに適用</span>
+        <span class="lt-tag">↩️ ロールバックした行は対象外</span>
+      </div>
+      <div class="limit-tile">
+        <span class="lt-icon">📦</span>
+        <span class="lt-label">書き込みトランザクションで変更できるデータの合計サイズ</span>
+        <span class="lt-value">10 MiB</span>
+      </div>
+      <div class="limit-tile">
+        <span class="lt-icon">⏱️</span>
+        <span class="lt-label">トランザクションの最大時間</span>
+        <span class="lt-value">5 分</span>
+      </div>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="info-box">
+      本アップデートは <strong>SQL コマンドのサポート追加</strong>であり、AWS API Changes のフィードでは、本アップデートの公開前後に Aurora DSQL (dsql) の API 変更は掲載されていません。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Aurora DSQL クラスターが作成済みであること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>クラスターに接続できる PostgreSQL クライアント (<code class="inline">psql</code> など) があること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>セーブポイントを使用する処理を、<code class="inline">BEGIN</code> または <code class="inline">START TRANSACTION</code> で開始するトランザクションブロック内に記述すること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-map">
+      <div class="sm-chip">🚩 ステップ 1<small>トランザクションを開始してセーブポイントを設定</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip optional">↩️ ステップ 2<small>必要に応じてセーブポイントまでロールバック</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip optional">✅ ステップ 3<small>変更を保持する場合はセーブポイントを解放</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>トランザクションを開始してセーブポイントを設定する</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">BEGIN の後にセーブポイントを設定</span></div>
+          <pre><code class="language-sql">BEGIN;
+    INSERT INTO table1 VALUES (1);
+    SAVEPOINT my_savepoint;</code></pre>
+        </div>
+        <p><code class="inline">BEGIN</code> でトランザクションを開始し、値 <code class="inline">1</code> を挿入した後に <code class="inline">my_savepoint</code> という名前のセーブポイントを設定します。<span class="highlight">セーブポイントはトランザクションブロックの外では設定できません。</span></p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>必要に応じてセーブポイントまでロールバックする</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">値 2 の挿入のみを取り消してコミット</span></div>
+          <pre><code class="language-sql">    INSERT INTO table1 VALUES (2);
+    ROLLBACK TO SAVEPOINT my_savepoint;
+    INSERT INTO table1 VALUES (3);
+COMMIT;</code></pre>
+        </div>
+        <p>値 <code class="inline">2</code> を挿入した後に <code class="inline">my_savepoint</code> までロールバックし、値 <code class="inline">2</code> の挿入のみを取り消します。その後、値 <code class="inline">3</code> を挿入してコミットします。ステップ 1 から続けて実行すると、このトランザクションでは<strong class="w">値 <code class="inline">1</code> と <code class="inline">3</code> が挿入され、<code class="inline">2</code> は挿入されません。</strong></p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>変更を保持する場合はセーブポイントを解放する</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">セーブポイントを解放して変更を保持</span></div>
+          <pre><code class="language-sql">BEGIN;
+    INSERT INTO table1 VALUES (3);
+    SAVEPOINT my_savepoint;
+    INSERT INTO table1 VALUES (4);
+    RELEASE SAVEPOINT my_savepoint;
+COMMIT;</code></pre>
+        </div>
+        <div class="tx-timeline">
+          <div class="tx-stmt">BEGIN</div>
+          <span class="tx-arrow">→</span>
+          <div class="tx-stmt keep">INSERT 3<small>保持</small></div>
+          <span class="tx-arrow">→</span>
+          <div class="tx-stmt flag">🚩 SAVEPOINT</div>
+          <span class="tx-arrow">→</span>
+          <div class="tx-stmt keep">INSERT 4<small>保持</small></div>
+          <span class="tx-arrow">→</span>
+          <div class="tx-stmt release">✅ RELEASE<small>変更は取り消されない</small></div>
+          <span class="tx-arrow">→</span>
+          <div class="tx-stmt">COMMIT</div>
+        </div>
+        <p><code class="inline">RELEASE SAVEPOINT</code> でセーブポイントを解放します。解放してもセーブポイント以降の変更は取り消されないため、このトランザクションでは<strong class="w">値 <code class="inline">3</code> と <code class="inline">4</code> の両方が挿入されます。</strong>不要になったセーブポイントを解放すると、トランザクションの終了前にシステムが一部のリソースを再利用できます。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>🔁 処理のやり直しの削減</strong>
+          エラーが発生してもトランザクション全体を最初からやり直す必要がなく、成功済みの処理を保持したまま処理を継続できます
+        </div>
+        <div class="merit-item">
+          <strong>💰 追加料金なし</strong>
+          Aurora DSQL が利用可能なすべての AWS リージョンで、追加料金なしで利用できます
+        </div>
+        <div class="merit-item">
+          <strong>🐘 PostgreSQL の知識を活用</strong>
+          PostgreSQL と互換性のある構文のため、PostgreSQL のトランザクション制御の知識を Aurora DSQL で活用できます
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item">
+          <strong>🎯 きめ細かなエラー処理</strong>
+          一意キー違反などのエラーをステートメント単位で処理し、トランザクションを中断状態から復旧できます
+        </div>
+        <div class="merit-item">
+          <strong>🧩 トランザクション制約の柔軟な扱い</strong>
+          取り消したステートメントはトランザクション制約の対象外となり、DDL のロールバック後に同じトランザクションで DML を実行できます
+        </div>
+        <div class="merit-item">
+          <strong>📏 行数上限の有効活用</strong>
+          ロールバックした行は 3,000 行の上限にカウントされないため、取り消した処理が上限を消費しません
+        </div>
+        <div class="merit-item">
+          <strong>📘 SQL 標準への準拠</strong>
+          同じ名前のセーブポイントの扱いなど一部を除き、SQL 標準に準拠しています
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>セーブポイントは <code class="inline">BEGIN</code> または <code class="inline">START TRANSACTION</code> で開始したトランザクションブロック内でのみ設定できます</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>シリアル化エラー (SQLSTATE <code class="inline">40001</code>) は <code class="inline">ROLLBACK TO SAVEPOINT</code> では復旧できず、トランザクション全体のロールバックと再試行が必要です</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">COMMIT</code> 時の同時実行制御エラーはセーブポイントでは復旧できず、トランザクション全体の再試行が必要です</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">ROLLBACK TO SAVEPOINT</code> では <code class="inline">nextval</code> の呼び出しは取り消されず、払い出されたシーケンス値は消費済みのまま残ります</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>トランザクションが中断状態の場合、<code class="inline">RELEASE SAVEPOINT</code> は実行できません</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">RELEASE SAVEPOINT</code> で解放したコマンドが変更した行は、トランザクションの行数上限にカウントされます</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>SQL 標準のオプション句 <code class="inline">AND [ NO ] CHAIN</code> はサポートされていません</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🔁 再試行ロジックは引き続き必要</h4>
+        <p>Aurora DSQL は楽観的同時実行制御 (OCC) を使用するため、セーブポイントを導入した後も、シリアル化エラーに備えたトランザクション全体の再試行ロジックは引き続き必要です</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔒 トランザクション制約は残る</h4>
+        <p>セーブポイントを使用しても、残りのステートメントには 1 トランザクションあたり 3,000 行、10 MiB、5 分といったトランザクション制約が引き続き適用されます</p>
+      </div>
+      <div class="consider-card">
+        <h4>🏷️ 同じ名前のセーブポイント</h4>
+        <p>同じ名前のセーブポイントを設定した場合の動作は SQL 標準と異なり、古いセーブポイントが保持されます。新しいセーブポイントを解放すると古いセーブポイントが再び利用可能になる点に注意が必要です</p>
+      </div>
+      <div class="consider-card">
+        <h4>🧭 カーソルの動作</h4>
+        <p>カーソルはセーブポイントに対して一部非トランザクション的に動作します。セーブポイントのロールバックでその中で開いたカーソルは閉じられ、カーソルの実行でトランザクションが失敗した場合は <code class="inline">ROLLBACK TO SAVEPOINT</code> で復旧できても、そのカーソルは使用できなくなります</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🔑 ユースケース 1: 一意キー違反などのエラーからの部分的な復旧</h4>
+      <p><span class="label">シナリオ:</span> 複数のレコードを挿入するトランザクションの途中で、一意キー違反が発生した。それまでに成功した挿入を保持したまま、処理を継続したい。</p>
+      <div class="tx-timeline">
+        <div class="tx-stmt">BEGIN</div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt keep">INSERT 1<small>成功</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt flag">🚩 SAVEPOINT<small>my_savepoint</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt error">INSERT 1<small>❌ 一意キー違反</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt rollback">↩️ ROLLBACK TO<small>my_savepoint</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt keep">INSERT 2<small>成功</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt">COMMIT</div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">一意キー違反からの部分的な復旧</span></div>
+        <pre><code class="language-sql">BEGIN;
+    INSERT INTO table1 VALUES (1);
+    SAVEPOINT my_savepoint;
+    INSERT INTO table1 VALUES (1);      -- 一意キー違反で失敗
+    ROLLBACK TO SAVEPOINT my_savepoint;
+    INSERT INTO table1 VALUES (2);
+COMMIT;</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> 失敗した挿入のみが取り消され、トランザクションは継続されます。このトランザクションでは値 <code class="inline">1</code> と <code class="inline">2</code> が挿入されます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🧱 ユースケース 2: DDL のロールバック後に同じトランザクションで DML を実行</h4>
+      <p><span class="label">シナリオ:</span> Aurora DSQL では DDL と DML を別々のトランザクションで実行する必要がある。DDL を実行した後に取り消し、同じトランザクションで DML を実行したい。</p>
+      <div class="tx-timeline">
+        <div class="tx-stmt">BEGIN</div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt flag">🚩 SAVEPOINT<small>before_ddl</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt ddl"><span class="st">CREATE TABLE table2</span><small>DDL</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt rollback">↩️ ROLLBACK TO<small>before_ddl</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt keep">INSERT 3<small>DML</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt">COMMIT</div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">DDL を取り消して同じトランザクションで DML を実行</span></div>
+        <pre><code class="language-sql">BEGIN;
+    SAVEPOINT before_ddl;
+    CREATE TABLE table2 (id INT PRIMARY KEY);
+    ROLLBACK TO SAVEPOINT before_ddl;
+    INSERT INTO table1 VALUES (3);
+COMMIT;</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> <code class="inline">ROLLBACK TO SAVEPOINT</code> で取り消した DDL はトランザクション制約の対象外となるため、同じトランザクションで DML を実行できます。このトランザクションでは値 <code class="inline">3</code> が挿入され、<code class="inline">table2</code> は作成されません。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🪜 ユースケース 3: 複数段階の処理で途中までの結果を保持</h4>
+      <p><span class="label">シナリオ:</span> 複数の段階で構成される処理で、段階ごとにセーブポイントを設定している。後半の段階でエラーが発生した場合に、前半の結果を保持したまま処理を継続したい。</p>
+      <div class="tx-timeline">
+        <div class="tx-stmt">BEGIN</div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt keep">INSERT 1</div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt flag">🚩 sp1</div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt">INSERT 2</div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt flag">🚩 sp2</div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt">INSERT 3</div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt release">✅ RELEASE sp2<small>値 3 は sp1 に取り込み</small></div>
+        <span class="tx-arrow">→</span>
+        <div class="tx-stmt error">INSERT 4<small>❌ エラー</small></div>
+      </div>
+      <div class="branch-grid">
+        <div class="branch ng"><strong>ROLLBACK;</strong>値 <code class="inline">1</code> を含むすべての変更を破棄</div>
+        <div class="branch ok"><strong>ROLLBACK TO SAVEPOINT sp1;</strong>値 <code class="inline">1</code> を保持してトランザクションを継続</div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">SQL</span><span class="code-title">段階ごとのセーブポイントと中断状態からの選択</span></div>
+        <pre><code class="language-sql">BEGIN;
+    INSERT INTO table1 VALUES (1);
+    SAVEPOINT sp1;
+    INSERT INTO table1 VALUES (2);
+    SAVEPOINT sp2;
+    INSERT INTO table1 VALUES (3);
+    RELEASE SAVEPOINT sp2;              -- 値 3 の挿入は sp1 に取り込まれる
+    INSERT INTO table1 VALUES (4);      -- このステートメントがエラーになった場合
+
+    -- 実行できるのは以下のいずれか
+    ROLLBACK;                           -- 値 1 を含むすべてを破棄
+    -- または
+    ROLLBACK TO SAVEPOINT sp1;          -- 値 1 を保持してトランザクションを継続</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> <code class="inline">sp2</code> を解放すると、値 <code class="inline">3</code> の挿入は <code class="inline">sp1</code> に取り込まれます。値 <code class="inline">4</code> の挿入でエラーが発生してトランザクションが中断状態になっても、<code class="inline">ROLLBACK TO SAVEPOINT sp1</code> を選択すれば値 <code class="inline">1</code> を保持したままトランザクションを継続できます。<code class="inline">ROLLBACK</code> を選択した場合は、値 <code class="inline">1</code> を含むすべての変更が破棄されます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="free-banner">
+      <span class="fb-icon">🎁</span>
+      <div>
+        <span class="fb-main">セーブポイントは追加料金なしで利用可能</span>
+        <span class="fb-sub">Aurora DSQL の通常の料金が適用されます。</span>
+      </div>
+    </div>
+    <p style="font-size: 14px;">最新の料金は <a href="https://aws.amazon.com/rds/aurora/dsql/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Aurora DSQL 料金ページ</a> を参照してください。</p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <div class="region-banner">
+      <span class="rb-icon">🌐</span>
+      <div>
+        <span class="rb-main">Amazon Aurora DSQL が利用可能なすべての AWS リージョン</span>
+        <span class="rb-sub">リージョンの一覧は <a href="https://aws.amazon.com/about-aws/global-infrastructure/regional-product-services/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS リージョン別のサービス</a> を参照してください。</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🔀 Aurora DSQL の同時実行制御</strong>楽観的同時実行制御 (OCC) により <code class="inline">COMMIT</code> 時に競合を検出し、SQLSTATE <code class="inline">40001</code> のシリアル化エラーを返します。このエラーはセーブポイントでは復旧できないため、再試行ロジックと組み合わせて使用します</div>
+      <div class="related-card"><strong>🔢 Aurora DSQL のシーケンスと ID 列</strong><code class="inline">ROLLBACK TO SAVEPOINT</code> では <code class="inline">nextval</code> の呼び出しは取り消されず、セーブポイント以降に払い出されたシーケンス値は消費済みのまま残ります</div>
+      <div class="related-card"><strong>🔒 Aurora DSQL のトランザクション制約</strong>DDL と DML の分離や 3,000 行の行数上限について、<code class="inline">ROLLBACK TO SAVEPOINT</code> で取り消したステートメントや行は対象外となります</div>
+      <div class="related-card"><strong>🐘 PostgreSQL</strong>セーブポイントの構文と動作は PostgreSQL と互換性があります</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Aurora DSQL が PostgreSQL のセーブポイントをサポートし、<span class="highlight">トランザクション全体をやり直すことなく、トランザクションの一部の取り消しやエラーからの復旧</span>ができるようになりました。取り消したステートメントや行が DDL と DML の分離や 3,000 行の上限といった Aurora DSQL 固有の制約の対象外となる点も、実装上の大きな利点です。一方で、シリアル化エラーや <code class="inline">COMMIT</code> 時の競合はセーブポイントでは復旧できないため、既存の再試行ロジックを維持したうえで、ステートメント単位のエラー処理にセーブポイントを取り入れることを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>🔍 エラー処理を見直す</strong>
+        一意キー違反など、ステートメント単位で復旧したい処理を洗い出す
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>🚩 セーブポイントを導入</strong>
+        復旧したい処理の前に <code class="inline">SAVEPOINT</code> を設定し、エラー時は <code class="inline">ROLLBACK TO SAVEPOINT</code> で継続する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>🔁 再試行ロジックを維持</strong>
+        SQLSTATE <code class="inline">40001</code> や <code class="inline">COMMIT</code> 時の競合に備え、トランザクション全体の再試行ロジックを残す
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 4</span>
+        <strong>✅ 不要なセーブポイントを解放</strong>
+        <code class="inline">RELEASE SAVEPOINT</code> で解放する。解放したコマンドの行は 3,000 行の上限にカウントされる点に注意
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/aurora-dsql-savepoints/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/12/aurora-dsql-savepoints/</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/savepoint-syntax-support.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: SAVEPOINT</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/release-savepoint-syntax-support.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: RELEASE SAVEPOINT</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/rollback-to-savepoint-syntax-support.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: ROLLBACK TO SAVEPOINT</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-migration-guide.html#working-with-postgresql-compatibility-unsupported-limitations" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Aurora DSQL considerations for PostgreSQL compatibility</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Cluster quotas and database limits in Amazon Aurora DSQL</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-concurrency-control.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Concurrency control in Aurora DSQL</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/rds/aurora/dsql/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon Aurora DSQL</a></li>
+    </ul>
+    <h4>リージョン</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/global-infrastructure/regional-product-services/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS リージョン別のサービス</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

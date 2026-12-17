@@ -1,0 +1,1911 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon FSx for OpenZFS - ファイルシステムあたりのボリューム数とボリュームあたりのユーザー / グループクォータ数の上限引き上げ</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --ok: #4CAF50;
+  --ng: #FF6B4A;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid var(--ok);
+}
+
+h1 {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+h1 .h1-sub {
+  display: block;
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.subtitle {
+  font-size: 15px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+strong.w { color: var(--aws-white); }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 8px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 13px; font-weight: 600; }
+.stat-card .stat-label { font-size: 12px; margin-top: 6px; }
+
+/* 上限の拡大バー */
+.scale-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 18px 0;
+}
+
+.scale-item {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 16px 18px;
+  position: relative;
+}
+
+.scale-title {
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 15px;
+  margin-bottom: 12px;
+  padding-right: 96px;
+}
+
+.scale-mult {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 15px;
+  padding: 2px 12px;
+  border-radius: 14px;
+}
+
+.scale-row {
+  display: grid;
+  grid-template-columns: 64px 1fr 64px;
+  gap: 10px;
+  align-items: center;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.scale-label { font-weight: 700; }
+.scale-label.before { color: var(--ng); }
+.scale-label.after { color: var(--ok); }
+
+.scale-track {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+  height: 22px;
+  overflow: hidden;
+}
+
+.scale-bar { height: 100%; border-radius: 6px; }
+.scale-bar.before { background: rgba(255, 107, 74, 0.8); }
+.scale-bar.after { background: linear-gradient(90deg, rgba(255, 153, 0, 0.7), var(--ok)); }
+
+.scale-val {
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 16px;
+  text-align: right;
+}
+
+.scale-note { font-size: 12px; margin-top: 8px; }
+
+/* ターゲット */
+.target-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 14px 0 18px 0;
+}
+
+.target-item {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.target-item span { display: block; font-size: 24px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: var(--ng); }
+.after-box h3 { color: var(--ok); }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 集約イメージ */
+.consolidate {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 18px 0 6px 0;
+}
+
+.cons-side {
+  border-radius: 8px;
+  padding: 14px;
+  min-height: 100%;
+}
+
+.cons-side.before { background: rgba(209, 50, 18, 0.07); border: 1px dashed rgba(255, 107, 74, 0.6); }
+.cons-side.after { background: rgba(29, 129, 2, 0.08); border: 1px dashed rgba(76, 175, 80, 0.7); }
+
+.cons-head { color: var(--aws-white); font-weight: 700; font-size: 14px; margin-bottom: 10px; }
+
+.fs-stack { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.fs-box {
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--aws-white);
+  flex: 1 1 80px;
+}
+
+.fs-box small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.fs-box.small { background: rgba(255, 107, 74, 0.14); border: 1px solid rgba(255, 107, 74, 0.6); }
+.fs-box.big { background: rgba(255, 153, 0, 0.16); border: 2px solid var(--aws-orange); font-size: 14px; padding: 12px; }
+
+.vol-dots {
+  display: grid;
+  grid-template-columns: repeat(20, 1fr);
+  gap: 3px;
+  margin-top: 10px;
+}
+
+.vol-dots span {
+  display: block;
+  height: 8px;
+  border-radius: 2px;
+  background: rgba(76, 175, 80, 0.75);
+}
+
+.cons-note { font-size: 12px; margin-top: 6px; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--ok); border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.card .card-big {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 4px 0 8px 0;
+}
+
+.card .card-big small { font-size: 13px; color: var(--aws-light-gray); font-weight: 500; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+/* スループット別の段階チャート */
+.tier-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.tier-panel {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.tier-panel h4 {
+  margin: 0 0 4px 0;
+  color: var(--aws-white);
+  font-size: 15px;
+}
+
+.tier-panel .tier-sub { font-size: 12px; margin-bottom: 10px; }
+
+.tier-head, .tier-row {
+  display: grid;
+  grid-template-columns: 96px 1fr 56px;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.tier-head {
+  font-size: 11px;
+  color: var(--aws-light-gray);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+}
+
+.tier-head span:last-child { text-align: right; }
+
+.tier-row { margin: 6px 0; }
+
+.tier-tp { color: var(--aws-white); font-weight: 600; font-family: 'Courier New', monospace; font-size: 13px; }
+
+.tier-track {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 4px;
+  height: 16px;
+  overflow: hidden;
+}
+
+.tier-bar { height: 100%; border-radius: 4px; }
+.tier-bar.same { background: rgba(213, 219, 219, 0.45); }
+.tier-bar.up { background: linear-gradient(90deg, rgba(255, 153, 0, 0.75), var(--aws-orange)); }
+.tier-bar.max { background: linear-gradient(90deg, var(--aws-orange), var(--ok)); }
+
+.tier-val { text-align: right; color: var(--aws-white); font-weight: 700; }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+.legend i.same { background: rgba(213, 219, 219, 0.45); }
+.legend i.up { background: var(--aws-orange); }
+.legend i.max { background: linear-gradient(90deg, var(--aws-orange), var(--ok)); }
+
+/* IOPS 制約の図 */
+.constraint {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 16px 0;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.c-inputs { display: flex; flex-direction: column; gap: 10px; }
+
+.c-node {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.c-node small { display: block; color: var(--aws-light-gray); font-size: 12px; }
+.c-node strong { font-size: 18px; }
+.c-node.tp { background: rgba(0, 161, 201, 0.14); border: 1px solid var(--aws-teal); }
+.c-node.iops { background: rgba(255, 153, 0, 0.14); border: 1px solid var(--aws-orange); }
+.c-node.iops strong { color: var(--aws-smile-orange); }
+
+.c-arrow { color: var(--aws-orange); font-size: 26px; font-weight: 700; text-align: center; }
+.c-arrow small { display: block; font-size: 11px; color: var(--aws-light-gray); font-weight: 500; }
+
+.c-result {
+  border-radius: 8px;
+  padding: 16px;
+  text-align: center;
+  background: rgba(209, 50, 18, 0.12);
+  border: 2px solid var(--ng);
+  color: var(--aws-white);
+}
+
+.c-result .r-val { font-size: 30px; font-weight: 700; line-height: 1.2; }
+.c-result small { display: block; font-size: 12px; color: var(--aws-light-gray); }
+
+.formula {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px dashed rgba(255, 153, 0, 0.5);
+  border-radius: 8px;
+  padding: 14px;
+  margin: 12px 0;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.f-term {
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.f-term small { display: block; font-size: 11px; font-weight: 500; color: var(--aws-light-gray); }
+.f-term.vol { background: rgba(0, 161, 201, 0.2); border: 1px solid var(--aws-teal); }
+.f-term.k { background: rgba(255, 153, 0, 0.2); border: 1px solid var(--aws-orange); }
+.f-term.res { background: rgba(29, 129, 2, 0.25); border: 2px solid var(--ok); }
+.f-op { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* クォータ予算 */
+.budget-wrap {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 16px 18px;
+  margin: 14px 0;
+}
+
+.budget-title { color: var(--aws-white); font-weight: 600; font-size: 14px; margin-bottom: 10px; }
+
+.budget {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  height: 40px;
+}
+
+.budget div {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.55), rgba(255, 153, 0, 0.3));
+  border: 1px solid var(--aws-orange);
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-white);
+  text-align: center;
+  line-height: 1.2;
+}
+
+.budget-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+.budget-scale strong { color: var(--aws-white); }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+.up-val { color: #A5E3A7; font-weight: 700; }
+.down-val { color: #FFB3A3; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* JSON 構造の説明 */
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.field-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: 3px solid var(--aws-teal);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.field-card .f-name { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; font-size: 14px; display: block; word-break: break-all; }
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.cross-icon { color: var(--ng); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+}
+
+.step-chip.optional { border-style: dashed; }
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 18px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+.step-body ul { margin: 6px 0; padding-left: 20px; font-size: 14px; }
+.step-body li { margin: 4px 0; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--ok);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.uc-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.uc-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 130px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.uc-node small { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.uc-node.fsx { background: rgba(255, 153, 0, 0.18); border: 2px solid var(--aws-orange); }
+.uc-node.out { background: rgba(29, 129, 2, 0.14); border: 2px solid var(--ok); }
+.uc-node.src { background: rgba(0, 161, 201, 0.14); border: 2px solid var(--aws-teal); }
+.uc-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+.uc-fan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  max-width: 360px;
+}
+
+.uc-chip {
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(29, 129, 2, 0.14);
+  border: 1px solid var(--ok);
+  color: var(--aws-white);
+  font-family: 'Courier New', monospace;
+}
+
+.uc-chip.more { background: transparent; border-style: dashed; font-family: inherit; }
+
+/* 料金 */
+.price-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.price-part {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.12), rgba(0, 161, 201, 0.08));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.price-part.link { border: 2px solid var(--aws-orange); }
+
+.price-part .pp-icon { font-size: 26px; display: block; }
+.price-part .pp-head { color: var(--aws-white); font-weight: 700; font-size: 15px; margin: 4px 0; }
+.price-part .pp-unit { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; font-size: 13px; }
+.price-part p { margin: 6px 0 0 0; }
+
+.tag {
+  display: inline-block;
+  font-size: 10px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-weight: 700;
+  vertical-align: middle;
+  margin-left: 4px;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+}
+
+/* リージョン */
+.region-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.region-banner .rb-icon { font-size: 40px; }
+.region-banner .rb-main { color: var(--aws-white); font-weight: 700; font-size: 20px; display: block; }
+.region-banner .rb-sub { font-size: 14px; display: block; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 900px) {
+  .stat-row { grid-template-columns: repeat(3, 1fr); }
+  .grid-3, .field-grid { grid-template-columns: 1fr; }
+  .price-grid { grid-template-columns: 1fr 1fr; }
+  .tier-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 760px) {
+  .before-after, .consolidate, .constraint { grid-template-columns: 1fr; }
+  .ba-arrow, .c-arrow { transform: rotate(90deg); }
+  .grid-2, .consider-grid, .scale-compare { grid-template-columns: 1fr; }
+  .stat-row, .target-row, .price-grid { grid-template-columns: 1fr 1fr; }
+  .step-arrow, .uc-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .budget div { font-size: 10px; }
+  h1 { font-size: 23px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon FSx for OpenZFS</span>
+      <span class="service-badge ok">🗂️ ボリューム数 最大 16 倍</span>
+      <span class="service-badge ok">👥 クォータ数 最大 20 倍</span>
+      <span class="service-badge outline">💾 SSD ストレージクラス</span>
+      <span class="service-badge outline">🔄 新規および既存のファイルシステム</span>
+      <span class="service-badge outline">🌏 FSx for OpenZFS の全リージョン</span>
+    </div>
+    <h1>
+      <span class="h1-sub">🗄️ Amazon FSx for OpenZFS</span>
+      ファイルシステムあたりのボリューム数とボリュームあたりのユーザー / グループクォータ数の上限引き上げ
+    </h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 16 日</span> | 🔧 機能: ボリューム数上限 (最大 16 倍) およびユーザー / グループクォータ数上限 (最大 20 倍) の引き上げ
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      Amazon FSx for OpenZFS で、1 つのファイルシステムに作成できる<strong class="w">ボリューム数の上限が最大 16 倍</strong>、1 つのボリュームに設定できる<strong class="w">ユーザークォータとグループクォータの合計数の上限が最大 20 倍</strong>に引き上げられました。これまでは、ファイルシステムあたり最大 100 ボリューム、ボリュームあたり最大 100 件のユーザー / グループクォータという制限がありました。今回のアップデートにより、スループットキャパシティに応じて<span class="highlight">ファイルシステムあたり最大 1,600 ボリューム</span>、<span class="highlight">ボリュームあたり最大 2,000 件のユーザー / グループクォータ</span>を設定できます。
+    </p>
+    <p>
+      FSx for OpenZFS は、OpenZFS 上に構築されたフルマネージドの共有ファイルストレージです。<strong class="w">ボリューム</strong>はファイルシステム内のデータを論理的に分離する単位で、ボリュームごとにストレージクォータ、圧縮、NFS エクスポートの設定を個別に管理できます。<strong class="w">ユーザー / グループクォータ</strong>は、特定のユーザーまたはグループがボリューム上で使用できるストレージ量を制限する機能です。
+    </p>
+    <p>
+      今回の上限引き上げにより、1 つのファイルシステムでより多くのワークロードを運用できるようになり、管理の簡素化とコストの最適化につながります。新しい上限は、<span class="highlight">SSD ストレージクラスを使用する新規および既存のファイルシステム</span>に適用されます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🗂️</div>
+        <div class="stat-value">16 <small>倍</small></div>
+        <div class="stat-label">ファイルシステムあたりのボリューム数上限</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">👥</div>
+        <div class="stat-value">20 <small>倍</small></div>
+        <div class="stat-label">ボリュームあたりのユーザー / グループクォータ数上限</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📂</div>
+        <div class="stat-value">1,600</div>
+        <div class="stat-label">ファイルシステムあたりの最大ボリューム数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔐</div>
+        <div class="stat-value">2,000</div>
+        <div class="stat-label">ボリュームあたりの最大クォータ数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⚡</div>
+        <div class="stat-value">5 <small>IOPS</small></div>
+        <div class="stat-label">100 超のボリュームに必要なボリュームあたりの SSD IOPS</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧮</div>
+        <div class="stat-value">10,000</div>
+        <div class="stat-label">ファイルシステムあたりのクォータ数上限</div>
+      </div>
+    </div>
+
+    <div class="scale-compare">
+      <div class="scale-item">
+        <span class="scale-mult">最大 16 倍</span>
+        <div class="scale-title">🗂️ ファイルシステムあたりのボリューム数</div>
+        <div class="scale-row"><span class="scale-label before">Before</span><div class="scale-track"><div class="scale-bar before" style="width: 6.25%;"></div></div><span class="scale-val">100</span></div>
+        <div class="scale-row"><span class="scale-label after">After</span><div class="scale-track"><div class="scale-bar after" style="width: 100%;"></div></div><span class="scale-val">1,600</span></div>
+        <div class="scale-note">※ 実際の上限はスループットキャパシティと SSD IOPS によって決まります (100 - 1,600)。</div>
+      </div>
+      <div class="scale-item">
+        <span class="scale-mult">最大 20 倍</span>
+        <div class="scale-title">👥 ボリュームあたりのユーザー / グループクォータ数</div>
+        <div class="scale-row"><span class="scale-label before">Before</span><div class="scale-track"><div class="scale-bar before" style="width: 5%;"></div></div><span class="scale-val">100</span></div>
+        <div class="scale-row"><span class="scale-label after">After</span><div class="scale-track"><div class="scale-bar after" style="width: 100%;"></div></div><span class="scale-val">2,000</span></div>
+        <div class="scale-note">※ ファイルシステム全体のユーザー / グループクォータ数の上限は 10,000 件です。</div>
+      </div>
+    </div>
+
+    <p style="font-size: 14px; color: var(--aws-white); font-weight: 600; margin-bottom: 0;">🎯 1 つのファイルシステムで多数のテナント、ユーザー、プロジェクトを扱う構成に役立つアップデートです。</p>
+    <div class="target-row">
+      <div class="target-item"><span>🏢</span>マルチテナント SaaS</div>
+      <div class="target-item"><span>🔬</span>研究機関の共有ストレージ</div>
+      <div class="target-item"><span>👩‍💻</span>開発チームの共有環境</div>
+      <div class="target-item"><span>📁</span>プロジェクト単位のデータ管理</div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>ファイルシステムあたりのボリューム数が最大 100 に制限されており、テナントやプロジェクトごとにボリュームを分ける構成ではファイルシステムを複数作成する必要があった</li>
+          <li>ボリュームあたりのユーザー / グループクォータが最大 100 件に制限されており、多数のユーザーが共有するボリュームでは個別のクォータ管理に限界があった</li>
+          <li>ファイルシステムが分散することで、管理対象の増加やリソース (スループット、ストレージ) の分散による運用負荷やコストの増加が生じやすかった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>スループットキャパシティと SSD IOPS に応じて、ファイルシステムあたり最大 1,600 ボリュームを作成できるようになった</li>
+          <li>ボリュームあたり最大 2,000 件のユーザー / グループクォータを設定できるようになった</li>
+          <li>既存のファイルシステム (SSD ストレージクラス) にも新しい上限が適用され、より多くのワークロードを 1 つのファイルシステムに集約できるようになった</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>🧩 ファイルシステム集約のイメージ</h3>
+    <div class="consolidate">
+      <div class="cons-side before">
+        <div class="cons-head">❌ Before: 100 ボリュームごとにファイルシステムを追加</div>
+        <div class="fs-stack">
+          <div class="fs-box small">🗄️ FS A<small>最大 100 vol</small></div>
+          <div class="fs-box small">🗄️ FS B<small>最大 100 vol</small></div>
+          <div class="fs-box small">🗄️ FS C<small>最大 100 vol</small></div>
+          <div class="fs-box small">🗄️ ...<small>テナント増加で追加</small></div>
+        </div>
+        <div class="cons-note">スループットとストレージがファイルシステムごとに分散し、管理対象も増加</div>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="cons-side after">
+        <div class="cons-head">✅ After: 1 つのファイルシステムに集約</div>
+        <div class="fs-box big">🗄️ FSx for OpenZFS ファイルシステム<small>SSD ストレージクラス / 最大 1,600 ボリューム</small></div>
+        <div class="vol-dots" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <div class="cons-note">スループットキャパシティとストレージを共有して効率的に利用</div>
+      </div>
+    </div>
+    <div class="cons-note">※ 図はイメージです。作成可能なボリューム数はスループットキャパシティと SSD IOPS によって決まります。</div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption">🗂️ ボリュームとユーザー / グループクォータの構成</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Clients(["👤 NFS クライアント<br/>Linux / Windows / macOS"])
+
+    subgraph FS["☁️ FSx for OpenZFS ファイルシステム - SSD ストレージクラス"]
+        Root["📁 ルートボリューム"]
+        subgraph Vols["🗂️ 子ボリューム - ファイルシステムあたり最大 1,600"]
+            direction LR
+            V1["📂 ボリューム A<br/>容量クォータ / 圧縮 / NFS エクスポート"]
+            V2["📂 ボリューム B"]
+            V3["📂 ボリューム N"]
+            V1 ~~~ V2 ~~~ V3
+        end
+        subgraph Quotas["👥 ボリューム A のユーザー / グループクォータ - 最大 2,000 件"]
+            direction LR
+            Q1["👤 USER<br/>UID 1001"]
+            Q2["👥 GROUP<br/>GID 2001"]
+            Q3["👤 USER<br/>UID ..."]
+            Q1 ~~~ Q2 ~~~ Q3
+        end
+    end
+
+    Clients -->|NFS v3 / v4.x| Root
+    Root --> V1
+    Root --> V2
+    Root --> V3
+    V1 -.-> Quotas
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class FS cloud
+    class Vols,Quotas layer
+    class Root,V1,V2,V3 storage
+    class Q1,Q2,Q3 process
+    class Clients user
+      </pre>
+    </div>
+    <div class="diagram-note">
+      すべてのボリュームは<strong>ルートボリュームの子孫</strong>として作成され、ボリュームごとにユーザー / グループクォータを設定できます。今回のアップデートで、ボリューム数とボリュームあたりのクォータ数の上限が引き上げられました。
+    </div>
+
+    <p class="diagram-caption">🧭 作成可能なボリューム数の判定</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Start(["📋 作成可能なボリューム数を確認"]) --> SC{"ストレージクラスは?"}
+    SC -->|Intelligent-Tiering| IT["⚠️ 最大 100 ボリューム<br/>スループットに関係なく固定"]
+    SC -->|SSD| TP["⚙️ デプロイタイプと<br/>スループットキャパシティから<br/>上限を確認"]
+    TP --> Need{"100 を超える<br/>ボリュームが必要?"}
+    Need -->|いいえ| OK1["✅ 最大 100 ボリュームまで作成可能"]
+    Need -->|はい| IOPS{"SSD IOPS が<br/>ボリュームあたり 5 以上?"}
+    IOPS -->|はい| OK2["✅ スループットに応じた上限<br/>最大 1,600 まで作成可能"]
+    IOPS -->|いいえ| Limit["⚠️ SSD IOPS により上限が制限される<br/>例: 2,000 IOPS では 400 ボリューム"]
+
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class Start user
+    class SC,Need,IOPS decision
+    class TP process
+    class IT,Limit warning
+    class OK1,OK2 input
+      </pre>
+    </div>
+    <div class="diagram-note">
+      ファイルシステムあたりの最大ボリューム数は、<strong>ストレージクラス、スループットキャパシティ、SSD IOPS</strong> によって決まります。100 を超えるボリュームを作成するには、<strong>ボリュームあたり 5 SSD IOPS 以上</strong>が必要です。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-3">
+      <div class="card">
+        <span class="card-icon">🗂️</span>
+        <h4><span class="card-num">1</span>ボリューム数上限の引き上げ</h4>
+        <div class="card-big">100 → 1,600 <small>(最大 16 倍)</small></div>
+        <ul>
+          <li>従来の最大 100 ボリュームから、最大 1,600 ボリュームに拡大</li>
+          <li>実際の上限はファイルシステムのスループットキャパシティと SSD IOPS によって決まる</li>
+          <li>100 を超えるボリュームを作成する場合、ファイルシステムにはボリュームあたり 5 SSD IOPS 以上が必要</li>
+          <li>ボリュームはルートボリュームから最大 32 階層までネストできる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">👥</span>
+        <h4><span class="card-num">2</span>クォータ数上限の引き上げ</h4>
+        <div class="card-big">100 → 2,000 <small>(最大 20 倍)</small></div>
+        <ul>
+          <li>ボリュームあたりのユーザー / グループクォータが、従来の最大 100 件から最大 2,000 件に拡大</li>
+          <li>クォータの種類は <code class="inline">USER</code> または <code class="inline">GROUP</code> で、UID / GID ごとに使用可能なストレージ量 (GiB) を設定</li>
+          <li>使用量は、クォータが適用されたボリューム内で対象ユーザーまたはグループが所有するファイルの合計サイズで算出される (スナップショットや子ボリュームにのみ存在するファイルは含まれない)</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <span class="card-icon">🔄</span>
+        <h4><span class="card-num">3</span>新規および既存ファイルシステムへの適用</h4>
+        <div class="card-big">SSD <small>ストレージクラス</small></div>
+        <ul>
+          <li>SSD ストレージクラスを使用する新規および既存のファイルシステムで新しい上限を利用できる</li>
+          <li>移行作業なしで既存環境に適用される</li>
+          <li>FSx for OpenZFS が利用可能なすべての AWS リージョンで提供</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📊 上限値の比較</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>アップデート前</th><th>アップデート後</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>🗂️ ファイルシステムあたりの最大ボリューム数</td><td><span class="down-val">100</span></td><td><span class="up-val">100 - 1,600</span> (スループットキャパシティと SSD IOPS に依存)</td></tr>
+          <tr class="focus"><td>👥 ボリュームあたりの最大ユーザー / グループクォータ数</td><td><span class="down-val">100</span></td><td><span class="up-val">2,000</span></td></tr>
+          <tr><td>💾 対象ストレージクラス</td><td>-</td><td>SSD ストレージクラス</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📶 スループットキャパシティ別の最大ボリューム数</h3>
+    <p style="font-size: 14px;">ドキュメントに記載されているデプロイタイプ別の上限は以下のとおりです。</p>
+    <div class="tier-grid">
+      <div class="tier-panel">
+        <h4>🖥️ Single-AZ 1</h4>
+        <div class="tier-sub">non-HA および HA</div>
+        <div class="tier-head"><span>スループット (MBps)</span><span></span><span>最大 vol</span></div>
+        <div class="tier-row"><span class="tier-tp">64</span><div class="tier-track"><div class="tier-bar same" style="width: 6.25%;"></div></div><span class="tier-val">100</span></div>
+        <div class="tier-row"><span class="tier-tp">128</span><div class="tier-track"><div class="tier-bar same" style="width: 6.25%;"></div></div><span class="tier-val">100</span></div>
+        <div class="tier-row"><span class="tier-tp">256</span><div class="tier-track"><div class="tier-bar same" style="width: 6.25%;"></div></div><span class="tier-val">100</span></div>
+        <div class="tier-row"><span class="tier-tp">512</span><div class="tier-track"><div class="tier-bar up" style="width: 12.5%;"></div></div><span class="tier-val">200</span></div>
+        <div class="tier-row"><span class="tier-tp">1,024</span><div class="tier-track"><div class="tier-bar up" style="width: 25%;"></div></div><span class="tier-val">400</span></div>
+        <div class="tier-row"><span class="tier-tp">2,048</span><div class="tier-track"><div class="tier-bar up" style="width: 50%;"></div></div><span class="tier-val">800</span></div>
+        <div class="tier-row"><span class="tier-tp">3,072 以上</span><div class="tier-track"><div class="tier-bar max" style="width: 100%;"></div></div><span class="tier-val">1,600</span></div>
+      </div>
+      <div class="tier-panel">
+        <h4>🖥️🖥️ Single-AZ 2 および Multi-AZ</h4>
+        <div class="tier-sub">Single-AZ 2 は non-HA および HA</div>
+        <div class="tier-head"><span>スループット (MBps)</span><span></span><span>最大 vol</span></div>
+        <div class="tier-row"><span class="tier-tp">160</span><div class="tier-track"><div class="tier-bar same" style="width: 6.25%;"></div></div><span class="tier-val">100</span></div>
+        <div class="tier-row"><span class="tier-tp">320</span><div class="tier-track"><div class="tier-bar up" style="width: 12.5%;"></div></div><span class="tier-val">200</span></div>
+        <div class="tier-row"><span class="tier-tp">640</span><div class="tier-track"><div class="tier-bar up" style="width: 25%;"></div></div><span class="tier-val">400</span></div>
+        <div class="tier-row"><span class="tier-tp">1,280</span><div class="tier-track"><div class="tier-bar up" style="width: 50%;"></div></div><span class="tier-val">800</span></div>
+        <div class="tier-row"><span class="tier-tp">2,560 以上</span><div class="tier-track"><div class="tier-bar max" style="width: 100%;"></div></div><span class="tier-val">1,600</span></div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="same"></i>従来と同じ 100 ボリューム</span>
+      <span><i class="up"></i>上限が引き上げられた範囲</span>
+      <span><i class="max"></i>最大 1,600 ボリューム</span>
+    </div>
+
+    <h3>⚡ SSD IOPS の要件</h3>
+    <p style="font-size: 14px;">100 を超えるボリュームを作成するには、ファイルシステムに<strong class="w">ボリュームあたり 5 SSD IOPS 以上</strong>が必要です。</p>
+    <div class="formula">
+      <span class="f-term vol">📂 ボリューム数<small>作成したい数</small></span>
+      <span class="f-op">×</span>
+      <span class="f-term k">⚡ 5 IOPS<small>ボリュームあたり</small></span>
+      <span class="f-op">=</span>
+      <span class="f-term res">💾 必要な SSD IOPS<small>目安</small></span>
+    </div>
+
+    <p style="font-size: 14px; margin-bottom: 0;">📝 ドキュメントに示されている例 (Multi-AZ ファイルシステム) では、スループットキャパシティ上は 800 ボリュームまで作成できるものの、SSD IOPS の制約により最大 400 ボリュームになります。</p>
+    <div class="constraint">
+      <div class="c-inputs">
+        <div class="c-node tp"><small>⚙️ スループットキャパシティ 1,280 MBps</small>上限 <strong>800</strong> ボリューム</div>
+        <div class="c-node iops"><small>💾 SSD IOPS 2,000 ÷ 5 IOPS</small>上限 <strong>400</strong> ボリューム</div>
+      </div>
+      <div class="c-arrow">➡<small>両方の条件を満たす</small></div>
+      <div class="c-result">
+        <small>Multi-AZ / 1,280 MBps / 2,000 IOPS</small>
+        <div class="r-val">400</div>
+        <small>作成可能な最大ボリューム数</small>
+      </div>
+    </div>
+
+    <p style="font-size: 14px;">「ボリュームあたり 5 SSD IOPS 以上」という要件から算出した、必要な SSD IOPS の目安は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ボリューム数</th><th>必要な SSD IOPS (目安)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>200</td><td>1,000 以上</td></tr>
+          <tr><td>400</td><td>2,000 以上</td></tr>
+          <tr><td>800</td><td>4,000 以上</td></tr>
+          <tr class="focus"><td>1,600</td><td>8,000 以上</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      💡 SSD IOPS は既定 (<strong>Automatic モード</strong>) では、ストレージ容量 <strong>1 GiB あたり 3 IOPS</strong> がプロビジョニングされます。
+    </div>
+
+    <h3>🧾 関連するファイルシステムあたりのリソースクォータ</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>リソース</th><th>ファイルシステムあたりの上限</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>🪜 ボリュームのネスト深度</td><td>ルートボリュームから 32 階層</td></tr>
+          <tr class="focus"><td>👥 ボリュームあたりのユーザー / グループクォータ数</td><td>2,000</td></tr>
+          <tr><td>🧮 ファイルシステムあたりのユーザー / グループクォータ数</td><td>10,000</td></tr>
+          <tr><td>📸 スナップショット数</td><td>700</td></tr>
+          <tr><td>🌡️ Intelligent-Tiering ストレージクラスの最大ボリューム数</td><td>100 (すべてのスループットキャパシティ)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="budget-wrap">
+      <div class="budget-title">🧮 ファイルシステム全体のクォータ数 (10,000 件) とボリュームあたりの上限 (2,000 件) の関係</div>
+      <div class="budget">
+        <div>ボリューム 1<br>2,000 件</div>
+        <div>ボリューム 2<br>2,000 件</div>
+        <div>ボリューム 3<br>2,000 件</div>
+        <div>ボリューム 4<br>2,000 件</div>
+        <div>ボリューム 5<br>2,000 件</div>
+      </div>
+      <div class="budget-scale"><span>0</span><span>ファイルシステムあたりの上限 <strong>10,000 件</strong></span></div>
+      <div class="diagram-note" style="margin-bottom: 0;">ボリュームあたり 2,000 件のクォータを設定できるのは、<strong>最大 5 ボリューム分</strong>となります。</div>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="info-box">
+      awsapichanges.com の RSS フィードでは、2026 年 12 月 16 日前後に本アップデートに関連する Amazon FSx の API 変更は<strong>確認されませんでした</strong>。ボリュームとクォータの操作には、既存の <code class="inline">CreateVolume</code> / <code class="inline">UpdateVolume</code> API を使用します。
+    </div>
+
+    <h3>🧱 ユーザー / グループクォータの設定形式</h3>
+    <p style="font-size: 14px;"><code class="inline">create-volume</code> または <code class="inline">update-volume</code> の <code class="inline">--open-zfs-configuration</code> に <code class="inline">UserAndGroupQuotas</code> を指定します。各エントリは以下の 3 つの項目で構成されます。</p>
+    <div class="field-grid">
+      <div class="field-card"><span class="f-name">Id</span>UID または GID</div>
+      <div class="field-card"><span class="f-name">StorageCapacityQuotaGiB</span>上限容量 (GiB)</div>
+      <div class="field-card"><span class="f-name">Type</span><code class="inline">USER</code> または <code class="inline">GROUP</code></div>
+    </div>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">UserAndGroupQuotas の例</span></div>
+      <pre><code class="language-json">{
+  "UserAndGroupQuotas": [
+    {
+      "Id": 1001,
+      "StorageCapacityQuotaGiB": 100,
+      "Type": "USER"
+    },
+    {
+      "Id": 2001,
+      "StorageCapacityQuotaGiB": 2000,
+      "Type": "GROUP"
+    }
+  ]
+}</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📋 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>SSD ストレージクラスを使用する FSx for OpenZFS ファイルシステム (Intelligent-Tiering ストレージクラスは最大 100 ボリュームのまま)</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>作成したいボリューム数に対応するスループットキャパシティ</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>100 を超えるボリュームを作成する場合、ボリュームあたり 5 SSD IOPS 以上</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span><code class="inline">fsx:CreateVolume</code>、<code class="inline">fsx:UpdateVolume</code>、<code class="inline">fsx:UpdateFileSystem</code> などを実行できる IAM 権限</span></div>
+
+    <div class="step-flow">
+      <div class="step-chip">🔍 STEP 1<small>現在の構成を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip optional">⚙️ STEP 2<small>スループットを変更 (必要に応じて)</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip optional">⚡ STEP 3<small>SSD IOPS を変更 (必要に応じて)</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📂 STEP 4<small>クォータ付きでボリューム作成</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">✏️ STEP 5<small>既存クォータを更新</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>現在のファイルシステム構成を確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">ストレージクラス、デプロイタイプ、スループット、SSD IOPS を表示</span></div>
+          <pre><code class="language-bash">aws fsx describe-file-systems \
+    --file-system-ids fs-0123456789abcdef0 \
+    --query "FileSystems[0].{StorageType:StorageType,StorageCapacity:StorageCapacity,DeploymentType:OpenZFSConfiguration.DeploymentType,ThroughputCapacity:OpenZFSConfiguration.ThroughputCapacity,DiskIops:OpenZFSConfiguration.DiskIopsConfiguration}"</code></pre>
+        </div>
+        <p>ファイルシステムのストレージクラス、ストレージ容量、デプロイタイプ、スループットキャパシティ、SSD IOPS 設定を表示します。これらの値と「スループットキャパシティ別の最大ボリューム数」を照らし合わせ、必要なボリューム数を作成できるか確認します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>必要に応じてスループットキャパシティを変更</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">スループットキャパシティを 2,560 MBps に変更</span></div>
+          <pre><code class="language-bash">aws fsx update-file-system \
+    --file-system-id fs-0123456789abcdef0 \
+    --open-zfs-configuration '{"ThroughputCapacity":2560}'</code></pre>
+        </div>
+        <p>ファイルシステムのスループットキャパシティを 2,560 MBps に変更します (Single-AZ 2 および Multi-AZ で最大 1,600 ボリュームとなる値)。</p>
+        <div class="warn-box">
+          <strong>⚠️ 変更時の影響</strong>: 変更時にはファイルサーバーが入れ替わるため、Single-AZ (HA) と Multi-AZ (HA) では自動フェイルオーバーとフェイルバックが発生し、Single-AZ (non-HA) では数分間ファイルシステムが利用できなくなります。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>必要に応じて SSD IOPS を変更</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">SSD IOPS を User-provisioned モードで 8,000 に設定</span></div>
+          <pre><code class="language-bash">aws fsx update-file-system \
+    --file-system-id fs-0123456789abcdef0 \
+    --open-zfs-configuration 'DiskIopsConfiguration={Iops=8000,Mode=USER_PROVISIONED}'</code></pre>
+        </div>
+        <p>SSD IOPS を User-provisioned モードで 8,000 に設定します (1,600 ボリュームに必要な目安)。</p>
+        <ul>
+          <li>指定する IOPS は、ストレージ容量 1 GiB あたり 3 IOPS 以上である必要がある</li>
+          <li>Multi-AZ ファイルシステムでは、スループットキャパシティの変更と SSD ストレージ容量 / SSD IOPS の変更の間に 6 時間以上の間隔が必要</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>ユーザー / グループクォータを指定してボリュームを作成</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">LZ4 圧縮、容量クォータ、ユーザー / グループクォータ付きで作成</span></div>
+          <pre><code class="language-bash">aws fsx create-volume \
+    --name project_a \
+    --volume-type OPENZFS \
+    --open-zfs-configuration '{
+      "ParentVolumeId": "fsvol-abcdef01234567890",
+      "DataCompressionType": "LZ4",
+      "StorageCapacityQuotaGiB": 1000,
+      "UserAndGroupQuotas": [
+        { "Id": 1001, "StorageCapacityQuotaGiB": 100, "Type": "USER" },
+        { "Id": 2001, "StorageCapacityQuotaGiB": 500, "Type": "GROUP" }
+      ]
+    }'</code></pre>
+        </div>
+        <p>親ボリューム <code class="inline">fsvol-abcdef01234567890</code> の子として <code class="inline">project_a</code> ボリュームを作成し、LZ4 圧縮、1,000 GiB のボリュームクォータ、UID 1001 と GID 2001 のユーザー / グループクォータを設定します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>既存ボリュームのユーザー / グループクォータを更新</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">UID 1002 のユーザークォータを追加</span></div>
+          <pre><code class="language-bash">aws fsx update-volume \
+    --volume-id fsvol-0123456789abcdef0 \
+    --open-zfs-configuration '{
+      "UserAndGroupQuotas": [
+        { "Id": 1002, "StorageCapacityQuotaGiB": 200, "Type": "USER" }
+      ]
+    }'</code></pre>
+        </div>
+        <p>既存ボリュームのユーザー / グループクォータを変更または追加します。ドキュメントによると、更新時には既存クォータの変更、削除、および新しいクォータの追加が可能です。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>💡 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>🧹 管理の簡素化</strong>
+          1 つのファイルシステムにより多くのワークロードを集約でき、管理対象のファイルシステム数を削減できる
+        </div>
+        <div class="merit-item">
+          <strong>💰 コストの最適化</strong>
+          ワークロードごとにファイルシステムを分けずに済むため、スループットキャパシティやストレージを共有して効率的に利用できる
+        </div>
+        <div class="merit-item">
+          <strong>🚀 既存環境での即時活用</strong>
+          SSD ストレージクラスの既存ファイルシステムにも新しい上限が適用されるため、移行作業なしで活用できる
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item">
+          <strong>🧩 細かな論理分離</strong>
+          最大 1,600 ボリュームにより、テナント、プロジェクト、アプリケーション単位でボリュームを分け、容量クォータ、圧縮、NFS エクスポート、レコードサイズを個別に設定できる
+        </div>
+        <div class="merit-item">
+          <strong>📏 きめ細かなストレージ使用量管理</strong>
+          ボリュームあたり最大 2,000 件のユーザー / グループクォータにより、多数のユーザーが共有する環境でも UID / GID 単位で使用量を制御できる
+        </div>
+        <div class="merit-item">
+          <strong>📈 スケールに応じた柔軟な拡張</strong>
+          スループットキャパシティと SSD IOPS を引き上げることで、作成可能なボリューム数を段階的に増やせる
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚧 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>新しい上限は <strong class="w">SSD ストレージクラス</strong>のファイルシステムのみが対象。Intelligent-Tiering ストレージクラスのファイルシステムはスループットキャパシティに関係なく最大 100 ボリューム</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>最大ボリューム数はスループットキャパシティに依存し、たとえば Single-AZ 1 の 256 MBps 以下や Single-AZ 2 / Multi-AZ の 160 MBps では引き続き最大 100 ボリューム</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>100 を超えるボリュームを作成するには、ボリュームあたり 5 SSD IOPS 以上が必要</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>ファイルシステム全体のユーザー / グループクォータ数の上限は 10,000 件であり、ボリュームあたり 2,000 件のクォータを設定できるのは最大 5 ボリューム分となる</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>💸 料金の増加</h4>
+        <p>ボリューム数を増やすためにスループットキャパシティや SSD IOPS を引き上げると、それぞれの料金が増加する。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔁 スループット変更時の影響</h4>
+        <p>スループットキャパシティの変更時には、HA 構成ではフェイルオーバーとフェイルバック、non-HA 構成では数分間の利用不可が発生するため、メンテナンスウィンドウでの実施を検討する。</p>
+      </div>
+      <div class="consider-card">
+        <h4>📸 スナップショット数の上限</h4>
+        <p>ファイルシステムあたりのスナップショット数の上限は 700 であるため、多数のボリュームでスナップショットを運用する場合はこの上限を考慮する必要がある。</p>
+      </div>
+      <div class="consider-card">
+        <h4>📄 API リファレンスの配列要素数</h4>
+        <p>API リファレンス (<code class="inline">CreateOpenZFSVolumeConfiguration</code> / <code class="inline">UpdateOpenZFSVolumeConfiguration</code>) では、<code class="inline">UserAndGroupQuotas</code> 配列の最大要素数が 500 と記載されている (2026 年 12 月 17 日時点)。1 つのボリュームに多数のクォータを設定する場合は、最新の API リファレンスで指定方法を確認することを推奨する。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>🎯 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🏢 ユースケース 1: マルチテナント SaaS のテナント別ボリューム</h4>
+      <p><span class="label">シナリオ</span>: SaaS 事業者がテナントごとにデータを分離したいが、従来はファイルシステムあたり 100 ボリュームの上限があり、テナント数の増加に応じてファイルシステムを追加する必要があった。</p>
+      <div class="uc-flow">
+        <div class="uc-node src">🏢 SaaS アプリケーション<small>テナントごとにデータを分離</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node fsx">🗄️ FSx for OpenZFS<small>1 つのファイルシステム</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-fan">
+          <span class="uc-chip">tenant_0001</span>
+          <span class="uc-chip">tenant_0002</span>
+          <span class="uc-chip">tenant_0003</span>
+          <span class="uc-chip more">... 最大 1,600</span>
+        </div>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例: テナント用の子ボリュームを作成</span></div>
+        <pre><code class="language-bash"># テナントごとに子ボリュームを作成し、容量クォータと NFS エクスポートを個別に設定
+aws fsx create-volume \
+    --name tenant_0001 \
+    --volume-type OPENZFS \
+    --open-zfs-configuration '{
+      "ParentVolumeId": "fsvol-abcdef01234567890",
+      "StorageCapacityQuotaGiB": 500,
+      "NfsExports": [
+        { "ClientConfigurations": [ { "Clients": "10.0.1.0/24", "Options": [ "rw", "crossmnt" ] } ] }
+      ]
+    }'</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果</strong>: スループットキャパシティと SSD IOPS の条件を満たせば、1 つのファイルシステムで最大 1,600 テナント分のボリュームを運用でき、ファイルシステム数の増加を抑えられます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🔬 ユースケース 2: 多数のユーザーが共有する研究 / 開発用ストレージ</h4>
+      <p><span class="label">シナリオ</span>: 研究機関や開発チームで、多数のユーザーが 1 つの共有ボリュームを利用している。ユーザーごとに使用量を制限したいが、従来はボリュームあたり 100 件のクォータ上限があった。</p>
+      <div class="uc-flow">
+        <div class="uc-node src">👩‍🔬 研究者 / 開発者<small>UID 10001, 10002, ...</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node fsx">📂 共有ボリューム<small>FSx for OpenZFS</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">🔐 ユーザー / グループクォータ<small>ボリュームあたり最大 2,000 件</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例: 共有ボリュームにユーザー単位のクォータを設定</span></div>
+        <pre><code class="language-bash"># 共有ボリュームにユーザー単位のクォータを設定
+aws fsx update-volume \
+    --volume-id fsvol-0123456789abcdef0 \
+    --open-zfs-configuration '{
+      "UserAndGroupQuotas": [
+        { "Id": 10001, "StorageCapacityQuotaGiB": 50, "Type": "USER" },
+        { "Id": 10002, "StorageCapacityQuotaGiB": 50, "Type": "USER" },
+        { "Id": 20001, "StorageCapacityQuotaGiB": 1000, "Type": "GROUP" }
+      ]
+    }'</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果</strong>: ボリュームあたり最大 2,000 件のユーザー / グループクォータにより、特定のユーザーによる容量の占有を防ぎ、公平なストレージ利用を実現できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>📁 ユースケース 3: プロジェクト単位のボリューム分割と個別チューニング</h4>
+      <p><span class="label">シナリオ</span>: 多数のプロジェクトやアプリケーションのデータを 1 つのファイルシステムで管理し、ワークロードの特性に応じて圧縮方式やレコードサイズを個別に設定したい。</p>
+      <div class="uc-flow">
+        <div class="uc-node fsx">🗄️ FSx for OpenZFS<small>1 つのファイルシステム</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">🗃️ project_db<small>LZ4 / RecordSizeKiB 16</small></div>
+        <div class="uc-node">📂 project_a<small>LZ4 / 容量クォータ 1,000 GiB</small></div>
+        <div class="uc-node">📂 ...<small>ワークロードごとに個別設定</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">実装例: データベース用途のボリュームを作成</span></div>
+        <pre><code class="language-bash"># データベース用途のボリュームに小さいレコードサイズを設定
+aws fsx create-volume \
+    --name project_db \
+    --volume-type OPENZFS \
+    --open-zfs-configuration '{
+      "ParentVolumeId": "fsvol-abcdef01234567890",
+      "DataCompressionType": "LZ4",
+      "RecordSizeKiB": 16
+    }'</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果</strong>: ボリューム単位で設定を最適化しながら、1 つのファイルシステムに多数のプロジェクトを集約でき、管理の簡素化とリソースの有効活用を両立できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>
+      公式発表では、本アップデートに伴う料金の変更について言及されていません。FSx for OpenZFS の料金ページには、<span class="highlight">ボリューム単位の料金は記載されていません</span>。SSD ストレージクラスの料金は、主に以下の要素で構成されます。
+    </p>
+    <div class="price-grid">
+      <div class="price-part">
+        <span class="pp-icon">💾</span>
+        <div class="pp-head">SSD ストレージ</div>
+        <div class="pp-unit">GB - 月</div>
+        <p>プロビジョニングしたストレージ容量の平均</p>
+      </div>
+      <div class="price-part link">
+        <span class="pp-icon">⚡</span>
+        <div class="pp-head">SSD IOPS<span class="tag">ボリューム数に関係</span></div>
+        <div class="pp-unit">IOPS - 月</div>
+        <p>ストレージ 1 GB あたり 3 IOPS が含まれ、それを超えてプロビジョニングした IOPS の平均に対して課金</p>
+      </div>
+      <div class="price-part link">
+        <span class="pp-icon">⚙️</span>
+        <div class="pp-head">スループットキャパシティ<span class="tag">ボリューム数に関係</span></div>
+        <div class="pp-unit">MBps - 月</div>
+        <p>プロビジョニングしたスループットキャパシティの平均</p>
+      </div>
+      <div class="price-part">
+        <span class="pp-icon">🗃️</span>
+        <div class="pp-head">バックアップ</div>
+        <div class="pp-unit">GB - 月</div>
+        <p>使用したバックアップストレージ</p>
+      </div>
+    </div>
+
+    <h3>🧮 料金例</h3>
+    <p style="font-size: 14px;">米国東部 (バージニア北部) の料金ページに記載されている単価は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>デプロイタイプ</th><th>ストレージ</th><th>スループットキャパシティ</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Multi-AZ (SSD)</td><td>$0.18 / GB - 月</td><td>$0.87 / MBps - 月</td></tr>
+          <tr><td>Single-AZ 2 (SSD)</td><td>$0.09 / GB - 月</td><td>$0.26 / MBps - 月</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">
+      <strong>💡 注意</strong>: ボリューム数を増やすためにスループットキャパシティや SSD IOPS を引き上げる場合は、その分の料金が発生します。最新の料金は <a href="https://aws.amazon.com/fsx/openzfs/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a>を参照してください。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🗺️ 利用可能リージョン</h2>
+    <div class="region-banner">
+      <span class="rb-icon">🌏</span>
+      <div>
+        <span class="rb-main">FSx for OpenZFS が利用可能なすべての AWS リージョン</span>
+        <span class="rb-sub">SSD ストレージクラスを使用する新規および既存のファイルシステムに新しい上限が適用されます。</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card">
+        <strong>📸 FSx for OpenZFS スナップショットとクローンボリューム</strong>
+        スナップショットからクローンボリュームを作成でき、共有データセットを複数のユーザーやアプリケーションで並行利用する際に活用できる
+      </div>
+      <div class="related-card">
+        <strong>📊 Amazon CloudWatch</strong>
+        スループットや SSD ストレージ容量の使用状況を監視し、スループットキャパシティや SSD IOPS の変更判断に活用できる
+      </div>
+      <div class="related-card">
+        <strong>🪣 Amazon S3 アクセスポイント</strong>
+        FSx for OpenZFS のボリュームに S3 アクセスポイントをアタッチでき、ファイルシステムあたりのアタッチ数の上限はスループットキャパシティに依存する
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、FSx for OpenZFS ではファイルシステムあたり<span class="highlight">最大 1,600 ボリューム</span>、ボリュームあたり<span class="highlight">最大 2,000 件のユーザー / グループクォータ</span>を利用できるようになり、1 つのファイルシステムでより多くのワークロードを運用できるようになりました。テナントやプロジェクトごとにファイルシステムを分けている場合は、現在のスループットキャパシティと SSD IOPS を確認したうえで、ファイルシステムの集約による管理の簡素化とコストの最適化を検討することをおすすめします。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>🔍 現在の構成を確認</strong>
+        ストレージクラス、デプロイタイプ、スループットキャパシティ、SSD IOPS を確認し、作成可能なボリューム数を把握する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>📐 必要なリソースを算出</strong>
+        必要なボリューム数に対応するスループットキャパシティと、ボリュームあたり 5 SSD IOPS 以上を満たす SSD IOPS を見積もる
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>🧩 集約を検討</strong>
+        分散しているファイルシステムの集約による管理の簡素化とコストの最適化を検討する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-fsx-openzfs-higher-volumes-and-user-group-quotas/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-fsx-openzfs-higher-volumes-and-user-group-quotas/</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/OpenZFSGuide/limits.html" target="_blank" rel="noopener noreferrer" class="aws-link">Service quotas on Amazon FSx for OpenZFS resources</a></li>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/OpenZFSGuide/managing-volumes.html" target="_blank" rel="noopener noreferrer" class="aws-link">Managing Amazon FSx for OpenZFS volumes</a></li>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/OpenZFSGuide/creating-volumes.html" target="_blank" rel="noopener noreferrer" class="aws-link">Creating an Amazon FSx for OpenZFS volume</a></li>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/OpenZFSGuide/updating-volumes.html" target="_blank" rel="noopener noreferrer" class="aws-link">Updating an Amazon FSx for OpenZFS volume</a></li>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/OpenZFSGuide/managing-throughput-capacity.html" target="_blank" rel="noopener noreferrer" class="aws-link">Modifying throughput capacity</a></li>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/OpenZFSGuide/managing-storage-capacity.html" target="_blank" rel="noopener noreferrer" class="aws-link">Modifying provisioned SSD storage capacity and IOPS</a></li>
+    </ul>
+    <h4>API リファレンス</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/fsx/latest/APIReference/API_CreateOpenZFSVolumeConfiguration.html" target="_blank" rel="noopener noreferrer" class="aws-link">CreateOpenZFSVolumeConfiguration</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/fsx/openzfs/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon FSx for OpenZFS</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
