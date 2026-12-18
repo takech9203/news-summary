@@ -1,0 +1,1872 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Connect Customer - セルフサービスチャットで AI エージェントトレースとフローログを可視化</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --mono: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline { background: transparent; color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.service-badge.free { background: rgba(29, 129, 2, 0.25); color: #A5E3A7; border: 1px solid #4CAF50; }
+.service-badge.info { background: rgba(0, 161, 201, 0.2); color: #9EE3F5; border: 1px solid var(--aws-teal); }
+.service-badge.ai { background: rgba(140, 79, 255, 0.2); color: #D6C2FF; border: 1px solid var(--aws-purple); }
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle { font-size: 16px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.w { color: var(--aws-white); }
+
+code.inline {
+  font-family: var(--mono);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.ui {
+  display: inline-block;
+  font-size: 0.9em;
+  font-weight: 600;
+  color: #9EE3F5;
+  background: rgba(0, 161, 201, 0.15);
+  border: 1px solid rgba(0, 161, 201, 0.6);
+  border-radius: 4px;
+  padding: 0 6px;
+}
+
+/* ラベル (ESC / ERR) */
+.lbl {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 4px;
+  padding: 0 7px;
+  line-height: 1.6;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.lbl.esc { background: rgba(140, 79, 255, 0.3); color: #E3D6FF; border: 1px solid var(--aws-purple); }
+.lbl.err { background: rgba(209, 50, 18, 0.35); color: #FFD0C4; border: 1px solid #FF6B4A; }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-row > * { min-width: 0; }
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value { font-size: 26px; font-weight: 700; color: var(--aws-white); margin-top: 4px; line-height: 1.3; }
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* トレースの 4 要素 */
+.anatomy {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.anatomy > * { min-width: 0; }
+
+.ana {
+  border-radius: 10px;
+  padding: 12px 10px;
+  text-align: center;
+  font-size: 13px;
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.55);
+}
+
+.ana .a-icon { display: block; font-size: 26px; }
+.ana strong { display: block; color: var(--aws-white); font-size: 15px; margin: 2px 0; }
+.ana.err { background: rgba(209, 50, 18, 0.1); border-color: rgba(255, 107, 74, 0.6); }
+
+/* フロー */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 130px;
+  max-width: 210px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.purple { border-color: var(--aws-purple); }
+.flow-step.red { border-color: #FF6B4A; }
+.flow-step.gray { border-color: #9AA5B1; border-style: dashed; }
+
+.flow-arrow { color: var(--aws-orange); font-size: 22px; font-weight: bold; }
+
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+/* チャネル拡張タイムライン */
+.channel-line {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin: 16px 0;
+}
+
+.channel-line > * { min-width: 0; }
+
+.ch {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.ch .ch-date { display: block; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+.ch .ch-name { display: block; font-size: 17px; font-weight: 700; color: var(--aws-white); }
+.ch.voice { background: rgba(154, 165, 177, 0.1); border: 1px dashed rgba(154, 165, 177, 0.7); }
+.ch.voice .ch-date { color: var(--aws-light-gray); }
+.ch.chat { background: rgba(255, 153, 0, 0.14); border: 2px solid var(--aws-orange); }
+.ch.chat .ch-date { color: var(--aws-smile-orange); }
+.ch-arrow { display: flex; align-items: center; color: var(--aws-orange); font-size: 26px; font-weight: 700; }
+
+/* 対象者 */
+.audience-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.audience {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.5);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.audience .au-icon { font-size: 30px; flex-shrink: 0; }
+.audience strong { display: block; color: var(--aws-white); font-size: 15px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 原因の 4 分類 */
+.cause-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.cause-grid > * { min-width: 0; }
+
+.cause {
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-top: 4px solid var(--aws-orange);
+}
+
+.cause .c-icon { display: block; font-size: 24px; }
+.cause .c-name { display: block; color: var(--aws-white); font-weight: 700; font-size: 14px; margin: 2px 0 6px 0; }
+.cause .c-check { display: block; color: #9EE3F5; font-size: 12px; margin-top: 6px; }
+.cause.c1 { border-top-color: #FFCC80; }
+.cause.c2 { border-top-color: var(--aws-purple); }
+.cause.c3 { border-top-color: var(--aws-teal); }
+.cause.c4 { border-top-color: #FF6B4A; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.gray { border-left-color: #9AA5B1; border-color: rgba(154, 165, 177, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+.card.wide { grid-column: 1 / -1; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .before-after > *, .action-grid > *, .audience-row > *, .related-grid > *, .metric-grid > *, .label-grid > * { min-width: 0; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  align-items: center;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.ai { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+
+/* 画面の模式図 */
+.mock {
+  background: #0F1720;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 10px;
+  overflow: hidden;
+  margin: 14px 0 8px 0;
+}
+
+.mock-top {
+  background: #16202B;
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.mock-title { color: var(--aws-white); font-weight: 700; font-size: 14px; }
+
+.mock-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.mock-tab {
+  font-size: 12px;
+  padding: 2px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.mock-tab.active { background: rgba(255, 153, 0, 0.2); border-color: var(--aws-orange); color: var(--aws-white); font-weight: 700; }
+
+.mock-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  font-size: 13px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.12);
+}
+
+.toggle {
+  display: inline-block;
+  width: 34px;
+  height: 18px;
+  border-radius: 9px;
+  background: #4CAF50;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.toggle::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #FFFFFF;
+}
+
+.toggle.off { background: #5F6B77; }
+.toggle.off::after { right: auto; left: 2px; }
+
+.mock-body {
+  display: grid;
+  grid-template-columns: 0.85fr 1.15fr;
+}
+
+.mock-body > * { min-width: 0; }
+
+.mock-pane { padding: 12px 14px; }
+.mock-pane + .mock-pane { border-left: 1px solid rgba(255, 255, 255, 0.12); }
+.pane-title { font-size: 12px; font-weight: 700; color: var(--aws-smile-orange); margin-bottom: 8px; }
+
+.bubble {
+  font-size: 13px;
+  border-radius: 10px;
+  padding: 6px 10px;
+  margin: 6px 0;
+  max-width: 92%;
+}
+
+.bubble.cust { background: rgba(0, 161, 201, 0.15); border: 1px solid rgba(0, 161, 201, 0.5); margin-left: auto; }
+.bubble.bot { background: rgba(140, 79, 255, 0.13); border: 1px solid rgba(140, 79, 255, 0.5); }
+.bubble .who { display: block; font-size: 11px; color: var(--aws-light-gray); }
+
+.tl-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  padding: 6px 8px;
+  margin: 4px 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 3px solid #9AA5B1;
+}
+
+.tl-row .tl-main { min-width: 0; }
+.tl-row .tl-main strong { color: var(--aws-white); }
+.tl-row .tl-sub { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.tl-row .lat { font-size: 11px; color: #9EE3F5; white-space: nowrap; flex-shrink: 0; }
+.tl-row.flow { border-left-color: #FFCC80; }
+.tl-row.lex { border-left-color: var(--aws-teal); }
+.tl-row.agent { border-left-color: var(--aws-purple); background: rgba(140, 79, 255, 0.08); }
+.tl-row.span { margin-left: 18px; border-left-color: #B39DFF; }
+.tl-row.span.err { background: rgba(209, 50, 18, 0.12); border-left-color: #FF6B4A; }
+.tl-row.esc { border-left-color: var(--aws-purple); background: rgba(140, 79, 255, 0.14); }
+
+.link-ish { color: #9EE3F5; text-decoration: underline; text-decoration-style: dotted; }
+
+.mock-note { font-size: 12px; color: #9AA5B1; margin: 4px 0 0 0; }
+
+/* ラベル */
+.label-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 10px 0 0 0;
+}
+
+.label-card {
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.label-card .lbl { font-size: 15px; padding: 2px 10px; }
+.label-card strong { color: var(--aws-white); }
+.label-card.esc { background: rgba(140, 79, 255, 0.1); border: 1px solid rgba(140, 79, 255, 0.6); }
+.label-card.err { background: rgba(209, 50, 18, 0.1); border: 1px solid rgba(255, 107, 74, 0.6); }
+.label-card p { margin: 8px 0 0 0; }
+
+/* メトリクス */
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.metric {
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(0, 161, 201, 0.5);
+}
+
+.metric .m-name { display: block; font-family: var(--mono); font-weight: 700; color: var(--aws-white); font-size: 14px; margin-bottom: 4px; overflow-wrap: anywhere; }
+.metric .m-icon { margin-right: 4px; }
+
+.gauge-wrap { margin: 14px 0 6px 0; }
+
+.gauge {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #D13212 0%, #FF9900 50%, #4CAF50 100%);
+}
+
+.gauge-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.gauge-scale strong { color: var(--aws-white); }
+
+/* 注記ボックス */
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+tr.warn-row td { background: rgba(209, 50, 18, 0.07); }
+td.nowrap { white-space: nowrap; }
+td.center { text-align: center; white-space: nowrap; }
+td .big { font-size: 18px; font-weight: 700; color: var(--aws-white); }
+.yes { color: #4CAF50; font-weight: 700; }
+.no { color: #FF6B4A; font-weight: 700; }
+.na { color: #9AA5B1; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid { display: flex; justify-content: center; }
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 150px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step { display: flex; gap: 14px; margin: 24px 0; align-items: flex-start; }
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* UI パス */
+.ui-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.ui-path .p-arrow { color: var(--aws-orange); font-weight: 700; }
+
+/* 設定トグル */
+.setting-list { margin: 10px 0; }
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  font-size: 14px;
+}
+
+.setting .s-sec { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.setting .s-name { display: block; color: var(--aws-white); font-weight: 600; overflow-wrap: anywhere; }
+.setting > div { min-width: 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+.related.main { border: 1px solid rgba(255, 153, 0, 0.6); background: rgba(255, 153, 0, 0.07); }
+
+/* 料金 */
+.price-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.1);
+  border: 2px solid rgba(0, 161, 201, 0.6);
+  margin: 12px 0;
+}
+
+.price-tag .p-value { font-size: 30px; font-weight: 700; color: #9EE3F5; display: block; line-height: 1.3; }
+.price-tag .p-value small { font-size: 15px; font-weight: 600; }
+.price-tag .p-label { font-size: 13px; display: block; margin-top: 4px; }
+
+.price-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.price-pair > * { min-width: 0; }
+
+.price-tag.free { background: rgba(29, 129, 2, 0.12); border-color: rgba(76, 175, 80, 0.7); }
+.price-tag.free .p-value { color: #A5E3A7; font-size: 20px; }
+
+.cost-bars { margin: 14px 0; }
+
+.cost-row {
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.cost-row > * { min-width: 0; }
+.cost-row .c-label strong { color: var(--aws-white); display: block; }
+
+.cost-bar {
+  height: 28px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(255, 153, 0, 0.85), rgba(255, 173, 51, 0.6));
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  min-width: 70px;
+}
+
+/* リージョン */
+.region-hero {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  border-radius: 10px;
+  padding: 16px 18px;
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.55);
+  margin: 12px 0;
+}
+
+.region-hero .r-icon { font-size: 40px; flex-shrink: 0; }
+.region-hero strong { display: block; color: var(--aws-white); font-size: 17px; }
+.region-hero > div { min-width: 0; }
+
+/* 改善サイクル */
+.cycle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 16px 0 6px 0;
+}
+
+.cycle .cy {
+  background: rgba(26, 36, 47, 0.75);
+  border: 2px solid var(--aws-orange);
+  border-radius: 20px;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.cycle .cy.back { border-style: dashed; border-color: #4CAF50; }
+.cycle .cy-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer .footer-title { color: var(--aws-white); font-size: 14px; font-weight: 600; margin: 0 0 6px 0; }
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .action-grid, .related-grid, .audience-row, .label-grid, .metric-grid, .price-pair { grid-template-columns: 1fr; }
+  .stat-row, .anatomy, .cause-grid { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 20px; }
+  .channel-line { grid-template-columns: 1fr; }
+  .ch-arrow { justify-content: center; transform: rotate(90deg); }
+  .mock-body { grid-template-columns: 1fr; }
+  .mock-pane + .mock-pane { border-left: none; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+  .cost-row { grid-template-columns: 1fr; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon Connect Customer</span>
+      <span class="service-badge ai">🤖 AI エージェントトレース</span>
+      <span class="service-badge outline">📋 Automated Interaction Log</span>
+      <span class="service-badge info">💬 セルフサービスチャット</span>
+      <span class="service-badge free">🆕 音声からチャットへ拡張</span>
+    </div>
+    <h1>🔍 Amazon Connect Customer - セルフサービスチャットで AI エージェントトレースとフローログを可視化</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 17 日</span> | Amazon Connect Customer | セルフサービスチャット向け AI エージェントトレースとフローログ (AI agent traces and flow logs for self-service chat)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon Connect Customer で、<span class="highlight">セルフサービスチャットの対話に対する AI エージェントトレースとフローログ</span>が提供されるようになりました。マネージャーは AI エージェントの挙動をレビューし、問題を診断して、顧客体験の改善につなげられます。トレースとフローログは Connect UI 上でトランスクリプト、評価 (evaluations)、会話インサイト (conversational insights) と並べて確認できます。これまで音声で提供されていた体験が、今回チャットコンタクトにも拡張されました。
+    </p>
+
+    <div class="channel-line">
+      <div class="ch voice">
+        <span class="ch-date">2026 年 6 月 (既存)</span>
+        <span class="ch-name">📞 セルフサービス音声</span>
+        AI エージェントトレースの提供を開始
+      </div>
+      <div class="ch-arrow">➜</div>
+      <div class="ch chat">
+        <span class="ch-date">2026 年 12 月 17 日 (今回)</span>
+        <span class="ch-name">💬 セルフサービスチャット</span>
+        AI エージェントトレースとフローログが利用可能に
+      </div>
+    </div>
+
+    <p>
+      What's New によると、各トレースには以下の 4 つの情報が表示されます。たとえば AI エージェントが顧客のリクエストを解決できなかった場合、ステップバイステップのトレースを確認することで原因を切り分けられます。問題が AI エージェントに到達する前の段階で発生したのか、それとも AI エージェントが推論を誤った、不正なパラメータでツールを呼び出した、タイムアウトした、のいずれなのかを判断できます。
+    </p>
+    <div class="anatomy">
+      <div class="ana"><span class="a-icon">🤖</span><strong>AI エージェント</strong>会話を処理した AI エージェント</div>
+      <div class="ana"><span class="a-icon">🧠</span><strong>推論内容</strong>AI エージェントの推論 (reasoning)</div>
+      <div class="ana"><span class="a-icon">🛠️</span><strong>ツール</strong>呼び出したツール</div>
+      <div class="ana err"><span class="a-icon">❗</span><strong>エラー</strong>発生したエラー</div>
+    </div>
+    <p>
+      ドキュメントによると、この体験は <strong class="w">Automated Interaction Log (自動インタラクションログ)</strong> によって提供されます。Contact details ページで、フロー、Lex ボット、AI エージェントの呼び出しとスパンの詳細が、セルフサービスのトランスクリプトと並べて表示されます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">💬</div>
+        <div class="stat-value">2 <small>チャネル</small></div>
+        <div class="stat-label">対象チャネル<br>音声 (既存) + チャット (今回追加)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔎</div>
+        <div class="stat-value">4 <small>つの原因</small></div>
+        <div class="stat-label">トレースで切り分けられる原因<br>(What's New の例示)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">最大 30 <small>分</small></div>
+        <div class="stat-label">コンタクト終了後に<br>Automated Interaction Log が利用可能</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📊</div>
+        <div class="stat-value">24 <small>時間後</small></div>
+        <div class="stat-label">AI エージェントパフォーマンス<br>メトリクスが利用可能</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🏷️</div>
+        <div class="stat-value">2 <small>ラベル</small></div>
+        <div class="stat-label">トレースに表示<br><span class="lbl esc">ESC</span> <span class="lbl err">ERR</span></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💲</div>
+        <div class="stat-value">$0.010</div>
+        <div class="stat-label">チャット料金 (メッセージ 1 件あたり)<br>トレースの個別料金の記載なし</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🧭 ひと目でわかる可視化の流れ</p>
+    <div class="flow-diagram">
+      <div class="flow-step teal">👤 顧客<small>セルフサービスチャット</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔀 フロー / 💬 Lex / 🤖 AI エージェント<small>処理とスパンを記録</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">📋 Automated Interaction Log<small>フローログとトレース</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🖥️ Contact details<small>トランスクリプトと並べて表示</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">🛠️ 診断と改善<small>AI エージェントとフローを修正</small></div>
+    </div>
+
+    <p>セルフサービスチャットに AI エージェントを導入しているコンタクトセンターの担当者が主な対象です。</p>
+    <div class="audience-row">
+      <div class="audience">
+        <span class="au-icon">👩‍💼</span>
+        <div><strong>マネージャー</strong>AI エージェントの挙動をレビューし、顧客体験を改善したい</div>
+      </div>
+      <div class="audience">
+        <span class="au-icon">🧪</span>
+        <div><strong>品質管理担当者</strong>チャットの回答品質や根拠を評価したい</div>
+      </div>
+      <div class="audience">
+        <span class="au-icon">👩‍💻</span>
+        <div><strong>フローや AI エージェントの設計者</strong>問題の発生箇所を特定して修正したい</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>AI エージェントトレースとフローログは音声のセルフサービスで提供されていたが、チャットコンタクトでは同じ可視性が得られなかった</li>
+          <li>チャットで AI エージェントが解決に失敗した際、原因がフロー側にあるのか、AI エージェントの推論やツール呼び出しにあるのかを、Connect UI 上でステップ単位に追跡する手段がなかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>セルフサービスチャットでも、会話を処理した AI エージェント、推論内容、呼び出したツール、エラーをトレースで確認できるようになった</li>
+          <li>トレースとフローログを、トランスクリプト、評価、会話インサイトと同じ Connect UI 上で並べて確認できるようになった</li>
+          <li>問題の発生箇所が AI エージェント到達前なのか、推論、ツール呼び出し、タイムアウトのいずれなのかを切り分けられるようになった</li>
+          <li>音声とチャットで共通の Contact details ページを使い、同じ手順で調査できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">📥 トレースの記録と参照の流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Customer(["👤 顧客"])
+
+    subgraph Connect["☁️ Amazon Connect Customer"]
+        subgraph SelfService["🤖 セルフサービスチャット"]
+            direction LR
+            Flow["🔀 フロー"]
+            Lex["💬 Lex ボット"]
+            Agent["🤖 AI エージェント"]
+            Flow ~~~ Lex ~~~ Agent
+        end
+        subgraph Spans["🧠 AI エージェントのスパン"]
+            direction LR
+            Inference["🧠 推論スパン<br/>Prompt 実行"]
+            Tool["🛠️ ツール呼び出し<br/>メタデータと入力パラメータ"]
+            KB["📚 ナレッジベース<br/>引用"]
+            Inference ~~~ Tool ~~~ KB
+        end
+        Log[("📋 Automated Interaction Log<br/>フローログとトレース")]
+        Details["🖥️ Contact details<br/>Automated Interaction タブ"]
+        Dashboard["📊 AI エージェント<br/>パフォーマンスダッシュボード"]
+        Search["🔍 Contact search"]
+    end
+
+    Storage[("🪣 S3 バケット<br/>チャットトランスクリプト")]
+    Bedrock{{"🧠 Amazon Bedrock"}}
+    Manager(["👤 マネージャー"])
+
+    Customer -->|チャット| Flow
+    Flow --> Lex
+    Flow --> Agent
+    Agent --> Spans
+    Inference -.->|LLM 呼び出し| Bedrock
+    SelfService -.->|記録| Log
+    Spans -.->|記録| Log
+    Storage -.->|保存設定が前提| Log
+    Log --> Details
+    Manager -->|ドリルダウン| Dashboard
+    Manager -->|検索| Search
+    Dashboard --> Search
+    Search --> Details
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class Connect cloud
+    class SelfService,Spans layer
+    class Flow,Lex,Agent compute
+    class Inference,Tool,KB internal
+    class Log database
+    class Storage storage
+    class Details,Dashboard,Search process
+    class Bedrock input
+    class Customer,Manager user
+      </pre>
+    </div>
+    <div class="diagram-note">チャットで顧客が対話すると、フロー、Lex ボット、AI エージェントの各処理と AI エージェント内部のスパンが <strong>Automated Interaction Log</strong> に記録されます。マネージャーはダッシュボードまたは Contact search から Contact details ページを開き、トランスクリプトと並べてトレースを確認します。</div>
+
+    <p class="diagram-caption">🧩 トレースを使った原因の切り分け</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Start(["❗ 解決できなかったチャット"]) --> Q1{"AI エージェント到達前に<br/>エラーがあるか"}
+    Q1 -->|はい| A1["🔀 フローと Lex ボットを確認<br/>顧客タイムアウトや Lambda エラー"]
+    Q1 -->|いいえ| Q2{"ERR ラベルが<br/>表示されているか"}
+    Q2 -->|はい| A2["⏱️ ステータス説明を確認<br/>タイムアウトなど"]
+    Q2 -->|いいえ| Q3{"ツールの入力パラメータは<br/>正しいか"}
+    Q3 -->|いいえ| A3["🛠️ ツール定義や<br/>プロンプトを見直す"]
+    Q3 -->|はい| A4["🧠 推論内容と<br/>ナレッジベース引用を確認"]
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class Start user
+    class Q1,Q2,Q3 decision
+    class A1,A3,A4 process
+    class A2 warning
+      </pre>
+    </div>
+    <div class="diagram-note">What's New で例示されている 4 つの原因を、トレースの情報から切り分ける手順の一例です。</div>
+    <div class="cause-grid">
+      <div class="cause c1">
+        <span class="c-icon">🔀</span>
+        <span class="c-name">AI エージェント到達前の問題</span>
+        フローや Lex ボットの段階で発生
+        <span class="c-check">→ フローと Lex ボットを確認 (顧客タイムアウト、Lambda エラー)</span>
+      </div>
+      <div class="cause c2">
+        <span class="c-icon">🧠</span>
+        <span class="c-name">推論の誤り</span>
+        AI エージェントが推論を誤った
+        <span class="c-check">→ 推論内容とナレッジベース引用を確認</span>
+      </div>
+      <div class="cause c3">
+        <span class="c-icon">🛠️</span>
+        <span class="c-name">不正なパラメータでのツール呼び出し</span>
+        入力パラメータが正しくない
+        <span class="c-check">→ ツール定義やプロンプトを見直す</span>
+      </div>
+      <div class="cause c4">
+        <span class="c-icon">⏱️</span>
+        <span class="c-name">タイムアウト</span>
+        <span class="lbl err">ERR</span> ラベルが表示される
+        <span class="c-check">→ ステータス説明を確認</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+
+    <p class="diagram-caption" style="margin-top: 0;">🖥️ Contact details ページでの見え方 (模式図)</p>
+    <div class="mock">
+      <div class="mock-top">
+        <span class="mock-title">🖥️ Contact details</span>
+        <div class="mock-tabs">
+          <span class="mock-tab">📝 トランスクリプト</span>
+          <span class="mock-tab">📋 評価</span>
+          <span class="mock-tab">💡 会話インサイト</span>
+          <span class="mock-tab active">🤖 Automated Interaction</span>
+        </div>
+      </div>
+      <div class="mock-toggle-row">
+        <span class="toggle"></span>
+        <span><span class="ui">[Show flow &amp; trace details]</span> オンでフロー、Lex ボット、AI エージェントの詳細を表示</span>
+      </div>
+      <div class="mock-body">
+        <div class="mock-pane">
+          <div class="pane-title">💬 セルフサービスのトランスクリプト</div>
+          <div class="bubble cust"><span class="who">👤 顧客</span>注文の配送状況を知りたいです</div>
+          <div class="bubble bot"><span class="who">🤖 AI エージェント</span>注文番号を教えていただけますか</div>
+          <div class="bubble cust"><span class="who">👤 顧客</span>注文番号をお伝えします</div>
+          <div class="bubble bot"><span class="who">🤖 AI エージェント</span>担当者におつなぎします</div>
+        </div>
+        <div class="mock-pane">
+          <div class="pane-title">🧭 フローとトレースの詳細</div>
+          <div class="tl-row flow">
+            <div class="tl-main"><strong>🔀 フロー</strong> <span class="link-ish">フロー / ブロック</span><span class="tl-sub">リンクでフローデザイナーを新しいタブで開く</span></div>
+          </div>
+          <div class="tl-row lex">
+            <div class="tl-main"><strong>💬 Lex ボット</strong> インテントの検出、解決<span class="tl-sub">アクションの結果ステータス / <span class="link-ish">Get customer input</span> ブロックへ移動</span></div>
+          </div>
+          <div class="tl-row agent">
+            <div class="tl-main"><strong>🤖 AI エージェントの呼び出し</strong> <span class="link-ish">[AI agent]</span><span class="tl-sub">選択すると推論内容、ツール呼び出し、エラーを表示</span></div>
+          </div>
+          <div class="tl-row span">
+            <div class="tl-main"><strong>🧠 推論スパン</strong> <span class="link-ish">[Prompt]</span><span class="tl-sub">Amazon Bedrock 経由の LLM 呼び出し / [Span details] に 📚 ナレッジベース引用</span></div>
+            <span class="lat">⏱ レイテンシ</span>
+          </div>
+          <div class="tl-row span err">
+            <div class="tl-main"><strong>🛠️ ツール呼び出し</strong> <span class="lbl err">ERR</span><span class="tl-sub">ツールのメタデータと入力パラメータ / ステータス説明: Timeout など</span></div>
+            <span class="lat">⏱ レイテンシ</span>
+          </div>
+          <div class="tl-row esc">
+            <div class="tl-main"><span class="lbl esc">ESC</span> <strong>人間のエージェントへエスカレーション</strong><span class="tl-sub">エスカレーションしたタイミングを表示</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="mock-note">※ ドキュメントの記載内容を整理した説明用の模式図です。実際の画面レイアウトや会話内容とは異なります。</p>
+
+    <div class="grid-2">
+      <div class="card purple wide">
+        <span class="card-icon">🤖</span>
+        <h4><span class="card-num">1</span>セルフサービスチャット向け AI エージェントトレース</h4>
+        <ul>
+          <li>会話を処理した AI エージェント、その推論内容、呼び出したツール、発生したエラーを表示する</li>
+          <li>AI エージェントが Prompt を実行する推論スパン (inference span) では、Amazon Bedrock 経由で LLM が呼び出され、モデルの推論内容とツール呼び出しの情報が表示される</li>
+          <li>各ツール呼び出しについて、ツールのメタデータと渡された入力パラメータを確認できる</li>
+          <li>各スパンのレイテンシがアクティビティの右側に表示される</li>
+          <li>設定済みかつ利用可能な場合、推論スパンの <span class="ui">[Span details]</span> にナレッジベースの引用 (citation) が表示される</li>
+          <li><span class="ui">[AI agent]</span> または <span class="ui">[Prompt]</span> のリンクから、AI エージェントの設定ページやプロンプトのページに移動できる</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip ai">🧠 推論スパン</span>
+          <span class="chip info">🛠️ メタデータと入力パラメータ</span>
+          <span class="chip">⏱ スパンごとのレイテンシ</span>
+          <span class="chip ok">📚 ナレッジベース引用</span>
+          <span class="chip warn">🔗 AI エージェント / プロンプトへ移動</span>
+        </div>
+      </div>
+
+      <div class="card teal">
+        <span class="card-icon">📋</span>
+        <h4><span class="card-num">2</span>フローログ (Automated Interaction Log)</h4>
+        <ul>
+          <li>フローとブロックのリンクから、フローデザイナーを新しいタブで開いて処理を追跡できる</li>
+          <li>顧客のタイムアウトや Lambda 関数のエラーなど、エラーの発生箇所をすばやく特定できる</li>
+          <li>Lex ボットでは、インテントが検出、解決された箇所とアクションの結果ステータスを確認できる。リンクからフロー内の Get customer input ブロックに移動できる</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <span class="card-icon">🧩</span>
+        <h4><span class="card-num">3</span>既存の分析機能との統合表示</h4>
+        <ul>
+          <li>トレースとフローログを、トランスクリプト、評価、会話インサイトと並べて Connect UI 上で確認できる</li>
+          <li>Contact details ページの <span class="ui">[Automated Interaction]</span> タブで <span class="ui">[Show flow &amp; trace details]</span> を切り替えると、フロー、Lex ボット、AI エージェントの詳細を表示または非表示にできる</li>
+          <li>AI エージェントパフォーマンスダッシュボードのウィジェットから特定の AI エージェントにドリルダウンすると、その AI エージェントと期間で絞り込まれた Contact search 画面に移動する</li>
+        </ul>
+      </div>
+
+      <div class="card red wide">
+        <span class="card-icon">🏷️</span>
+        <h4><span class="card-num">4</span>トレースのラベル表示</h4>
+        <div class="label-grid">
+          <div class="label-card esc">
+            <span class="lbl esc">ESC</span> <strong>Escalate</strong>
+            <p>AI エージェントが人間のエージェントにエスカレーションしたタイミングを示します。</p>
+          </div>
+          <div class="label-card err">
+            <span class="lbl err">ERR</span> <strong>Error</strong>
+            <p>スパンがエラーステータスを受け取ったことを示し、ステータス説明にエラーの詳細が表示されます。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🧾 機能の概要</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td class="nowrap">対象チャネル</td><td>セルフサービスチャット (今回追加)、音声 (既存)</td></tr>
+          <tr><td class="nowrap">表示場所</td><td>Contact details ページの <span class="ui">[Automated Interaction]</span> タブ</td></tr>
+          <tr><td class="nowrap">表示内容</td><td>フロー、Lex ボット、AI エージェントの呼び出しとスパンの詳細</td></tr>
+          <tr><td class="nowrap">AI エージェントトレースの情報</td><td>処理した AI エージェント、推論内容、ツール呼び出しと入力パラメータ、エラー、スパンごとのレイテンシ、ナレッジベース引用</td></tr>
+          <tr class="focus"><td class="nowrap">反映までの時間</td><td>コンタクト終了後、<strong class="w">最大 30 分</strong>で Automated Interaction Log が利用可能になり、トグルが有効化される</td></tr>
+          <tr><td class="nowrap">チャットの保存要件</td><td>チャットトランスクリプトの保存 (S3 バケットと AWS KMS キー) を有効化する必要がある</td></tr>
+          <tr class="warn-row"><td class="nowrap">非対応の構成</td><td>Object Lock が有効な S3 バケットは現在サポートされていない</td></tr>
+          <tr><td class="nowrap">利用可能リージョン</td><td>Amazon Connect Customer AI Agents がサポートされているすべての AWS リージョン</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🏷️ トレースに表示されるラベル</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ラベル</th><th>意味</th><th>例</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="nowrap"><span class="lbl esc">ESC</span></td><td>Escalate。AI エージェントが人間のエージェントにエスカレーションしたことを示す</td><td class="center">-</td></tr>
+          <tr><td class="nowrap"><span class="lbl err">ERR</span></td><td>Error。スパンがエラーステータスを受け取ったことを示す</td><td><strong class="w">AI barge in</strong>: AI の推論中や応答生成中に顧客が割り込み、推論が停止<br><strong class="w">Timeout</strong>: 操作の応答や結果が最大許容時間を超過</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📊 AI エージェントパフォーマンスメトリクス</h3>
+    <p style="font-size: 14px;">ドキュメントの AI エージェントトレースのページでは、コンタクトで利用できる以下のメトリクスが記載されています。いずれも <strong class="w">0 から 1 の値</strong>で、1 に近いほど良好な結果を示します。</p>
+    <div class="gauge-wrap">
+      <div class="gauge"></div>
+      <div class="gauge-scale"><span><strong>0</strong> 改善が必要</span><span>1 に近いほど良好 <strong>1</strong></span></div>
+    </div>
+    <div class="metric-grid">
+      <div class="metric">
+        <span class="m-name"><span class="m-icon">🧩</span>Completeness score</span>
+        Orchestration AI エージェントの応答が、顧客のリクエストのすべての部分に完全に対応したセッションの割合
+      </div>
+      <div class="metric">
+        <span class="m-name"><span class="m-icon">📚</span>Faithfulness score</span>
+        Orchestration AI エージェントの応答が、メッセージやツール呼び出し結果を含む会話のコンテキストに忠実であったセッションの割合
+      </div>
+      <div class="metric">
+        <span class="m-name"><span class="m-icon">🎯</span>Goal success rate</span>
+        Orchestration AI エージェントが顧客の問題を解決できたセッションの割合
+      </div>
+      <div class="metric">
+        <span class="m-name"><span class="m-icon">🛠️</span>Tool utilization accuracy</span>
+        適切なパラメータとツール選択を含め、AI エージェントがツールを正しく利用した割合
+      </div>
+    </div>
+    <div class="info-box">⏳ これらのメトリクスは <strong>24 時間後</strong>に利用可能になり、Connect Customer AI の一部として含まれます。</div>
+
+    <h3>🔐 必要なセキュリティプロファイル権限</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>権限</th><th>用途</th><th>音声</th><th>チャット</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Flows および Flow modules - View</td><td>Automated Interaction Log 上でフローやモジュール固有のデータを表示するために必要</td><td class="center na">共通</td><td class="center na">共通</td></tr>
+          <tr class="focus"><td>Recordings and Transcripts &gt; Automated Interaction Logs and Transcripts (unredacted)</td><td>音声を含むすべてのチャネルで、未編集 (unredacted) の Automated Interaction Log を表示する</td><td class="center yes">✓</td><td class="center yes">✓</td></tr>
+          <tr class="warn-row"><td>Recordings and Transcripts &gt; Automated interaction voice (IVR) transcripts (unredacted)</td><td>音声チャネルのみが対象</td><td class="center yes">✓</td><td class="center no">✗</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">📌 チャットのトレースを未編集の状態で確認するには、すべてのチャネルを対象とする <span class="ui">[Automated Interaction Logs and Transcripts (unredacted)]</span> 権限が必要です。</div>
+
+    <h3>🔄 API 変更履歴</h3>
+    <div class="info-box">本アップデートに直接対応する API 変更は、awsapichanges.com では確認されていません。トレースとフローログは、Connect UI の Contact details ページで参照する機能として提供されています。</div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Amazon Connect Customer AI Agents がサポートされているリージョンに Connect Customer インスタンスがあること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>セルフサービスチャットで AI エージェントが構成されていること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>チャットトランスクリプトを保存する S3 バケット (Object Lock は無効) と AWS KMS キーがあること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>トレースを確認するユーザーのセキュリティプロファイルに、前述の権限を付与できること</span></div>
+
+    <h3>🪜 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">🪣 STEP 1<small>チャットトランスクリプトの保存</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔛 STEP 2<small>トレースとログを有効化</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔐 STEP 3<small>セキュリティプロファイルに権限付与</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔍 STEP 4<small>Contact details で確認</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>チャットトランスクリプトの保存を有効化する</h4>
+        <div class="ui-path">
+          <span class="ui">[Data storage]</span><span class="p-arrow">›</span>
+          <span class="ui">[Chat transcripts]</span><span class="p-arrow">›</span>
+          <span class="ui">[Edit]</span><span class="p-arrow">›</span>
+          <span class="chip">S3 バケットと AWS KMS キーを指定</span><span class="p-arrow">›</span>
+          <span class="ui">[Save]</span>
+        </div>
+        <p>Connect Customer コンソールのナビゲーションペインで上記の順に選択します。AWS CLI を使用する場合は、以下のコマンドで設定を確認、追加できます。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">保存設定の確認</span>
+          </div>
+          <pre><code class="language-bash"># チャットトランスクリプトの保存設定が存在するかを確認
+aws connect list-instance-storage-configs \
+  --instance-id &lt;instance-id&gt; \
+  --resource-type CHAT_TRANSCRIPTS</code></pre>
+        </div>
+        <p>インスタンスに関連付けられているチャットトランスクリプトの保存先 (S3 バケットと暗号化設定) を一覧表示します。結果が空の場合は、次のコマンドで保存先を関連付けます。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">S3 バケットと KMS キーの関連付け</span>
+          </div>
+          <pre><code class="language-bash"># チャットトランスクリプトの保存先として S3 バケットと KMS キーを関連付け
+aws connect associate-instance-storage-config \
+  --instance-id &lt;instance-id&gt; \
+  --resource-type CHAT_TRANSCRIPTS \
+  --storage-config '{"StorageType":"S3","S3Config":{"BucketName":"&lt;bucket-name&gt;","BucketPrefix":"connect/chat-transcripts","EncryptionConfig":{"EncryptionType":"KMS","KeyId":"&lt;kms-key-arn&gt;"}}}'</code></pre>
+        </div>
+        <p>指定した S3 バケットとプレフィックスにチャットトランスクリプトを保存し、AWS KMS キーで暗号化するように設定します。</p>
+        <div class="danger-box">🚫 <strong>Object Lock が有効なバケットはサポートされていない</strong>ため、指定しないでください。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>トレースと Automated Interaction Log を有効化する</h4>
+        <p>コンソールのナビゲーションペインで <span class="ui">[Flows]</span> を選択し、以下の 2 つの設定を有効にします。</p>
+        <div class="setting-list">
+          <div class="setting">
+            <span class="toggle"></span>
+            <div><span class="s-sec">[Amazon Lex Bots] セクション</span><span class="s-name">Enable Bot Analytics, Transcripts, and AI Agent Traces in Amazon Connect</span></div>
+          </div>
+          <div class="setting">
+            <span class="toggle"></span>
+            <div><span class="s-sec">[Automated interaction logs] セクション</span><span class="s-name">Enable Automated Interaction Logs</span></div>
+          </div>
+        </div>
+        <div class="warn-box">⚠️ <strong>2026 年 6 月 5 日より前に</strong> <span class="ui">[Enable Bot Analytics, Transcripts, and AI Agent Traces in Amazon Connect]</span> を有効化していた場合は、AI エージェントトレース機能を有効にするために、この設定を<strong>一度無効化してから再度有効化</strong>する必要があります。
+          <div class="chip-row" style="margin-bottom: 0;">
+            <span class="chip ok">有効 (6 月 5 日より前)</span><span class="flow-arrow" style="font-size: 16px;">→</span>
+            <span class="chip ng">無効化</span><span class="flow-arrow" style="font-size: 16px;">→</span>
+            <span class="chip ok">再度有効化</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>セキュリティプロファイルに権限を付与する</h4>
+        <p>トレースを確認するマネージャーや品質管理担当者のセキュリティプロファイルに、<span class="ui">[Flows]</span> と <span class="ui">[Flow modules]</span> の View 権限を付与します。あわせて、<span class="ui">[Recordings and Transcripts]</span> の <span class="ui">[Automated Interaction Logs and Transcripts (unredacted)]</span> 権限を付与します。</p>
+        <div class="chip-row">
+          <span class="chip ok">✓ Flows / Flow modules - View</span>
+          <span class="chip ok">✓ Automated Interaction Logs and Transcripts (unredacted)</span>
+          <span class="chip ng">✗ voice (IVR) transcripts のみではチャットは対象外</span>
+        </div>
+        <p>音声専用の <span class="ui">[Automated interaction voice (IVR) transcripts (unredacted)]</span> 権限では、チャットのログは対象外となる点に注意してください。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>Contact details ページでトレースを確認する</h4>
+        <div class="ui-path">
+          <span class="chip ai">📊 AI エージェントパフォーマンスダッシュボード</span><span class="p-arrow">または</span>
+          <span class="chip info">🔍 Contact search</span><span class="p-arrow">›</span>
+          <span class="ui">[Contact ID]</span><span class="p-arrow">›</span>
+          <span class="ui">[Automated Interaction]</span><span class="p-arrow">›</span>
+          <span class="ui">[Show flow &amp; trace details]</span> <span class="chip ok">オン</span><span class="p-arrow">›</span>
+          <span class="chip">AI エージェントの呼び出しを選択</span>
+        </div>
+        <p>AI エージェントパフォーマンスダッシュボードから対象の AI エージェントにドリルダウンするか、Contact search で対象のチャットコンタクトを検索します。<span class="ui">[Contact ID]</span> のリンクから Contact details ページを開き、<span class="ui">[Automated Interaction]</span> タブで <span class="ui">[Show flow &amp; trace details]</span> をオンにします。AI エージェントの呼び出しアクティビティを選択すると、推論内容、ツール呼び出し、エラーなどのトレース詳細が表示されます。</p>
+        <div class="info-box">⏱️ コンタクト終了から<strong>最大 30 分程度</strong>はログが表示されない場合があります。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🚀 メリット</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>💼 ビジネス面</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">チャットの自己解決率の改善</strong>: 解決できなかったチャットの原因をトレースで特定し、AI エージェントやフローを改善することで、顧客体験の向上につなげられます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">チャネル横断の品質管理</strong>: 音声とチャットのセルフサービスを同じ Contact details ページで評価できるため、品質管理の運用を統一しやすくなります</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">AI エージェント導入の確度向上</strong>: AI エージェントの判断過程を確認しながら改善を進められるため、セルフサービスチャットへの AI エージェント適用範囲を拡大しやすくなります</span></div>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">エンドツーエンドの可視化</strong>: フロー、Lex ボット、AI エージェントの処理を 1 つのタイムラインで追跡でき、問題の発生箇所を特定しやすくなります</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">詳細な診断情報</strong>: ツールの入力パラメータ、スパンごとのレイテンシ、ナレッジベース引用、エラーのステータス説明を確認できます</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span><strong class="w">設定画面への直接移動</strong>: トレースからフローデザイナー、AI エージェント設定、プロンプトのページへリンクで移動でき、修正作業を効率化できます</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>Amazon Connect Customer AI Agents がサポートされているリージョンでのみ利用できます</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>コンタクト終了後、Automated Interaction Log が利用可能になるまで最大 30 分かかります</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>AI エージェントパフォーマンスメトリクスは 24 時間後に利用可能になります</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>チャットではチャットトランスクリプトの保存を有効化する必要があります</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>Object Lock が有効な S3 バケットは現在サポートされていません</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>2026 年 6 月 5 日より前に Bot Analytics の設定を有効化していた場合は、無効化と再有効化が必要です</span></div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="grid-2">
+      <div class="card red">
+        <h4>🔒 未編集ログの閲覧範囲</h4>
+        <p>未編集 (unredacted) のログには、顧客の入力内容や AI エージェントのトレースが含まれます。最小権限の原則に基づいて、閲覧できるセキュリティプロファイルを限定することを推奨します。</p>
+      </div>
+      <div class="card">
+        <h4>🪣 S3 と AWS KMS の設計</h4>
+        <p>チャットトランスクリプトはお客様の S3 バケットに保存されるため、S3 のライフサイクルポリシーや AWS KMS キーのアクセス制御もあわせて設計する必要があります。</p>
+      </div>
+      <div class="card purple wide">
+        <h4>📚 ナレッジベース引用の事前構成</h4>
+        <p>ナレッジベース引用をトレースで確認するには、ナレッジベース取得設定で引用を構成しておく必要があります。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 1</span>🔎 解決できなかったチャット問い合わせの根本原因分析</h4>
+      <p><span class="uc-label">シナリオ:</span> セルフサービスチャットで AI エージェントが問い合わせを解決できず、人間のエージェントへのエスカレーションが増えている。</p>
+      <div class="flow-diagram" style="margin: 10px 0;">
+        <div class="flow-step purple">📊 ダッシュボード<small>Goal success rate が低い AI エージェント</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step teal">🔍 Contact search<small>対象のチャットを開く</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step red">🏷️ ESC / ERR<small>フロー側か AI エージェント側か</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">🛠️ 修正<small>プロンプトやツール定義</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-plaintext">1. AI エージェントパフォーマンスダッシュボードで Goal success rate が低い AI エージェントを特定
+2. ドリルダウンして Contact search から対象のチャットコンタクトを開く
+3. ESC / ERR ラベルを手がかりに、フロー側のエラーか AI エージェント側の問題かを切り分ける
+4. AI エージェント側の場合は推論内容とツール呼び出しを確認し、プロンプトやツール定義を修正</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> エスカレーションの原因を推測ではなくトレースの証拠に基づいて特定でき、改善の優先順位を判断しやすくなります。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 2</span>🛠️ ツール呼び出しパラメータの検証</h4>
+      <p><span class="uc-label">シナリオ:</span> 注文状況の照会ツールを呼び出す AI エージェントで、Tool utilization accuracy が想定より低くなっている。</p>
+      <div class="flow-diagram" style="margin: 10px 0;">
+        <div class="flow-step">🖥️ Contact details<small>対象のチャットコンタクト</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step teal">🛠️ ツール呼び出しスパン<small>メタデータと入力パラメータ</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step purple">⚖️ 発話と値を照合<small>パラメータの対応を検証</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">🔁 修正して再確認<small>ツールの説明文やプロンプト</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-plaintext">1. 対象のチャットコンタクトの Contact details ページを開く
+2. AI エージェントのツール呼び出しスパンで、ツールのメタデータと入力パラメータを確認
+3. 顧客の発話から抽出された値とパラメータの対応を検証
+4. ツールの説明文やプロンプトを修正し、再度トレースで確認</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> 不正なパラメータでのツール呼び出しを具体的に把握でき、ツール定義の改善サイクルを短縮できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 3</span>📚 ナレッジベース回答の根拠確認</h4>
+      <p><span class="uc-label">シナリオ:</span> 品質管理担当者が、AI エージェントのチャット回答が社内ナレッジベースに基づいているかを定期的にレビューしたい。</p>
+      <div class="flow-diagram" style="margin: 10px 0;">
+        <div class="flow-step">⚙️ 引用を構成<small>ナレッジベース取得設定</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step purple">🧠 推論スパン<small>[Span details] を開く</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step teal">📚 引用と回答を照合<small>根拠を評価</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">📝 品質レポート<small>Faithfulness score と合わせて記録</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-plaintext">1. ナレッジベース取得設定で引用 (citation) を構成
+2. サンプリングしたチャットコンタクトの推論スパンで Span details を開く
+3. ナレッジベース引用と回答内容を突き合わせて評価
+4. Faithfulness score と合わせて品質レポートに記録</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果:</strong> AI エージェントの回答の根拠を確認でき、誤った情報提供のリスクを継続的に管理できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-pair">
+      <div class="price-tag free">
+        <span class="p-value">📄 個別料金の記載なし</span>
+        <span class="p-label">料金ページでは、AI エージェントトレースや Automated Interaction Log に個別の料金は記載されていない</span>
+      </div>
+      <div class="price-tag">
+        <span class="p-value">$0.010 <small>/ メッセージ</small></span>
+        <span class="p-label">Amazon Connect Customer のチャット料金 (送受信メッセージ 1 件あたり)</span>
+      </div>
+    </div>
+    <p style="font-size: 14px;">Amazon Connect Customer はチャネルごとの料金体系です。料金ページには、エージェント型セルフサービス (Agentic self-service) などの AI 機能が個別の料金なしで掲載されています。なお、料金はリージョンや通信の種類によって異なる場合があります。</p>
+
+    <h3>🧮 料金例</h3>
+    <p style="font-size: 14px;">料金ページに記載のチャット料金 (メッセージ 1 件あたり $0.010) を基にした概算です。S3 と AWS KMS の料金は含みません。</p>
+    <div class="cost-bars">
+      <div class="cost-row">
+        <div class="c-label"><strong>1,000 件のチャット</strong>1 件あたり平均 20 メッセージ</div>
+        <div><div class="cost-bar" style="width: 10%;">$200</div></div>
+      </div>
+      <div class="cost-row">
+        <div class="c-label"><strong>10,000 件のチャット</strong>1 件あたり平均 20 メッセージ</div>
+        <div><div class="cost-bar" style="width: 100%;">$2,000 / 月 (概算)</div></div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th>計算</th><th>月額料金 (概算)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1,000 件のチャット (1 件あたり平均 20 メッセージ)</td><td>20,000 メッセージ × $0.010</td><td><span class="big">$200</span></td></tr>
+          <tr><td>10,000 件のチャット (1 件あたり平均 20 メッセージ)</td><td>200,000 メッセージ × $0.010</td><td><span class="big">$2,000</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">🪣 チャットトランスクリプトを保存する S3 バケットと AWS KMS キーには、それぞれのサービスの標準料金が別途発生します。最新の料金は <a href="https://aws.amazon.com/products/connect/customer/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Connect Customer 料金ページ</a> を確認してください。</div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-hero">
+      <span class="r-icon">🌐</span>
+      <div>
+        <strong>Amazon Connect Customer AI Agents がサポートされているすべての AWS リージョン</strong>
+        AI エージェントトレースとフローログは、AI Agents の対応リージョンで利用できます。
+      </div>
+    </div>
+    <p style="font-size: 14px;">リージョン別機能可用性のドキュメントでは、以下の各セクションに <span class="highlight">アジアパシフィック (東京)</span> が含まれています。</p>
+    <div class="chip-row">
+      <span class="chip info">🧑‍💼 agent assist</span>
+      <span class="chip info">📞 Amazon Connect agentic voice</span>
+      <span class="chip info">🎨 Agentic CX Designer</span>
+    </div>
+    <div class="info-box">💡 利用予定のリージョンでの対応状況は、<a href="https://docs.aws.amazon.com/connect/latest/adminguide/regions.html" target="_blank" rel="noopener noreferrer" class="aws-link">Connect Customer の機能別リージョン可用性</a> のドキュメントで事前に確認することを推奨します。</div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related main">
+        <h4>🤖 Amazon Connect Customer AI Agents</h4>
+        本機能のトレース対象です。セルフサービスチャットで顧客の問い合わせに対応します。
+      </div>
+      <div class="related main">
+        <h4>📋 Automated Interaction Log</h4>
+        フロー、Lex ボット、AI エージェントの詳細を Contact details ページに表示する基盤となる機能です。
+      </div>
+      <div class="related">
+        <h4>💬 Amazon Lex</h4>
+        セルフサービスのボットとして、インテントの検出、解決状況がログに表示されます。
+      </div>
+      <div class="related">
+        <h4>🧠 Amazon Bedrock</h4>
+        AI エージェントの推論スパンで LLM の呼び出しに使用されます。
+      </div>
+      <div class="related">
+        <h4>📈 会話分析とパフォーマンス評価</h4>
+        トレースと並べて表示される会話インサイトと評価を提供します。
+      </div>
+      <div class="related">
+        <h4>📞 AI エージェントトレース (音声)</h4>
+        2026 年 6 月に提供が開始されたセルフサービス音声向けの機能で、今回チャットに拡張されました。
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>今回のアップデートにより、音声で提供されていた AI エージェントトレースとフローログが<span class="highlight">セルフサービスチャットにも拡張</span>され、チャネルを問わず AI エージェントの判断過程を確認できるようになりました。セルフサービスチャットで AI エージェントを運用している場合は、以下の 3 点を確認することを推奨します。</p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">STEP 1</span>
+        <strong>🪣 チャットトランスクリプトの保存</strong>
+        S3 バケット (Object Lock は無効) と AWS KMS キーを指定して保存を有効化する
+      </div>
+      <div class="action">
+        <span class="a-num">STEP 2</span>
+        <strong>🔛 Automated Interaction Log の有効化</strong>
+        Bot Analytics とトレース、Automated Interaction Logs の 2 つの設定をオンにする
+      </div>
+      <div class="action">
+        <span class="a-num">STEP 3</span>
+        <strong>🔐 セキュリティプロファイルの権限付与</strong>
+        最小権限の原則に基づき、必要なユーザーにのみ未編集ログの閲覧権限を付与する
+      </div>
+    </div>
+    <p>そのうえで、解決できなかったチャットのトレースを起点に、AI エージェントとフローの改善サイクルを回すことを推奨します。</p>
+    <div class="cycle">
+      <span class="cy">❗ 解決できなかったチャット</span>
+      <span class="cy-arrow">→</span>
+      <span class="cy">🔍 トレースで原因を特定</span>
+      <span class="cy-arrow">→</span>
+      <span class="cy">🛠️ AI エージェントとフローを改善</span>
+      <span class="cy-arrow">→</span>
+      <span class="cy back">🔁 再度トレースで確認</span>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p class="footer-title">📎 出典・参考リンク</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-connect-customer-visibility-ai-agents-self-service-chat-traces-flow-logs/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/ai-agent-traces.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AI agent traces using Contact search and Contact details</a></li>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/monitor-automated-interaction-logs.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Monitor automated interactions (IVR) in Connect Customer</a></li>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/multiple-knowledge-base-setup-and-content-segmentation.html#add-citation-data-ai-agent-trace" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: ナレッジベース取得設定 (引用の構成)</a></li>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/regions.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Connect Customer の機能別リージョン可用性</a></li>
+    </ul>
+    <h4>製品と料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/products/connect/customer/ai-agents/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Connect Customer AI Agents 製品ページ</a></li>
+      <li><a href="https://aws.amazon.com/products/connect/customer/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+    </ul>
+    <h4>ブログ</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/blogs/contact-center/design-least-privilege-security-profiles-in-amazon-connect-customer/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Design least-privilege security profiles in Amazon Connect Customer</a> (権限設計の参考)</li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

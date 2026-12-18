@@ -1,0 +1,1761 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon S3 - CloudWatch Logs 経由のサーバーアクセスログでフィールド選択が可能に</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --c1: #FF9900;
+  --c2: #4A90E2;
+  --c3: #8C4FFF;
+  --c4: #4CAF50;
+  --c5: #00A1C9;
+  --c6: #F2C94C;
+  --c7: #8A9599;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 15px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2 {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.small-text { font-size: 14px; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-value.code { font-family: 'Courier New', monospace; font-size: 21px; color: var(--aws-smile-orange); }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* レコードのイメージ */
+.record-compare {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 16px 0 6px 0;
+}
+
+.record-box {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  background: rgba(0, 0, 0, 0.25);
+  word-break: break-all;
+}
+
+.record-box .rb-title {
+  font-family: 'Noto Sans JP', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  display: block;
+  margin-bottom: 6px;
+}
+
+.record-box.full { border: 1px solid rgba(255, 107, 74, 0.55); }
+.record-box.full .rb-title { color: #FF8F75; }
+.record-box.slim { border: 1px solid rgba(76, 175, 80, 0.6); }
+.record-box.slim .rb-title { color: #A5E3A7; }
+.record-box .k { color: #9EE3F5; }
+.record-box .v { color: var(--aws-white); }
+.record-box .drop { color: #8A9599; text-decoration: line-through; }
+.record-arrow { color: var(--aws-orange); font-size: 28px; font-weight: 700; text-align: center; }
+.record-arrow small { display: block; font-size: 12px; color: var(--aws-light-gray); font-weight: 500; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.wide { grid-column: 1 / -1; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* 配信リソースのミニ図 */
+.res-flow {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0 4px 0;
+  font-size: 13px;
+}
+
+.res-node {
+  flex: 1;
+  min-width: 150px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  color: var(--aws-white);
+}
+
+.res-node code { display: block; font-family: 'Courier New', monospace; font-size: 11px; color: var(--aws-smile-orange); word-break: break-all; }
+.res-node small { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.res-node.src { background: rgba(76, 175, 80, 0.12); border: 1px solid rgba(76, 175, 80, 0.6); }
+.res-node.dlv { background: rgba(140, 79, 255, 0.14); border: 2px solid var(--aws-purple); }
+.res-node.dst { background: rgba(0, 161, 201, 0.12); border: 1px solid rgba(0, 161, 201, 0.6); }
+.res-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; display: flex; align-items: center; }
+
+/* フィールド選択シミュレーター */
+.field-sim {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 10px;
+  padding: 16px;
+  margin: 12px 0;
+}
+
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.preset-btn {
+  background: transparent;
+  border: 1px solid rgba(255, 153, 0, 0.6);
+  color: var(--aws-smile-orange);
+  border-radius: 16px;
+  padding: 4px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.preset-btn:hover { background: rgba(255, 153, 0, 0.12); }
+.preset-btn.active { background: var(--aws-orange); color: var(--aws-squid-ink); font-weight: 700; }
+
+.preset-desc {
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  margin: 4px 0 10px 0;
+  min-height: 20px;
+}
+
+.meter-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 6px 0 12px 0;
+  font-size: 14px;
+}
+
+.meter-count { color: var(--aws-white); font-weight: 700; }
+.meter-count b { color: var(--aws-orange); font-size: 22px; }
+.meter-count .off-count { color: #8A9599; font-weight: 500; font-size: 13px; margin-left: 8px; }
+
+.meter-track {
+  flex: 1;
+  min-width: 180px;
+  height: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, var(--aws-orange), var(--aws-smile-orange));
+  border-radius: 6px;
+  transition: width 0.25s ease;
+}
+
+.cat-row {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  gap: 12px;
+  align-items: start;
+  padding: 9px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.12);
+}
+
+.cat-row:last-of-type { border-bottom: none; }
+
+.cat-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aws-white);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 3px;
+}
+
+.cat-label i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
+.cat-label small { color: var(--aws-light-gray); font-weight: 400; }
+
+.fchips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.fchip {
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 12px;
+  border: 1px solid;
+  cursor: pointer;
+  user-select: none;
+  transition: opacity 0.15s ease;
+  color: var(--aws-white);
+}
+
+.fchip.off {
+  opacity: 0.35;
+  text-decoration: line-through;
+  border-style: dashed;
+  background: transparent !important;
+}
+
+.c1 { background: rgba(255, 153, 0, 0.22); border-color: var(--c1); }
+.c2 { background: rgba(74, 144, 226, 0.25); border-color: var(--c2); }
+.c3 { background: rgba(140, 79, 255, 0.25); border-color: var(--c3); }
+.c4 { background: rgba(76, 175, 80, 0.22); border-color: var(--c4); }
+.c5 { background: rgba(0, 161, 201, 0.22); border-color: var(--c5); }
+.c6 { background: rgba(242, 201, 76, 0.18); border-color: var(--c6); }
+.c7 { background: rgba(138, 149, 153, 0.25); border-color: var(--c7); }
+i.c1 { background: var(--c1); }
+i.c2 { background: var(--c2); }
+i.c3 { background: var(--c3); }
+i.c4 { background: var(--c4); }
+i.c5 { background: var(--c5); }
+i.c6 { background: var(--c6); }
+i.c7 { background: var(--c7); }
+
+.mk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  margin: 10px 0 4px 0;
+}
+
+.cmd-preview {
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  background: #1a1a2e;
+  border: 1px solid rgba(255, 153, 0, 0.25);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-top: 12px;
+  color: var(--aws-white);
+  word-break: break-all;
+  line-height: 1.7;
+}
+
+.cmd-preview .flag { color: #C678DD; font-weight: 700; }
+.cmd-preview .flds { color: #98C379; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 120px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; font-family: 'Courier New', monospace; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+.timeline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.tl-node {
+  border-radius: 8px;
+  padding: 6px 12px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.tl-node.go { border-color: rgba(76, 175, 80, 0.7); background: rgba(29, 129, 2, 0.12); }
+.tl-node.wait { border-color: rgba(255, 173, 51, 0.8); background: rgba(255, 173, 51, 0.1); }
+.tl-arrow { color: var(--aws-orange); font-weight: 700; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 8px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .next-action {
+  font-size: 14px;
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin: 8px 0;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.uc-count {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-smile-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+/* 料金 */
+.cost-bars { margin: 16px 0; }
+
+.cost-row {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 10px 0;
+}
+
+.cost-label { font-size: 14px; color: var(--aws-white); font-weight: 600; }
+.cost-label small { display: block; font-size: 12px; color: var(--aws-light-gray); font-weight: 400; }
+
+.cost-track {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+  height: 34px;
+  overflow: hidden;
+}
+
+.cost-bar {
+  height: 100%;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.cost-bar.full { background: linear-gradient(90deg, rgba(209, 50, 18, 0.55), rgba(255, 107, 74, 0.75)); color: var(--aws-white); }
+.cost-bar.half { background: linear-gradient(90deg, rgba(255, 153, 0, 0.6), rgba(255, 173, 51, 0.85)); color: var(--aws-squid-ink); }
+.cost-bar.slim { background: linear-gradient(90deg, rgba(29, 129, 2, 0.7), rgba(76, 175, 80, 0.9)); color: var(--aws-white); }
+
+/* リージョン */
+.region-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.region-box .rb-icon { font-size: 36px; }
+.region-box .rb-main { color: var(--aws-white); font-weight: 700; font-size: 17px; }
+.region-box .rb-sub { font-size: 14px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .record-compare { grid-template-columns: 1fr; }
+  .record-arrow { transform: rotate(90deg); }
+  .cat-row { grid-template-columns: 1fr; gap: 6px; }
+  .cost-row { grid-template-columns: 1fr; gap: 4px; }
+  .step-arrow, .res-arrow { transform: rotate(90deg); width: 100%; justify-content: center; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon S3</span>
+      <span class="service-badge">Amazon CloudWatch Logs</span>
+      <span class="service-badge outline">Field selection</span>
+      <span class="service-badge outline">29 フィールドから選択</span>
+      <span class="service-badge ok">取り込みと保存のコストを削減</span>
+      <span class="service-badge outline">全リージョンへ順次展開</span>
+    </div>
+    <h1>🎛️ Amazon S3 - CloudWatch Logs 経由のサーバーアクセスログでフィールド選択が可能に</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 17 日</span> | Amazon S3, Amazon CloudWatch Logs | Field selection for Amazon S3 server access logs through Amazon CloudWatch
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon CloudWatch Logs 経由で配信する Amazon S3 サーバーアクセスログで、<strong>ログに含めるフィールドを選択</strong>できるようになりました。不要なフィールドを除外するとログのサイズが小さくなり、<span class="highlight">ログの取り込みと保存にかかるコストを削減</span>できます。セキュリティ、監査、コスト分析に必要なフィールドだけを残す運用が可能になります。
+    </p>
+    <p>
+      S3 サーバーアクセスログを CloudWatch Logs に配信すると、各リクエストは <code class="inline">request_time</code>、<code class="inline">requester</code>、<code class="inline">operation</code>、<code class="inline">http_status</code> などの名前付きフィールドを持つ<strong>構造化 JSON レコード</strong>として記録されます。S3 ユーザーガイドには 29 個のフィールドが記載されています。これまではすべてのフィールドが配信されていましたが、今回のアップデートにより用途に応じて必要なフィールドだけを配信できます。
+    </p>
+    <p>
+      本機能は、トラフィックの多い S3 バケットを CloudWatch Logs でモニタリングしており、vended logs の取り込みコストを抑えたいお客様に特に有効です。公式発表によると、本機能は今後数週間をかけてすべての AWS リージョンに順次展開されます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">📋</div>
+        <div class="stat-value">29 <small>フィールド</small></div>
+        <div class="stat-label">S3 ユーザーガイドに記載された<br>構造化 JSON のフィールド</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🎛️</div>
+        <div class="stat-value code">recordFields</div>
+        <div class="stat-label">配信するフィールドを指定する<br>ログ配信 API のパラメータ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔄</div>
+        <div class="stat-value">再作成不要</div>
+        <div class="stat-label"><code class="inline">UpdateDeliveryConfiguration</code> で<br>既存の配信のフィールドを変更</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">15 - 20 <small>分</small></div>
+        <div class="stat-label">設定が反映されるまでの時間<br>(S3 ユーザーガイドより)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">$0.50 <small>/ GB</small></div>
+        <div class="stat-label">vended logs の料金例<br>(米国東部、月間 0 - 10 TB)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌐</div>
+        <div class="stat-value">全リージョン</div>
+        <div class="stat-label">今後数週間をかけて<br>順次展開</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🧾 フィールド選択によるレコードの変化 (イメージ)</p>
+    <div class="record-compare">
+      <div class="record-box full">
+        <span class="rb-title">❌ これまで: 全フィールドを配信</span>
+        {<span class="k">"request_time"</span>: <span class="v">...</span>, <span class="k">"bucket_name"</span>: <span class="v">...</span>, <span class="k">"requester"</span>: <span class="v">...</span>, <span class="k">"operation"</span>: <span class="v">...</span>, <span class="k">"http_status"</span>: <span class="v">...</span>, <span class="k">"user_agent"</span>: <span class="v">"..........."</span>, <span class="k">"request_uri"</span>: <span class="v">"..........."</span>, <span class="k">"host_id"</span>: <span class="v">"..........."</span>, <span class="k">"cipher_suite"</span>: <span class="v">...</span>, ... 全 29 フィールド}
+      </div>
+      <div class="record-arrow">→<small>recordFields</small></div>
+      <div class="record-box slim">
+        <span class="rb-title">✅ これから: 必要なフィールドのみ</span>
+        {<span class="k">"request_time"</span>: <span class="v">...</span>, <span class="k">"bucket_name"</span>: <span class="v">...</span>, <span class="k">"requester"</span>: <span class="v">...</span>, <span class="k">"operation"</span>: <span class="v">...</span>, <span class="k">"http_status"</span>: <span class="v">...</span>}<br>
+        <span class="drop">user_agent request_uri host_id cipher_suite ...</span> → 取り込み対象外
+      </div>
+    </div>
+    <p class="small-text">レコードの値は省略したイメージです。<code class="inline">user_agent</code>、<code class="inline">request_uri</code>、<code class="inline">host_id</code> のように値が長くなりやすいフィールドは、レコードサイズを押し上げる要因になります。</p>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>CloudWatch Logs に配信される S3 サーバーアクセスログには常にすべてのフィールドが含まれ、分析に使わないフィールドの分も取り込み料金が発生していた</li>
+          <li><code class="inline">user_agent</code>、<code class="inline">request_uri</code>、<code class="inline">host_id</code> のように値が長くなりやすいフィールドが、レコードサイズを押し上げる要因になっていた</li>
+          <li>取り込み量を減らす手段は、配信対象のバケットを絞る、保持期間を短くするといった方法に限られていた</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>ログに含めるフィールドを選択でき、不要なフィールドを取り込み対象から外せるようになった</li>
+          <li>ログのサイズが小さくなり、CloudWatch Logs の取り込みコストと保存コストを削減できるようになった</li>
+          <li>セキュリティ、監査、コスト分析など、用途に必要なフィールドだけを残した構成にできるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption">CloudWatch Logs のログ配信でフィールドを選択する全体像</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Client(["👤 クライアント"]) -->|"GET / PUT リクエスト"| Bucket[("🪣 S3 汎用バケット")]
+    Bucket -->|"サーバーアクセスログ<br/>全フィールド"| Source["📤 配信ソース<br/>S3_SERVER_ACCESS_LOGS"]
+
+    subgraph CWL["☁️ CloudWatch Logs ログ配信"]
+        Source --> Delivery{"🎛️ 配信設定<br/>フィールド選択"}
+        Delivery -->|"選択したフィールドのみ"| LogGroup[("📋 ロググループ<br/>構造化 JSON")]
+    end
+
+    Delivery -.->|"除外"| Drop["🗑️ 不要なフィールド<br/>取り込み対象外"]
+
+    subgraph Analytics["🔍 分析と活用"]
+        direction LR
+        Insights["🔎 Logs Insights"]
+        Alarm["🔔 メトリクスフィルター<br/>アラーム"]
+        Tables[("🧊 S3 Tables<br/>Iceberg 形式")]
+        Insights ~~~ Alarm ~~~ Tables
+    end
+
+    LogGroup --> Insights
+    LogGroup --> Alarm
+    LogGroup -.-> Tables
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef layer fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+
+    class Client user
+    class Bucket,Tables storage
+    class LogGroup database
+    class Source process
+    class Insights,Alarm internal
+    class Delivery decision
+    class Drop warning
+    class CWL,Analytics layer
+      </pre>
+    </div>
+    <div class="diagram-note">
+      S3 バケットで生成されたサーバーアクセスログは、CloudWatch Logs のログ配信の設定で<strong>選択したフィールドだけがロググループに取り込まれます</strong>。除外したフィールドは取り込まれないため、取り込み量と保存量が減ります。
+    </div>
+
+    <p class="diagram-caption">設定から配信までの流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 管理者
+    participant API as ☁️ CloudWatch Logs ログ配信
+    participant B as 🪣 S3 汎用バケット
+    participant LG as 📋 ロググループ
+
+    U->>API: describe-configuration-templates
+    API-->>U: allowedFields と mandatory を返す
+    U->>API: put-delivery-source
+    U->>API: put-delivery-destination
+    U->>API: create-delivery で record-fields を指定
+    Note over U,API: 必須フィールドは必ず含める
+    Note over API,LG: 設定の反映に 15 - 20 分 その後数時間以内に配信開始
+    B->>API: サーバーアクセスログ 全フィールド
+    API->>LG: 選択したフィールドのみ取り込み
+    U->>API: update-delivery-configuration
+    API-->>LG: 以降は変更後のフィールドで配信
+      </pre>
+    </div>
+    <div class="diagram-note">
+      設定方法の手順をもとに、フィールドの確認から配信の作成、フィールドの変更までの流れを補足として図示しています。フィールドの変更は <code class="inline">update-delivery-configuration</code> で行い、<strong>配信ソースや配信先を作り直す必要はありません</strong>。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>ログフィールドの選択<span class="card-en">Log field selection</span></h4>
+        <ul>
+          <li>CloudWatch Logs 経由で配信する S3 サーバーアクセスログについて、含めるフィールドを選択できる</li>
+          <li>不要なフィールドを除外すると、ログサイズと取り込み、保存のコストを削減できる</li>
+          <li>セキュリティ、監査、コスト分析に必要な詳細だけを残せる</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip ok">✓ 必要なフィールドを残す</span>
+          <span class="chip ng">✗ 不要なフィールドを除外</span>
+        </div>
+      </div>
+
+      <div class="card purple">
+        <h4><span class="card-num">2</span>CloudWatch Logs のログ配信 API との統合<span class="card-en">CloudWatch Logs delivery API</span></h4>
+        <ul>
+          <li>S3 サーバーアクセスログの CloudWatch Logs 配信は、S3 API ではなく CloudWatch Logs API で設定する (配信ソース、配信先、配信の 3 つのリソースで構成)</li>
+          <li><code class="inline">CreateDelivery</code> API と <code class="inline">UpdateDeliveryConfiguration</code> API には、配信するレコードフィールドを指定する <code class="inline">recordFields</code> パラメータがある</li>
+          <li><code class="inline">DescribeConfigurationTemplates</code> API で、ログタイプごとに選択できるフィールド (<code class="inline">allowedFields</code>) と必須フィールドかどうか (<code class="inline">mandatory</code>) を確認できる</li>
+        </ul>
+        <div class="res-flow">
+          <div class="res-node src">📤 配信ソース<code>PutDeliverySource</code><small>S3 バケットを登録</small></div>
+          <span class="res-arrow">→</span>
+          <div class="res-node dlv">🎛️ 配信<code>CreateDelivery</code><small>recordFields で選択</small></div>
+          <span class="res-arrow">→</span>
+          <div class="res-node dst">📥 配信先<code>PutDeliveryDestination</code><small>ロググループを登録</small></div>
+        </div>
+      </div>
+
+      <div class="card teal wide">
+        <h4><span class="card-num">3</span>既存の CloudWatch Logs 配信機能との併用<span class="card-en">Works with existing CloudWatch Logs features</span></h4>
+        <ul>
+          <li>CloudWatch Logs Insights によるクエリ、メトリクスフィルターとアラーム、AWS KMS による暗号化、S3 Tables 統合 (Apache Iceberg 形式) といった既存の機能と組み合わせて利用できる</li>
+          <li>同じバケットに複数の配信先を設定できるため、配信先ごとに用途に合わせた構成を検討できる</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip info">🔎 CloudWatch Logs Insights</span>
+          <span class="chip info">🔔 メトリクスフィルターとアラーム</span>
+          <span class="chip info">🔐 AWS KMS による暗号化</span>
+          <span class="chip info">🧊 S3 Tables 統合 (Apache Iceberg)</span>
+          <span class="chip info">🔀 複数の配信先</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📋 CloudWatch Logs に配信されるサーバーアクセスログのフィールド</h3>
+    <p class="small-text">S3 ユーザーガイドの「Log format in CloudWatch Logs」に記載されている 29 個のフィールドを、用途別に整理しました。分類は本資料での整理であり、公式の区分ではありません。下のボタンで用途別の選択例を切り替えられます。フィールドをクリックすると、選択と除外を個別に切り替えられます。</p>
+
+    <div class="field-sim" id="fieldSim">
+      <div class="preset-row">
+        <button type="button" class="preset-btn" data-preset="all">📦 全フィールド (従来)</button>
+        <button type="button" class="preset-btn" data-preset="step3">🛠️ 設定手順の例</button>
+        <button type="button" class="preset-btn active" data-preset="security">🛡️ セキュリティ監視</button>
+        <button type="button" class="preset-btn" data-preset="cost">💸 コスト分析</button>
+        <button type="button" class="preset-btn" data-preset="perf">⏱️ パフォーマンス分析</button>
+      </div>
+      <div class="preset-desc" id="presetDesc">ユースケース 1 の例です。アクセス元、認証方式、結果に絞っています。</div>
+      <div class="meter-row">
+        <span class="meter-count">選択: <b id="onCount">29</b> / 29 フィールド<span class="off-count">除外: <span id="offCount">0</span> フィールド</span></span>
+        <div class="meter-track"><div class="meter-fill" id="meterFill"></div></div>
+      </div>
+
+      <div class="cat-row">
+        <div class="cat-label"><i class="c1"></i>スキーマ / バケット情報 <small>(4)</small></div>
+        <div class="fchips">
+          <span class="fchip c1" data-field="schema_version_id">schema_version_id</span>
+          <span class="fchip c1" data-field="bucket_arn">bucket_arn</span>
+          <span class="fchip c1" data-field="bucket_name">bucket_name</span>
+          <span class="fchip c1" data-field="bucket_owner_id">bucket_owner_id</span>
+        </div>
+      </div>
+      <div class="cat-row">
+        <div class="cat-label"><i class="c2"></i>リクエストの基本情報 <small>(7)</small></div>
+        <div class="fchips">
+          <span class="fchip c2" data-field="request_time">request_time</span>
+          <span class="fchip c2" data-field="request_id">request_id</span>
+          <span class="fchip c2" data-field="operation">operation</span>
+          <span class="fchip c2" data-field="key_name">key_name</span>
+          <span class="fchip c2" data-field="request_uri">request_uri 📏</span>
+          <span class="fchip c2" data-field="version_id">version_id</span>
+          <span class="fchip c2" data-field="host_id">host_id 📏</span>
+        </div>
+      </div>
+      <div class="cat-row">
+        <div class="cat-label"><i class="c3"></i>リクエスト元 <small>(5)</small></div>
+        <div class="fchips">
+          <span class="fchip c3" data-field="remote_ip">remote_ip 🔍</span>
+          <span class="fchip c3" data-field="requester">requester 🔍</span>
+          <span class="fchip c3" data-field="user_agent">user_agent 📏🔍</span>
+          <span class="fchip c3" data-field="referer">referer</span>
+          <span class="fchip c3" data-field="source_region">source_region</span>
+        </div>
+      </div>
+      <div class="cat-row">
+        <div class="cat-label"><i class="c4"></i>レスポンス / エラー <small>(4)</small></div>
+        <div class="fchips">
+          <span class="fchip c4" data-field="http_status">http_status</span>
+          <span class="fchip c4" data-field="error_code">error_code</span>
+          <span class="fchip c4" data-field="bytes_sent_size">bytes_sent_size</span>
+          <span class="fchip c4" data-field="object_size">object_size</span>
+        </div>
+      </div>
+      <div class="cat-row">
+        <div class="cat-label"><i class="c5"></i>パフォーマンス <small>(2)</small></div>
+        <div class="fchips">
+          <span class="fchip c5" data-field="total_duration">total_duration</span>
+          <span class="fchip c5" data-field="turn_around_duration">turn_around_duration</span>
+        </div>
+      </div>
+      <div class="cat-row">
+        <div class="cat-label"><i class="c6"></i>認証 / 通信のセキュリティ <small>(5)</small></div>
+        <div class="fchips">
+          <span class="fchip c6" data-field="signature_version">signature_version</span>
+          <span class="fchip c6" data-field="authentication_type">authentication_type</span>
+          <span class="fchip c6" data-field="cipher_suite">cipher_suite</span>
+          <span class="fchip c6" data-field="tls_version">tls_version 🔍</span>
+          <span class="fchip c6" data-field="host_header">host_header</span>
+        </div>
+      </div>
+      <div class="cat-row">
+        <div class="cat-label"><i class="c7"></i>アクセス制御 <small>(2)</small></div>
+        <div class="fchips">
+          <span class="fchip c7" data-field="access_point_arn">access_point_arn</span>
+          <span class="fchip c7" data-field="acl_required">acl_required</span>
+        </div>
+      </div>
+
+      <div class="mk-legend">
+        <span>📏 値が長くなりやすく、レコードサイズを押し上げやすいフィールド</span>
+        <span>🔍 インシデント調査やフォレンジックで後から必要になりやすいフィールド</span>
+      </div>
+
+      <div class="cmd-preview" id="cmdPreview"><span class="flag">--record-fields</span> <span class="flds">request_time bucket_name ...</span></div>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ 選択例を使う際の注意</strong>: 実際の設定では、<code class="inline">describe-configuration-templates</code> で確認した必須フィールド (<code class="inline">mandatory</code>) も含める必要があります。フィールド数の割合はログサイズの削減率とは一致せず、削減率は選択するフィールドとリクエスト内容によって変わります。
+    </div>
+
+    <h3>🔌 フィールド選択に関連する CloudWatch Logs API</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>API</th><th>関連するパラメータ / 要素</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td><code class="inline">CreateDelivery</code></td><td><code class="inline">recordFields</code></td><td>配信先に送るレコードフィールドのリスト。ログソースに必須フィールドがある場合は、リストに含める必要がある (最大 128 項目)</td></tr>
+          <tr class="focus"><td><code class="inline">UpdateDeliveryConfiguration</code></td><td><code class="inline">recordFields</code></td><td>既存の配信の出力フィールドを変更する。配信ソースや配信先は変更できない</td></tr>
+          <tr><td><code class="inline">DescribeConfigurationTemplates</code></td><td><code class="inline">allowedFields</code>、<code class="inline">mandatory</code>、<code class="inline">defaultDeliveryConfigValues</code></td><td>選択できるフィールド、必須かどうか、デフォルトのフィールド構成を返す</td></tr>
+          <tr><td>AWS CloudFormation <code class="inline">AWS::Logs::Delivery</code></td><td><code class="inline">RecordFields</code></td><td>CloudFormation で配信するフィールドを指定する。変更時に中断は発生しない (No interruption)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📜 API 変更履歴</h3>
+    <div class="info-box">
+      AWS API Changes の直近 7 日間のフィードでは、本アップデートに対応する新しい API 変更は見つかりませんでした。フィールド選択は、<strong>既存の CloudWatch Logs のログ配信 API が持つ <code class="inline">recordFields</code> パラメータ</strong>で設定します。
+    </div>
+
+    <h3>🔑 必要な IAM 権限</h3>
+    <p class="small-text">以下は、S3 ユーザーガイドに記載されている最小権限 (<code class="inline">logs:PutDeliverySource</code>、<code class="inline">logs:PutDeliveryDestination</code>、<code class="inline">logs:CreateDelivery</code>、<code class="inline">s3:AllowVendedLogDeliveryForResource</code>) に、フィールドの確認と変更に使う <code class="inline">logs:DescribeConfigurationTemplates</code> と <code class="inline">logs:UpdateDeliveryConfiguration</code> を加えたポリシーの例です。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">IAM ポリシーの例</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "logs:PutDeliverySource",
+        "logs:PutDeliveryDestination",
+        "logs:CreateDelivery",
+        "logs:UpdateDeliveryConfiguration",
+        "logs:DescribeConfigurationTemplates"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:AllowVendedLogDeliveryForResource",
+      "Resource": "arn:aws:s3:::my-bucket"
+    }
+  ]
+}</code></pre>
+    </div>
+    <div class="chip-row">
+      <span class="chip">📄 S3 ユーザーガイド記載の最小権限: 4 つ</span>
+      <span class="chip ok">➕ フィールドの確認: logs:DescribeConfigurationTemplates</span>
+      <span class="chip ok">➕ フィールドの変更: logs:UpdateDeliveryConfiguration</span>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📌 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>ログを取得する S3 汎用バケット (ソースバケット) があること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>ソースバケットと同じ AWS リージョンに、配信先の CloudWatch Logs ロググループがあること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>「必要な IAM 権限」に記載した IAM 権限があること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>AWS CLI が最新バージョンであること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">🔍 フィールドを確認<small>describe-configuration-templates</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📤 ソースと配信先<small>put-delivery-source / destination</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🎛️ フィールドを指定<small>create-delivery</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔄 フィールドを変更<small>update-delivery-configuration</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>選択できるフィールドを確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">設定テンプレートを取得</span>
+          </div>
+          <pre><code class="language-bash">aws logs describe-configuration-templates \
+  --log-types S3_SERVER_ACCESS_LOGS \
+  --delivery-destination-types CWL</code></pre>
+        </div>
+        <p>S3 サーバーアクセスログ (<code class="inline">S3_SERVER_ACCESS_LOGS</code>) を CloudWatch Logs (<code class="inline">CWL</code>) に配信するときの設定テンプレートを取得します。<code class="inline">allowedFields</code> でフィールドごとの <code class="inline">mandatory</code> (必須かどうか) を確認し、<code class="inline">defaultDeliveryConfigValues.recordFields</code> でデフォルトのフィールド構成を確認します。</p>
+        <div class="warn-box">
+          <strong>⚠️ 必須フィールド</strong>: 必須フィールドは次のステップで必ず含めてください。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>配信ソースと配信先を作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">S3 バケットとロググループを登録</span>
+          </div>
+          <pre><code class="language-bash">aws logs put-delivery-source \
+  --name my-sal-source \
+  --resource-arn arn:aws:s3:::my-bucket \
+  --log-type S3_SERVER_ACCESS_LOGS
+
+aws logs put-delivery-destination \
+  --name my-sal-destination \
+  --delivery-destination-configuration '{"destinationResourceArn": "arn:aws:logs:us-east-1:123456789012:log-group:my-sal-logs"}'</code></pre>
+        </div>
+        <p>1 つ目のコマンドで、S3 バケットを CloudWatch Logs のログソースとして登録します。2 つ目のコマンドで、ログを配信するロググループを配信先として登録します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>フィールドを指定して配信を作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">--record-fields で配信するフィールドを指定</span>
+          </div>
+          <pre><code class="language-bash"># 必須フィールドはステップ 1 の結果に合わせて追加する
+aws logs create-delivery \
+  --delivery-source-name my-sal-source \
+  --delivery-destination-arn arn:aws:logs:us-east-1:123456789012:delivery-destination:my-sal-destination \
+  --record-fields request_time bucket_name requester remote_ip operation key_name http_status error_code</code></pre>
+        </div>
+        <p>配信ソースと配信先をつなぐ配信を作成し、<code class="inline">--record-fields</code> で配信するフィールドを指定します。この例では、アクセス元とリクエスト結果の確認に必要なフィールドに絞っています。</p>
+        <div class="timeline">
+          <span class="tl-node go">🎛️ create-delivery を実行</span>
+          <span class="tl-arrow">→</span>
+          <span class="tl-node wait">⏳ 15 - 20 分で設定が反映</span>
+          <span class="tl-arrow">→</span>
+          <span class="tl-node wait">📦 数時間以内に配信開始</span>
+        </div>
+        <div class="info-box">
+          <strong>📖 S3 ユーザーガイドより</strong>: 設定が反映されるまで 15 - 20 分かかり、その後数時間以内にログの配信が始まります。過去のリクエストはさかのぼって記録されません。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>既存の配信のフィールドを変更</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">配信 ID を確認してフィールドを変更</span>
+          </div>
+          <pre><code class="language-bash"># 配信 ID を確認する
+aws logs describe-deliveries
+
+# 配信するフィールドを変更する
+aws logs update-delivery-configuration \
+  --id &lt;delivery-id&gt; \
+  --record-fields request_time bucket_name requester remote_ip operation key_name http_status error_code bytes_sent_size</code></pre>
+        </div>
+        <p><code class="inline">describe-deliveries</code> で対象の配信 ID を確認し、<code class="inline">update-delivery-configuration</code> で配信するフィールドを変更します。配信ソースや配信先を作り直す必要はありません。この例では、ステップ 3 の構成に <code class="inline">bytes_sent_size</code> を追加しています。</p>
+      </div>
+    </div>
+
+    <div class="info-box">
+      <strong>🖥️ S3 コンソールについて</strong>: S3 コンソールでフィールドを選択できるかどうかや、具体的な画面操作は、公式発表と S3 ユーザーガイドでは確認できませんでした。最新の手順は S3 ユーザーガイドを参照してください。
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>💰 ログ運用コストの削減</strong>分析に使わないフィールドを除外すると、CloudWatch Logs の取り込みと保存にかかるコストを削減できる</div>
+        <div class="merit-item"><strong>📈 ログ活用範囲の拡大</strong>1 バケットあたりのコストが下がるため、コストを理由に CloudWatch Logs 配信の対象外にしていたバケットにも、ログ配信を広げやすくなる</div>
+        <div class="merit-item"><strong>🎯 用途に合わせたログ設計</strong>セキュリティ、監査、コスト分析など、目的に必要な情報だけを残した構成にできる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>🧩 既存 API で設定可能</strong>CloudWatch Logs のログ配信 API と CloudFormation の <code class="inline">RecordFields</code> プロパティで設定できるため、IaC にそのまま組み込める</div>
+        <div class="merit-item"><strong>🔄 配信を作り直さずに変更可能</strong><code class="inline">UpdateDeliveryConfiguration</code> で既存の配信のフィールドを変更できる</div>
+        <div class="merit-item"><strong>🪶 扱いやすいログ</strong>レコードが小さくなり、CloudWatch Logs Insights でのクエリ結果や下流のデータ処理が扱いやすくなる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>本機能は今後数週間をかけて全 AWS リージョンに順次展開されるため、リージョンによってはすぐに利用できない場合がある</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>対象は CloudWatch Logs 経由で配信するサーバーアクセスログであり、S3 汎用バケットへの従来の配信 (スペース区切りテキスト形式) は対象外である</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>ログソースに必須フィールドがある場合、そのフィールドは除外できない (<code class="inline">recordFields</code> の API 仕様)</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>サーバーアクセスログはさかのぼって記録されないため、除外したフィールドの値を後から取り出すことはできない</span></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card teal">
+        <h4>✅ 対象: CloudWatch Logs 経由の配信</h4>
+        <p>構造化 JSON レコードとしてロググループに配信されるサーバーアクセスログ</p>
+      </div>
+      <div class="card" style="border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.4);">
+        <h4>✗ 対象外: S3 汎用バケットへの従来の配信</h4>
+        <p>スペース区切りテキスト形式で S3 バケットに配信されるサーバーアクセスログ</p>
+      </div>
+    </div>
+
+    <h3>💡 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🔎 既存のクエリとアラームへの影響</h4>
+        <p>除外したフィールドはログに含まれないため、そのフィールドを使う CloudWatch Logs Insights のクエリ、メトリクスフィルター、アラームは期待どおりに動作しなくなる。フィールドを変更する前に、既存のクエリやアラームで使っているフィールドを洗い出すことが推奨される</p>
+      </div>
+      <div class="consider-card">
+        <h4>🕵️ 調査で後から必要になるフィールド</h4>
+        <p>インシデント調査やフォレンジックで後から必要になるフィールド (<code class="inline">remote_ip</code>、<code class="inline">requester</code>、<code class="inline">user_agent</code>、<code class="inline">tls_version</code> など) は、コスト削減の効果と比べたうえで慎重に判断する</p>
+      </div>
+      <div class="consider-card">
+        <h4>🧊 S3 Tables 統合での扱い</h4>
+        <p>S3 Tables 統合を有効にしている場合、除外したフィールドが Iceberg テーブルでどのように扱われるかは公式発表とドキュメントでは確認できなかった。導入前に確認が必要である</p>
+      </div>
+      <div class="consider-card">
+        <h4>📜 ベストエフォート配信</h4>
+        <p>サーバーアクセスログはベストエフォート配信である。完全な監査証跡が必要な場合は、AWS CloudTrail のデータイベントも検討する</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🛡️ ユースケース 1: セキュリティモニタリング向けの最小構成<span class="uc-count">10 フィールド</span></h4>
+      <p><span class="label">シナリオ</span>: 多数のバケットで不審なアクセスや認可エラーを監視したいが、すべてのフィールドを取り込むとコストが大きくなりすぎる。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例: 配信するフィールド</span>
+        </div>
+        <pre><code class="language-bash">--record-fields request_time bucket_name requester remote_ip operation \
+  http_status error_code authentication_type signature_version tls_version</code></pre>
+      </div>
+      <div class="next-action">→ メトリクスフィルターで <code class="inline">error_code = "AccessDenied"</code> を抽出してアラームを設定</div>
+      <div class="effect"><strong>✅ 効果</strong>: アクセス元、認証方式、結果に絞ってログを取り込み、監視に必要な情報を保ちながら取り込みコストを抑えられる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>💸 ユースケース 2: データ転送量とコスト分析<span class="uc-count">8 フィールド</span></h4>
+      <p><span class="label">シナリオ</span>: どのリクエスタやオブジェクトがデータ転送量の増加につながっているかを把握し、S3 のコストを最適化したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例: 配信するフィールド</span>
+        </div>
+        <pre><code class="language-bash">--record-fields request_time bucket_name requester operation key_name \
+  bytes_sent_size object_size source_region</code></pre>
+      </div>
+      <div class="next-action">→ Logs Insights で <code class="inline">stats sum(bytes_sent_size) by requester, source_region</code> を実行</div>
+      <div class="effect"><strong>✅ 効果</strong>: コスト分析に必要な転送量とリクエスト元の情報だけを取り込み、低コストで継続的に分析できる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>⏱️ ユースケース 3: パフォーマンス分析<span class="uc-count">7 フィールド</span></h4>
+      <p><span class="label">シナリオ</span>: S3 へのリクエストのレイテンシーを継続的に監視し、処理が遅いオペレーションを特定したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例: 配信するフィールド</span>
+        </div>
+        <pre><code class="language-bash">--record-fields request_time bucket_name operation key_name http_status \
+  total_duration turn_around_duration</code></pre>
+      </div>
+      <div class="next-action">→ Logs Insights で <code class="inline">stats pct(total_duration, 99) by operation</code> を実行</div>
+      <div class="effect"><strong>✅ 効果</strong>: レイテンシーの分析に必要なフィールドに絞ることで、ログ量を抑えながらパフォーマンスの傾向を把握できる。</div>
+    </div>
+    <p class="small-text">フィールド数は各実装例で指定しているフィールドの数です。必須フィールドがある場合は、別途追加が必要です。各例は「技術仕様」のフィールド一覧でも切り替えて確認できます。</p>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p class="small-text">CloudWatch Logs に配信するサーバーアクセスログには、CloudWatch Logs の vended logs 料金 (ボリュームに応じた段階制) が適用されます。フィールドを減らすとレコードサイズが小さくなるため、取り込み量に応じた料金と保存料金が下がります。フィールド選択機能そのものに追加料金があるかどうかは、公式発表には記載されていません。</p>
+
+    <h3>📊 vended logs の料金 (米国東部 (バージニア北部) の例)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>月間の配信量</th><th>GB あたりの料金</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>0 - 10 TB</td><td>$0.50</td></tr>
+          <tr><td>10 - 30 TB</td><td>$0.25</td></tr>
+          <tr><td>30 - 50 TB</td><td>$0.10</td></tr>
+          <tr><td>50 TB 超</td><td>$0.05</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧮 料金例: 月間 1,000 GB のサーバーアクセスログの取り込み料金</h3>
+    <div class="cost-bars">
+      <div class="cost-row">
+        <div class="cost-label">全フィールドを配信<small>1,000 GB</small></div>
+        <div class="cost-track"><div class="cost-bar full" style="width: 100%;">約 $500</div></div>
+      </div>
+      <div class="cost-row">
+        <div class="cost-label">サイズを 50% 削減<small>500 GB</small></div>
+        <div class="cost-track"><div class="cost-bar half" style="width: 50%;">約 $250</div></div>
+      </div>
+      <div class="cost-row">
+        <div class="cost-label">サイズを 70% 削減<small>300 GB</small></div>
+        <div class="cost-track"><div class="cost-bar slim" style="width: 30%;">約 $150</div></div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th>月額料金 (概算)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>全フィールドを配信: 1,000 GB</td><td>約 $500</td></tr>
+          <tr><td>フィールド選択でサイズを 50% 削減: 500 GB</td><td>約 $250</td></tr>
+          <tr class="focus"><td>フィールド選択でサイズを 70% 削減: 300 GB</td><td>約 $150</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ 試算の前提</strong>: 削減率は選択するフィールドとリクエスト内容によって変わるため、仮定の値です。保存料金は含みません。料金はリージョンと配信先によって異なります。最新の料金は <a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">CloudWatch 料金ページ</a> を参照してください。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-box">
+      <span class="rb-icon">🌐</span>
+      <div>
+        <div class="rb-main">すべての AWS リージョンに順次展開</div>
+        <div class="rb-sub">公式発表によると、CloudWatch Logs 経由で配信する S3 サーバーアクセスログのフィールド選択は、今後数週間をかけてすべての AWS リージョンに順次展開されます。</div>
+      </div>
+    </div>
+    <div class="info-box">
+      <strong>📍 確認のポイント</strong>: 展開中はリージョンによってすぐに利用できない場合があります。また、配信先のロググループはソースバケットと同じ AWS リージョンに用意します。
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>☁️ Amazon CloudWatch Logs</strong>サーバーアクセスログの配信先。ログ配信 API でフィールド選択を設定し、Logs Insights、メトリクスフィルター、アラームでログを活用する</div>
+      <div class="related-card"><strong>🧊 Amazon S3 Tables</strong>CloudWatch Logs の S3 Tables 統合により、サーバーアクセスログを Apache Iceberg 形式で <code class="inline">aws-cloudwatch</code> マネージドテーブルバケットに配信し、Amazon Athena などで SQL 分析できる</div>
+      <div class="related-card"><strong>🔐 AWS KMS</strong>CloudWatch Logs のロググループに配信したサーバーアクセスログの暗号化に使う</div>
+      <div class="related-card"><strong>🧱 AWS CloudFormation</strong><code class="inline">AWS::Logs::Delivery</code> リソースの <code class="inline">RecordFields</code> プロパティで、配信するフィールドをコードで管理できる</div>
+      <div class="related-card"><strong>📜 AWS CloudTrail</strong>S3 のデータイベントを記録する手段。完全な監査証跡が必要な場合に検討する</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      CloudWatch Logs 経由で配信する S3 サーバーアクセスログで、<span class="highlight">ログに含めるフィールドを選べる</span>ようになりました。用途に必要な情報を残したまま、取り込みと保存のコストを削減できます。CloudWatch Logs 配信をすでに使っている場合や、コストを理由に導入を見送っていた場合は、まず <code class="inline">describe-configuration-templates</code> で選択できるフィールドを確認してください。次に、既存のクエリとアラームが使うフィールドを洗い出してから、<code class="inline">recordFields</code> で配信するフィールドを絞り込むことを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🔍 選択できるフィールドを確認</strong>
+        <code class="inline">describe-configuration-templates</code> で <code class="inline">allowedFields</code> と必須フィールドを確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🔎 使用中のフィールドを洗い出す</strong>
+        既存の Logs Insights のクエリ、メトリクスフィルター、アラームが使うフィールドと、調査で必要になるフィールドを整理する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🎛️ recordFields で絞り込む</strong>
+        <code class="inline">create-delivery</code> または <code class="inline">update-delivery-configuration</code> で配信するフィールドを指定する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表とブログ</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-s3-server-access-logs-field-selection-cloudwatch/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): Field selection for Amazon S3 server access logs through Amazon CloudWatch</a></li>
+      <li><a href="https://aws.amazon.com/blogs/storage/query-amazon-s3-access-logs-instantly-with-cloudwatch-and-s3-tables/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Query Amazon S3 access logs instantly with CloudWatch and S3 Tables</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/sal-cw-enabling.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Delivering server access logs to CloudWatch Logs (Amazon S3 User Guide)</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/sal-cw-log-format.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Log format in CloudWatch Logs (Amazon S3 User Guide)</a></li>
+    </ul>
+    <h4>API リファレンス</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_CreateDelivery.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: CreateDelivery (Amazon CloudWatch Logs)</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_UpdateDeliveryConfiguration.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: UpdateDeliveryConfiguration (Amazon CloudWatch Logs)</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_DescribeConfigurationTemplates.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: DescribeConfigurationTemplates (Amazon CloudWatch Logs)</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ (Amazon CloudWatch)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script>
+(function () {
+  var presets = {
+    all: null,
+    step3: ['request_time', 'bucket_name', 'requester', 'remote_ip', 'operation', 'key_name', 'http_status', 'error_code'],
+    security: ['request_time', 'bucket_name', 'requester', 'remote_ip', 'operation', 'http_status', 'error_code', 'authentication_type', 'signature_version', 'tls_version'],
+    cost: ['request_time', 'bucket_name', 'requester', 'operation', 'key_name', 'bytes_sent_size', 'object_size', 'source_region'],
+    perf: ['request_time', 'bucket_name', 'operation', 'key_name', 'http_status', 'total_duration', 'turn_around_duration']
+  };
+  var descs = {
+    all: '従来どおりすべてのフィールドを配信する構成です。',
+    step3: '設定方法のステップ 3 の例です。アクセス元とリクエスト結果の確認に必要なフィールドに絞っています。',
+    security: 'ユースケース 1 の例です。アクセス元、認証方式、結果に絞っています。',
+    cost: 'ユースケース 2 の例です。転送量とリクエスト元の情報に絞っています。',
+    perf: 'ユースケース 3 の例です。レイテンシーの分析に必要なフィールドに絞っています。'
+  };
+  var chips = Array.prototype.slice.call(document.querySelectorAll('.fchip'));
+  var btns = Array.prototype.slice.call(document.querySelectorAll('.preset-btn'));
+  var total = chips.length;
+  var onCount = document.getElementById('onCount');
+  var offCount = document.getElementById('offCount');
+  var meter = document.getElementById('meterFill');
+  var desc = document.getElementById('presetDesc');
+  var preview = document.getElementById('cmdPreview');
+  var current = [];
+
+  function render() {
+    chips.forEach(function (c) {
+      c.classList.toggle('off', current.indexOf(c.getAttribute('data-field')) === -1);
+    });
+    var on = current.length;
+    onCount.textContent = on;
+    offCount.textContent = total - on;
+    meter.style.width = (on / total * 100) + '%';
+    preview.innerHTML = '<span class="flag">--record-fields</span> <span class="flds">' +
+      (on ? current.join(' ') : '(フィールドが選択されていません)') + '</span>';
+  }
+
+  function apply(key) {
+    var list = presets[key];
+    current = list ? list.slice() : chips.map(function (c) { return c.getAttribute('data-field'); });
+    btns.forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-preset') === key); });
+    desc.textContent = descs[key];
+    render();
+  }
+
+  chips.forEach(function (c) {
+    c.addEventListener('click', function () {
+      var f = c.getAttribute('data-field');
+      var i = current.indexOf(f);
+      if (i === -1) { current.push(f); } else { current.splice(i, 1); }
+      btns.forEach(function (b) { b.classList.remove('active'); });
+      desc.textContent = 'カスタム: フィールドをクリックして選択と除外を切り替えています。';
+      render();
+    });
+  });
+
+  btns.forEach(function (b) {
+    b.addEventListener('click', function () { apply(b.getAttribute('data-preset')); });
+  });
+
+  apply('security');
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

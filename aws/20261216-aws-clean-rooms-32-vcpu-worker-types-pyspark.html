@@ -1,0 +1,1884 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Clean Rooms - PySpark 向けに最大 32 vCPU の大型ワーカータイプ CR.8X をサポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --ok-text: #4CAF50;
+  --ng-text: #FF6B4A;
+  --teal-text: #4FC3E8;
+  /* グラフの配色 (dataviz 既定パレットのダーク段、#1A242F 上で検証済み) */
+  --bar-accent: #e76624;   /* 強調: 今回追加の CR.8X */
+  --bar-muted: #6b7785;    /* 文脈: 既存のワーカータイプ (グレー、3:1 以上) */
+  --chart-axis: rgba(255, 255, 255, 0.28);
+  --chart-grid: rgba(255, 255, 255, 0.10);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid var(--ok-text);
+}
+
+.service-badge.teal {
+  background: rgba(0, 161, 201, 0.18);
+  color: #9FE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+h1 {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+h1 .h1-sub {
+  display: block;
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.subtitle { font-size: 15px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+strong.w { color: var(--aws-white); }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 10px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 14px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+.stat-card .stat-delta {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: rgba(29, 129, 2, 0.3);
+  color: #A5E3A7;
+  border: 1px solid rgba(76, 175, 80, 0.7);
+}
+.stat-card .stat-delta.same {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-light-gray);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+/* 対象読者 */
+.audience-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.audience-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(0, 161, 201, 0.1);
+  border: 1px solid rgba(0, 161, 201, 0.5);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: var(--ng-text); }
+.after-box h3 { color: var(--ok-text); }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.feature-stack { display: flex; flex-direction: column; gap: 16px; margin: 16px 0; }
+
+.feature-body {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.feature-visual {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.fv-title { color: var(--aws-white); font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+
+.kv-list { display: flex; flex-direction: column; gap: 6px; }
+
+.kv {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 8px;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.kv .k { color: var(--aws-white); font-weight: 700; }
+.kv .v { color: var(--aws-light-gray); }
+.kv .v strong { color: var(--aws-white); font-size: 14px; }
+.kv .v code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-size: 12px; word-break: break-all; }
+.kv.new { border-color: rgba(231, 102, 36, 0.8); background: rgba(231, 102, 36, 0.12); }
+.kv.stack { grid-template-columns: 1fr; gap: 2px; }
+.kv .v code { overflow-wrap: anywhere; word-break: normal; }
+
+/* ワーカーの大きさの比較 */
+.worker-scale { display: flex; flex-direction: column; gap: 10px; }
+
+.ws-row {
+  display: grid;
+  grid-template-columns: 56px 44px 1fr;
+  gap: 10px;
+  align-items: center;
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.ws-row.new { border-color: rgba(231, 102, 36, 0.8); background: rgba(231, 102, 36, 0.12); }
+.ws-name { font-family: 'Courier New', monospace; font-weight: 700; color: var(--aws-white); font-size: 13px; }
+.ws-box-wrap { display: flex; align-items: center; justify-content: center; height: 36px; }
+.ws-box { background: var(--bar-muted); border-radius: 4px; }
+.ws-row.new .ws-box { background: var(--bar-accent); }
+.ws-text { font-size: 12px; }
+.ws-text strong { color: var(--aws-white); }
+
+.spectrum {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  margin-top: 8px;
+  padding: 0 4px;
+  color: var(--aws-light-gray);
+}
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.good { background: rgba(29, 129, 2, 0.12); }
+.table-note { font-size: 12px; margin: 4px 0 0 0; }
+
+/* グラフ (dataviz: 横棒の small multiples) */
+.chart-block { margin: 18px 0 8px 0; }
+.chart-title { font-size: 15px; font-weight: 600; color: var(--aws-white); margin: 0 0 2px 0; }
+.chart-sub { font-size: 13px; margin: 0 0 8px 0; }
+
+.chart-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  margin: 6px 0 10px 0;
+}
+
+.chart-key .key-item { display: inline-flex; align-items: center; gap: 6px; }
+.chart-key .key-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.chart-panel {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 14px 14px 10px 14px;
+}
+
+.chart-panel h4 { margin: 0; color: var(--aws-white); font-size: 14px; }
+.chart-panel .cp-sub { font-size: 11px; margin: 0 0 8px 0; }
+
+.hbar-row {
+  display: grid;
+  grid-template-columns: 50px 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.hbar-name {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-light-gray);
+}
+
+.hbar-row.is-new .hbar-name { color: var(--aws-white); }
+
+.hbar-track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 64px;
+  border-left: 1px solid var(--chart-axis);
+  min-height: 28px;
+}
+
+.hbar {
+  position: relative;
+  flex: none;
+  height: 18px;
+  min-width: 3px;
+  background: var(--bar-muted);
+  border-radius: 0 4px 4px 0;
+  outline: none;
+  cursor: default;
+}
+
+.hbar.accent { background: var(--bar-accent); }
+
+.hbar-val {
+  font-size: 12px;
+  color: var(--aws-light-gray);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.hbar-row.is-new .hbar-val { color: var(--aws-white); font-weight: 700; }
+
+/* ホバー / フォーカス: マークより大きいヒット領域とツールチップ */
+.hbar::before, .rbar::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: -5px;
+  bottom: -5px;
+  min-width: 24px;
+}
+
+.hbar:hover, .hbar:focus-visible, .rbar:hover, .rbar:focus-visible { filter: brightness(1.18); }
+.hbar:focus-visible, .rbar:focus-visible { box-shadow: 0 0 0 2px var(--aws-white); }
+
+.hbar:hover::after, .hbar:focus::after,
+.rbar:hover::after, .rbar:focus::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  background: #0b0b0b;
+  color: #efefef;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* 合計 CRPU の範囲 (浮動バー) */
+.range-chart {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 16px 16px 10px 16px;
+}
+
+.rc-row {
+  display: grid;
+  grid-template-columns: 56px 1fr 104px;
+  gap: 12px;
+  align-items: center;
+  margin: 6px 0;
+}
+
+.rc-name {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-light-gray);
+}
+
+.rc-row.is-new .rc-name { color: var(--aws-white); }
+
+.rc-track {
+  position: relative;
+  height: 30px;
+  background-image: linear-gradient(to right, var(--chart-grid) 1px, transparent 1px);
+  background-size: 25% 100%;
+  box-shadow: inset -1px 0 0 var(--chart-grid);
+}
+
+.rbar {
+  position: absolute;
+  top: 6px;
+  height: 18px;
+  right: 0;
+  background: var(--bar-muted);
+  border-radius: 4px;
+  outline: none;
+  cursor: default;
+}
+
+.rbar.accent { background: var(--bar-accent); }
+
+.rc-val {
+  font-size: 12px;
+  color: var(--aws-light-gray);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-row.is-new .rc-val { color: var(--aws-white); font-weight: 700; }
+
+.rc-axis { position: relative; height: 18px; font-size: 11px; color: var(--aws-light-gray); font-variant-numeric: tabular-nums; }
+.rc-axis span { position: absolute; top: 0; transform: translateX(-50%); }
+.rc-axis span:first-child { transform: none; }
+.rc-axis span:last-child { transform: translateX(-100%); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* API チップ */
+.api-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.api-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.api-card .api-name { font-family: 'Courier New', monospace; color: var(--aws-white); font-weight: 700; font-size: 14px; display: block; }
+.api-card .api-kind {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 8px;
+  border-radius: 8px;
+  margin: 4px 0;
+}
+.api-card .api-kind.req { background: rgba(255, 153, 0, 0.2); color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.api-card .api-kind.res { background: rgba(0, 161, 201, 0.18); color: #9FE3F5; border: 1px solid var(--aws-teal); }
+.api-card code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-size: 12px; word-break: break-all; }
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.cross-icon { color: var(--ng-text); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* 手順 */
+.step-map {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.sm-chip {
+  flex: 1;
+  min-width: 160px;
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.sm-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.sm-arrow { display: flex; align-items: center; color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+
+.console-steps { list-style: none; margin: 10px 0; padding: 0; counter-reset: cs; }
+
+.console-steps li {
+  counter-increment: cs;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 0;
+  font-size: 14px;
+}
+
+.console-steps li::before {
+  content: counter(cs);
+  background: rgba(255, 153, 0, 0.2);
+  border: 1px solid var(--aws-orange);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.ui-btn {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 4px;
+  padding: 0 8px;
+  color: var(--aws-white);
+  font-weight: 600;
+  font-size: 13px;
+  margin: 1px 0;
+}
+
+.ui-btn.final { background: rgba(255, 153, 0, 0.2); border-color: var(--aws-orange); }
+
+/* メリット */
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.merit-col { border-radius: 8px; padding: 16px; font-size: 14px; }
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: var(--teal-text); }
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.key { border: 2px solid rgba(255, 107, 74, 0.6); background: rgba(209, 50, 18, 0.08); }
+.consider-card.key h4 { color: #FFB3A3; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .label { color: var(--aws-white); font-weight: 600; }
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--ok-text);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.uc-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.uc-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 130px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.uc-node small { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.uc-node.src { background: rgba(140, 79, 255, 0.14); border: 2px solid var(--aws-purple); }
+.uc-node.tpl { background: rgba(29, 129, 2, 0.14); border: 2px solid var(--ok-text); }
+.uc-node.big { background: rgba(231, 102, 36, 0.18); border: 2px solid var(--bar-accent); }
+.uc-node.small { background: rgba(107, 119, 133, 0.18); border: 2px solid var(--bar-muted); }
+.uc-node.out { background: rgba(0, 161, 201, 0.14); border: 2px solid var(--aws-teal); }
+.uc-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+.uc-col { display: flex; flex-direction: column; gap: 8px; }
+
+.uc-compare {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin: 12px 0;
+}
+
+.uc-conf {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.uc-conf.cur { background: rgba(107, 119, 133, 0.14); border: 1px solid rgba(255, 255, 255, 0.3); }
+.uc-conf.cmp { background: rgba(231, 102, 36, 0.12); border: 2px solid var(--bar-accent); }
+.uc-conf .uc-conf-title { font-weight: 700; color: var(--aws-white); font-size: 14px; margin-bottom: 6px; }
+.uc-conf .uc-conf-row { display: flex; justify-content: space-between; gap: 8px; border-top: 1px dashed rgba(255, 255, 255, 0.15); padding: 4px 0; }
+.uc-conf .uc-conf-row strong { color: var(--aws-white); font-variant-numeric: tabular-nums; }
+.uc-vs { display: flex; align-items: center; justify-content: center; color: var(--aws-orange); font-weight: 700; font-size: 16px; }
+
+/* 料金 */
+.price-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.price-item {
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  text-align: center;
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.12), rgba(0, 161, 201, 0.08));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.price-item span { display: block; font-size: 26px; }
+.price-item strong { display: block; color: var(--aws-white); font-size: 14px; margin: 2px 0; }
+
+.formula {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.fm-term {
+  background: rgba(255, 255, 255, 0.05);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 14px;
+  text-align: center;
+  color: var(--aws-white);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.fm-term small { display: block; font-size: 11px; font-weight: 400; color: var(--aws-light-gray); }
+.fm-term.result { background: rgba(29, 129, 2, 0.18); border-color: var(--ok-text); }
+.fm-op { color: var(--aws-orange); font-weight: 700; font-size: 22px; }
+
+.same-price {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 12px;
+  align-items: stretch;
+  margin: 14px 0;
+}
+
+.sp-card {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.sp-card.cr8 { background: rgba(231, 102, 36, 0.12); border: 2px solid var(--bar-accent); }
+.sp-card.cr4 { background: rgba(107, 119, 133, 0.14); border: 1px solid rgba(255, 255, 255, 0.3); }
+.sp-card strong { display: block; color: var(--aws-white); font-size: 15px; }
+.sp-card .sp-val { display: block; color: var(--aws-white); font-size: 22px; font-weight: 700; margin-top: 4px; }
+
+.sp-eq {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(29, 129, 2, 0.15);
+  border: 1px solid rgba(76, 175, 80, 0.7);
+  border-radius: 8px;
+  padding: 10px 14px;
+  color: #A5E3A7;
+  font-weight: 700;
+  font-size: 14px;
+  text-align: center;
+}
+
+/* リージョン */
+.region-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.region-banner .rb-icon { font-size: 40px; }
+.region-banner .rb-main { color: var(--aws-white); font-weight: 700; font-size: 18px; display: block; }
+.region-banner .rb-sub { font-size: 14px; display: block; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; font-size: 14px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 900px) {
+  .feature-body { grid-template-columns: 1fr; }
+  .price-grid { grid-template-columns: 1fr 1fr; }
+  .consider-grid { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 760px) {
+  .before-after, .uc-compare { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .grid-2, .consider-grid, .price-grid, .chart-grid, .api-grid, .same-price, .related-grid { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .kv { grid-template-columns: 1fr; gap: 2px; }
+  .rc-row { grid-template-columns: 48px 1fr 84px; gap: 8px; }
+  .sm-arrow, .uc-arrow { transform: rotate(90deg); width: 100%; justify-content: center; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS Clean Rooms</span>
+      <span class="service-badge outline">🐍 PySpark 分析</span>
+      <span class="service-badge ok">🆕 CR.8X ワーカータイプ</span>
+      <span class="service-badge teal">⚙️ 32 vCPU / 244 GB メモリ / 2,000 GB ストレージ</span>
+    </div>
+    <h1>
+      <span class="h1-sub">🤝 AWS Clean Rooms</span>
+      PySpark 向けに最大 32 vCPU の大型ワーカータイプ CR.8X をサポート
+    </h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 16 日</span> | 🔧 機能: PySpark 分析向け CR.8X ワーカータイプ (32 vCPU / 244 GB メモリ) | 🎯 メモリやディスクを多く使う大規模な PySpark ジョブを、少ないワーカー数で実行
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      AWS Clean Rooms の PySpark 分析で、最大 <span class="highlight">32 vCPU、244 GB メモリ</span>の大型ワーカータイプを利用できるようになりました。これまで選択できた最大のワーカータイプは 16 vCPU、120 GB メモリ (CR.4X) でした。今回追加された <span class="highlight">CR.8X</span> を使うと、より多くのコンピューティングリソースとメモリを必要とするワークロードを実行できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🧮</div>
+        <div class="stat-value">32<small> vCPU</small></div>
+        <div class="stat-label">1 ワーカーあたりの vCPU</div>
+        <span class="stat-delta">CR.4X の 2 倍</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧠</div>
+        <div class="stat-value">244<small> GB</small></div>
+        <div class="stat-label">1 ワーカーあたりのメモリ</div>
+        <span class="stat-delta">CR.4X の約 2 倍</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💽</div>
+        <div class="stat-value">2,000<small> GB</small></div>
+        <div class="stat-label">1 ワーカーあたりのストレージ</div>
+        <span class="stat-delta">CR.4X の 5 倍</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🖥️</div>
+        <div class="stat-value">4 - 16</div>
+        <div class="stat-label">指定できるワーカー数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔋</div>
+        <div class="stat-value">16<small> CRPU</small></div>
+        <div class="stat-label">1 ワーカーあたりの消費 CRPU</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧱</div>
+        <div class="stat-value">256<small> CRPU</small></div>
+        <div class="stat-label">ジョブ全体の上限</div>
+        <span class="stat-delta same">他のワーカータイプと同じ</span>
+      </div>
+    </div>
+
+    <p>
+      公式発表によると、大型ワーカーは<strong class="w">大規模データセットに対する複雑なクエリのパフォーマンス向上</strong>に役立ち、<strong class="w">コストの最適化</strong>にもつながります。たとえば、パブリッシャーとコラボレーションする広告主が、マルチタッチアトリビューションモデルのトレーニングに向けて数十億レコード規模の複雑な特徴量エンジニアリングを実行する場合に、価値創出までの時間を短縮できます。
+    </p>
+    <p>
+      AWS Clean Rooms は、企業とそのパートナーが互いの基盤データを開示・コピーすることなく、組み合わせたデータセットを共同で分析できるサービスです。今回のアップデートは、以下のチームに特に関係します。
+    </p>
+    <div class="audience-row">
+      <div class="audience-chip">🛠️ PySpark 分析テンプレートで大規模な処理を実行するデータエンジニア</div>
+      <div class="audience-chip">📣 広告・マーケティング領域のデータコラボレーションを担当するチーム</div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>PySpark 分析で選択できる最大のワーカータイプは CR.4X (16 vCPU、120 GB メモリ) で、ワーカー 1 台あたりのメモリは最大 120 GB だった</li>
+          <li>ワーカー 1 台あたりのストレージは最大 400 GB (CR.4X) だった</li>
+          <li>ワーカー 1 台あたりのリソースを増やしたいメモリ集約型のワークロードでは、ワーカー数を増やして分散させる構成しか選べなかった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>新しいワーカータイプ CR.8X (32 vCPU、244 GB メモリ、2,000 GB ストレージ) を選択できるようになった</li>
+          <li>ワーカー 1 台あたりのメモリは CR.4X の約 2 倍、ストレージは 5 倍になり、メモリやディスクを多く使う処理を少ないワーカー数で実行できるようになった</li>
+          <li>API では保護されたジョブ (Protected Job) に加え、PySpark による中間テーブルへの投入でも CR.8X を指定できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption" style="margin-top: 0;">⚡ PySpark 分析テンプレートによる保護されたジョブの実行とワーカータイプの選択</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Member(["👤 ジョブ実行メンバー"])
+
+    subgraph Collab["🤝 AWS Clean Rooms コラボレーション"]
+        subgraph Data["🗄️ 設定済みテーブル"]
+            direction LR
+            Adv[("📋 広告主データ")]
+            Pub[("📋 パブリッシャーデータ")]
+            Adv ~~~ Pub
+        end
+        Template["📜 PySpark 分析テンプレート"]
+        Job["⚡ 保護されたジョブ<br/>StartProtectedJob"]
+        subgraph Workers["⚙️ computeConfiguration のワーカータイプ"]
+            direction LR
+            W1["CR.1X<br/>4 vCPU / 30 GB<br/>4 - 128 ワーカー"]
+            W4["CR.4X<br/>16 vCPU / 120 GB<br/>4 - 32 ワーカー"]
+            W8["🆕 CR.8X<br/>32 vCPU / 244 GB<br/>4 - 16 ワーカー"]
+            W1 ~~~ W4 ~~~ W8
+        end
+    end
+
+    Result[("📊 分析結果")]
+
+    Member --> Job
+    Template --> Job
+    Adv --> Job
+    Pub --> Job
+    Job -->|ワーカータイプとワーカー数を指定| Workers
+    Workers --> Result
+
+    classDef boundary fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef highlight fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class Collab boundary
+    class Data,Workers layer
+    class Job,W1,W4 compute
+    class W8 highlight
+    class Adv,Pub,Result database
+    class Template input
+    class Member user
+      </pre>
+    </div>
+    <div class="diagram-note">
+      PySpark 分析テンプレートを使って保護されたジョブを実行する際、ワーカータイプとして新たに CR.8X を選択できるようになったことを示しています。<strong>いずれのワーカータイプも、ジョブ全体の上限は 256 CRPU (Clean Rooms Processing Unit) です。</strong>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="feature-stack">
+
+      <div class="card">
+        <span class="card-icon">🆕</span>
+        <h4><span class="card-num">1</span>CR.8X ワーカータイプの追加</h4>
+        <div class="feature-body">
+          <ul>
+            <li>1 ワーカーあたり <strong class="w">32 vCPU、244 GB メモリ、2,000 GB ストレージ</strong></li>
+            <li>ワーカー数は 4 - 16 の範囲で指定できる</li>
+            <li>1 ワーカーあたり 16 CRPU を消費し、ジョブ全体では 64 - 256 CRPU になる</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">📇 CR.8X の仕様</div>
+            <div class="kv-list">
+              <div class="kv new"><span class="k">🧮 vCPU</span><span class="v"><strong>32</strong> / ワーカー</span></div>
+              <div class="kv new"><span class="k">🧠 メモリ</span><span class="v"><strong>244 GB</strong> / ワーカー</span></div>
+              <div class="kv new"><span class="k">💽 ストレージ</span><span class="v"><strong>2,000 GB</strong> / ワーカー</span></div>
+              <div class="kv"><span class="k">🖥️ ワーカー数</span><span class="v">4 - 16</span></div>
+              <div class="kv"><span class="k">🔋 CRPU</span><span class="v">16 / ワーカー、ジョブ全体で 64 - 256</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card teal">
+        <span class="card-icon">⚖️</span>
+        <h4><span class="card-num">2</span>既存ワーカータイプとの使い分け</h4>
+        <div class="feature-body">
+          <ul>
+            <li>CR.1X (デフォルト) は 4 vCPU、30 GB メモリで、4 - 128 ワーカーまで指定できる</li>
+            <li>CR.4X は 16 vCPU、120 GB メモリで、4 - 32 ワーカーまで指定できる</li>
+            <li>ワークロードの特性に応じて、<strong class="w">多数の小型ワーカーと少数の大型ワーカー</strong>を選び分けられる</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">📐 ワーカーの大きさと最大ワーカー数 (図形の面積は vCPU 数に比例)</div>
+            <div class="worker-scale">
+              <div class="ws-row">
+                <span class="ws-name">CR.1X</span>
+                <span class="ws-box-wrap"><span class="ws-box" style="width: 9px; height: 9px;"></span></span>
+                <span class="ws-text"><strong>4 vCPU / 30 GB</strong><br>最大 128 ワーカー (デフォルト)</span>
+              </div>
+              <div class="ws-row">
+                <span class="ws-name">CR.4X</span>
+                <span class="ws-box-wrap"><span class="ws-box" style="width: 18px; height: 18px;"></span></span>
+                <span class="ws-text"><strong>16 vCPU / 120 GB</strong><br>最大 32 ワーカー</span>
+              </div>
+              <div class="ws-row new">
+                <span class="ws-name">CR.8X</span>
+                <span class="ws-box-wrap"><span class="ws-box" style="width: 25.5px; height: 25.5px;"></span></span>
+                <span class="ws-text"><strong>32 vCPU / 244 GB</strong><br>最大 16 ワーカー (今回追加)</span>
+              </div>
+            </div>
+            <div class="spectrum"><span>⬅ 多数の小型ワーカー</span><span>少数の大型ワーカー ➡</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card purple">
+        <span class="card-icon">🔌</span>
+        <h4><span class="card-num">3</span>API と SDK での指定</h4>
+        <div class="feature-body">
+          <ul>
+            <li><code class="inline">StartProtectedJob</code> の <code class="inline">computeConfiguration.worker.type</code> に <code class="inline">CR.8X</code> を指定できる</li>
+            <li><code class="inline">PopulateIntermediateTable</code> の <code class="inline">computeConfiguration.jobComputeConfiguration.worker.type</code> でも <code class="inline">CR.8X</code> を指定できる</li>
+            <li><code class="inline">GetProtectedJob</code> や <code class="inline">UpdateProtectedJob</code> のレスポンスにも <code class="inline">CR.8X</code> が返される</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">🧩 CR.8X を指定するパラメータ</div>
+            <div class="kv-list">
+              <div class="kv stack"><span class="k">StartProtectedJob</span><span class="v"><code>computeConfiguration.worker.type</code></span></div>
+              <div class="kv stack"><span class="k">PopulateIntermediateTable</span><span class="v"><code>computeConfiguration.jobComputeConfiguration.worker.type</code></span></div>
+              <div class="kv stack"><span class="k">有効値</span><span class="v"><code>CR.1X</code> / <code>CR.4X</code> / <code>CR.8X</code></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📋 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📊 ワーカータイプ比較</h3>
+    <p style="font-size: 14px;">ドキュメントに記載されたワーカータイプの仕様は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ワーカータイプ</th>
+            <th class="num">vCPU</th>
+            <th class="num">メモリ (GB)</th>
+            <th class="num">ストレージ (GB)</th>
+            <th class="num">ワーカー数</th>
+            <th class="num">合計 CRPU</th>
+            <th class="num">CRPU / ワーカー</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>CR.1X (デフォルト)</td><td class="num">4</td><td class="num">30</td><td class="num">100</td><td class="num">4 - 128</td><td class="num">8 - 256</td><td class="num">2 *</td></tr>
+          <tr><td>CR.4X</td><td class="num">16</td><td class="num">120</td><td class="num">400</td><td class="num">4 - 32</td><td class="num">32 - 256</td><td class="num">8 *</td></tr>
+          <tr class="focus"><td>🆕 CR.8X (新規)</td><td class="num">32</td><td class="num">244</td><td class="num">2,000</td><td class="num">4 - 16</td><td class="num">64 - 256</td><td class="num">16</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">* CR.1X と CR.4X の CRPU / ワーカーは、合計 CRPU とワーカー数から算出した値です。</p>
+
+    <div class="chart-block">
+      <p class="chart-title">📏 1 ワーカーあたりのリソース</p>
+      <p class="chart-sub">各パネルは、そのパネル内の最大値を基準にした長さです。棒にカーソルを合わせるかフォーカスすると値を表示します。</p>
+      <div class="chart-key" aria-hidden="true">
+        <span class="key-item"><span class="key-swatch" style="background: var(--bar-accent);"></span>今回追加の CR.8X</span>
+        <span class="key-item"><span class="key-swatch" style="background: var(--bar-muted);"></span>既存のワーカータイプ</span>
+      </div>
+      <div class="chart-grid">
+        <div class="chart-panel" role="group" aria-label="1 ワーカーあたりの vCPU: CR.1X 4、CR.4X 16、CR.8X 32">
+          <h4>🧮 vCPU</h4>
+          <p class="cp-sub">CR.8X は CR.4X の 2 倍</p>
+          <div class="hbar-row"><span class="hbar-name">CR.1X</span><div class="hbar-track"><span class="hbar" style="width: 12.5%;" tabindex="0" data-tip="CR.1X: 4 vCPU" aria-label="CR.1X 4 vCPU"></span><span class="hbar-val">4</span></div></div>
+          <div class="hbar-row"><span class="hbar-name">CR.4X</span><div class="hbar-track"><span class="hbar" style="width: 50%;" tabindex="0" data-tip="CR.4X: 16 vCPU" aria-label="CR.4X 16 vCPU"></span><span class="hbar-val">16</span></div></div>
+          <div class="hbar-row is-new"><span class="hbar-name">CR.8X</span><div class="hbar-track"><span class="hbar accent" style="width: 100%;" tabindex="0" data-tip="CR.8X: 32 vCPU" aria-label="CR.8X 32 vCPU"></span><span class="hbar-val">32</span></div></div>
+        </div>
+        <div class="chart-panel" role="group" aria-label="1 ワーカーあたりのメモリ: CR.1X 30 GB、CR.4X 120 GB、CR.8X 244 GB">
+          <h4>🧠 メモリ (GB)</h4>
+          <p class="cp-sub">CR.8X は CR.4X の約 2 倍</p>
+          <div class="hbar-row"><span class="hbar-name">CR.1X</span><div class="hbar-track"><span class="hbar" style="width: 12.3%;" tabindex="0" data-tip="CR.1X: 30 GB" aria-label="CR.1X 30 GB"></span><span class="hbar-val">30</span></div></div>
+          <div class="hbar-row"><span class="hbar-name">CR.4X</span><div class="hbar-track"><span class="hbar" style="width: 49.2%;" tabindex="0" data-tip="CR.4X: 120 GB" aria-label="CR.4X 120 GB"></span><span class="hbar-val">120</span></div></div>
+          <div class="hbar-row is-new"><span class="hbar-name">CR.8X</span><div class="hbar-track"><span class="hbar accent" style="width: 100%;" tabindex="0" data-tip="CR.8X: 244 GB" aria-label="CR.8X 244 GB"></span><span class="hbar-val">244</span></div></div>
+        </div>
+        <div class="chart-panel" role="group" aria-label="1 ワーカーあたりのストレージ: CR.1X 100 GB、CR.4X 400 GB、CR.8X 2,000 GB">
+          <h4>💽 ストレージ (GB)</h4>
+          <p class="cp-sub">CR.8X は CR.4X の 5 倍</p>
+          <div class="hbar-row"><span class="hbar-name">CR.1X</span><div class="hbar-track"><span class="hbar" style="width: 5%;" tabindex="0" data-tip="CR.1X: 100 GB" aria-label="CR.1X 100 GB"></span><span class="hbar-val">100</span></div></div>
+          <div class="hbar-row"><span class="hbar-name">CR.4X</span><div class="hbar-track"><span class="hbar" style="width: 20%;" tabindex="0" data-tip="CR.4X: 400 GB" aria-label="CR.4X 400 GB"></span><span class="hbar-val">400</span></div></div>
+          <div class="hbar-row is-new"><span class="hbar-name">CR.8X</span><div class="hbar-track"><span class="hbar accent" style="width: 100%;" tabindex="0" data-tip="CR.8X: 2,000 GB" aria-label="CR.8X 2,000 GB"></span><span class="hbar-val">2,000</span></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="chart-block">
+      <p class="chart-title">🔋 ワーカータイプ別の合計 CRPU の範囲 (0 - 256 CRPU)</p>
+      <p class="chart-sub">棒の左端が最小構成 (4 ワーカー)、右端がジョブ全体の上限 256 CRPU です。CR.8X は最小構成でも 64 CRPU になります。</p>
+      <div class="range-chart" role="group" aria-label="合計 CRPU の範囲: CR.1X 8 から 256、CR.4X 32 から 256、CR.8X 64 から 256">
+        <div class="rc-row">
+          <span class="rc-name">CR.1X</span>
+          <div class="rc-track"><span class="rbar" style="left: 3.125%;" tabindex="0" data-tip="CR.1X: 8 - 256 CRPU (4 - 128 ワーカー)" aria-label="CR.1X 8 から 256 CRPU"></span></div>
+          <span class="rc-val">8 - 256 CRPU</span>
+        </div>
+        <div class="rc-row">
+          <span class="rc-name">CR.4X</span>
+          <div class="rc-track"><span class="rbar" style="left: 12.5%;" tabindex="0" data-tip="CR.4X: 32 - 256 CRPU (4 - 32 ワーカー)" aria-label="CR.4X 32 から 256 CRPU"></span></div>
+          <span class="rc-val">32 - 256 CRPU</span>
+        </div>
+        <div class="rc-row is-new">
+          <span class="rc-name">CR.8X</span>
+          <div class="rc-track"><span class="rbar accent" style="left: 25%;" tabindex="0" data-tip="CR.8X: 64 - 256 CRPU (4 - 16 ワーカー)" aria-label="CR.8X 64 から 256 CRPU"></span></div>
+          <span class="rc-val">64 - 256 CRPU</span>
+        </div>
+        <div class="rc-row" style="margin-top: 0;">
+          <span></span>
+          <div class="rc-axis" aria-hidden="true">
+            <span style="left: 0%;">0</span>
+            <span style="left: 25%;">64</span>
+            <span style="left: 50%;">128</span>
+            <span style="left: 75%;">192</span>
+            <span style="left: 100%;">256</span>
+          </div>
+          <span></span>
+        </div>
+      </div>
+    </div>
+
+    <h3>🧱 最大構成 (256 CRPU) での比較</h3>
+    <p style="font-size: 14px;">上記の仕様から算出した、各ワーカータイプの最大構成でのリソース合計は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>構成</th>
+            <th class="num">合計 vCPU</th>
+            <th class="num">合計メモリ (GB)</th>
+            <th class="num">合計ストレージ (GB)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>CR.1X × 128 ワーカー</td><td class="num">512</td><td class="num">3,840</td><td class="num">12,800</td></tr>
+          <tr><td>CR.4X × 32 ワーカー</td><td class="num">512</td><td class="num">3,840</td><td class="num">12,800</td></tr>
+          <tr class="focus"><td>🆕 CR.8X × 16 ワーカー</td><td class="num">512</td><td class="num">3,904</td><td class="num good">32,000</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="chart-block">
+      <p class="chart-title">📦 最大構成でのリソース合計</p>
+      <p class="chart-sub">合計 vCPU は同じで、合計メモリもほぼ同じです。差が大きいのは合計ストレージです。</p>
+      <div class="chart-key" aria-hidden="true">
+        <span class="key-item"><span class="key-swatch" style="background: var(--bar-accent);"></span>CR.8X × 16 ワーカー</span>
+        <span class="key-item"><span class="key-swatch" style="background: var(--bar-muted);"></span>CR.1X × 128 / CR.4X × 32 ワーカー</span>
+      </div>
+      <div class="chart-grid">
+        <div class="chart-panel" role="group" aria-label="合計 vCPU: CR.1X 512、CR.4X 512、CR.8X 512">
+          <h4>🧮 合計 vCPU</h4>
+          <p class="cp-sub">3 構成とも同じ</p>
+          <div class="hbar-row"><span class="hbar-name">CR.1X</span><div class="hbar-track"><span class="hbar" style="width: 100%;" tabindex="0" data-tip="CR.1X × 128: 512 vCPU" aria-label="CR.1X 128 ワーカー 合計 512 vCPU"></span><span class="hbar-val">512</span></div></div>
+          <div class="hbar-row"><span class="hbar-name">CR.4X</span><div class="hbar-track"><span class="hbar" style="width: 100%;" tabindex="0" data-tip="CR.4X × 32: 512 vCPU" aria-label="CR.4X 32 ワーカー 合計 512 vCPU"></span><span class="hbar-val">512</span></div></div>
+          <div class="hbar-row is-new"><span class="hbar-name">CR.8X</span><div class="hbar-track"><span class="hbar accent" style="width: 100%;" tabindex="0" data-tip="CR.8X × 16: 512 vCPU" aria-label="CR.8X 16 ワーカー 合計 512 vCPU"></span><span class="hbar-val">512</span></div></div>
+        </div>
+        <div class="chart-panel" role="group" aria-label="合計メモリ: CR.1X 3,840 GB、CR.4X 3,840 GB、CR.8X 3,904 GB">
+          <h4>🧠 合計メモリ (GB)</h4>
+          <p class="cp-sub">CR.8X がわずかに大きい</p>
+          <div class="hbar-row"><span class="hbar-name">CR.1X</span><div class="hbar-track"><span class="hbar" style="width: 98.4%;" tabindex="0" data-tip="CR.1X × 128: 3,840 GB" aria-label="CR.1X 128 ワーカー 合計 3,840 GB"></span><span class="hbar-val">3,840</span></div></div>
+          <div class="hbar-row"><span class="hbar-name">CR.4X</span><div class="hbar-track"><span class="hbar" style="width: 98.4%;" tabindex="0" data-tip="CR.4X × 32: 3,840 GB" aria-label="CR.4X 32 ワーカー 合計 3,840 GB"></span><span class="hbar-val">3,840</span></div></div>
+          <div class="hbar-row is-new"><span class="hbar-name">CR.8X</span><div class="hbar-track"><span class="hbar accent" style="width: 100%;" tabindex="0" data-tip="CR.8X × 16: 3,904 GB" aria-label="CR.8X 16 ワーカー 合計 3,904 GB"></span><span class="hbar-val">3,904</span></div></div>
+        </div>
+        <div class="chart-panel" role="group" aria-label="合計ストレージ: CR.1X 12,800 GB、CR.4X 12,800 GB、CR.8X 32,000 GB">
+          <h4>💽 合計ストレージ (GB)</h4>
+          <p class="cp-sub">CR.8X は 2.5 倍</p>
+          <div class="hbar-row"><span class="hbar-name">CR.1X</span><div class="hbar-track"><span class="hbar" style="width: 40%;" tabindex="0" data-tip="CR.1X × 128: 12,800 GB" aria-label="CR.1X 128 ワーカー 合計 12,800 GB"></span><span class="hbar-val">12,800</span></div></div>
+          <div class="hbar-row"><span class="hbar-name">CR.4X</span><div class="hbar-track"><span class="hbar" style="width: 40%;" tabindex="0" data-tip="CR.4X × 32: 12,800 GB" aria-label="CR.4X 32 ワーカー 合計 12,800 GB"></span><span class="hbar-val">12,800</span></div></div>
+          <div class="hbar-row is-new"><span class="hbar-name">CR.8X</span><div class="hbar-track"><span class="hbar accent" style="width: 100%;" tabindex="0" data-tip="CR.8X × 16: 32,000 GB" aria-label="CR.8X 16 ワーカー 合計 32,000 GB"></span><span class="hbar-val">32,000</span></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="info-box">
+      💡 合計 vCPU は同じですが、CR.8X はワーカー 1 台あたりのメモリとストレージが大きく、<strong>合計ストレージも CR.1X や CR.4X の 2.5 倍</strong>になります。
+    </div>
+
+    <h3>🔄 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 16%;">日付</th><th style="width: 18%;">サービス</th><th>変更内容</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>2026/12/16</td>
+            <td><a href="https://awsapichanges.com/archive/changes/b4d0d2-cleanrooms.html" target="_blank" rel="noopener noreferrer" class="aws-link">cleanrooms</a></td>
+            <td>4 updated api methods - <code class="inline">StartProtectedJob</code>、<code class="inline">GetProtectedJob</code>、<code class="inline">UpdateProtectedJob</code>、<code class="inline">PopulateIntermediateTable</code> のワーカータイプに <code class="inline">CR.8X</code> を追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="api-grid">
+      <div class="api-card">
+        <span class="api-name">StartProtectedJob</span>
+        <span class="api-kind req">リクエストで指定</span><br>
+        <code>computeConfiguration.worker.type</code>
+      </div>
+      <div class="api-card">
+        <span class="api-name">PopulateIntermediateTable</span>
+        <span class="api-kind req">リクエストで指定</span><br>
+        <code>computeConfiguration.jobComputeConfiguration.worker.type</code>
+      </div>
+      <div class="api-card">
+        <span class="api-name">GetProtectedJob</span>
+        <span class="api-kind res">レスポンスに CR.8X が返される</span>
+      </div>
+      <div class="api-card">
+        <span class="api-name">UpdateProtectedJob</span>
+        <span class="api-kind res">レスポンスに CR.8X が返される</span>
+      </div>
+    </div>
+
+    <h3>🧾 コンピューティング設定例</h3>
+    <p style="font-size: 14px;"><code class="inline">StartProtectedJob</code> の <code class="inline">computeConfiguration</code> で CR.8X を指定する例です。</p>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">computeConfiguration の例 (CR.8X × 8 ワーカー)</span></div>
+      <pre><code class="language-json">{
+  "worker": {
+    "type": "CR.8X",
+    "number": 8,
+    "properties": {
+      "spark": {
+        "spark.sql.shuffle.partitions": "512"
+      }
+    }
+  }
+}</code></pre>
+    </div>
+    <p style="font-size: 14px;"><code class="inline">type</code> の有効値は <code class="inline">CR.1X</code>、<code class="inline">CR.4X</code>、<code class="inline">CR.8X</code> です。<code class="inline">properties.spark</code> には、ドキュメントでサポートされている Spark プロパティを<strong class="w">最大 50 個</strong>まで指定できます。</p>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>AWS Clean Rooms のコラボレーションに参加しており、メンバーアビリティとして <span class="ui-btn">[Run jobs]</span> が付与されていること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>カスタム分析ルールが設定された設定済みテーブルがコラボレーションに関連付けられていること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>PySpark 分析テンプレートが作成され、承認されていること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>結果を受け取るメンバーがジョブ結果の設定を完了していること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-map">
+      <div class="sm-chip">🖱️ ステップ 1<small>コンソールでジョブを実行</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip">💻 ステップ 2<small>AWS CLI でジョブを実行</small></div>
+      <div class="sm-arrow">→</div>
+      <div class="sm-chip">🔎 ステップ 3<small>ジョブの設定とステータスを確認</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>コンソールでジョブを実行</h4>
+        <ol class="console-steps">
+          <li><span>AWS Clean Rooms コンソールの左側のナビゲーションペインで <span class="ui-btn">[Collaborations]</span> を選択する</span></li>
+          <li><span><span class="ui-btn">[Your member abilities]</span> が <span class="ui-btn">[Run jobs]</span> のコラボレーションを選択する</span></li>
+          <li><span><span class="ui-btn">[Analysis]</span> タブの <span class="ui-btn">[Analysis mode]</span> で <span class="ui-btn">[Run analysis templates]</span> を選択し、PySpark 分析テンプレートを選択する</span></li>
+          <li><span><span class="ui-btn">[Worker type]</span> で <span class="ui-btn final">[CR.8X]</span> を選択し、<span class="ui-btn">[Number of workers]</span> に 4 - 16 の値を入力する</span></li>
+          <li><span>必要に応じて <span class="ui-btn">[Add Spark properties]</span> で Spark プロパティを追加し、<span class="ui-btn">[Compute payer]</span> で支払者を選択する</span></li>
+          <li><span><span class="ui-btn final">[Run]</span> を選択する</span></li>
+        </ol>
+        <p>コンソールから PySpark 分析テンプレートを使った保護されたジョブを、CR.8X ワーカーで実行します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>AWS CLI でジョブを実行</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">CR.8X × 8 ワーカー (合計 128 CRPU) で PySpark ジョブを開始</span></div>
+          <pre><code class="language-bash">aws cleanrooms start-protected-job \
+  --type PYSPARK \
+  --membership-identifier &lt;membership-id&gt; \
+  --job-parameters analysisTemplateArn=&lt;analysis-template-arn&gt; \
+  --compute-configuration '{"worker":{"type":"CR.8X","number":8}}'</code></pre>
+        </div>
+        <p><code class="inline">start-protected-job</code> で PySpark ジョブを開始します。<code class="inline">--compute-configuration</code> でワーカータイプに CR.8X、ワーカー数に 8 (合計 128 CRPU) を指定しています。<span class="highlight"><code class="inline">--compute-configuration</code> を省略した場合は、デフォルトのワーカータイプ CR.1X が使用されます。</span></p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>ジョブの設定とステータスを確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">ステータス、ワーカー設定、課金対象のリソース使用量を取得</span></div>
+          <pre><code class="language-bash">aws cleanrooms get-protected-job \
+  --membership-identifier &lt;membership-id&gt; \
+  --protected-job-identifier &lt;protected-job-id&gt; \
+  --query 'protectedJob.{status:status,compute:computeConfiguration,billed:statistics.billedResourceUtilization}'</code></pre>
+        </div>
+        <p><code class="inline">get-protected-job</code> でジョブのステータス、適用されたワーカー設定、課金対象のリソース使用量 (<code class="inline">billedResourceUtilization</code>) を確認します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>⏱️ 価値創出までの時間短縮</strong>
+          数十億レコード規模の特徴量エンジニアリングなど、重い処理を実行する際の所要時間短縮が期待できる
+        </div>
+        <div class="merit-item">
+          <strong>💰 コストの最適化</strong>
+          公式発表では、大型ワーカーによるパフォーマンス向上がコストの最適化にもつながるとされている
+        </div>
+        <div class="merit-item">
+          <strong>🎯 高度な分析ユースケースへの対応</strong>
+          マルチタッチアトリビューションなど、パートナーデータとの大規模な結合と集計を伴う分析を Clean Rooms のプライバシー保護の枠内で実行しやすくなる
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item">
+          <strong>🧠 ワーカーあたりのメモリ拡大</strong>
+          1 ワーカーあたり 244 GB のメモリを利用でき、メモリ集約型の処理に対応しやすくなる
+        </div>
+        <div class="merit-item">
+          <strong>💽 ワーカーあたりのストレージ拡大</strong>
+          1 ワーカーあたり 2,000 GB のストレージを利用でき、シャッフルなどディスクを多く使う処理に余裕が生まれる
+        </div>
+        <div class="merit-item">
+          <strong>🔁 既存ジョブとの互換性</strong>
+          API の既存パラメータ <code class="inline">type</code> に値が追加されただけのため、既存のジョブ実行スクリプトはワーカータイプの指定を変更するだけで CR.8X を試せる
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>CR.8X のワーカー数は 4 - 16 で、ジョブ全体の上限は他のワーカータイプと同じ 256 CRPU となる</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>最小構成 (4 ワーカー) でも 64 CRPU となり、CR.1X の最小構成 (8 CRPU) や CR.4X の最小構成 (32 CRPU) より大きい</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>今回の発表は PySpark 分析を対象としている</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card key">
+        <h4>🧪 CR.4X と比較検証してから採用</h4>
+        <p>合計 vCPU の上限は変わらないため、すべてのワークロードで CR.8X が有利になるとは限りません。代表的なジョブで CR.4X と CR.8X を比較検証してから採用することを推奨します。</p>
+      </div>
+      <div class="consider-card key">
+        <h4>💸 小規模ジョブのコスト</h4>
+        <p>料金は消費 CRPU 時間に比例するため、短時間で終わる小規模ジョブでは、最小構成が大きい CR.8X がコスト増になる可能性があります。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🎛️ Spark プロパティのチューニング</h4>
+        <p>1 ワーカーあたりのメモリ配分は <code class="inline">spark.cleanrooms.executor.memoryOverheadFactor</code> などの Spark プロパティで調整できるため、必要に応じてチューニングを検討します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>📣 ユースケース 1: マルチタッチアトリビューションモデル向けの特徴量エンジニアリング</h4>
+      <p><span class="label">シナリオ:</span> 広告主がパブリッシャーとのコラボレーションで、数十億レコードの接触データと購買データを結合し、マルチタッチアトリビューションモデルのトレーニング用特徴量を生成したい。</p>
+      <div class="uc-flow">
+        <div class="uc-col">
+          <div class="uc-node src">📋 広告主データ<small>購買データ</small></div>
+          <div class="uc-node src">📋 パブリッシャーデータ<small>接触データ</small></div>
+        </div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node tpl">📜 PySpark 分析テンプレート<small>特徴量生成ロジック</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node big">⚙️ CR.8X × 16 ワーカー<small>256 CRPU</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">🗃️ 中間テーブル<small>後続のモデルトレーニングで再利用</small></div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">実行の流れ</span></div>
+        <pre><code class="language-plaintext">1. 特徴量生成ロジックを PySpark 分析テンプレートとして登録
+2. ワーカータイプ CR.8X、ワーカー数 16 (256 CRPU) でジョブを実行
+3. 生成した特徴量を中間テーブルに投入し、後続のモデルトレーニングで再利用</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> 公式発表で例示されているユースケースで、大型ワーカーにより価値創出までの時間短縮とコストの最適化が期待できる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🧠 ユースケース 2: メモリ集約型の結合と集計処理</h4>
+      <p><span class="label">シナリオ:</span> 複数パートナーの大規模テーブルを結合して集計する PySpark ジョブで、CR.4X ではワーカーあたりのメモリが不足気味になっている。</p>
+      <div class="uc-compare">
+        <div class="uc-conf cur">
+          <div class="uc-conf-title">📌 現行構成: CR.4X × 16 ワーカー</div>
+          <div class="uc-conf-row"><span>合計 CRPU</span><strong>128</strong></div>
+          <div class="uc-conf-row"><span>メモリ / ワーカー</span><strong>120 GB</strong></div>
+        </div>
+        <div class="uc-vs">⇄ 比較</div>
+        <div class="uc-conf cmp">
+          <div class="uc-conf-title">🆕 比較構成: CR.8X × 8 ワーカー</div>
+          <div class="uc-conf-row"><span>合計 CRPU</span><strong>128</strong></div>
+          <div class="uc-conf-row"><span>メモリ / ワーカー</span><strong>244 GB</strong></div>
+        </div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">同じ CRPU 数で比較</span></div>
+        <pre><code class="language-plaintext">1. 現行構成: CR.4X × 16 ワーカー (128 CRPU)
+2. 比較構成: CR.8X × 8 ワーカー (128 CRPU)
+3. 同じ CRPU 数で実行時間と billedResourceUtilization を比較</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> 同じ CRPU 数のままワーカーあたりのメモリを約 2 倍にでき、構成ごとの実行時間とコストを比較して最適な構成を選べる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🗃️ ユースケース 3: 中間テーブルを使った多段パイプライン</h4>
+      <p><span class="label">シナリオ:</span> 前処理ステップの結果を中間テーブルに保存し、後続の分析で再利用するパイプラインで、前処理ステップだけが重い。</p>
+      <div class="uc-flow">
+        <div class="uc-node big">⚙️ 重い前処理<small>PopulateIntermediateTable で CR.8X を指定</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node out">🗃️ 中間テーブル<small>前処理の結果を保存</small></div>
+        <span class="uc-arrow">→</span>
+        <div class="uc-node small">📊 後続の軽い分析<small>CR.1X など小さなワーカー</small></div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Text</span><span class="code-title">ステップごとにワーカータイプを選択</span></div>
+        <pre><code class="language-plaintext">1. PopulateIntermediateTable の jobComputeConfiguration で CR.8X を指定
+2. 重い前処理だけを大型ワーカーで実行
+3. 後続の軽い分析は CR.1X など小さなワーカーで実行</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> ステップごとに適したワーカータイプを選べるため、パイプライン全体のリソース配分を最適化できる。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>
+      PySpark ジョブは、<strong class="w">消費した CRPU 時間</strong>に基づいて課金されます。CRPU 単価はリージョンによって異なります。料金ページによると、課金の条件は以下のとおりです。
+    </p>
+
+    <div class="price-grid">
+      <div class="price-item">
+        <span>⏱️</span>
+        <strong>秒単位で課金</strong>
+        最小 10 分
+      </div>
+      <div class="price-item">
+        <span>🚦</span>
+        <strong>起動・停止時間</strong>
+        課金されない
+      </div>
+      <div class="price-item">
+        <span>🎁</span>
+        <strong>無料利用枠</strong>
+        PySpark は対象外
+      </div>
+      <div class="price-item">
+        <span>🔋</span>
+        <strong>CR.8X の消費 CRPU</strong>
+        1 ワーカーあたり 16 CRPU
+      </div>
+    </div>
+
+    <div class="formula">
+      <div class="fm-term">🔋 消費 CRPU<small>ワーカー数 × CRPU / ワーカー</small></div>
+      <span class="fm-op">×</span>
+      <div class="fm-term">⏱️ 実行時間<small>秒単位、最小 10 分</small></div>
+      <span class="fm-op">×</span>
+      <div class="fm-term">💲 CRPU 単価<small>リージョンごとに異なる</small></div>
+      <span class="fm-op">=</span>
+      <div class="fm-term result">💰 料金</div>
+    </div>
+
+    <h3>📊 料金例</h3>
+    <p style="font-size: 14px;">料金ページの PySpark の料金例 (米国東部 (バージニア北部)) で使われている $4.00/CRPU 時間を前提とした概算です。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>構成</th><th>実行時間</th><th class="num">料金 (概算)</th></tr></thead>
+        <tbody>
+          <tr class="focus"><td>CR.8X × 4 ワーカー (64 CRPU)</td><td>3 分 (最小課金の 10 分として計算)</td><td class="num">約 $42.67</td></tr>
+          <tr class="focus"><td>CR.8X × 4 ワーカー (64 CRPU)</td><td>1 時間</td><td class="num">$256.00</td></tr>
+          <tr class="focus"><td>CR.8X × 16 ワーカー (256 CRPU)</td><td>1 時間</td><td class="num">$1,024.00</td></tr>
+          <tr><td>参考: CR.4X × 8 ワーカー (64 CRPU)</td><td>1 時間</td><td class="num">$256.00</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>⚖️ 同じ CRPU 数なら料金は同じ</h3>
+    <div class="same-price">
+      <div class="sp-card cr8">
+        <strong>🆕 CR.8X × 4 ワーカー</strong>
+        64 CRPU × 1 時間
+        <span class="sp-val">$256.00</span>
+      </div>
+      <div class="sp-card cr4">
+        <strong>CR.4X × 8 ワーカー</strong>
+        64 CRPU × 1 時間
+        <span class="sp-val">$256.00</span>
+      </div>
+      <div class="sp-eq">🟰 同額<br>実行時間が短くなれば<br>その分コストも下がる</div>
+    </div>
+    <div class="info-box">
+      💡 同じ CRPU 数であればワーカータイプにかかわらず料金は同じです。そのため、<strong>CR.8X によって実行時間が短くなれば、その分だけコストも下がります。</strong>最新の料金は <a href="https://aws.amazon.com/clean-rooms/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Clean Rooms 料金ページ</a>を参照してください。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <div class="region-banner">
+      <span class="rb-icon">🗺️</span>
+      <div>
+        <span class="rb-main">AWS Clean Rooms が利用可能なリージョンで使用できます</span>
+        <span class="rb-sub">最新のリージョン情報は <a href="https://docs.aws.amazon.com/general/latest/gr/clean-rooms.html#clean-rooms_region" target="_blank" rel="noopener noreferrer" class="aws-link">AWS リージョン別サービス表</a>を参照してください。</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>📜 AWS Clean Rooms PySpark 分析テンプレート</strong>CR.8X ワーカーで実行する PySpark コードを定義するテンプレート</div>
+      <div class="related-card"><strong>🗃️ AWS Clean Rooms 中間テーブル</strong>PySpark ジョブの結果を保存して後続の分析で再利用でき、投入時のワーカータイプに CR.8X を指定できる</div>
+      <div class="related-card"><strong>🤖 AWS Clean Rooms ML</strong>大型ワーカーで生成した特徴量を、ML ワークフローと組み合わせて活用できる</div>
+      <div class="related-card"><strong>🧮 AWS Clean Rooms Spark SQL</strong>SQL ベースの分析エンジン。PySpark と同じく CRPU 単位でコンピューティングを設定する</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      AWS Clean Rooms の PySpark 分析で、<span class="highlight">32 vCPU、244 GB メモリ、2,000 GB ストレージの CR.8X ワーカータイプ</span>が利用できるようになりました。ジョブ全体の上限は 256 CRPU のままですが、ワーカー 1 台あたりのリソースが大きくなったことで、メモリやディスクを多く使う処理を効率よく実行しやすくなります。大規模な PySpark ジョブを実行している場合は、同じ CRPU 数で CR.4X と CR.8X の実行時間とコストを比較し、ワークロードに合ったワーカータイプを選ぶことを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>🔍 対象ジョブを洗い出す</strong>
+        メモリやディスクを多く使う PySpark ジョブや、重い前処理ステップを特定する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>⚖️ 同じ CRPU 数で比較</strong>
+        CR.4X と CR.8X で実行時間と <code class="inline">billedResourceUtilization</code> を比較する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>💸 小規模ジョブに注意</strong>
+        CR.8X の最小構成は 64 CRPU のため、短時間の小規模ジョブでは小さなワーカーも検討する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 4</span>
+        <strong>🗃️ ステップごとに使い分け</strong>
+        中間テーブルへの投入など重いステップだけを CR.8X で実行する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/aws-clean-rooms-32-vcpu-worker-types-pyspark" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/12/aws-clean-rooms-32-vcpu-worker-types-pyspark</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/clean-rooms/latest/userguide/run-jobs-with-analysis-template.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: 分析テンプレートを使用した PySpark ジョブの実行</a></li>
+      <li><a href="https://docs.aws.amazon.com/clean-rooms/latest/apireference/API_StartProtectedJob.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: StartProtectedJob</a></li>
+      <li><a href="https://docs.aws.amazon.com/clean-rooms/latest/apireference/API_WorkerComputeConfiguration.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: WorkerComputeConfiguration</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b4d0d2-cleanrooms.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: cleanrooms (2026/12/16)</a></li>
+    </ul>
+    <h4>製品ページ・料金・リージョン</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/clean-rooms/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Clean Rooms 製品ページ</a></li>
+      <li><a href="https://aws.amazon.com/clean-rooms/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Clean Rooms 料金ページ</a></li>
+      <li><a href="https://docs.aws.amazon.com/general/latest/gr/clean-rooms.html#clean-rooms_region" target="_blank" rel="noopener noreferrer" class="aws-link">AWS リージョン別サービス表</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

@@ -1,0 +1,1551 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon SES - イベント通知で自動応答を識別する AutoReply バウンスサブタイプを追加</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --mono: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline { background: transparent; color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.service-badge.ok { background: rgba(29, 129, 2, 0.25); color: #A5E3A7; border: 1px solid #4CAF50; }
+.service-badge.info { background: rgba(0, 161, 201, 0.2); color: #9EE3F5; border: 1px solid var(--aws-teal); }
+.service-badge.sec { background: rgba(140, 79, 255, 0.2); color: #D6C2FF; border: 1px solid var(--aws-purple); }
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle { font-size: 16px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.w { color: var(--aws-white); }
+
+code.inline {
+  font-family: var(--mono);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+code.inline.new {
+  color: #A5E3A7;
+  background: rgba(29, 129, 2, 0.22);
+  border: 1px solid rgba(76, 175, 80, 0.6);
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-row > * { min-width: 0; }
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card.green { background: linear-gradient(135deg, rgba(29, 129, 2, 0.3), rgba(0, 161, 201, 0.12)); border-color: rgba(76, 175, 80, 0.7); }
+.stat-card.teal { background: linear-gradient(135deg, rgba(0, 161, 201, 0.25), rgba(140, 79, 255, 0.12)); border-color: rgba(0, 161, 201, 0.7); }
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value { font-size: 24px; font-weight: 700; color: var(--aws-white); margin-top: 4px; line-height: 1.3; overflow-wrap: anywhere; }
+.stat-card .stat-value small { font-size: 14px; font-weight: 600; }
+.stat-card .stat-value.mono { font-family: var(--mono); font-size: 21px; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* フロー */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 130px;
+  max-width: 190px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.purple { border-color: var(--aws-purple); }
+.flow-step.warn { border-color: #FF9800; border-style: dashed; }
+
+.flow-arrow { color: var(--aws-orange); font-size: 22px; font-weight: bold; }
+
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+/* 対象者 */
+.audience {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.55);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.audience .au-icon { font-size: 30px; flex-shrink: 0; }
+.audience strong { display: block; color: var(--aws-white); font-size: 15px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* Before/After 図 */
+.ba-visual {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin: 18px 0 8px 0;
+}
+
+.ba-visual > * { min-width: 0; }
+
+.ba-panel {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.ba-panel.before { background: rgba(209, 50, 18, 0.08); border: 2px dashed rgba(255, 107, 74, 0.6); }
+.ba-panel.after { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.7); }
+.ba-panel .ba-title { display: block; font-weight: 700; font-size: 14px; margin-bottom: 10px; }
+.ba-panel.before .ba-title { color: #FF6B4A; }
+.ba-panel.after .ba-title { color: #A5E3A7; }
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.ba-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.ba-node .n-title { display: block; font-weight: 700; font-size: 13px; }
+.ba-node.notif { font-family: var(--mono); font-size: 12px; background: rgba(0, 0, 0, 0.25); }
+.ba-node.notif .k { color: #9EE3F5; }
+.ba-node.notif .v { color: var(--aws-smile-orange); }
+.ba-node.notif .v.new { color: #A5E3A7; font-weight: 700; }
+.ba-node.notif .v.vague { color: #FFB3A3; font-family: 'Noto Sans JP', sans-serif; }
+.ba-node.bad { background: rgba(209, 50, 18, 0.14); border-color: rgba(255, 107, 74, 0.6); }
+.ba-node.good { background: rgba(29, 129, 2, 0.2); border-color: rgba(76, 175, 80, 0.8); }
+
+.ba-down { text-align: center; color: var(--aws-orange); font-weight: 700; font-size: 13px; margin: 5px 0; }
+
+/* 判定パネル */
+.decide-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.decide-grid > * { min-width: 0; }
+
+.decide {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.decide .d-key { display: block; font-family: var(--mono); font-weight: 700; font-size: 13px; color: var(--aws-white); margin-bottom: 4px; overflow-wrap: anywhere; }
+.decide .d-name { display: block; font-size: 16px; font-weight: 700; margin: 4px 0 8px 0; }
+.decide dl { margin: 0; }
+.decide dt { font-weight: 700; color: var(--aws-white); margin-top: 8px; font-size: 12px; }
+.decide dd { margin: 2px 0 0 0; }
+.decide.hard { background: rgba(209, 50, 18, 0.1); border: 2px solid rgba(255, 107, 74, 0.7); }
+.decide.hard .d-name { color: #FFB3A3; }
+.decide.soft { background: rgba(255, 152, 0, 0.08); border: 2px dashed rgba(255, 152, 0, 0.75); }
+.decide.soft .d-name { color: #FFCC80; }
+.decide.auto { background: rgba(29, 129, 2, 0.14); border: 2px solid rgba(76, 175, 80, 0.85); box-shadow: 0 0 0 3px rgba(76, 175, 80, 0.15); }
+.decide.auto .d-name { color: #A5E3A7; }
+.decide .d-new {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: #A5E3A7;
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .grid-3 > *, .before-after > *, .action-grid > *, .related-grid > * { min-width: 0; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  align-items: center;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: var(--mono); color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+
+/* 注記ボックス */
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(29, 129, 2, 0.14); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid #4CAF50; }
+td.nowrap { white-space: nowrap; }
+td.ok { color: #A5E3A7; font-weight: 700; }
+
+.new-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: #A5E3A7;
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-right: 4px;
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid { display: flex; justify-content: center; }
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: #FFCC80; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.teal { border-color: var(--aws-teal); }
+.step-chip.green { border-color: #4CAF50; }
+.step-chip.purple { border-color: var(--aws-purple); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step { display: flex; gap: 14px; margin: 24px 0; align-items: flex-start; }
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+
+.step-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+  background: rgba(0, 161, 201, 0.2);
+  color: #9EE3F5;
+  border: 1px solid rgba(0, 161, 201, 0.7);
+}
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* 料金 */
+.price-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.1);
+  border: 2px solid rgba(0, 161, 201, 0.6);
+  margin: 12px 0;
+}
+
+.price-tag .p-value { font-size: 20px; font-weight: 700; color: #9EE3F5; display: block; margin-bottom: 4px; }
+.price-tag small { font-size: 13px; }
+.price-tag.paid { background: rgba(255, 152, 0, 0.08); border-color: rgba(255, 152, 0, 0.75); }
+.price-tag.paid .p-value { color: #FFCC80; }
+
+.region-box {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.1);
+  border: 2px solid rgba(0, 161, 201, 0.6);
+  margin: 12px 0;
+}
+
+.region-box .r-value { font-size: 22px; font-weight: 700; color: #9EE3F5; display: block; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer .footer-title { color: var(--aws-white); font-size: 14px; font-weight: 600; margin: 0 0 6px 0; }
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .action-grid, .related-grid, .decide-grid { grid-template-columns: 1fr; }
+  .ba-visual { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 19px; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon SES</span>
+      <span class="service-badge ok">🆕 新しいバウンスサブタイプ AutoReply</span>
+      <span class="service-badge outline">⚙️ SES 側の設定は不要</span>
+      <span class="service-badge sec">📡 SNS 通知 + イベント発行先</span>
+      <span class="service-badge info">🌏 全商用リージョン + GovCloud (US)</span>
+    </div>
+    <h1>📮 Amazon SES - イベント通知で自動応答を識別する AutoReply バウンスサブタイプを追加</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 17 日</span> | Amazon Simple Email Service (Amazon SES) | <code class="inline">Transient</code> バウンスタイプの新しいサブタイプ <code class="inline new">AutoReply</code>
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon SES のイベント通知で、<span class="highlight">不在通知 (out of the office) などの自動応答を識別</span>できるようになりました。<code class="inline">Transient</code> バウンスタイプに新しいバウンスサブタイプ <code class="inline new">AutoReply</code> が追加され、SES が自動応答と判定したバウンスにこのサブタイプが設定されます。
+    </p>
+    <p>
+      公式発表によると、これまで SES は自動応答を一時的な配信問題と同じように報告していました。そのため、メッセージが実際に受信者に届いたのかどうかを通知から判断しにくい状況でした。ドキュメントでは、<code class="inline">AutoReply</code> は<strong class="w">「メッセージが受信者のメールサーバーに到達したことを意味する」</strong>と説明されています。
+    </p>
+    <p>
+      新しいサブタイプは、Amazon SNS のバウンス通知とイベント発行先 (event publishing destinations) に自動的に含まれます。<strong class="w">SES 側で追加の設定は不要</strong>です。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card green">
+        <div class="stat-icon">🆕</div>
+        <div class="stat-value mono">AutoReply</div>
+        <div class="stat-label"><code class="inline">Transient</code> バウンスの<br>新しいサブタイプ</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-icon">✅</div>
+        <div class="stat-value" style="font-size: 20px;">到達済み</div>
+        <div class="stat-label">メッセージは受信者の<br>メールサーバーに到達</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📡</div>
+        <div class="stat-value">2 <small>つの通知経路</small></div>
+        <div class="stat-label">SNS バウンス通知と<br>イベント発行先に自動で含まれる</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⚙️</div>
+        <div class="stat-value" style="font-size: 20px;">設定不要</div>
+        <div class="stat-label">SES 側での<br>有効化手順なし</div>
+      </div>
+      <div class="stat-card teal">
+        <div class="stat-icon">📉</div>
+        <div class="stat-value" style="font-size: 20px;">カウント対象外</div>
+        <div class="stat-label">アカウントの<br>バウンス率の計算</div>
+      </div>
+      <div class="stat-card teal">
+        <div class="stat-icon">🚫</div>
+        <div class="stat-value" style="font-size: 20px;">追加されない</div>
+        <div class="stat-label">アカウントレベルの<br>サプレッションリスト</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧾</div>
+        <div class="stat-value">6 <small>種類</small></div>
+        <div class="stat-label">SNS 通知のドキュメントに記載の<br><code class="inline">Transient</code> サブタイプ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌏</div>
+        <div class="stat-value" style="font-size: 18px;">全商用 + GovCloud</div>
+        <div class="stat-label">SES が利用可能な<br>リージョンで利用可能</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🧭 ひと目でわかる自動応答の流れ</p>
+    <div class="flow-diagram">
+      <div class="flow-step">📮 SES からメール配信<small>送信アプリケーションから送信</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step teal">🖥️ 受信者のメールサーバー<small>メッセージが到達</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">📩 自動応答<small>不在通知など</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔔 SES がバウンス通知<small>Transient / AutoReply</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">✅ 到達済みとして記録<small>配信リストは維持</small></div>
+    </div>
+
+    <p>本アップデートは、以下のような利用者にとって有用です。</p>
+    <div class="grid-2">
+      <div class="audience">
+        <span class="au-icon">👩‍💻</span>
+        <div><strong>アプリケーション開発者</strong>バウンス通知を処理して配信リストや配信状況を管理している</div>
+      </div>
+      <div class="audience">
+        <span class="au-icon">📬</span>
+        <div><strong>メール配信の運用担当者</strong>本当に失敗したメールに調査と対応を絞り込みたい</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔁 Before / After のイメージ</p>
+    <div class="ba-visual">
+      <div class="ba-panel before">
+        <span class="ba-title">⚠️ これまで: 自動応答は一時的な配信問題と同じ扱い</span>
+        <div class="ba-node"><span class="n-title">📩 不在通知などの自動応答</span></div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node notif">
+          <span class="k">"bounceType"</span>: <span class="v">"Transient"</span><br>
+          <span class="v vague">一時的な配信問題と同じように報告</span>
+        </div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node bad">
+          <span class="n-title">❓ 受信者に届いたのか判断しにくい</span>
+          独自の判定ロジックが必要。不要な再送や、有効な宛先の誤った配信停止のおそれ
+        </div>
+      </div>
+      <div class="ba-arrow">→</div>
+      <div class="ba-panel after">
+        <span class="ba-title">✅ これから: AutoReply で明確に識別</span>
+        <div class="ba-node"><span class="n-title">📩 不在通知などの自動応答</span></div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node notif">
+          <span class="k">"bounceType"</span>: <span class="v">"Transient"</span><br>
+          <span class="k">"bounceSubType"</span>: <span class="v new">"AutoReply"</span>
+        </div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node good">
+          <span class="n-title">✅ 受信者のメールサーバーに到達済み</span>
+          本当に失敗したメールへの対応に集中できる
+        </div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>自動応答が一時的な配信問題と同じように報告され、メッセージが受信者に届いたかどうかを通知から判断しにくかった</li>
+          <li>不在通知のような無害な応答と、メールボックスの容量超過などの実際の配信失敗を区別するために、独自の判定ロジックが必要だった</li>
+          <li>自動応答を配信失敗として扱うと、到達済みのメールを不要に再送したり、有効な宛先を誤って配信停止にしたりするおそれがあった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li><code class="inline">bounceType</code> が <code class="inline">Transient</code>、<code class="inline">bounceSubType</code> が <code class="inline new">AutoReply</code> の通知により、<strong class="w">自動応答を明確に識別</strong>できるようになった</li>
+          <li>自動応答を「受信者のメールサーバーに到達済み」として扱い、本当に失敗したメールへの対応に集中できるようになった</li>
+          <li>SNS 通知とイベント発行先の両方に自動で含まれるため、SES 側の設定変更なしで利用を開始できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    App(["📤 送信アプリケーション"])
+
+    subgraph AWS["☁️ AWS"]
+        SES["📮 Amazon SES<br/>自動応答を判定"]
+        subgraph Notify["🔔 通知経路"]
+            direction LR
+            IdSNS["📨 ID 単位の<br/>SNS バウンス通知"]
+            EvDest["📡 設定セットの<br/>イベント発行先"]
+            IdSNS ~~~ EvDest
+        end
+        Handler["⚙️ バウンス処理ロジック"]
+    end
+
+    MTA{{"🖥️ 受信者のメールサーバー"}}
+
+    Decide{"bounceType と<br/>bounceSubType"}
+    Reached["✅ 到達済みとして記録<br/>配信リストは維持"]
+    Soft["🔁 一時的な失敗として記録<br/>再送を検討"]
+    Hard["🚫 配信リストから削除"]
+
+    App --> SES
+    SES -->|メール配信| MTA
+    MTA -.->|不在通知などの自動応答| SES
+    SES --> IdSNS
+    SES --> EvDest
+    IdSNS --> Handler
+    EvDest --> Handler
+    Handler --> Decide
+    Decide -->|Transient かつ AutoReply| Reached
+    Decide -->|Transient かつ その他| Soft
+    Decide -->|Permanent| Hard
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef critical fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class AWS,Notify cloud
+    class SES,Handler process
+    class IdSNS,EvDest internal
+    class MTA,Reached input
+    class Decide decision
+    class Soft warning
+    class Hard critical
+    class App user
+      </pre>
+    </div>
+    <div class="diagram-note">
+      SES が受信者のメールサーバーから自動応答を受け取ると、<code class="inline">Transient</code> / <code class="inline">AutoReply</code> のバウンス通知を <strong>SNS のバウンス通知</strong>と<strong>設定セットのイベント発行先</strong>に送信します。受信側のアプリケーションは <code class="inline">bounceType</code> と <code class="inline">bounceSubType</code> を組み合わせて判定し、自動応答を到達済みとして扱うことで、実際の配信失敗と区別できます。
+    </div>
+
+    <p class="diagram-caption">🧭 bounceType と bounceSubType による判定の早見表</p>
+    <div class="decide-grid">
+      <div class="decide hard">
+        <span class="d-key">Permanent</span>
+        <span class="d-name">🚫 ハードバウンス</span>
+        <dl>
+          <dt>推奨される対応 (図の例)</dt>
+          <dd>配信リストから削除</dd>
+          <dt>アカウントレベルのサプレッションリスト</dt>
+          <dd>追加対象 (追加されるのはハードバウンスのみ)</dd>
+        </dl>
+      </div>
+      <div class="decide soft">
+        <span class="d-key">Transient + その他</span>
+        <span class="d-name">🔁 その他のソフトバウンス</span>
+        <dl>
+          <dt>推奨される対応 (図の例)</dt>
+          <dd>一時的な失敗として記録し、再送を検討</dd>
+          <dt>アカウントレベルのサプレッションリスト</dt>
+          <dd>追加対象外</dd>
+        </dl>
+      </div>
+      <div class="decide auto">
+        <span class="d-key">Transient + AutoReply</span>
+        <span class="d-name">✅ 自動応答<span class="d-new">NEW</span></span>
+        <dl>
+          <dt>推奨される対応 (図の例)</dt>
+          <dd>到達済みとして記録し、配信リストは維持</dd>
+          <dt>アカウントレベルのサプレッションリスト</dt>
+          <dd>追加対象外。バウンス率の計算にもカウントされない</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-3">
+      <div class="card green">
+        <span class="card-icon">🆕</span>
+        <h4><span class="card-num">1</span>新しいバウンスサブタイプ AutoReply</h4>
+        <ul>
+          <li><code class="inline">Transient</code> (ソフトバウンス) バウンスタイプのサブタイプとして追加された</li>
+          <li>ドキュメントでは、SES がバウンスを不在通知などの自動応答と判定したことを示すと説明されている</li>
+          <li>メッセージが受信者のメールサーバーに到達したことを意味する</li>
+        </ul>
+      </div>
+
+      <div class="card teal">
+        <span class="card-icon">📡</span>
+        <h4><span class="card-num">2</span>既存の通知経路への自動追加</h4>
+        <ul>
+          <li>Amazon SNS のバウンス通知 (検証済み ID に設定する通知) に自動的に含まれる</li>
+          <li>設定セットのイベント発行先に自動的に含まれる</li>
+          <li>公式発表では、有効化のための設定やオプトインについての記載はない</li>
+        </ul>
+      </div>
+
+      <div class="card purple">
+        <span class="card-icon">📉</span>
+        <h4><span class="card-num">3</span>バウンス率への影響</h4>
+        <ul>
+          <li>ドキュメントによると、自動応答の通知タイプは <code class="inline">Bounce</code> だが、SES はアカウントのバウンス率を計算する際に<strong class="w">自動応答をカウントしない</strong></li>
+          <li>アカウントレベルのサプレッションリストに追加されるのはハードバウンスのみであり、<code class="inline">Transient</code> である <code class="inline">AutoReply</code> は追加対象ではない</li>
+        </ul>
+      </div>
+    </div>
+    <div class="chip-row">
+      <span class="chip code">notificationType: Bounce</span>
+      <span class="chip code">bounceType: Transient</span>
+      <span class="chip ok">bounceSubType: AutoReply</span>
+      <span class="chip info">バウンス率: カウントしない</span>
+      <span class="chip info">サプレッションリスト: 追加対象外</span>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📊 Transient バウンスのサブタイプ一覧</h3>
+    <p style="font-size: 14px;">SNS 通知のドキュメントに記載されている <code class="inline">Transient</code> バウンスのサブタイプは次のとおりです (2026 年 12 月 18 日時点)。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>bounceType</th><th>bounceSubType</th><th>説明</th></tr></thead>
+        <tbody>
+          <tr><td><code class="inline">Transient</code></td><td><code class="inline">General</code></td><td>受信者のメールプロバイダーが一般的なバウンスメッセージを送信した。原因が解消されれば、将来は送信できる可能性がある</td></tr>
+          <tr class="focus"><td><code class="inline">Transient</code></td><td><code class="inline new">AutoReply</code></td><td><span class="new-tag">新規</span>SES が不在通知などの自動応答と判定した。メッセージは受信者のメールサーバーに到達している。バウンス率の計算には含まれない</td></tr>
+          <tr><td><code class="inline">Transient</code></td><td><code class="inline">MailboxFull</code></td><td>受信者の受信トレイが満杯</td></tr>
+          <tr><td><code class="inline">Transient</code></td><td><code class="inline">MessageTooLarge</code></td><td>送信したメッセージが大きすぎる</td></tr>
+          <tr><td><code class="inline">Transient</code></td><td><code class="inline">ContentRejected</code></td><td>メッセージの内容がプロバイダーに許可されていない</td></tr>
+          <tr><td><code class="inline">Transient</code></td><td><code class="inline">AttachmentRejected</code></td><td>添付ファイルが許可されていない</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      💡 イベント発行のドキュメントには、上記に加えて <code class="inline">CustomTimeoutExceeded</code> (送信者が指定した時間内に配信できなかった) も記載されています。
+    </div>
+
+    <h3>🔀 通知経路ごとの違い</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>項目</th><th>📨 ID 単位の SNS 通知</th><th>📡 設定セットのイベント発行先</th></tr></thead>
+        <tbody>
+          <tr><td>設定対象</td><td>検証済み ID (メールアドレスまたはドメイン)</td><td>設定セット</td></tr>
+          <tr><td>通知の種類を示すフィールド</td><td><code class="inline">notificationType</code></td><td><code class="inline">eventType</code></td></tr>
+          <tr><td>配信先</td><td>Amazon SNS トピック (Standard のみ)</td><td>Amazon CloudWatch、Amazon Data Firehose、Amazon EventBridge、Amazon Pinpoint、Amazon SNS</td></tr>
+          <tr><td>設定 API</td><td>SES API v1 (<code class="inline">SetIdentityNotificationTopic</code> など)</td><td>SES API v2 (<code class="inline">CreateConfigurationSetEventDestination</code> など)</td></tr>
+          <tr class="focus"><td><code class="inline">AutoReply</code> の扱い</td><td class="ok">✓ 自動的に含まれる</td><td class="ok">✓ 自動的に含まれる</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="diagram-note">
+      ⚡ EventBridge のドキュメントでは、<code class="inline">Email Bounced</code> イベントには<strong>ハードバウンスに加えて自動応答が含まれ</strong>、その他のソフトバウンスは SES が一定期間の再試行後も配信できなかった場合にのみ含まれると説明されています。
+    </div>
+
+    <h3>🧩 バウンスオブジェクトの例</h3>
+    <p style="font-size: 14px;">次の例は、ドキュメントに記載されている <code class="inline">bounce</code> オブジェクトの構造をもとに、<code class="inline">AutoReply</code> の場合のイメージを示したものです。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">ID 単位の SNS 通知 (AutoReply の例)</span>
+      </div>
+      <pre><code class="language-json">{
+  "notificationType": "Bounce",
+  "bounce": {
+    "bounceType": "Transient",
+    "bounceSubType": "AutoReply",
+    "bouncedRecipients": [
+      {
+        "emailAddress": "recipient@example.com"
+      }
+    ],
+    "timestamp": "2026-12-17T09:00:00.000Z",
+    "feedbackId": "EXAMPLE-feedback-id"
+  },
+  "mail": {
+    "timestamp": "2026-12-17T08:59:50.000Z",
+    "messageId": "EXAMPLE-message-id",
+    "source": "sender@example.com",
+    "destination": ["recipient@example.com"]
+  }
+}</code></pre>
+    </div>
+    <div class="warn-box">
+      📌 <code class="inline">bouncedRecipients</code> 内の DSN 関連フィールド (<code class="inline">action</code>、<code class="inline">status</code>、<code class="inline">diagnosticCode</code>) が含まれるかどうかは、<strong>実際の通知で確認が必要</strong>です。
+    </div>
+    <div class="chip-row">
+      <span class="chip info">📨 SNS 通知: 最上位は <code class="inline">notificationType</code></span>
+      <span class="chip info">📡 イベント発行先: 最上位は <code class="inline">eventType</code></span>
+      <span class="chip info">⚡ EventBridge: 同じ内容が <code class="inline">detail</code> に格納</span>
+    </div>
+
+    <h3>🧾 API 変更履歴</h3>
+    <p style="font-size: 14px;">今回のアップデートは通知内容に含まれるサブタイプの追加であり、通知の設定には既存の API を使用します。2026 年 12 月 18 日時点の AWS API Changes では、本機能に直接対応する API 変更は確認できませんでした。なお、近い日付の SES 関連の API 変更として次の変更が確認されています (本アップデートとは別の機能に関するもの)。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>日付</th><th>サービス</th><th>変更内容</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="nowrap">2026/12/16</td>
+            <td><a href="https://awsapichanges.com/archive/changes/b4d0d2-email.html" target="_blank" rel="noopener noreferrer" class="aws-link">email</a></td>
+            <td>5 new 18 updated api methods - <code class="inline">GetHealth</code>、<code class="inline">GetRecommendation</code>、<code class="inline">UpdateRecommendation</code>、<code class="inline">ListRecommendationEvents</code>、<code class="inline">CreateDnsSetupUrl</code> の追加、連絡先リストの属性スキーマと属性フィルターの追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Amazon SES で検証済みの送信 ID (メールアドレスまたはドメイン) があること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>ID 単位の SNS バウンス通知、または設定セットのイベント発行先のいずれかでバウンスを受け取る構成であること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>通知を処理するアプリケーション (AWS Lambda 関数など) が <code class="inline">bounceType</code> と <code class="inline">bounceSubType</code> を参照できること</span></div>
+
+    <div class="info-box">
+      💡 <code class="inline">AutoReply</code> は既存の通知経路に自動的に含まれるため、<strong>SES 側で有効化する手順はありません</strong>。以下は、通知経路を確認し、受信側で <code class="inline">AutoReply</code> を扱うための手順例です。
+    </div>
+
+    <h3>🪜 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">🔍 STEP 1<small>既存の通知設定を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip teal">📡 STEP 2<small>バウンスを EventBridge に発行</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip purple">📏 STEP 3<small>自動応答を抽出するルール</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip green">⚙️ STEP 4<small>判定ロジックを更新</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>既存の通知設定を確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">通知経路の確認</span>
+          </div>
+          <pre><code class="language-bash"># ID 単位の SNS 通知の設定を確認 (SES API v1)
+aws ses get-identity-notification-attributes \
+  --identities example.com \
+  --region us-east-1
+
+# 設定セットのイベント発行先を確認 (SES API v2)
+aws sesv2 get-configuration-set-event-destinations \
+  --configuration-set-name my-config-set \
+  --region us-east-1</code></pre>
+        </div>
+        <p>1 つ目のコマンドは、ID <code class="inline">example.com</code> に設定されているバウンス、苦情、配信の SNS トピックを表示します。2 つ目のコマンドは、設定セット <code class="inline">my-config-set</code> のイベント発行先と、送信対象のイベントタイプ (<code class="inline">MatchingEventTypes</code>) を表示します。<code class="inline">BOUNCE</code> が含まれていれば、<code class="inline">AutoReply</code> の通知も受け取れます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>バウンスを EventBridge に発行する<span class="step-tag">必要な場合</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">EventBridge のイベント発行先を追加</span>
+          </div>
+          <pre><code class="language-bash">aws sesv2 create-configuration-set-event-destination \
+  --region us-east-1 \
+  --configuration-set-name my-config-set \
+  --event-destination-name bounce-to-eventbridge \
+  --event-destination '{
+    "Enabled": true,
+    "MatchingEventTypes": ["BOUNCE"],
+    "EventBridgeDestination": {
+      "EventBusArn": "arn:aws:events:us-east-1:111122223333:event-bus/default"
+    }
+  }'</code></pre>
+        </div>
+        <p>設定セット <code class="inline">my-config-set</code> に、バウンスイベントを EventBridge のデフォルトイベントバスに送信するイベント発行先を追加します。</p>
+        <div class="warn-box">
+          📌 イベント発行先は、<strong>その設定セットを指定して送信したメール</strong> (または設定セットを ID のデフォルトに設定した場合のメール) のイベントのみを受け取ります。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>自動応答だけを抽出する EventBridge ルールを作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AutoReply のみに一致するルール</span>
+          </div>
+          <pre><code class="language-bash">cat &gt; autoreply-pattern.json &lt;&lt; 'EOF'
+{
+  "source": ["aws.ses"],
+  "detail-type": ["Email Bounced"],
+  "detail": {
+    "bounce": {
+      "bounceType": ["Transient"],
+      "bounceSubType": ["AutoReply"]
+    }
+  }
+}
+EOF
+
+aws events put-rule \
+  --region us-east-1 \
+  --name ses-autoreply-events \
+  --event-pattern file://autoreply-pattern.json</code></pre>
+        </div>
+        <p><code class="inline">Email Bounced</code> イベントのうち、<code class="inline">detail.bounce.bounceSubType</code> が <code class="inline">AutoReply</code> のものだけに一致するルールを作成します。<code class="inline">aws events put-targets</code> で Lambda 関数や Amazon SQS キューなどをターゲットに追加すると、自動応答を別系統で記録できます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>アプリケーションの判定ロジックを更新</h4>
+        <p><code class="inline">Transient</code> バウンスをすべて配信失敗として扱っている場合は、<code class="inline">bounceSubType</code> が <code class="inline">AutoReply</code> のときに<strong class="w">「到達済み」として扱うよう分岐を追加</strong>します。具体的な実装例はユースケース 1 を参照してください。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🚀 メリット</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>💼 ビジネス面</h4>
+        <ul>
+          <li><strong class="w">配信状況の正確な把握</strong>: 自動応答を到達済みとして扱えるため、キャンペーンや取引メールの到達状況をより正確に評価できる</li>
+          <li><strong class="w">有効な宛先の維持</strong>: 不在中の受信者を誤って配信停止にするリスクを減らし、顧客との接点を維持できる</li>
+          <li><strong class="w">運用工数の削減</strong>: 本当に失敗したメールに調査と対応を絞り込めるため、サポートや運用チームの確認作業を減らせる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <ul>
+          <li><strong class="w">独自判定ロジックの簡素化</strong>: 自動応答を見分けるための独自のパースやヒューリスティックに頼らず、<code class="inline">bounceSubType</code> で判定できる</li>
+          <li><strong class="w">既存の通知経路で利用可能</strong>: SNS 通知とイベント発行先に自動で含まれるため、通知基盤を変更せずに導入できる</li>
+          <li><strong class="w">イベント駆動の処理と相性が良い</strong>: EventBridge のイベントパターンで <code class="inline">AutoReply</code> のみ、または <code class="inline">AutoReply</code> 以外のみを抽出し、処理を振り分けられる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">AutoReply</code> は <code class="inline">Transient</code> バウンスタイプのサブタイプとして通知されます。<strong class="w"><code class="inline">bounceType</code> だけで判定しているアプリケーションは、引き続き自動応答を一時的な失敗として扱ってしまう</strong>ため、<code class="inline">bounceSubType</code> を参照するよう更新が必要です</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>自動応答かどうかは SES が判定します。判定の基準は公式発表とドキュメントでは確認できなかったため、すべての自動応答が <code class="inline">AutoReply</code> として識別されるかどうかは実際の通知で確認が必要です</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>CloudWatch のイベント発行先は、ドキュメント上「各イベントタイプの累計」を把握する用途とされています。サブタイプ単位で判別するには、詳細なイベントレコードを受け取れる SNS、Firehose、EventBridge を利用します。CloudWatch メトリクス上で <code class="inline">AutoReply</code> がどのように集計されるかは、公式発表とドキュメントでは確認できませんでした</span></div>
+
+    <div class="chip-row">
+      <span class="chip ok">✓ SNS: サブタイプ単位で判別可能</span>
+      <span class="chip ok">✓ Firehose: サブタイプ単位で判別可能</span>
+      <span class="chip ok">✓ EventBridge: サブタイプ単位で判別可能</span>
+      <span class="chip warn">△ CloudWatch: 各イベントタイプの累計の把握向け</span>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">厳密な列挙型の検証</strong>: <code class="inline">bounceSubType</code> の値を固定の列挙型で厳密に検証しているパーサーは、新しい値 <code class="inline">AutoReply</code> を想定外として扱う可能性があります。ドキュメントでは、SES が通知にフィールドを追加する可能性があるため、未知のフィールドに柔軟に対応できるよう実装することが推奨されています</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">二重計上</strong>: ドキュメントによると、1 人の受信者について複数の種類の通知を受け取る場合があります。<code class="inline">AutoReply</code> はメッセージが受信者のメールサーバーに到達したことを意味するため、同じメッセージについて配信 (<code class="inline">Delivery</code>) 通知と <code class="inline">AutoReply</code> のバウンス通知の両方を受け取る可能性があります。集計時は二重計上に注意します</span></div>
+    <div class="flow-diagram">
+      <div class="flow-step">📨 同じメッセージ<small>1 人の受信者</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">✅ Delivery 通知<small>配信成功</small></div>
+      <span class="flow-arrow">+</span>
+      <div class="flow-step teal">📩 Bounce 通知<small>Transient / AutoReply</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step warn">⚠️ 二重計上に注意<small>集計ロジックを見直す</small></div>
+    </div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">件数の傾向の変化</strong>: 自動応答がこれまで一時的な配信問題として報告されていたため、アップデートの前後で <code class="inline">Transient</code> バウンスのサブタイプ別の件数の傾向が変わる可能性があります。ダッシュボードやアラームの閾値を見直すことを推奨します</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">通知件数とコスト</strong>: SNS 通知やイベント発行先の配信先サービスの料金は通知件数に応じて発生するため、自動応答の多い配信リストでは通知件数を考慮します</span></div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 1</span>⚙️ バウンス処理ロジックで自動応答を到達済みとして扱う</h4>
+      <p><span class="uc-label">シナリオ</span>: SNS のバウンス通知を Lambda 関数で処理し、配信リストを管理している。不在通知を一時的な失敗として扱っていたため、到達済みの宛先に対して不要な再送が発生していた。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Python</span>
+          <span class="code-title">Lambda ハンドラーの実装例</span>
+        </div>
+        <pre><code class="language-python">import json
+
+def handler(event, context):
+    for record in event["Records"]:
+        message = json.loads(record["Sns"]["Message"])
+        # ID 単位の SNS 通知は notificationType、イベント発行先は eventType
+        kind = message.get("notificationType") or message.get("eventType")
+        if kind != "Bounce":
+            continue
+
+        bounce = message["bounce"]
+        bounce_type = bounce.get("bounceType")
+        sub_type = bounce.get("bounceSubType")
+        message_id = message["mail"]["messageId"]
+
+        for recipient in bounce.get("bouncedRecipients", []):
+            address = recipient["emailAddress"]
+            if bounce_type == "Transient" and sub_type == "AutoReply":
+                # 受信者のメールサーバーに到達済み。再送や配信停止は行わない
+                mark_as_reached(address, message_id)
+            elif bounce_type == "Permanent":
+                # ハードバウンス。配信リストから削除する
+                remove_from_list(address)
+            else:
+                # その他のソフトバウンス。一時的な失敗として記録する
+                record_soft_bounce(address, sub_type, message_id)
+
+# mark_as_reached、remove_from_list、record_soft_bounce は
+# 各アプリケーションのデータストアに合わせて実装する</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: 自動応答を到達済みとして記録することで、不要な再送や誤った配信停止を防げます。ハードバウンスとその他のソフトバウンスへの対応は従来どおり維持できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 2</span>🚨 実際の配信失敗のみをアラート対象にする</h4>
+      <p><span class="uc-label">シナリオ</span>: バウンスが発生するたびに運用チームへ通知しているが、休暇シーズンには不在通知による通知が大量に発生し、本当に対応が必要な失敗が埋もれていた。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">AutoReply 以外を抽出する EventBridge イベントパターン</span>
+        </div>
+        <pre><code class="language-json">{
+  "source": ["aws.ses"],
+  "detail-type": ["Email Bounced"],
+  "detail": {
+    "bounce": {
+      "bounceSubType": [{ "anything-but": "AutoReply" }]
+    }
+  }
+}</code></pre>
+      </div>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart LR
+    SES["📮 Amazon SES<br/>バウンスイベント"]
+    Bus["⚡ Amazon EventBridge<br/>Email Bounced"]
+    subgraph Rules["📏 EventBridge ルール"]
+        direction TB
+        R1{"bounceSubType が<br/>AutoReply 以外"}
+        R2{"bounceSubType が<br/>AutoReply"}
+        R1 ~~~ R2
+    end
+    Ops["🚨 運用チームへのアラート<br/>SNS トピックなど"]
+    Store[("📊 分析用の保存先")]
+
+    SES --> Bus
+    Bus --> R1
+    Bus --> R2
+    R1 -->|実際の配信失敗| Ops
+    R2 -.->|別のルールで送信| Store
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+
+    class Rules cloud
+    class SES process
+    class Bus internal
+    class R1,R2 decision
+    class Ops warning
+    class Store storage
+        </pre>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: EventBridge ルールのイベントパターンで <code class="inline">AutoReply</code> 以外のバウンスのみを抽出し、SNS トピックなどのターゲットに送信することで、アラートのノイズを減らせます。自動応答は別のルールで分析用の保存先に送ることもできます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 3</span>📊 バウンスの内訳を分析する</h4>
+      <p><span class="uc-label">シナリオ</span>: Firehose のイベント発行先で SES のイベントを Amazon S3 に保存し、Amazon Athena で配信品質を分析している。ソフトバウンスのうち、自動応答と実際の配信失敗の比率を把握したい。</p>
+      <div class="flow-diagram">
+        <div class="flow-step">📮 Amazon SES<small>イベント発行先</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step teal">🚚 Amazon Data Firehose<small>詳細なイベントレコード</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">🪣 Amazon S3<small>JSON イベントを保存</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step purple">🔍 Amazon Athena<small>サブタイプ別に集計</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">Transient バウンスのサブタイプ別集計</span>
+        </div>
+        <pre><code class="language-sql">-- ses_events は Firehose が S3 に出力した JSON イベントを参照する Athena テーブルの例
+SELECT
+  bounce.bouncesubtype AS bounce_sub_type,
+  COUNT(*) AS events
+FROM ses_events
+WHERE eventtype = 'Bounce'
+  AND bounce.bouncetype = 'Transient'
+GROUP BY bounce.bouncesubtype
+ORDER BY events DESC;</code></pre>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: <code class="inline">AutoReply</code> とその他のソフトバウンスを分けて集計できるため、配信リストの品質やコンテンツの問題 (<code class="inline">ContentRejected</code> など) をより正確に評価できます。テーブル定義は、実際に出力されるイベントの構造に合わせて作成してください。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="grid-2" style="margin-top: 0;">
+      <div class="price-tag" style="margin: 0;">
+        <span class="p-value">🆕 AutoReply サブタイプ</span>
+        <small>公式発表には、本機能の料金に関する記載はありません</small>
+      </div>
+      <div class="price-tag paid" style="margin: 0;">
+        <span class="p-value">📡 通知の配信先: 各サービスの料金</span>
+        <small>SNS 通知には Amazon SNS の標準料金、イベント発行先には配信先サービスの料金が適用</small>
+      </div>
+    </div>
+    <p>ドキュメントによると、バウンス、苦情、配信の SNS 通知には Amazon SNS の標準料金が適用されます。イベント発行先を利用する場合は、配信先のサービス (Amazon SNS、Amazon Data Firehose、Amazon EventBridge など) の料金が適用されます。最新の料金は各サービスの料金ページで確認してください。</p>
+    <div class="chip-row">
+      <a href="https://aws.amazon.com/ses/pricing/" target="_blank" rel="noopener noreferrer" class="chip info aws-link">💵 Amazon SES 料金ページ</a>
+      <a href="https://aws.amazon.com/sns/pricing/" target="_blank" rel="noopener noreferrer" class="chip info aws-link">💵 Amazon SNS 料金ページ</a>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-box">
+      <span class="r-value">🌐 Amazon SES が利用可能なすべての AWS 商用リージョン + AWS GovCloud (US) リージョン</span>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <h4>📨 Amazon SNS</h4>
+        検証済み ID 単位のバウンス通知と、設定セットのイベント発行先の両方で利用できる通知先
+      </div>
+      <div class="related">
+        <h4>⚡ Amazon EventBridge</h4>
+        SES のイベントを <code class="inline">Email Bounced</code> などのイベントタイプで受け取り、イベントパターンで <code class="inline">AutoReply</code> を抽出または除外できる
+      </div>
+      <div class="related">
+        <h4>🚚 Amazon Data Firehose</h4>
+        詳細なイベントレコードを Amazon S3 や Amazon Redshift などに出力し、バウンスの内訳を分析できる
+      </div>
+      <div class="related">
+        <h4>📈 Amazon CloudWatch</h4>
+        イベントタイプごとの件数を監視し、アラームを設定できる
+      </div>
+      <div class="related">
+        <h4>🚫 アカウントレベルのサプレッションリスト</h4>
+        ハードバウンスのみが追加されるため、<code class="inline">AutoReply</code> の受信者は追加されない
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>
+      このアップデートにより、Amazon SES のバウンス通知で不在通知などの自動応答を <code class="inline">Transient</code> / <code class="inline new">AutoReply</code> として識別できるようになりました。自動応答は<strong class="w">受信者のメールサーバーへの到達を意味し、バウンス率の計算にも含まれない</strong>ため、実際の配信失敗と区別して扱えます。バウンス通知を処理しているお客様には、以下の対応をお勧めします。
+    </p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">POINT 1</span>
+        <strong>⚙️ 判定ロジックを見直す</strong>
+        <code class="inline">bounceSubType</code> を参照し、<code class="inline">AutoReply</code> を到達済みとして扱うよう分岐を追加する
+      </div>
+      <div class="action">
+        <span class="a-num">POINT 2</span>
+        <strong>🚨 アラート条件を更新する</strong>
+        EventBridge のイベントパターンなどで <code class="inline">AutoReply</code> を除外し、実際の配信失敗に対応を絞り込む
+      </div>
+      <div class="action">
+        <span class="a-num">POINT 3</span>
+        <strong>📊 分析と閾値を見直す</strong>
+        サブタイプ別の件数の傾向の変化や、<code class="inline">Delivery</code> 通知との二重計上を考慮して、ダッシュボードとアラームを更新する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p class="footer-title">📎 出典・参考リンク</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-ses-adds-autoreply-event/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/ses/latest/dg/notification-contents.html#bounce-types" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon SNS notification contents for Amazon SES (Bounce types)</a></li>
+      <li><a href="https://docs.aws.amazon.com/ses/latest/dg/event-publishing-retrieving-sns-contents.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Contents of event data that Amazon SES publishes to Amazon SNS</a></li>
+      <li><a href="https://docs.aws.amazon.com/ses/latest/dg/monitoring-eventbridge.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Monitoring SES events using Amazon EventBridge</a></li>
+      <li><a href="https://docs.aws.amazon.com/ses/latest/dg/configure-sns-notifications.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Configuring Amazon SNS notifications for Amazon SES</a></li>
+      <li><a href="https://docs.aws.amazon.com/ses/latest/dg/monitor-sending-using-event-publishing-setup.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Setting up Amazon SES event publishing</a></li>
+      <li><a href="https://docs.aws.amazon.com/ses/latest/dg/sending-email-suppression-list.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Using the Amazon SES account-level suppression list</a></li>
+    </ul>
+    <h4>API 変更履歴</h4>
+    <ul>
+      <li><a href="https://awsapichanges.com/archive/changes/b4d0d2-email.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: email (2026/12/16)</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/ses/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon SES 料金ページ</a></li>
+      <li><a href="https://aws.amazon.com/sns/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon SNS 料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

@@ -1,0 +1,1991 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Lambda - レイヤーのリソース化とタグベースのアクセス制御 (ABAC)</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --ok: #4CAF50;
+  --ok-soft: #A5E3A7;
+  --ng: #FF6B4A;
+  --ng-soft: #FFB3A3;
+  --info-soft: #9EE3F5;
+  --blue: #4A90E2;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container { max-width: 1000px; margin: 0 auto; width: 100%; }
+
+.header { margin-bottom: 32px; }
+
+.badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline { background: transparent; color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.service-badge.ok { background: rgba(29, 129, 2, 0.25); color: var(--ok-soft); border: 1px solid var(--ok); }
+
+h1 { font-size: 32px; font-weight: 700; color: var(--aws-white); margin: 0 0 8px 0; line-height: 1.3; }
+
+.subtitle { font-size: 15px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2 {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 { font-size: 18px; font-weight: 600; color: var(--aws-white); margin: 28px 0 10px 0; }
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+.small-text { font-size: 14px; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+/* 統計カード */
+.stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 20px 0; }
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value { font-size: 24px; font-weight: 700; color: var(--aws-white); margin-top: 4px; line-height: 1.3; }
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-value.code { font-family: 'Courier New', monospace; font-size: 20px; color: var(--aws-smile-orange); }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: var(--ng); }
+.after-box h3 { color: var(--ok); }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 階層構造のイメージ */
+.diagram-caption { font-size: 15px; font-weight: 600; color: var(--aws-white); margin: 22px 0 0 0; }
+
+.hier-compare {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 14px;
+  align-items: center;
+  margin: 14px 0 6px 0;
+}
+
+.hier-box { border-radius: 10px; padding: 14px; font-size: 13px; }
+.hier-box .hb-title { display: block; font-weight: 700; font-size: 14px; margin-bottom: 10px; }
+.hier-box.flat { background: rgba(209, 50, 18, 0.08); border: 1px dashed rgba(255, 107, 74, 0.6); }
+.hier-box.flat .hb-title { color: #FF8F75; }
+.hier-box.tree { background: rgba(29, 129, 2, 0.08); border: 1px solid rgba(76, 175, 80, 0.6); }
+.hier-box.tree .hb-title { color: var(--ok-soft); }
+
+.ns-label { font-size: 12px; color: var(--aws-light-gray); margin-bottom: 6px; }
+
+.flat-versions { display: flex; flex-direction: column; gap: 6px; }
+
+.ver-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: var(--aws-white);
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+}
+
+.ver-box .no-tag { font-family: 'Noto Sans JP', sans-serif; color: var(--ng-soft); font-size: 11px; white-space: nowrap; }
+
+.layer-parent {
+  background: rgba(74, 144, 226, 0.12);
+  border: 2px solid var(--blue);
+  border-radius: 10px;
+  padding: 10px 12px 12px 12px;
+}
+
+.layer-parent .lp-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--aws-white);
+  font-weight: 700;
+}
+
+.layer-parent .lp-head code { font-family: 'Courier New', monospace; font-size: 13px; }
+
+.tag-chip {
+  display: inline-block;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(255, 153, 0, 0.2);
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+  border-radius: 12px;
+  padding: 1px 10px;
+  white-space: nowrap;
+}
+
+.tag-chip.none { background: transparent; color: #8A9599; border: 1px dashed #8A9599; }
+.tag-chip.b { background: rgba(140, 79, 255, 0.2); color: #C9B1FF; border-color: var(--aws-purple); }
+
+.lp-versions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.ver-pill {
+  background: #FFFFFF;
+  color: var(--aws-squid-ink);
+  border: 2px solid var(--blue);
+  border-radius: 6px;
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hb-foot { margin-top: 10px; font-size: 12px; }
+.hb-foot.ng { color: var(--ng-soft); }
+.hb-foot.ok { color: var(--ok-soft); }
+
+.hier-arrow { color: var(--aws-orange); font-size: 28px; font-weight: 700; text-align: center; }
+.hier-arrow small { display: block; font-size: 11px; color: var(--aws-light-gray); font-weight: 500; font-family: 'Courier New', monospace; }
+
+/* チップ */
+.chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: var(--ok-soft); background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: var(--ng-soft); background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: var(--info-soft); background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 173, 51, 0.8); color: #FFD28A; background: rgba(255, 173, 51, 0.1); }
+.chip.mono { font-family: 'Courier New', monospace; font-weight: 700; font-size: 12px; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.wide { grid-column: 1 / -1; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: var(--ok); border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: var(--ng); border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en { display: block; font-size: 12px; color: var(--aws-smile-orange); font-weight: 500; margin-top: 2px; }
+
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+
+/* 注記ボックス */
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid var(--ng);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+tr.ver-row td { background: rgba(74, 144, 226, 0.08); }
+tr.ver-row td:first-child { border-left: 3px solid var(--blue); }
+
+.rt {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.rt.layer { background: rgba(255, 153, 0, 0.2); color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.rt.ver { background: rgba(74, 144, 226, 0.2); color: #A9CBF2; border: 1px solid var(--blue); }
+.rt.any { background: rgba(255, 255, 255, 0.08); color: var(--aws-light-gray); border: 1px solid rgba(255, 255, 255, 0.3); }
+
+.state-tag {
+  display: inline-block;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 13px;
+  border-radius: 6px;
+  padding: 1px 8px;
+}
+
+.state-tag.pending { background: rgba(255, 152, 0, 0.18); color: #FFD28A; border: 1px solid #FF9800; }
+.state-tag.active { background: rgba(76, 175, 80, 0.18); color: var(--ok-soft); border: 1px solid var(--ok); }
+.state-tag.failed { background: rgba(244, 67, 54, 0.18); color: var(--ng-soft); border: 1px solid #F44336; }
+.state-tag.deleting { background: rgba(74, 144, 226, 0.18); color: #A9CBF2; border: 1px solid var(--blue); }
+
+/* ARN の構造 */
+.arn-wrap { margin: 12px 0; display: flex; flex-direction: column; gap: 12px; }
+
+.arn-line {
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.arn-line .arn-title { font-size: 13px; font-weight: 700; color: var(--aws-white); margin-bottom: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+.arn-segs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px; font-family: 'Courier New', monospace; font-size: 13px; }
+
+.seg { display: inline-flex; flex-direction: column; align-items: center; }
+.seg b { padding: 2px 6px; border-radius: 4px; color: var(--aws-white); background: rgba(255, 255, 255, 0.06); font-weight: 700; }
+.seg small { font-family: 'Noto Sans JP', sans-serif; font-size: 10px; color: #8A9599; margin-top: 2px; white-space: nowrap; }
+.seg.name b { background: rgba(255, 153, 0, 0.22); color: var(--aws-smile-orange); }
+.seg.vnum b { background: rgba(74, 144, 226, 0.3); color: #CFE2F9; border: 1px solid var(--blue); }
+.colon { color: #8A9599; font-family: 'Courier New', monospace; padding-bottom: 16px; }
+
+.match-table td.yes { color: var(--ok-soft); font-weight: 700; }
+.match-table td.no { color: var(--ng-soft); font-weight: 700; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid { display: flex; justify-content: center; }
+
+/* チェックリスト */
+.check-item { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; font-size: 15px; }
+.check-icon { color: var(--ok); font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: var(--ng); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin: 18px 0; }
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 110px;
+}
+
+.step-chip.opt { border-style: dashed; border-color: var(--aws-teal); }
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; font-family: 'Courier New', monospace; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step { display: flex; gap: 14px; margin: 22px 0; align-items: flex-start; }
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+.timeline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0; font-size: 13px; }
+
+.tl-node { border-radius: 8px; padding: 6px 12px; color: var(--aws-white); background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.25); }
+.tl-node.go { border-color: rgba(76, 175, 80, 0.7); background: rgba(29, 129, 2, 0.12); }
+.tl-node.wait { border-color: rgba(255, 173, 51, 0.8); background: rgba(255, 173, 51, 0.1); }
+.tl-node.del { border-color: rgba(74, 144, 226, 0.8); background: rgba(74, 144, 226, 0.12); }
+.tl-arrow { color: var(--aws-orange); font-weight: 700; }
+
+/* シミュレーター */
+.sim {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 16px;
+  margin: 14px 0;
+}
+
+.sim-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+.sim-group { margin-bottom: 12px; }
+.sim-group .sg-label { font-size: 13px; font-weight: 700; color: var(--aws-white); margin-bottom: 6px; display: block; }
+.sim-group .sg-sub { font-size: 12px; color: #8A9599; margin: 6px 0 4px 0; display: flex; align-items: center; gap: 6px; }
+
+.opt-row { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.opt-btn {
+  background: transparent;
+  border: 1px solid rgba(255, 153, 0, 0.6);
+  color: var(--aws-smile-orange);
+  border-radius: 16px;
+  padding: 4px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.opt-btn:hover { background: rgba(255, 153, 0, 0.12); }
+.opt-btn.active { background: var(--aws-orange); color: var(--aws-squid-ink); font-weight: 700; }
+
+.opt-btn.act { font-family: 'Courier New', monospace; font-size: 12px; font-weight: 700; padding: 3px 10px; }
+.opt-btn.act.v { border-color: rgba(74, 144, 226, 0.8); color: #A9CBF2; }
+.opt-btn.act.v:hover { background: rgba(74, 144, 226, 0.15); }
+.opt-btn.act.v.active { background: var(--blue); color: #FFFFFF; }
+
+.opt-btn.create { border-color: var(--aws-teal); color: var(--info-soft); font-family: 'Courier New', monospace; font-size: 12px; }
+.opt-btn.create:hover { background: rgba(0, 161, 201, 0.15); }
+
+.sim-layer-view { margin-top: 8px; }
+.sim-layer-view .layer-parent { padding: 8px 10px 10px 10px; }
+.sim-layer-view .orphan { border: 1px dashed rgba(255, 107, 74, 0.6); background: rgba(209, 50, 18, 0.06); border-radius: 10px; padding: 8px 10px 10px 10px; }
+.sim-layer-view .orphan .lp-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; color: var(--aws-white); font-weight: 700; margin-bottom: 8px; font-size: 13px; }
+.sim-layer-view .orphan .ver-pill { border-style: dashed; border-color: #FF8F75; }
+
+.eval-flow { display: flex; flex-direction: column; gap: 6px; }
+
+.eval-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.eval-node .en-label { display: block; font-size: 11px; color: #8A9599; font-weight: 700; letter-spacing: 0.02em; }
+.eval-node .en-val { color: var(--aws-white); word-break: break-all; }
+.eval-node .en-val code { font-family: 'Courier New', monospace; font-size: 12px; color: var(--aws-smile-orange); }
+.eval-node .en-hint { display: block; font-size: 12px; color: var(--aws-light-gray); margin-top: 2px; }
+.eval-down { text-align: center; color: var(--aws-orange); font-weight: 700; line-height: 1; }
+
+.eval-result { border-radius: 8px; padding: 12px 14px; font-size: 14px; }
+.eval-result .er-head { font-size: 18px; font-weight: 700; display: block; margin-bottom: 4px; }
+.eval-result.allow { background: rgba(29, 129, 2, 0.18); border: 2px solid var(--ok); }
+.eval-result.allow .er-head { color: var(--ok-soft); }
+.eval-result.deny { background: rgba(209, 50, 18, 0.16); border: 2px solid var(--ng); }
+.eval-result.deny .er-head { color: var(--ng-soft); }
+
+.sim-note { font-size: 12px; color: #8A9599; margin-top: 10px; }
+
+/* メリット */
+.merit-col { border-radius: 8px; padding: 16px; font-size: 14px; }
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 8px 0; }
+
+.consider-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 12px 0; }
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card.wide { grid-column: 1 / -1; }
+.consider-card.alert { background: rgba(209, 50, 18, 0.08); border-color: rgba(255, 107, 74, 0.5); }
+.consider-card.alert h4 { color: #FF8F75; }
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .label { color: var(--aws-white); font-weight: 600; }
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--ok);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.uc-kind {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-smile-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.uc-guard { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+
+/* リージョン / 料金 */
+.region-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.region-box.price { background: linear-gradient(135deg, rgba(29, 129, 2, 0.2), rgba(255, 153, 0, 0.1)); border-color: rgba(76, 175, 80, 0.55); }
+.region-box .rb-icon { font-size: 36px; }
+.region-box .rb-main { color: var(--aws-white); font-weight: 700; font-size: 17px; }
+.region-box .rb-sub { font-size: 14px; }
+
+.free-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 12px 0; }
+
+.free-item {
+  text-align: center;
+  background: rgba(29, 129, 2, 0.1);
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.free-item b { display: block; color: var(--ok-soft); font-size: 18px; }
+
+/* 関連サービス */
+.related-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 12px 0; }
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-top: 16px; }
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .sim-grid { grid-template-columns: 1fr; }
+  .stat-row, .free-row { grid-template-columns: 1fr 1fr; }
+  .hier-compare { grid-template-columns: 1fr; }
+  .hier-arrow { transform: rotate(90deg); }
+  .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS Lambda</span>
+      <span class="service-badge outline">Lambda layers</span>
+      <span class="service-badge outline">ABAC</span>
+      <span class="service-badge outline">AWS CloudFormation 対応</span>
+      <span class="service-badge ok">追加料金なし</span>
+      <span class="service-badge ok">既存のレイヤーバージョンはそのまま動作</span>
+    </div>
+    <h1>🏷️ AWS Lambda - レイヤーのリソース化とタグベースのアクセス制御 (ABAC)</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 17 日</span> | AWS Lambda | Lambda layers with tags and attribute-based access control (ABAC)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS Lambda で、<strong>レイヤーが AWS リソースとして扱われる</strong>ようになりました。レイヤーはレイヤーバージョンの親となるリソースで、名前、Amazon リソースネーム (ARN)、説明、状態、タグを持ちます。同じレイヤー名で発行したレイヤーバージョンは、すべてそのレイヤーに属します。
+    </p>
+    <p>
+      プラットフォームチームやセキュリティチームは、レイヤーの作成、参照、更新、削除、タグ付けを行い、IAM ポリシーでレイヤーとそのレイヤーバージョンへの権限を管理できます。IAM ポリシーにタグ条件を指定すると、Lambda はレイヤーに付与したタグを使って、<span class="highlight">レイヤー自体の操作と、配下のすべてのレイヤーバージョンに対する操作の両方</span>を評価します。これにより、属性ベースのアクセス制御 (ABAC: Attribute-Based Access Control) をレイヤー全体に適用できます。
+    </p>
+    <p>
+      本機能は、Lambda が利用可能なすべてのリージョンで追加料金なしで利用できます。Lambda コンソール、AWS CLI、AWS SDK、AWS CloudFormation から操作でき、既存のレイヤーバージョンと発行ワークフローは変更なしでそのまま動作します。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🆕</div>
+        <div class="stat-value">4 <small>つの新しい API</small></div>
+        <div class="stat-label"><code class="inline">CreateLayer</code> / <code class="inline">GetLayer</code><br><code class="inline">UpdateLayer</code> / <code class="inline">DeleteLayer</code></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🏷️</div>
+        <div class="stat-value">50 <small>個</small></div>
+        <div class="stat-label">1 つのレイヤーに付与できる<br>タグの上限</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔐</div>
+        <div class="stat-value code">aws:ResourceTag</div>
+        <div class="stat-label">レイヤーのタグで<br>レイヤーと全バージョンを制御</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🗑️</div>
+        <div class="stat-value">1 <small>回</small></div>
+        <div class="stat-label"><code class="inline">DeleteLayer</code> で<br>全レイヤーバージョンを一括削除</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔄</div>
+        <div class="stat-value">変更なし</div>
+        <div class="stat-label">既存のレイヤーバージョンの<br>バージョン番号と ARN</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌐</div>
+        <div class="stat-value">全リージョン</div>
+        <div class="stat-label">Lambda が利用可能な<br>すべてのリージョンで追加料金なし</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🧩 レイヤーとレイヤーバージョンの関係の変化 (イメージ)</p>
+    <div class="hier-compare">
+      <div class="hier-box flat">
+        <span class="hb-title">❌ これまで: 独立したレイヤーバージョン</span>
+        <div class="ns-label">共有の名前空間 <code class="inline">my-layer</code></div>
+        <div class="flat-versions">
+          <div class="ver-box">my-layer:1 <span class="no-tag">🚫 タグ付与不可</span></div>
+          <div class="ver-box">my-layer:2 <span class="no-tag">🚫 タグ付与不可</span></div>
+          <div class="ver-box">my-layer:3 <span class="no-tag">🚫 タグ付与不可</span></div>
+        </div>
+        <div class="hb-foot ng">✗ バージョンごとに個別に管理<br>✗ 削除は 1 つずつ <code class="inline">DeleteLayerVersion</code></div>
+      </div>
+      <div class="hier-arrow">→<small>CreateLayer</small></div>
+      <div class="hier-box tree">
+        <span class="hb-title">✅ これから: レイヤーが親リソースに</span>
+        <div class="layer-parent">
+          <div class="lp-head"><span>📚 レイヤー <code>my-layer</code></span><span class="tag-chip">🏷️ project=project-a</span></div>
+          <div class="lp-versions">
+            <span class="ver-pill">📄 バージョン 1</span>
+            <span class="ver-pill">📄 バージョン 2</span>
+            <span class="ver-pill">📄 バージョン 3</span>
+          </div>
+        </div>
+        <div class="hb-foot ok">✓ レイヤーのタグで全バージョンへのアクセスを評価<br>✓ <code class="inline">DeleteLayer</code> 1 回で全バージョンを削除</div>
+      </div>
+    </div>
+    <p class="small-text">既存のレイヤーバージョンと同じ名前でレイヤーを作成すると、バージョン番号や ARN を変えずに、既存のレイヤーバージョンがレイヤーの配下に入ります。</p>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <p class="small-text" style="margin: 0 0 6px 0;">公式発表によると、これまでは以下の課題がありました。</p>
+        <ul>
+          <li>レイヤーバージョンは共有の名前空間に存在する独立したリソースで、バージョンごとに個別に管理する必要があった</li>
+          <li>レイヤーバージョンにはタグを付与できず、タグベースのポリシーでアクセスを制御できなかった</li>
+          <li>不要になったレイヤーを片付ける際は、レイヤーバージョンを 1 つずつ削除する必要があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <p class="small-text" style="margin: 0 0 6px 0;">今回のアップデートにより、以下が可能になりました。</p>
+        <ul>
+          <li>レイヤーバージョンを親となるレイヤーの配下にまとめて管理できるようになった</li>
+          <li>レイヤーにタグを付与し、<code class="inline">aws:ResourceTag</code> などのタグ条件キーで、レイヤーとすべてのレイヤーバージョンへのアクセスを制御できるようになった</li>
+          <li><code class="inline">DeleteLayer</code> を 1 回実行するだけで、レイヤーとすべてのレイヤーバージョンを削除できるようになった</li>
+          <li>既存のレイヤーバージョンと同じ名前でレイヤーを作成すると、バージョン番号や ARN を変えずに既存のレイヤーバージョンをレイヤーの配下に入れられるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">🔐 レイヤーとレイヤーバージョンの関係とタグ評価</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Principals["👥 IAM プリンシパル"]
+        direction LR
+        Pub(["🧑‍💻 レイヤー発行者<br/>PrincipalTag project=project-a"])
+        Con(["👤 関数の作成者<br/>レイヤーバージョンを関数に追加"])
+        Pub ~~~ Con
+    end
+
+    subgraph Eval["🔐 IAM ポリシー評価"]
+        Cond{"🏷️ aws:ResourceTag 条件<br/>レイヤーのタグと一致するか"}
+    end
+
+    subgraph LambdaSvc["☁️ AWS Lambda"]
+        subgraph LayerRes["📚 レイヤー my-layer<br/>タグ project=project-a"]
+            direction LR
+            V1["📄 バージョン 1"]
+            V2["📄 バージョン 2"]
+            V3["📄 バージョン 3"]
+            V1 ~~~ V2 ~~~ V3
+        end
+    end
+
+    Deny["❌ アクセス拒否"]
+
+    Pub -->|UpdateLayer<br/>PublishLayerVersion| Cond
+    Con -->|GetLayerVersion| Cond
+    Cond -->|一致| LayerRes
+    Cond -.->|不一致| Deny
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef layer fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef version fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+
+    class Principals,Eval,LambdaSvc container
+    class Pub,Con input
+    class Cond decision
+    class LayerRes layer
+    class V1,V2,V3 version
+    class Deny error
+      </pre>
+    </div>
+    <div class="diagram-note">
+      ドキュメントによると、<strong>タグはレイヤーにのみ付与でき、レイヤーバージョンには付与できません</strong>。タグ条件を含むポリシーでは、レイヤーへの操作とレイヤーバージョンへの操作のどちらについても、Lambda はレイヤーのタグを評価します。
+    </div>
+
+    <p class="diagram-caption">🔁 レイヤーの作成から削除までの流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant Admin as 🧑‍💼 プラットフォーム管理者
+    participant L as ☁️ AWS Lambda
+    participant Auth as 🔐 IAM 認可
+
+    Admin->>L: CreateLayer my-layer タグ team=platform
+    L-->>Admin: State Pending
+    Admin->>L: wait layer-active
+    L-->>Admin: State Active
+    Note over L: 同名の既存バージョンはレイヤー配下に入る
+    Admin->>L: PublishLayerVersion my-layer
+    L->>Auth: レイヤーのタグで条件を評価
+    Auth-->>L: 許可
+    L-->>Admin: 新しいバージョン番号を返す
+    Admin->>L: DeleteLayer my-layer
+    Note over L: State Deleting 全バージョンを削除
+      </pre>
+    </div>
+    <div class="diagram-note">
+      Lambda はレイヤーを<strong>非同期で作成</strong>するため、状態が <code class="inline">Active</code> になってからレイヤーバージョンを発行します。<code class="inline">DeleteLayer</code> も非同期で実行され、レイヤー、すべてのレイヤーバージョン、各レイヤーバージョンのリソースベースポリシーが削除されます。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>レイヤーのリソース化<span class="card-en">Layers as a resource</span></h4>
+        <ul>
+          <li>新しい API <code class="inline">CreateLayer</code>、<code class="inline">GetLayer</code>、<code class="inline">UpdateLayer</code>、<code class="inline">DeleteLayer</code> でレイヤーを管理する</li>
+          <li>レイヤーはリージョンごとのリソースで、名前、ARN、説明、状態、タグを持つ</li>
+          <li>レイヤーの ARN はバージョン番号を含まず、レイヤーとタグの管理に使用する。関数に追加する際は、従来どおりレイヤーバージョンの ARN を使用する</li>
+          <li>レイヤーに対する操作では、レイヤー名とレイヤー ARN のどちらでも指定できる</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h4><span class="card-num">2</span>レイヤーへのタグ付け<span class="card-en">Tagging layers</span></h4>
+        <ul>
+          <li>レイヤーの作成時にタグを指定するか、作成後に <code class="inline">TagResource</code>、<code class="inline">UntagResource</code>、<code class="inline">ListTags</code> でレイヤー ARN を指定してタグを管理する</li>
+          <li>1 つのレイヤーに付与できるタグは最大 50 個</li>
+          <li>レイヤーバージョンにはタグを付与できず、<code class="inline">PublishLayerVersion</code> もタグを受け付けない</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip ok">✓ レイヤーにタグを付与</span>
+          <span class="chip ng">✗ レイヤーバージョンには付与不可</span>
+        </div>
+      </div>
+
+      <div class="card purple">
+        <h4><span class="card-num">3</span>タグベースのアクセス制御 (ABAC)<span class="card-en">Attribute-based access control</span></h4>
+        <ul>
+          <li><code class="inline">aws:ResourceTag/key</code> で、レイヤーとレイヤーバージョンに対する操作を、レイヤーのタグに基づいて制御する</li>
+          <li><code class="inline">aws:RequestTag/key</code> と <code class="inline">aws:TagKeys</code> で、レイヤーの作成時やタグの変更時に付与できるタグを制限する</li>
+          <li>レイヤーを作成する前に発行したレイヤーバージョンも、レイヤーを作成した後はそのレイヤーのタグで評価される</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip info mono">aws:ResourceTag/key</span>
+          <span class="chip info mono">aws:RequestTag/key</span>
+          <span class="chip info mono">aws:TagKeys</span>
+        </div>
+      </div>
+
+      <div class="card red">
+        <h4><span class="card-num">4</span>レイヤーとすべてのレイヤーバージョンの一括削除<span class="card-en">DeleteLayer</span></h4>
+        <ul>
+          <li><code class="inline">DeleteLayer</code> で、レイヤー、すべてのレイヤーバージョン、各レイヤーバージョンのリソースベースポリシーをまとめて削除する</li>
+          <li>削除済みのレイヤーバージョンを新しく関数に設定することはできないが、既にそのレイヤーバージョンを使用している関数は、引き続きそのレイヤーの内容で動作する</li>
+          <li>1 つのレイヤーバージョンのみを削除する場合は、従来どおり <code class="inline">DeleteLayerVersion</code> を使用する</li>
+        </ul>
+      </div>
+
+      <div class="card green">
+        <h4><span class="card-num">5</span>既存のレイヤーバージョンとの互換性<span class="card-en">Compatibility with existing layer versions</span></h4>
+        <ul>
+          <li>レイヤーを作成せずに発行した既存のレイヤーバージョンは、変更なしでそのまま動作する</li>
+          <li>既存のレイヤーバージョンと同じ名前でレイヤーを作成すると、それらのレイヤーバージョンが新しいレイヤーの配下に入る。バージョン番号と ARN は変わらない</li>
+          <li><code class="inline">ListLayers</code> に新しいパラメータ <code class="inline">States</code> が追加され、<code class="inline">None</code> を指定すると、レイヤーバージョンはあるもののレイヤーが存在しない名前を一覧できる</li>
+        </ul>
+      </div>
+
+      <div class="card teal">
+        <h4><span class="card-num">6</span>レイヤーの状態管理<span class="card-en">Layer states and waiters</span></h4>
+        <ul>
+          <li>レイヤーは <code class="inline">Pending</code>、<code class="inline">Active</code>、<code class="inline">Failed</code>、<code class="inline">Deleting</code> のいずれかの状態を持つ</li>
+          <li>更新の進捗は <code class="inline">LastUpdateStatus</code> (<code class="inline">InProgress</code>、<code class="inline">Successful</code>、<code class="inline">Failed</code>) で確認する</li>
+          <li>AWS CLI と AWS SDK には、<code class="inline">layer-active</code> と <code class="inline">layer-updated</code> の 2 つのウェイターが用意されている</li>
+        </ul>
+        <div class="chip-row">
+          <span class="state-tag pending">Pending</span>
+          <span class="state-tag active">Active</span>
+          <span class="state-tag failed">Failed</span>
+          <span class="state-tag deleting">Deleting</span>
+        </div>
+      </div>
+
+      <div class="card wide">
+        <h4><span class="card-num">7</span>CloudFormation のサポート<span class="card-en">AWS::Lambda::Layer</span></h4>
+        <ul>
+          <li>新しいリソースタイプ <code class="inline">AWS::Lambda::Layer</code> でレイヤーを定義する</li>
+          <li><code class="inline">AWS::Lambda::LayerVersion</code> の <code class="inline">LayerName</code> に <code class="inline">AWS::Lambda::Layer</code> の <code class="inline">Ref</code> を指定すると、CloudFormation がレイヤーを先に作成する</li>
+        </ul>
+        <div class="step-flow" style="justify-content: flex-start; margin: 12px 0 0 0;">
+          <div class="step-chip">📚 レイヤー<small>AWS::Lambda::Layer</small></div>
+          <span class="step-arrow">→</span>
+          <div class="step-chip">🔗 !Ref<small>レイヤーの ARN を返す</small></div>
+          <span class="step-arrow">→</span>
+          <div class="step-chip">📄 レイヤーバージョン<small>AWS::Lambda::LayerVersion</small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📚 レイヤーのプロパティ</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td><code class="inline">LayerName</code></td><td>必須。1 - 140 文字の英数字、ハイフン (<code class="inline">-</code>)、アンダースコア (<code class="inline">_</code>)。作成後は変更できない</td></tr>
+          <tr><td><code class="inline">Description</code></td><td>任意。最大 256 文字。レイヤーバージョンの説明とは別に管理される</td></tr>
+          <tr class="focus"><td><code class="inline">Tags</code></td><td>任意。1 つのレイヤーにつき最大 50 個</td></tr>
+          <tr><td>読み取り専用プロパティ</td><td><code class="inline">LayerArn</code>、<code class="inline">State</code>、<code class="inline">StateReason</code>、<code class="inline">StateReasonCode</code>、<code class="inline">LastUpdateStatus</code>、<code class="inline">LastUpdateStatusReason</code>、<code class="inline">LastUpdateStatusReasonCode</code>、<code class="inline">LastModified</code></td></tr>
+          <tr><td>スコープ</td><td>リージョンごとのリソース</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔗 ARN の形式</h3>
+    <div class="arn-wrap">
+      <div class="arn-line">
+        <div class="arn-title"><span class="rt layer">レイヤー</span> レイヤーとタグの管理に使用</div>
+        <div class="arn-segs">
+          <span class="seg"><b>arn</b><small>&nbsp;</small></span><span class="colon">:</span>
+          <span class="seg"><b>aws</b><small>&nbsp;</small></span><span class="colon">:</span>
+          <span class="seg"><b>lambda</b><small>サービス</small></span><span class="colon">:</span>
+          <span class="seg"><b>{region}</b><small>リージョン</small></span><span class="colon">:</span>
+          <span class="seg"><b>{account-id}</b><small>アカウント ID</small></span><span class="colon">:</span>
+          <span class="seg"><b>layer</b><small>&nbsp;</small></span><span class="colon">:</span>
+          <span class="seg name"><b>{layer-name}</b><small>レイヤー名</small></span>
+        </div>
+      </div>
+      <div class="arn-line">
+        <div class="arn-title"><span class="rt ver">レイヤーバージョン</span> 関数へのレイヤーバージョンの追加に使用</div>
+        <div class="arn-segs">
+          <span class="seg"><b>arn</b><small>&nbsp;</small></span><span class="colon">:</span>
+          <span class="seg"><b>aws</b><small>&nbsp;</small></span><span class="colon">:</span>
+          <span class="seg"><b>lambda</b><small>サービス</small></span><span class="colon">:</span>
+          <span class="seg"><b>{region}</b><small>リージョン</small></span><span class="colon">:</span>
+          <span class="seg"><b>{account-id}</b><small>アカウント ID</small></span><span class="colon">:</span>
+          <span class="seg"><b>layer</b><small>&nbsp;</small></span><span class="colon">:</span>
+          <span class="seg name"><b>{layer-name}</b><small>レイヤー名</small></span><span class="colon">:</span>
+          <span class="seg vnum"><b>{version-number}</b><small>バージョン番号</small></span>
+        </div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>リソースタイプ</th><th>ARN の形式</th><th>用途</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>レイヤー</td><td><code class="inline">arn:aws:lambda:{region}:{account-id}:layer:{layer-name}</code></td><td>レイヤーとタグの管理</td></tr>
+          <tr class="ver-row"><td>レイヤーバージョン</td><td><code class="inline">arn:aws:lambda:{region}:{account-id}:layer:{layer-name}:{version-number}</code></td><td>関数へのレイヤーバージョンの追加</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="diagram-caption">🎯 IAM ポリシーの Resource パターンと一致する ARN</p>
+    <div class="table-wrap">
+      <table class="match-table">
+        <thead>
+          <tr><th>Resource パターン</th><th>レイヤー ARN<br><code class="inline">...:layer:my-layer</code></th><th>レイヤーバージョン ARN<br><code class="inline">...:layer:my-layer:3</code></th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">...:layer:*</code></td><td class="yes">✓ 一致</td><td class="yes">✓ 一致 (<code class="inline">*</code> はコロンにも一致)</td></tr>
+          <tr><td><code class="inline">...:layer:*:*</code></td><td class="no">✗ 一致しない</td><td class="yes">✓ 一致</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ ワイルドカードに注意</strong>: IAM ポリシーのワイルドカード <code class="inline">*</code> はコロンにも一致するため、<code class="inline">layer:*</code> のようなレイヤーのパターンはレイヤーバージョンの ARN にも一致します。ドキュメントでは、<strong>1 つのステートメントには 1 つのリソースタイプに対するアクションのみを記載する</strong>ことが推奨されています。上の表は IAM のワイルドカードの一致規則に基づいて整理したもので、後述のポリシー例もこの考え方でステートメントを分けています。
+    </div>
+
+    <h3>🚦 レイヤーの状態</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+stateDiagram-v2
+    direction LR
+    [*] --> Pending: CreateLayer
+    Pending --> Active: 作成完了
+    Pending --> Failed: 作成失敗
+    Active --> Deleting: DeleteLayer
+    Deleting --> [*]: レイヤーと全バージョンを削除
+    Failed --> [*]: DeleteLayer でレイヤーのみ削除
+
+    classDef pendingState fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef activeState fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef failedState fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+    classDef deletingState fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+
+    class Pending pendingState
+    class Active activeState
+    class Failed failedState
+    class Deleting deletingState
+      </pre>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>状態</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><span class="state-tag pending">Pending</span></td><td>作成中。この間のレイヤーバージョンの発行は <code class="inline">ResourceConflictException</code> で失敗する。<code class="inline">Pending</code> のレイヤーは削除できない</td></tr>
+          <tr><td><span class="state-tag active">Active</span></td><td>利用可能。レイヤーの更新は <code class="inline">Active</code> のときのみ実行できる</td></tr>
+          <tr><td><span class="state-tag failed">Failed</span></td><td>作成に失敗した状態。<code class="inline">DeleteLayer</code> で削除して作り直す。この状態で削除した場合、レイヤーのみが削除され、レイヤーバージョンは残る</td></tr>
+          <tr><td><span class="state-tag deleting">Deleting</span></td><td>レイヤーとすべてのレイヤーバージョンを削除中。この間のレイヤーバージョンの発行やタグ付けは <code class="inline">ResourceConflictException</code> で失敗する</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔑 IAM アクションとタグ条件キー</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>アクション</th><th>リソースタイプ</th><th>対応するタグ条件キー</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">lambda:ListLayers</code></td><td><span class="rt any">*</span></td><td>なし</td></tr>
+          <tr class="focus"><td><code class="inline">lambda:CreateLayer</code></td><td><span class="rt layer">レイヤー</span></td><td><code class="inline">aws:RequestTag</code>、<code class="inline">aws:TagKeys</code>、<code class="inline">aws:ResourceTag</code></td></tr>
+          <tr><td><code class="inline">lambda:GetLayer</code>、<code class="inline">lambda:UpdateLayer</code>、<code class="inline">lambda:DeleteLayer</code></td><td><span class="rt layer">レイヤー</span></td><td><code class="inline">aws:ResourceTag</code></td></tr>
+          <tr class="focus"><td><code class="inline">lambda:PublishLayerVersion</code>、<code class="inline">lambda:ListLayerVersions</code></td><td><span class="rt layer">レイヤー</span></td><td><code class="inline">aws:ResourceTag</code></td></tr>
+          <tr><td><code class="inline">lambda:TagResource</code></td><td><span class="rt layer">レイヤー</span></td><td><code class="inline">aws:RequestTag</code>、<code class="inline">aws:TagKeys</code>、<code class="inline">aws:ResourceTag</code></td></tr>
+          <tr><td><code class="inline">lambda:UntagResource</code></td><td><span class="rt layer">レイヤー</span></td><td><code class="inline">aws:TagKeys</code>、<code class="inline">aws:ResourceTag</code></td></tr>
+          <tr><td><code class="inline">lambda:ListTags</code></td><td><span class="rt layer">レイヤー</span></td><td><code class="inline">aws:ResourceTag</code></td></tr>
+          <tr class="ver-row"><td><code class="inline">lambda:DeleteLayerVersion</code>、<code class="inline">lambda:AddLayerVersionPermission</code>、<code class="inline">lambda:RemoveLayerVersionPermission</code>、<code class="inline">lambda:GetLayerVersionPolicy</code></td><td><span class="rt ver">レイヤーバージョン</span></td><td><code class="inline">aws:ResourceTag</code> (レイヤーのタグを評価)</td></tr>
+          <tr class="ver-row"><td><code class="inline">lambda:GetLayerVersion</code></td><td><span class="rt ver">レイヤーバージョン</span></td><td><code class="inline">aws:ResourceTag</code> (レイヤーのタグを評価)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      <strong>💡 ポイント</strong>: <code class="inline">PublishLayerVersion</code> は<strong>レイヤー ARN に対するアクション</strong>のため、レイヤーのタグ条件でレイヤーバージョンを発行できるユーザーを制御できます。タグを指定してレイヤーを作成する場合は、<code class="inline">lambda:CreateLayer</code> と <code class="inline">lambda:TagResource</code> の両方の権限が必要です。
+    </div>
+
+    <h3>📜 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>2026/12/09</td><td><a href="https://awsapichanges.com/archive/changes/d66838-lambda.html" target="_blank" rel="noopener noreferrer" class="aws-link">lambda</a></td><td>4 new 1 updated api methods - <code class="inline">CreateLayer</code>、<code class="inline">GetLayer</code>、<code class="inline">UpdateLayer</code>、<code class="inline">DeleteLayer</code> を新規追加、<code class="inline">ListLayers</code> に状態でフィルタリングする <code class="inline">States</code> パラメータを追加</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small-text">API は What's New の発表に先行して 2026 年 12 月 9 日に公開されています。AWS API Changes によると、<code class="inline">CreateLayer</code> のリクエストパラメータは <code class="inline">LayerName</code>、<code class="inline">Description</code>、<code class="inline">Tags</code>、<code class="inline">UpdateLayer</code> のリクエストパラメータは <code class="inline">LayerName</code> と <code class="inline">Description</code> です。<code class="inline">UpdateLayer</code> では説明のみを変更でき、タグは <code class="inline">TagResource</code> で変更します。<code class="inline">ListLayers</code> のレスポンスには、レイヤーの <code class="inline">Description</code> と <code class="inline">State</code> が新たに含まれます。</p>
+    <div class="chip-row">
+      <span class="chip ok mono">+ CreateLayer</span>
+      <span class="chip ok mono">+ GetLayer</span>
+      <span class="chip ok mono">+ UpdateLayer</span>
+      <span class="chip ok mono">+ DeleteLayer</span>
+      <span class="chip warn mono">~ ListLayers (States)</span>
+    </div>
+
+    <h3>🛡️ IAM ポリシー例 (プロジェクトタグによる発行者の制御)</h3>
+    <p class="small-text">ドキュメントに記載されている、プリンシパルの <code class="inline">project</code> タグとレイヤーの <code class="inline">project</code> タグが一致する場合にのみ、レイヤーとレイヤーバージョンの管理を許可するポリシーの例です。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">IAM ポリシー: レイヤー ARN とレイヤーバージョン ARN でステートメントを分割</span>
+      </div>
+      <pre><code class="language-json">{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "ManageLayersWithMatchingProjectTag",
+            "Effect": "Allow",
+            "Action": [
+                "lambda:GetLayer",
+                "lambda:UpdateLayer",
+                "lambda:DeleteLayer",
+                "lambda:PublishLayerVersion",
+                "lambda:ListLayerVersions"
+            ],
+            "Resource": "arn:aws:lambda:us-east-1:123456789012:layer:*",
+            "Condition": {
+                "StringEquals": {
+                    "aws:ResourceTag/project": "${aws:PrincipalTag/project}"
+                }
+            }
+        },
+        {
+            "Sid": "ManageVersionsWithMatchingProjectTag",
+            "Effect": "Allow",
+            "Action": [
+                "lambda:GetLayerVersion",
+                "lambda:DeleteLayerVersion",
+                "lambda:AddLayerVersionPermission",
+                "lambda:RemoveLayerVersionPermission",
+                "lambda:GetLayerVersionPolicy"
+            ],
+            "Resource": "arn:aws:lambda:us-east-1:123456789012:layer:*:*",
+            "Condition": {
+                "StringEquals": {
+                    "aws:ResourceTag/project": "${aws:PrincipalTag/project}"
+                }
+            }
+        }
+    ]
+}</code></pre>
+    </div>
+    <p class="small-text">1 つ目のステートメントはレイヤー ARN に対するアクション、2 つ目のステートメントはレイヤーバージョン ARN に対するアクションを対象としています。<strong>どちらのステートメントでも、評価されるのはレイヤーに付与したタグです</strong>。</p>
+
+    <p class="diagram-caption">🧪 このポリシーの評価を試す</p>
+    <p class="small-text">上のポリシー例がアタッチされたプリンシパルを想定した評価のイメージです。プリンシパルのタグ、対象、アクションを選ぶと、評価されるリソース ARN、ステートメント、タグ、結果が切り替わります。レイヤー名とタグの値は説明用の例です。</p>
+    <div class="sim" id="abacSim">
+      <div class="sim-grid">
+        <div>
+          <div class="sim-group">
+            <span class="sg-label">🧑‍💻 プリンシパルのタグ (aws:PrincipalTag/project)</span>
+            <div class="opt-row" id="simPrincipal">
+              <button type="button" class="opt-btn active" data-v="project-a">project=project-a</button>
+              <button type="button" class="opt-btn" data-v="project-b">project=project-b</button>
+            </div>
+          </div>
+          <div class="sim-group">
+            <span class="sg-label">📚 対象のレイヤー名</span>
+            <div class="opt-row" id="simTarget">
+              <button type="button" class="opt-btn active" data-v="my-layer">my-layer</button>
+              <button type="button" class="opt-btn" data-v="team-b-layer">team-b-layer</button>
+              <button type="button" class="opt-btn" data-v="old-layer">old-layer (レイヤー未作成)</button>
+            </div>
+            <div class="sim-layer-view" id="simLayerView"></div>
+          </div>
+          <div class="sim-group">
+            <span class="sg-label">⚡ アクション</span>
+            <span class="sg-sub"><span class="rt layer">レイヤー</span> ARN に対するアクション</span>
+            <div class="opt-row" id="simActL">
+              <button type="button" class="opt-btn act" data-v="GetLayer">GetLayer</button>
+              <button type="button" class="opt-btn act" data-v="UpdateLayer">UpdateLayer</button>
+              <button type="button" class="opt-btn act" data-v="DeleteLayer">DeleteLayer</button>
+              <button type="button" class="opt-btn act active" data-v="PublishLayerVersion">PublishLayerVersion</button>
+              <button type="button" class="opt-btn act" data-v="ListLayerVersions">ListLayerVersions</button>
+            </div>
+            <span class="sg-sub"><span class="rt ver">レイヤーバージョン</span> ARN に対するアクション</span>
+            <div class="opt-row" id="simActV">
+              <button type="button" class="opt-btn act v" data-v="GetLayerVersion">GetLayerVersion</button>
+              <button type="button" class="opt-btn act v" data-v="DeleteLayerVersion">DeleteLayerVersion</button>
+              <button type="button" class="opt-btn act v" data-v="AddLayerVersionPermission">AddLayerVersionPermission</button>
+              <button type="button" class="opt-btn act v" data-v="RemoveLayerVersionPermission">RemoveLayerVersionPermission</button>
+              <button type="button" class="opt-btn act v" data-v="GetLayerVersionPolicy">GetLayerVersionPolicy</button>
+            </div>
+          </div>
+        </div>
+        <div>
+          <span class="sg-label" style="font-size: 13px; font-weight: 700; color: #FFFFFF; display: block; margin-bottom: 6px;">🔍 評価の流れ</span>
+          <div class="eval-flow">
+            <div class="eval-node"><span class="en-label">リクエスト</span><span class="en-val" id="evReq"></span></div>
+            <div class="eval-down">↓</div>
+            <div class="eval-node"><span class="en-label">リソース ARN</span><span class="en-val" id="evArn"></span></div>
+            <div class="eval-down">↓</div>
+            <div class="eval-node"><span class="en-label">該当するステートメント</span><span class="en-val" id="evStmt"></span></div>
+            <div class="eval-down">↓</div>
+            <div class="eval-node"><span class="en-label">評価するタグ (aws:ResourceTag/project)</span><span class="en-val" id="evTag"></span></div>
+            <div class="eval-down">↓</div>
+            <div class="eval-result" id="evResult"></div>
+          </div>
+        </div>
+      </div>
+      <div class="sim-note">※ 他に許可や拒否を行うポリシー (SCP など) がない場合を想定した簡易的なイメージです。ポリシー例で許可されない場合は、暗黙的な拒否となります。</div>
+    </div>
+
+    <h3>🧱 CloudFormation テンプレート例</h3>
+    <p class="small-text">ドキュメントに記載されている、レイヤーを作成してレイヤーバージョンを発行するテンプレートの例です。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">YAML</span>
+        <span class="code-title">AWS::Lambda::Layer と AWS::Lambda::LayerVersion</span>
+      </div>
+      <pre><code class="language-yaml">UtilitiesLayer:
+  Type: AWS::Lambda::Layer
+  Properties:
+    LayerName: utilities
+UtilitiesLayerVersion:
+  Type: AWS::Lambda::LayerVersion
+  Properties:
+    LayerName: !Ref UtilitiesLayer
+    CompatibleRuntimes:
+      - python3.12
+    Content:
+      S3Bucket: amzn-s3-demo-bucket
+      S3Key: utilities-layer.zip</code></pre>
+    </div>
+    <p class="small-text"><code class="inline">AWS::Lambda::Layer</code> の <code class="inline">Ref</code> はレイヤーの ARN を返します。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>プロパティ</th><th>変更時の動作</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">LayerName</code></td><td><span class="chip ng" style="font-size: 12px;">リソースの置き換え</span></td></tr>
+          <tr><td><code class="inline">Description</code></td><td><span class="chip ok" style="font-size: 12px;">中断なしで反映</span></td></tr>
+          <tr><td><code class="inline">Tags</code></td><td><span class="chip ok" style="font-size: 12px;">中断なしで反映</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📌 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span><code class="inline">create-layer</code> などのレイヤー関連コマンドに対応したバージョンの AWS CLI がインストールされていること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>IAM プリンシパルに <code class="inline">lambda:CreateLayer</code> の権限があること。タグを指定して作成する場合は <code class="inline">lambda:TagResource</code> の権限も必要</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>既存のレイヤーバージョンに対してレイヤーを作成する場合は、付与するタグが既存の IAM ポリシーと SCP の条件を満たしていることを確認済みであること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">📚 1. 作成<small>create-layer</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">⏳ 2. 待機<small>wait layer-active</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📄 3. 発行<small>publish-layer-version</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip opt">♻️ 4. 既存分を取り込み<small>list-layers --states None</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🏷️ 5. タグ管理<small>tag-resource</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🗑️ 6. 削除<small>delete-layer</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>レイヤーを作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">説明とタグを指定してレイヤーを作成</span>
+          </div>
+          <pre><code class="language-bash">aws lambda create-layer \
+  --layer-name my-layer \
+  --description "Shared utilities for my functions" \
+  --tags team=platform</code></pre>
+        </div>
+        <p><code class="inline">my-layer</code> という名前のレイヤーを、説明とタグを指定して作成します。出力には <code class="inline">LayerArn</code> と <code class="inline">State</code> が含まれますが、タグは含まれません。作成直後のレイヤーは <code class="inline">Pending</code> 状態になります。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>レイヤーが利用可能になるまで待機</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">ウェイターで Active を待ち、状態を確認</span>
+          </div>
+          <pre><code class="language-bash">aws lambda wait layer-active --layer-name my-layer
+aws lambda get-layer --layer-name my-layer</code></pre>
+        </div>
+        <div class="timeline">
+          <span class="tl-node wait">⏳ <span class="state-tag pending">Pending</span></span>
+          <span class="tl-arrow">→</span>
+          <span class="tl-node go">✅ <span class="state-tag active">Active</span> で発行可能</span>
+        </div>
+        <p>1 つ目のコマンドで、レイヤーの状態が <code class="inline">Active</code> になるまで待機します。2 つ目のコマンドでレイヤーの情報を取得し、<code class="inline">State</code> が <code class="inline">Active</code> であることを確認します。ウェイターは、レイヤーの状態が <code class="inline">Failed</code> になるとエラーで終了します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>レイヤーバージョンを発行</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">レイヤーと同じ名前で発行</span>
+          </div>
+          <pre><code class="language-bash">aws lambda publish-layer-version \
+  --layer-name my-layer \
+  --zip-file fileb://layer.zip \
+  --compatible-runtimes python3.14</code></pre>
+        </div>
+        <p>レイヤーと同じ名前を指定して、最初のレイヤーバージョンを発行します。発行したレイヤーバージョンは <code class="inline">my-layer</code> の配下に入り、レイヤーのタグでアクセスが評価されます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>既存のレイヤーバージョンに対してレイヤーを作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">レイヤーのない名前を確認して取り込む</span>
+          </div>
+          <pre><code class="language-bash"># レイヤーバージョンはあるがレイヤーが存在しない名前を一覧
+aws lambda list-layers --states None
+
+# 既存のレイヤーバージョンと同じ名前でレイヤーを作成
+aws lambda create-layer \
+  --layer-name my-existing-layer \
+  --tags project=my-project</code></pre>
+        </div>
+        <p>1 つ目のコマンドで、レイヤーを作成する前に発行したレイヤーバージョンの名前を確認します。2 つ目のコマンドで同じ名前のレイヤーを作成すると、既存のレイヤーバージョンが新しいレイヤーの配下に入ります。<strong>バージョン番号と ARN は変わりません</strong>。同じ名前のレイヤーが既に存在する場合は <code class="inline">ResourceConflictException</code> で失敗します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>タグを管理</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">レイヤー ARN を指定してタグを追加、確認、削除</span>
+          </div>
+          <pre><code class="language-bash"># タグを追加または変更
+aws lambda tag-resource \
+  --resource arn:aws:lambda:us-east-1:123456789012:layer:my-layer \
+  --tags project=my-project
+
+# タグを確認
+aws lambda list-tags \
+  --resource arn:aws:lambda:us-east-1:123456789012:layer:my-layer
+
+# タグを削除
+aws lambda untag-resource \
+  --resource arn:aws:lambda:us-east-1:123456789012:layer:my-layer \
+  --tag-keys project</code></pre>
+        </div>
+        <p>レイヤーバージョンの ARN ではなく、<strong>レイヤーの ARN</strong> を指定してタグを追加、確認、削除します。</p>
+        <div class="warn-box">
+          <strong>⚠️ タグ変更の影響</strong>: タグを変更すると、レイヤーとレイヤーバージョンを利用または管理できるユーザーが変わる可能性があるため、事前に IAM ポリシーと SCP での利用状況を確認します。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">6</div>
+      <div class="step-body">
+        <h4>不要になったレイヤーを削除</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">レイヤーと全バージョンを削除し、完了を確認</span>
+          </div>
+          <pre><code class="language-bash">aws lambda delete-layer --layer-name my-layer
+aws lambda get-layer --layer-name my-layer</code></pre>
+        </div>
+        <div class="timeline">
+          <span class="tl-node del">🗑️ <span class="state-tag deleting">Deleting</span></span>
+          <span class="tl-arrow">→</span>
+          <span class="tl-node go">✅ <code class="inline">ResourceNotFoundException</code> で削除完了</span>
+        </div>
+        <p>1 つ目のコマンドで、レイヤーとすべてのレイヤーバージョンを削除します。削除は非同期で実行され、その間のレイヤーの状態は <code class="inline">Deleting</code> になります。2 つ目のコマンドが <code class="inline">ResourceNotFoundException</code> を返せば削除は完了しています。</p>
+        <div class="danger-box">
+          <strong>🛑 元に戻せない操作</strong>: <code class="inline">DeleteLayer</code> は元に戻せないため、すべてのレイヤーバージョンが不要であることを確認してから実行します。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>🛡️ ガバナンスの強化</strong>共有ライブラリなどのレイヤーをタグでプロジェクトやチームに関連付け、所有者以外による変更や削除を防げる</div>
+        <div class="merit-item"><strong>⏱️ 運用負荷の軽減</strong>レイヤーバージョンごとにポリシーを記述しなくても、レイヤーのタグに基づいてすべてのレイヤーバージョンへのアクセスを制御できる</div>
+        <div class="merit-item"><strong>💰 追加コストなし</strong>レイヤー、レイヤーのタグ付け、ABAC は追加料金なしで利用できる</div>
+        <div class="merit-item"><strong>🔄 既存環境への影響なし</strong>既存のレイヤーバージョンと発行ワークフローは変更なしで動作するため、段階的に導入できる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>📈 スケーラブルな権限設計</strong>ABAC を使うと、新しいレイヤーを追加するたびに IAM ポリシーを更新する必要がなく、タグを付与するだけで既存のポリシーが適用される</div>
+        <div class="merit-item"><strong>🆕 新しいバージョンにも自動で適用</strong>タグはレイヤーに付与するため、新しく発行したレイヤーバージョンにも同じタグ条件がそのまま適用される</div>
+        <div class="merit-item"><strong>🧹 ライフサイクル管理の簡素化</strong><code class="inline">DeleteLayer</code> を 1 回実行するだけで、すべてのレイヤーバージョンとそのリソースベースポリシーを削除できる</div>
+        <div class="merit-item"><strong>🧱 Infrastructure as Code への対応</strong><code class="inline">AWS::Lambda::Layer</code> で、レイヤーとタグを CloudFormation テンプレートで宣言的に管理できる</div>
+        <div class="merit-item"><strong>🏢 組織全体の統制</strong>SCP と組み合わせることで、タグのないレイヤーへのレイヤーバージョンの発行を組織全体で禁止できる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>タグはレイヤーにのみ付与でき、レイヤーバージョン単位でタグを付与することはできない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>1 つのレイヤーに付与できるタグは最大 50 個</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>レイヤー名は作成後に変更できない。別の名前を使う場合は新しいレイヤーを作成する</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">UpdateLayer</code> で変更できるのは説明のみで、レイヤーが <code class="inline">Active</code> のときのみ実行できる</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>レイヤーにはリソースベースポリシーがなく、レイヤーとレイヤーバージョンは <code class="inline">PutResourcePolicy</code> に対応していない。他のアカウントとの共有は、従来どおり <code class="inline">AddLayerVersionPermission</code> でレイヤーバージョンごとに設定する</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>タグベースのポリシーは ID ベースのポリシーまたは SCP であり、自分のアカウントや組織内のプリンシパルのみを制御する。他のアカウントへのレイヤーバージョンの共有には使用できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>他のアカウントのレイヤーに対して <code class="inline">GetLayer</code> や <code class="inline">ListTags</code> を呼び出すことはできない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">Pending</code> 状態のレイヤーは削除できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>レイヤーを削除した直後は、数分間同じ名前でのレイヤー作成が <code class="inline">ResourceConflictException</code> で失敗する場合がある。また、削除したバージョン番号は再利用されず、作り直したレイヤーで最初に発行するレイヤーバージョンには続きの番号が割り当てられる</span></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card green">
+        <h4>✅ タグで制御できる範囲</h4>
+        <p>自分のアカウントや組織内のプリンシパルによる、レイヤーとレイヤーバージョンへの操作 (ID ベースのポリシー、SCP)</p>
+      </div>
+      <div class="card red">
+        <h4>✗ タグで制御できない範囲</h4>
+        <p>他のアカウントへのレイヤーバージョンの共有。従来どおり <code class="inline">AddLayerVersionPermission</code> でレイヤーバージョンごとに設定する</p>
+      </div>
+    </div>
+
+    <h3>💡 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card alert">
+        <h4>🔁 既存のバージョンにレイヤーを作ると評価が変わる</h4>
+        <p>既存のレイヤーバージョンに対してレイヤーを作成すると、その時点から IAM ポリシーと SCP のタグ条件がレイヤーのタグで評価される。付与するタグが既存のポリシーの条件を満たしていない場合、それまで許可されていたリクエストが拒否される可能性がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>🏚️ レイヤーのないレイヤーバージョンにはタグがない</h4>
+        <p>タグが一致する場合にのみ許可するステートメントは、それらのレイヤーバージョンへの操作を許可しない。タグがない場合に拒否するステートメント (<code class="inline">Null</code> 条件など) は操作を拒否する。タグベースのポリシーを導入する前に、<code class="inline">list-layers --states None</code> で該当する名前を確認し、先にレイヤーを作成しておく必要がある</p>
+      </div>
+      <div class="consider-card alert">
+        <h4>🔑 CreateLayer と DeleteLayer の権限は慎重に</h4>
+        <p>ドキュメントでは、既存のレイヤーバージョンに対して <code class="inline">CreateLayer</code> を実行できるプリンシパルは、付与するタグを選べるため、それらのレイヤーバージョンへのタグベースのアクセスを得られると警告されている。さらに <code class="inline">DeleteLayer</code> の権限もある場合は、すべてのレイヤーバージョンを削除できる。<code class="inline">lambda:CreateLayer</code> と <code class="inline">lambda:DeleteLayer</code> は信頼できるプリンシパルにのみ付与し、<code class="inline">Resource</code> 要素を必要なレイヤー名に限定することが推奨されている</p>
+      </div>
+      <div class="consider-card alert">
+        <h4>🧱 CloudFormation でのレイヤー削除</h4>
+        <p><code class="inline">AWS::Lambda::Layer</code> を削除すると、スタック外で発行したレイヤーバージョンや、保持ポリシーを設定した <code class="inline">AWS::Lambda::LayerVersion</code> のレイヤーバージョンも含めて、すべてのレイヤーバージョンが削除される。スタックの削除、テンプレートからのリソースの削除、<code class="inline">LayerName</code> の変更による置き換えが該当するため、レイヤーを残す場合は <code class="inline">DeletionPolicy</code> と <code class="inline">UpdateReplacePolicy</code> の両方を <code class="inline">Retain</code> に設定する</p>
+      </div>
+      <div class="consider-card">
+        <h4>💥 スタック作成失敗時の削除</h4>
+        <p><code class="inline">--on-failure DELETE</code> を指定してスタックを作成した場合など、作成失敗時にスタックが削除されるケースでは、スタック作成前から存在したレイヤーバージョンも削除される。ドキュメントでは、事前に <code class="inline">DeletionPolicy</code> と <code class="inline">UpdateReplacePolicy</code> を <code class="inline">Retain</code> に設定することが推奨されている</p>
+      </div>
+      <div class="consider-card">
+        <h4>🤝 クロスアカウント共有の説明の違い</h4>
+        <p>What's New では「レイヤーとすべてのレイヤーバージョンを 1 回の操作で共有または削除できる」と説明されている。一方、ドキュメントでは、他のアカウントとの共有はレイヤーバージョンごとのリソースベースポリシーで行い、新しいレイヤーバージョンを発行するたびにステートメントを追加する必要があると記載されている。クロスアカウント共有の運用は、従来どおりレイヤーバージョン単位で設計することを推奨する</p>
+      </div>
+      <div class="consider-card wide">
+        <h4>🔓 他の許可ステートメントによる抜け道</h4>
+        <p>承認済みのレイヤーのみを利用させるポリシーを設定する場合でも、組織や全体に公開するレイヤーバージョンのポリシーなど、他のステートメントが <code class="inline">lambda:GetLayerVersion</code> を許可していると条件が適用されない。他の許可ステートメントがないことを確認する必要がある</p>
+      </div>
+    </div>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">YAML</span>
+        <span class="code-title">レイヤーを残す場合の保持ポリシー (考慮点で推奨されている設定)</span>
+      </div>
+      <pre><code class="language-yaml">UtilitiesLayer:
+  Type: AWS::Lambda::Layer
+  DeletionPolicy: Retain
+  UpdateReplacePolicy: Retain
+  Properties:
+    LayerName: utilities</code></pre>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>👥 ユースケース 1: 複数チームが同じアカウントでレイヤーを管理<span class="uc-kind">ID ベースのポリシー</span></h4>
+      <p><span class="label">シナリオ</span>: 1 つのアカウントで複数のプロジェクトチームが共有ライブラリのレイヤーを発行しています。各チームが自分のプロジェクトのレイヤーのみを作成、更新、削除できるようにし、他のチームのレイヤーを誤って変更することを防ぎたいと考えています。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">実装例: プロジェクトタグが一致するレイヤーのみ作成を許可</span>
+        </div>
+        <pre><code class="language-json">{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "CreateLayerWithMatchingProjectTag",
+            "Effect": "Allow",
+            "Action": [
+                "lambda:CreateLayer",
+                "lambda:TagResource"
+            ],
+            "Resource": "arn:aws:lambda:us-east-1:123456789012:layer:${aws:PrincipalTag/project}-*",
+            "Condition": {
+                "StringEquals": {
+                    "aws:RequestTag/project": "${aws:PrincipalTag/project}",
+                    "aws:ResourceTag/project": "${aws:PrincipalTag/project}"
+                },
+                "ForAllValues:StringEquals": {
+                    "aws:TagKeys": [
+                        "project"
+                    ]
+                }
+            }
+        }
+    ]
+}</code></pre>
+      </div>
+      <div class="uc-guard">
+        <span class="chip info">📛 レイヤー名がプリンシパルの project タグの値で始まる</span>
+        <span class="chip info">🏷️ リクエストに同じ値の project タグが含まれる</span>
+        <span class="chip info">🔒 他のプロジェクトのタグの付け替えを防止</span>
+      </div>
+      <p>このポリシーは、レイヤー名がプリンシパルの <code class="inline">project</code> タグの値で始まり、リクエストにプリンシパルと同じ値の <code class="inline">project</code> タグが含まれる場合にのみ、レイヤーの作成を許可します。<code class="inline">aws:ResourceTag/project</code> の条件により、他のプロジェクトのレイヤーのタグを付け替えることも防げます。管理操作には、技術仕様に記載したプロジェクトタグによる発行者の制御ポリシーを組み合わせます。CloudFormation でレイヤーを作成する場合は、スタックレベルのタグのキーも <code class="inline">aws:TagKeys</code> の一覧に追加します。</p>
+      <div class="effect"><strong>✅ 効果</strong>: チームごとに IAM ポリシーを分けて記述しなくても、タグに基づいてレイヤーの所有範囲を分離できます。新しいレイヤーを追加しても、ポリシーを更新する必要はありません。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>✅ ユースケース 2: 承認済みのレイヤーのみを関数で利用させる<span class="uc-kind">ID ベースのポリシー</span></h4>
+      <p><span class="label">シナリオ</span>: セキュリティチームがレイヤーの内容をレビューし、承認したレイヤーにのみ <code class="inline">approved=true</code> タグを付与しています。開発者が関数に追加できるレイヤーを、承認済みのレイヤーに限定したいと考えています。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">実装例: approved=true のレイヤーのバージョンのみ取得を許可</span>
+        </div>
+        <pre><code class="language-json">{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "UseApprovedLayers",
+            "Effect": "Allow",
+            "Action": "lambda:GetLayerVersion",
+            "Resource": "arn:aws:lambda:us-east-1:123456789012:layer:*:*",
+            "Condition": {
+                "StringEquals": {
+                    "aws:ResourceTag/approved": "true"
+                }
+            }
+        }
+    ]
+}</code></pre>
+      </div>
+      <div class="step-flow" style="justify-content: flex-start;">
+        <div class="step-chip">🔍 セキュリティチーム<small>レビュー</small></div>
+        <span class="step-arrow">→</span>
+        <div class="step-chip">🏷️ タグ付与<small>approved=true</small></div>
+        <span class="step-arrow">→</span>
+        <div class="step-chip">👤 開発者<small>GetLayerVersion</small></div>
+        <span class="step-arrow">→</span>
+        <div class="step-chip">⚡ 関数に追加<small>承認済みのみ</small></div>
+      </div>
+      <p>関数を作成、更新する IAM ユーザーやロールにこのポリシーをアタッチします。関数にレイヤーバージョンを追加する際は、レイヤーバージョンごとに <code class="inline">lambda:GetLayerVersion</code> の権限が確認されるため、承認済みのタグがないレイヤーのレイヤーバージョンは追加できません。</p>
+      <div class="effect"><strong>✅ 効果</strong>: レイヤーバージョンを新しく発行しても、レイヤーのタグを維持している限り同じ承認ルールが適用されます。セキュリティチームはタグの付与と削除だけで利用可否を管理できます。</div>
+      <div class="info-box"><strong>📌 補足</strong>: この例は自分のアカウントのレイヤーが対象です。他のアカウントのレイヤーを制限する場合は、<code class="inline">lambda:Layer</code> 条件キーを使用します。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🏢 ユースケース 3: 組織全体でタグ付きレイヤーを必須にする<span class="uc-kind">SCP</span></h4>
+      <p><span class="label">シナリオ</span>: 組織の管理者が、すべてのレイヤーに所有チームを示す <code class="inline">team</code> タグを付与することを義務付けたいと考えています。タグのないレイヤーへのレイヤーバージョンの発行や、<code class="inline">team</code> タグの削除も禁止します。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">実装例: team タグを必須にする SCP</span>
+        </div>
+        <pre><code class="language-json">{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "DenyCreateLayerWithoutTeamTag",
+            "Effect": "Deny",
+            "Action": "lambda:CreateLayer",
+            "Resource": "*",
+            "Condition": {
+                "Null": {
+                    "aws:RequestTag/team": "true"
+                }
+            }
+        },
+        {
+            "Sid": "DenyPublishToLayersWithoutTeamTag",
+            "Effect": "Deny",
+            "Action": "lambda:PublishLayerVersion",
+            "Resource": "*",
+            "Condition": {
+                "Null": {
+                    "aws:ResourceTag/team": "true"
+                }
+            }
+        },
+        {
+            "Sid": "DenyRemovingTeamTag",
+            "Effect": "Deny",
+            "Action": "lambda:UntagResource",
+            "Resource": "arn:aws:lambda:*:*:layer:*",
+            "Condition": {
+                "ForAnyValue:StringEquals": {
+                    "aws:TagKeys": [
+                        "team"
+                    ]
+                }
+            }
+        }
+    ]
+}</code></pre>
+      </div>
+      <div class="uc-guard">
+        <span class="chip ng">✗ team タグのないレイヤーの作成</span>
+        <span class="chip ng">✗ team タグのないレイヤーへの発行</span>
+        <span class="chip ng">✗ team タグの削除</span>
+      </div>
+      <p>この SCP は、<code class="inline">team</code> タグのないレイヤーの作成、<code class="inline">team</code> タグのないレイヤーへのレイヤーバージョンの発行、<code class="inline">team</code> タグの削除を拒否します。2 つ目のステートメントにより、レイヤーが存在しない名前でのレイヤーバージョンの発行も拒否されます。</p>
+      <div class="warn-box"><strong>⚠️ 適用前の準備</strong>: ドキュメントによると、2 つ目のステートメントを適用する前に、レイヤーバージョンのみが存在するすべての名前について、<code class="inline">team</code> タグ付きのレイヤーを作成しておく必要があります。</div>
+      <div class="effect"><strong>✅ 効果</strong>: すべてのレイヤーに所有チームのタグが付与されるため、レイヤーの棚卸しや問い合わせ先の特定が容易になり、タグベースのポリシーを組織全体で一貫して適用できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="region-box price">
+      <span class="rb-icon">🆓</span>
+      <div>
+        <div class="rb-main">追加料金なし</div>
+        <div class="rb-sub">レイヤー、レイヤーのタグ付け、ABAC は追加料金なしで利用できます。Lambda 自体の料金体系は従来から変わりません。詳細は <a href="https://aws.amazon.com/lambda/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Lambda の料金ページ</a> を参照してください。</div>
+      </div>
+    </div>
+    <div class="free-row">
+      <div class="free-item"><b>$0</b>📚 レイヤー</div>
+      <div class="free-item"><b>$0</b>🏷️ レイヤーのタグ付け</div>
+      <div class="free-item"><b>$0</b>🔐 ABAC</div>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-box">
+      <span class="rb-icon">🌐</span>
+      <div>
+        <div class="rb-main">Lambda が利用可能なすべての AWS リージョン</div>
+        <div class="rb-sub">What's New によると、Lambda が利用可能なすべての AWS リージョンで提供されています。レイヤーはリージョンごとのリソースです。</div>
+      </div>
+    </div>
+    <div class="chip-row">
+      <span class="chip info">🖥️ Lambda コンソール</span>
+      <span class="chip info">⌨️ AWS CLI</span>
+      <span class="chip info">🧰 AWS SDK</span>
+      <span class="chip info">🧱 AWS CloudFormation</span>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🔐 AWS Identity and Access Management (IAM)</strong>ID ベースのポリシーで <code class="inline">aws:ResourceTag</code>、<code class="inline">aws:RequestTag</code>、<code class="inline">aws:TagKeys</code> を使用し、レイヤーとレイヤーバージョンへのアクセスを制御する</div>
+      <div class="related-card"><strong>🏢 AWS Organizations のサービスコントロールポリシー (SCP)</strong>タグ付きレイヤーの必須化、レイヤーバージョンの共有の禁止、利用できるレイヤーの発行元アカウントの制限などを組織全体に適用する</div>
+      <div class="related-card"><strong>🧱 AWS CloudFormation</strong>新しいリソースタイプ <code class="inline">AWS::Lambda::Layer</code> でレイヤーとタグを管理し、<code class="inline">AWS::Lambda::LayerVersion</code> と組み合わせてレイヤーバージョンを発行する</div>
+      <div class="related-card"><strong>⚡ Lambda Event Functions</strong>レイヤーバージョンを利用する関数。関数の作成時や設定の更新時に、追加するレイヤーバージョンごとに <code class="inline">lambda:GetLayerVersion</code> の権限が確認される</div>
+      <div class="related-card"><strong>🪣 Amazon S3</strong>Amazon S3 のオブジェクトからレイヤーバージョンを発行する場合、プリンシパルにオブジェクトに対する <code class="inline">s3:GetObject</code> の権限が必要</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、Lambda レイヤーがレイヤーバージョンの親となるリソースになり、<span class="highlight">タグと ABAC でレイヤー全体のアクセスを一元的に管理</span>できるようになりました。既存のレイヤーバージョンはそのまま動作しますが、タグベースのポリシーを適用するには先にレイヤーを作成する必要があります。まず <code class="inline">aws lambda list-layers --states None</code> でレイヤーのない名前を確認し、既存の IAM ポリシーと SCP を満たすタグを付けてレイヤーを作成してから、タグベースのポリシーを段階的に導入することを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🔍 レイヤーのない名前を確認</strong>
+        <code class="inline">aws lambda list-layers --states None</code> で、レイヤーバージョンのみが存在する名前を洗い出す
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🏷️ タグ付きでレイヤーを作成</strong>
+        既存の IAM ポリシーと SCP の条件を満たすタグを付けて <code class="inline">create-layer</code> を実行する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🔐 タグベースのポリシーを段階的に導入</strong>
+        <code class="inline">aws:ResourceTag</code> を使う IAM ポリシーと SCP を、影響を確認しながら順に適用する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/aws-lambda-layers-resource-tags-abac/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): AWS Lambda layers with tags and attribute-based access control (ABAC)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/layers-resource.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Creating and managing a layer</a></li>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/layers-permissions.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Controlling access to Lambda layers</a></li>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/attribute-based-access-control.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Using attribute-based access control in Lambda</a></li>
+    </ul>
+    <h4>API リファレンス</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/api/API_CreateLayer.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: CreateLayer</a></li>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/api/API_DeleteLayer.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: DeleteLayer</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-lambda-layer.html" target="_blank" rel="noopener noreferrer" class="aws-link">CloudFormation テンプレートリファレンス: AWS::Lambda::Layer</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/d66838-lambda.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: AWS Lambda</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/lambda/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ (AWS Lambda)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script>
+(function () {
+  var ACCOUNT_PREFIX = 'arn:aws:lambda:us-east-1:123456789012:layer:';
+  var layers = {
+    'my-layer': { hasLayer: true, tag: 'project-a', versions: 3, cls: '' },
+    'team-b-layer': { hasLayer: true, tag: 'project-b', versions: 2, cls: 'b' },
+    'old-layer': { hasLayer: false, tag: null, versions: 5, cls: '' }
+  };
+  var versionActions = ['GetLayerVersion', 'DeleteLayerVersion', 'AddLayerVersionPermission', 'RemoveLayerVersionPermission', 'GetLayerVersionPolicy'];
+
+  var state = { principal: 'project-a', target: 'my-layer', action: 'PublishLayerVersion' };
+
+  var el = {
+    view: document.getElementById('simLayerView'),
+    req: document.getElementById('evReq'),
+    arn: document.getElementById('evArn'),
+    stmt: document.getElementById('evStmt'),
+    tag: document.getElementById('evTag'),
+    result: document.getElementById('evResult')
+  };
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function renderLayerView() {
+    var l = layers[state.target];
+    var pills = '';
+    for (var i = 1; i <= l.versions; i++) {
+      pills += '<span class="ver-pill">📄 ' + i + '</span>';
+    }
+    if (l.hasLayer) {
+      var tagChip = '<span class="tag-chip ' + l.cls + '">🏷️ project=' + esc(l.tag) + '</span>';
+      var extra = '';
+      if (state.target === 'old-layer') {
+        extra = '<div class="sim-note" style="color:#A5E3A7;">✓ 既存のバージョン 1 - ' + l.versions + ' がレイヤーの配下に入りました。バージョン番号と ARN は変わりません。</div>' +
+          '<div class="opt-row" style="margin-top:6px;"><button type="button" class="opt-btn create" id="simReset">↩ 元に戻す (レイヤー未作成の状態)</button></div>';
+      }
+      el.view.innerHTML = '<div class="layer-parent"><div class="lp-head"><span>📚 レイヤー <code>' + esc(state.target) + '</code></span>' + tagChip + '</div>' +
+        '<div class="lp-versions">' + pills + '</div></div>' + extra;
+    } else {
+      el.view.innerHTML = '<div class="orphan"><div class="lp-head"><span>🏚️ <code style="font-family:Courier New,monospace;">' + esc(state.target) + '</code> レイヤーなし</span><span class="tag-chip none">タグなし</span></div>' +
+        '<div class="lp-versions">' + pills + '</div></div>' +
+        '<div class="opt-row" style="margin-top:8px;"><button type="button" class="opt-btn create" id="simCreate">🏗️ create-layer --layer-name old-layer --tags project=project-a</button></div>' +
+        '<div class="sim-note">※ 管理者が CreateLayer を実行した想定です (上のポリシー例は CreateLayer を許可しません)。</div>';
+    }
+    var c = document.getElementById('simCreate');
+    if (c) {
+      c.addEventListener('click', function () {
+        layers['old-layer'].hasLayer = true;
+        layers['old-layer'].tag = 'project-a';
+        render();
+      });
+    }
+    var r = document.getElementById('simReset');
+    if (r) {
+      r.addEventListener('click', function () {
+        layers['old-layer'].hasLayer = false;
+        layers['old-layer'].tag = null;
+        render();
+      });
+    }
+  }
+
+  function renderEval() {
+    var l = layers[state.target];
+    var isVer = versionActions.indexOf(state.action) !== -1;
+    var arn = ACCOUNT_PREFIX + state.target + (isVer ? ':' + l.versions : '');
+
+    el.req.innerHTML = '<code>lambda:' + esc(state.action) + '</code><span class="en-hint">プリンシパルのタグ: <code>project=' + esc(state.principal) + '</code></span>';
+    el.arn.innerHTML = '<code>' + esc(arn) + '</code><span class="en-hint">' +
+      (isVer ? '<span class="rt ver">レイヤーバージョン</span> の ARN (バージョン番号を含む)' : '<span class="rt layer">レイヤー</span> の ARN (バージョン番号を含まない)') + '</span>';
+    el.stmt.innerHTML = isVer
+      ? '<code>ManageVersionsWithMatchingProjectTag</code><span class="en-hint">Resource: <code>...:layer:*:*</code></span>'
+      : '<code>ManageLayersWithMatchingProjectTag</code><span class="en-hint">Resource: <code>...:layer:*</code></span>';
+
+    if (l.hasLayer) {
+      el.tag.innerHTML = 'レイヤー <code>' + esc(state.target) + '</code> のタグ <code>project=' + esc(l.tag) + '</code>' +
+        (isVer ? '<span class="en-hint">レイヤーバージョンにはタグがないため、親となるレイヤーのタグを評価します。</span>' : '');
+    } else {
+      el.tag.innerHTML = '<span style="color:#FFB3A3;">タグなし</span><span class="en-hint">レイヤーが存在しないため、評価できるタグがありません。</span>';
+    }
+
+    var cls, head, body;
+    if (l.hasLayer && l.tag === state.principal) {
+      cls = 'allow';
+      head = '✅ 許可';
+      body = 'レイヤーのタグ <code class="inline">project=' + esc(l.tag) + '</code> がプリンシパルのタグと一致しました。';
+      if (state.action === 'PublishLayerVersion') {
+        body += ' 発行した新しいレイヤーバージョンにも、同じタグ条件がそのまま適用されます。';
+      } else if (state.action === 'DeleteLayer') {
+        body += ' <strong style="color:#FFB3A3;">DeleteLayer はレイヤーとすべてのレイヤーバージョンを削除し、元に戻せません。</strong>';
+      } else if (isVer) {
+        body += ' 対象はレイヤーバージョンですが、評価に使われたのはレイヤーのタグです。';
+      }
+    } else if (l.hasLayer) {
+      cls = 'deny';
+      head = '❌ 拒否 (暗黙的な拒否)';
+      body = 'レイヤーのタグ <code class="inline">project=' + esc(l.tag) + '</code> とプリンシパルのタグ <code class="inline">project=' + esc(state.principal) + '</code> が一致しないため、どちらのステートメントでも許可されません。';
+    } else {
+      cls = 'deny';
+      head = '❌ 許可されない (一致するタグなし)';
+      body = 'タグが一致する場合にのみ許可するステートメントは、レイヤーが存在しない名前のレイヤーバージョンへの操作を許可しません。先に <code class="inline">list-layers --states None</code> で確認し、レイヤーを作成します。左の [create-layer] ボタンで試せます。';
+    }
+    el.result.className = 'eval-result ' + cls;
+    el.result.innerHTML = '<span class="er-head">' + head + '</span>' + body;
+  }
+
+  function render() {
+    renderLayerView();
+    renderEval();
+  }
+
+  function bindGroup(id, key) {
+    var btns = Array.prototype.slice.call(document.querySelectorAll('#' + id + ' .opt-btn'));
+    btns.forEach(function (b) {
+      b.addEventListener('click', function () {
+        state[key] = b.getAttribute('data-v');
+        btns.forEach(function (x) { x.classList.toggle('active', x === b); });
+        render();
+      });
+    });
+  }
+
+  bindGroup('simPrincipal', 'principal');
+  bindGroup('simTarget', 'target');
+
+  var actBtns = Array.prototype.slice.call(document.querySelectorAll('#simActL .opt-btn, #simActV .opt-btn'));
+  actBtns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      state.action = b.getAttribute('data-v');
+      actBtns.forEach(function (x) { x.classList.toggle('active', x === b); });
+      render();
+    });
+  });
+
+  render();
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

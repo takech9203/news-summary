@@ -1,0 +1,1750 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Billing and Cost Management - 想定外の請求を事前に把握できる Payment Threshold (支払いしきい値)</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --mono: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline { background: transparent; color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.service-badge.ok { background: rgba(29, 129, 2, 0.25); color: #A5E3A7; border: 1px solid #4CAF50; }
+.service-badge.info { background: rgba(0, 161, 201, 0.2); color: #9EE3F5; border: 1px solid var(--aws-teal); }
+.service-badge.sec { background: rgba(140, 79, 255, 0.2); color: #D6C2FF; border: 1px solid var(--aws-purple); }
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle { font-size: 16px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.w { color: var(--aws-white); }
+
+code.inline {
+  font-family: var(--mono);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.ui {
+  display: inline-block;
+  font-size: 0.92em;
+  background: rgba(0, 161, 201, 0.14);
+  border: 1px solid rgba(0, 161, 201, 0.55);
+  color: #9EE3F5;
+  border-radius: 4px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-row > * { min-width: 0; }
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card.green { background: linear-gradient(135deg, rgba(29, 129, 2, 0.3), rgba(0, 161, 201, 0.12)); border-color: rgba(76, 175, 80, 0.7); }
+.stat-card.teal { background: linear-gradient(135deg, rgba(0, 161, 201, 0.25), rgba(140, 79, 255, 0.12)); border-color: rgba(0, 161, 201, 0.7); }
+.stat-card.red { background: linear-gradient(135deg, rgba(209, 50, 18, 0.25), rgba(255, 153, 0, 0.1)); border-color: rgba(255, 107, 74, 0.7); }
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value { font-size: 20px; font-weight: 700; color: var(--aws-white); margin-top: 4px; line-height: 1.3; overflow-wrap: anywhere; }
+.stat-card .stat-value small { font-size: 14px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* フロー */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  margin: 18px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 12px;
+  text-align: center;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 240px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.purple { border-color: var(--aws-purple); }
+.flow-step.warn { border-color: #FF9800; border-style: dashed; }
+.flow-step.red { border-color: #FF6B4A; }
+
+.flow-arrow { color: var(--aws-orange); font-size: 22px; font-weight: bold; flex-shrink: 0; }
+
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.mock-note { font-size: 12px; color: #A9B4B4; margin: 6px 0 0 0; }
+
+/* 対象者 */
+.audience {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: rgba(140, 79, 255, 0.1);
+  border: 1px solid rgba(140, 79, 255, 0.55);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.audience .au-icon { font-size: 30px; flex-shrink: 0; }
+.audience strong { display: block; color: var(--aws-white); font-size: 15px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+.ba-visual {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin: 18px 0 8px 0;
+}
+
+.ba-visual > * { min-width: 0; }
+
+.ba-panel {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.ba-panel.before { background: rgba(209, 50, 18, 0.08); border: 2px dashed rgba(255, 107, 74, 0.6); }
+.ba-panel.after { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.7); }
+.ba-panel .ba-title { display: block; font-weight: 700; font-size: 14px; margin-bottom: 10px; }
+.ba-panel.before .ba-title { color: #FF6B4A; }
+.ba-panel.after .ba-title { color: #A5E3A7; }
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.ba-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.ba-node .n-title { display: block; font-weight: 700; font-size: 13px; }
+.ba-node.bad { background: rgba(209, 50, 18, 0.14); border-color: rgba(255, 107, 74, 0.6); }
+.ba-node.good { background: rgba(29, 129, 2, 0.2); border-color: rgba(76, 175, 80, 0.8); }
+.ba-node.vague { border-style: dashed; color: #FFB3A3; }
+
+.ba-down { text-align: center; color: var(--aws-orange); font-weight: 700; font-size: 13px; margin: 5px 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.red { border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .grid-3 > *, .before-after > *, .action-grid > *, .related-grid > * { min-width: 0; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  align-items: center;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+
+/* 注記ボックス */
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+.info-box ul, .warn-box ul { margin: 6px 0 0 0; padding-left: 20px; }
+.info-box li, .warn-box li { margin: 4px 0; }
+.info-box ul.plain { list-style: none; padding-left: 0; }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td.nowrap { white-space: nowrap; }
+td.ok { color: #A5E3A7; font-weight: 700; }
+tr.focus td { background: rgba(29, 129, 2, 0.14); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid #4CAF50; }
+
+/* ステータス */
+.status-en { font-family: var(--mono); font-size: 13px; color: var(--aws-white); }
+
+.dot {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  margin-right: 8px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.dot.teal { background: var(--aws-teal); }
+.dot.orange { background: var(--aws-orange); }
+.dot.green { background: #4CAF50; }
+.dot.warn { background: #FFCC80; }
+.dot.red { background: #FF6B4A; }
+
+.status-map {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1.7fr;
+  gap: 10px;
+  align-items: center;
+  margin: 16px 0;
+}
+
+.status-map > * { min-width: 0; }
+
+.st-box {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--aws-white);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.st-box small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.st-box.teal { border-color: var(--aws-teal); background: rgba(0, 161, 201, 0.1); }
+.st-box.orange { border-color: var(--aws-orange); background: rgba(255, 153, 0, 0.1); }
+.st-box.green { border-color: #4CAF50; background: rgba(29, 129, 2, 0.16); }
+.st-box.warn { border-color: #FF9800; border-style: dashed; background: rgba(255, 152, 0, 0.08); }
+.st-box.red { border-color: #FF6B4A; background: rgba(209, 50, 18, 0.14); }
+
+.st-branch { display: flex; flex-direction: column; gap: 10px; }
+.st-sub { display: flex; align-items: center; gap: 8px; }
+.st-sub > .st-box { flex: 1; min-width: 0; }
+.st-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; text-align: center; }
+
+/* コンソールのイメージ */
+.console-mock {
+  background: #0F1B2A;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+  overflow: hidden;
+  margin: 12px 0 0 0;
+}
+
+.console-bar {
+  background: #16213e;
+  padding: 8px 14px;
+  font-size: 12px;
+  color: var(--aws-light-gray);
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.console-bar .crumb { color: #9EE3F5; }
+.console-body { padding: 16px; }
+.console-body .c-title { color: var(--aws-white); font-weight: 700; font-size: 15px; margin-bottom: 12px; }
+
+.c-row {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 12px;
+  font-size: 13px;
+  padding: 7px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.12);
+  align-items: center;
+}
+
+.c-row:last-child { border-bottom: none; }
+.c-row .c-key { color: var(--aws-light-gray); }
+.c-row .c-val { color: var(--aws-white); font-weight: 600; min-width: 0; }
+
+.progress {
+  height: 14px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.progress > span {
+  display: block;
+  height: 100%;
+  width: 64%;
+  background: linear-gradient(90deg, var(--aws-teal), var(--aws-orange));
+}
+
+/* タイムライン */
+.timeline { position: relative; margin: 16px 0 8px 0; padding-left: 28px; }
+
+.timeline::before {
+  content: '';
+  position: absolute;
+  left: 9px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: linear-gradient(180deg, var(--aws-teal), var(--aws-orange), #4CAF50, #A9B4B4);
+}
+
+.tl-item { position: relative; margin: 0 0 14px 0; }
+
+.tl-item::before {
+  content: '';
+  position: absolute;
+  left: -25px;
+  top: 6px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--aws-dark-squid);
+  border: 3px solid var(--aws-orange);
+}
+
+.tl-item.teal::before { border-color: var(--aws-teal); }
+.tl-item.green::before { border-color: #4CAF50; }
+.tl-item.gray::before { border-color: #A9B4B4; }
+.tl-item.red::before { border-color: #FF6B4A; }
+
+.tl-when {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-smile-orange);
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-right: 6px;
+}
+
+.tl-item.teal .tl-when { background: #9EE3F5; }
+.tl-item.green .tl-when { background: #A5E3A7; }
+.tl-item.gray .tl-when { background: #D5DBDB; }
+.tl-item.red .tl-when { background: #FFB3A3; }
+
+.tl-title { color: var(--aws-white); font-weight: 700; font-size: 15px; }
+.tl-desc { font-size: 13px; margin-top: 2px; }
+
+/* 対象外のアカウント */
+.ng-card {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.ng-card h4 { margin: 0 0 6px 0; color: #FFB3A3; font-size: 15px; }
+
+.ok-banner {
+  background: rgba(29, 129, 2, 0.16);
+  border: 2px solid rgba(76, 175, 80, 0.8);
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 14px;
+  color: var(--aws-white);
+  margin: 12px 0;
+}
+
+/* 制限の解除 */
+.resolve-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 14px 0 8px 0;
+}
+
+.resolve-grid > * { min-width: 0; }
+
+.resolve {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 2px solid rgba(0, 161, 201, 0.6);
+}
+
+.resolve.due { border-color: rgba(255, 152, 0, 0.75); }
+.resolve .r-cond { display: block; font-weight: 700; color: var(--aws-white); margin-bottom: 8px; }
+.resolve .r-act {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 6px 0;
+  color: var(--aws-white);
+}
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid { display: flex; justify-content: center; }
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: #FFCC80; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 150px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.teal { border-color: var(--aws-teal); }
+.step-chip.green { border-color: #4CAF50; }
+.step-chip.red { border-color: #FF6B4A; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step { display: flex; gap: 14px; margin: 24px 0; align-items: flex-start; }
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+.step-body ol { margin: 6px 0; padding-left: 22px; font-size: 14px; }
+.step-body ol li { margin: 5px 0; }
+
+.step-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+  background: rgba(0, 161, 201, 0.2);
+  color: #9EE3F5;
+  border: 1px solid rgba(0, 161, 201, 0.7);
+}
+
+.step-tag.red { background: rgba(209, 50, 18, 0.2); color: #FFB3A3; border-color: rgba(255, 107, 74, 0.7); }
+
+.path-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  margin: 8px 0;
+}
+
+.path-row .sep { color: var(--aws-orange); font-weight: 700; }
+
+/* カードの利用可能額 */
+.avail-bar {
+  display: flex;
+  height: 40px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  margin: 10px 0 6px 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.avail-bar > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 6px;
+  color: var(--aws-white);
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.avail-bar .saas { background: rgba(0, 161, 201, 0.55); flex: 3; }
+.avail-bar .hold { background: rgba(255, 153, 0, 0.7); flex: 3; color: var(--aws-squid-ink); }
+.avail-bar .free { background: rgba(76, 175, 80, 0.45); flex: 2; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* 料金 */
+.price-tag {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(29, 129, 2, 0.14);
+  border: 2px solid rgba(76, 175, 80, 0.75);
+  margin: 12px 0;
+}
+
+.price-tag .p-value { font-size: 20px; font-weight: 700; color: #A5E3A7; display: block; margin-bottom: 4px; }
+.price-tag small { font-size: 13px; }
+.price-tag.info { background: rgba(0, 161, 201, 0.1); border-color: rgba(0, 161, 201, 0.6); }
+.price-tag.info .p-value { color: #9EE3F5; }
+
+.region-box {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.1);
+  border: 2px solid rgba(0, 161, 201, 0.6);
+  margin: 12px 0;
+}
+
+.region-box .r-value { font-size: 20px; font-weight: 700; color: #9EE3F5; display: block; margin-bottom: 4px; }
+.region-box small { font-size: 13px; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer .footer-title { color: var(--aws-white); font-size: 14px; font-weight: 600; margin: 0 0 6px 0; }
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .action-grid, .related-grid, .resolve-grid { grid-template-columns: 1fr; }
+  .ba-visual, .status-map { grid-template-columns: 1fr; }
+  .ba-arrow, .status-map > .st-arrow { transform: rotate(90deg); }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 18px; }
+  .flow-diagram { flex-direction: column; }
+  .flow-step { flex: none; width: 100%; max-width: none; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .c-row { grid-template-columns: 1fr; gap: 2px; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS Billing and Cost Management</span>
+      <span class="service-badge ok">🆕 Payment Threshold (支払いしきい値)</span>
+      <span class="service-badge outline">⚙️ 自動登録 (オプトイン不要)</span>
+      <span class="service-badge sec">💳 カードで直接支払うアカウントが対象</span>
+      <span class="service-badge info">💰 追加料金なし</span>
+    </div>
+    <h1>💳 AWS Billing and Cost Management - 想定外の請求を事前に把握できる Payment Threshold (支払いしきい値)</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 17 日</span> | サービス: AWS Billing and Cost Management | 機能: Payment Threshold (支払いしきい値)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS は、クレジットカードまたはデビットカードで支払う対象のお客様向けに、<span class="highlight">Payment Threshold (支払いしきい値)</span> の提供を開始しました。Payment Threshold は、<strong class="w">1 つの請求月の中で AWS がカードを確認するまでに許容する使用量の金額</strong>です。AWS Billing and Cost Management コンソールの <span class="ui">[Payments]</span> ページで、自分の Payment Threshold と、それに対する現在の使用量をいつでも確認できます。
+    </p>
+    <p>
+      Payment Threshold は、アカウント履歴、支払い履歴、登録販売者 (seller of record、お客様に請求する AWS の事業体) に基づいて AWS が設定します。お客様が登録や設定をする必要はなく、対象アカウントは自動的に登録されます。使用量が Payment Threshold に達すると、AWS はメールで通知し、Payments ページにステータスを表示します。その数日後に、しきい値と同額の一時的なオーソリゼーションホールド (与信の仮押さえ) をカードにかけて、資金を確認します。このホールドは<strong class="w">請求ではなく</strong>、確認が完了するとすぐに解除されます。
+    </p>
+    <p>
+      ワークロードの正当な拡大、大規模な移行、不正利用の可能性など、支出が急増する理由はさまざまです。Payment Threshold を使うと、こうした急増を早い段階で把握し、<strong class="w">月末の請求で驚く前に対応</strong>できます。対象は、クレジットカードまたはデビットカードで AWS に直接支払っているお客様です。
+    </p>
+
+    <div class="chip-row">
+      <span class="chip">支出が急増する主な理由</span>
+      <span class="chip info">📈 ワークロードの正当な拡大</span>
+      <span class="chip warn">🚚 大規模な移行</span>
+      <span class="chip ng">🕵️ 不正利用の可能性</span>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🎯</div>
+        <div class="stat-value">AWS が設定</div>
+        <div class="stat-label">アカウント履歴、支払い履歴、<br>登録販売者に基づく金額</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-icon">⚙️</div>
+        <div class="stat-value">設定不要</div>
+        <div class="stat-label">対象アカウントは<br>自動的に登録</div>
+      </div>
+      <div class="stat-card teal">
+        <div class="stat-icon">📧</div>
+        <div class="stat-value">メール + コンソール</div>
+        <div class="stat-label">しきい値に到達したときの<br>通知とステータス表示</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔒</div>
+        <div class="stat-value">同額のホールド</div>
+        <div class="stat-label">例: しきい値 100 ドル<br>→ 100 ドルのホールド</div>
+      </div>
+      <div class="stat-card teal">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">通常は数分以内</div>
+        <div class="stat-label">確認完了後の<br>ホールドの解除</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-icon">✅</div>
+        <div class="stat-value">当月は再確認なし</div>
+        <div class="stat-label">確認に成功した後、<br>翌請求月にリセット</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">追加料金なし</div>
+        <div class="stat-label">通常の月次の請求書にも<br>影響しない</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-icon">⛔</div>
+        <div class="stat-value">3 <small>つの制限</small></div>
+        <div class="stat-label">確認できない場合: 新規リソース、<br>利用拡大、アカウントのリンク</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🧭 ひと目でわかる Payment Threshold の流れ</p>
+    <div class="flow-diagram">
+      <div class="flow-step teal">⚙️ 請求月中の利用<small>Payments ページで使用量を確認</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">💳 しきい値に到達<small>使用量 = Payment Threshold</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">📧 メール通知<small>コンソールにステータス表示</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔒 ホールド<small>数日後にしきい値と同額。請求ではない</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">✅ ホールドを解除<small>確認完了、サービスは中断なく継続</small></div>
+    </div>
+
+    <p>カードで支払うことの多い以下のお客様にとって、特に役立つ機能です。</p>
+    <div class="grid-3">
+      <div class="audience">
+        <span class="au-icon">🚀</span>
+        <div><strong>スタートアップ</strong>急成長や移行で使用量が大きく変動しやすい</div>
+      </div>
+      <div class="audience">
+        <span class="au-icon">🏢</span>
+        <div><strong>中小企業</strong>法人カードで AWS と他のサービスをまとめて支払っている</div>
+      </div>
+      <div class="audience">
+        <span class="au-icon">👩‍💻</span>
+        <div><strong>個人開発者</strong>想定外の支出や不正利用に早く気付きたい</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔁 Before / After のイメージ</p>
+    <div class="ba-visual">
+      <div class="ba-panel before">
+        <span class="ba-title">⚠️ これまで: 月末の請求まで気付きにくい</span>
+        <div class="ba-node"><span class="n-title">📈 使用量が急増</span>移行や不正利用など</div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node vague"><span class="n-title">❓ 確認のタイミングや金額の目安が見えない</span>コンソールで確認できず、確認できない場合の影響も把握しにくい</div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node bad"><span class="n-title">😰 月末の請求で初めて気付く</span>AWS Budgets などを自分で設定していない場合</div>
+      </div>
+      <div class="ba-arrow">→</div>
+      <div class="ba-panel after">
+        <span class="ba-title">✅ これから: しきい値で早めに把握</span>
+        <div class="ba-node"><span class="n-title">📈 使用量が急増</span>移行や不正利用など</div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node"><span class="n-title">📊 Payments ページで常に確認</span>しきい値、使用量、進行状況バー、ステータス</div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node good"><span class="n-title">📧 しきい値到達でメール通知</span>月末の請求の前に対応できる</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>月の途中でカードの資金が確認されるタイミングや金額の目安が、コンソールで確認できなかった</li>
+          <li>移行や不正利用などで使用量が急増した場合、AWS Budgets などを自分で設定していなければ、月末の請求まで気付きにくかった</li>
+          <li>カードの資金を確認できなかった場合にどのような影響があるのかを、事前に把握しにくかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>Payments ページで Payment Threshold、現在の月間使用量、進行状況バー、ステータスを<strong class="w">いつでも確認</strong>できるようになった</li>
+          <li>使用量が Payment Threshold に達するとメールで通知されるため、想定外の支出の急増に早く気付けるようになった</li>
+          <li>カードの確認に失敗した場合の制限と、制限をお客様自身で解除する方法がドキュメントで明確になった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Usage(["⚙️ 請求月中の AWS 利用"])
+    Track["📊 Payments ページで<br/>使用量としきい値を確認"]
+    Reach{"💳 使用量が<br/>Payment Threshold に到達"}
+    Notify["📧 メール通知<br/>コンソールにステータスを表示"]
+    Hold["🔒 数日後にしきい値と同額の<br/>一時的なオーソリゼーションホールド"]
+    Verify{"✅ カードの資金を<br/>確認できたか"}
+    Release["💰 ホールドを解除<br/>通常は数分以内"]
+    OK["▶️ サービスは中断なく継続<br/>当月は再確認なし"]
+    Next(["📅 翌請求月にリセット"])
+    Retry["🔁 請求月内に複数回再試行"]
+    Restrict["⛔ アカウントを制限<br/>新規リソース / 利用拡大 / アカウントのリンク"]
+    Fix(["👤 カードの追加 / 更新 / 検証<br/>または延滞請求書の支払い"])
+    Lift["🔓 確認に成功すると<br/>制限を自動で解除"]
+
+    Usage --> Track
+    Track --> Reach
+    Reach -->|未到達| Track
+    Reach -->|到達| Notify
+    Notify --> Hold
+    Hold --> Verify
+    Verify -->|成功| Release
+    Release --> OK
+    OK -.-> Next
+    Verify -->|失敗| Retry
+    Retry -->|確認できない| Restrict
+    Restrict --> Fix
+    Fix --> Lift
+    Lift --> OK
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef success fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+
+    class Usage,Fix user
+    class Track process
+    class Notify,Hold,Release internal
+    class Reach,Verify decision
+    class OK,Next,Lift success
+    class Retry warning
+    class Restrict error
+      </pre>
+    </div>
+    <div class="diagram-note">
+      使用量が Payment Threshold に達すると、AWS は通知とステータス表示を行い、数日後に一時的なホールドでカードの資金を確認します。<strong>確認に成功するとその請求月は再確認されず</strong>、失敗が続くとアカウントが制限されます。制限は、カードの追加、更新、検証によって再確認に成功すると<strong>自動で解除</strong>されます。
+    </div>
+
+    <p class="diagram-caption">📅 請求月のタイムライン</p>
+    <div class="timeline">
+      <div class="tl-item teal">
+        <span class="tl-when">請求月の開始</span><span class="tl-title">⚙️ Payment Threshold が開始</span>
+        <div class="tl-desc">使用量が積み上がり、Payments ページで進行状況バーと最終更新時刻を確認できる</div>
+      </div>
+      <div class="tl-item">
+        <span class="tl-when">しきい値に到達</span><span class="tl-title">📧 メール通知とステータス表示</span>
+        <div class="tl-desc">ステータスが「Your usage has reached the Payment Threshold.」に変わる</div>
+      </div>
+      <div class="tl-item">
+        <span class="tl-when">数日以内</span><span class="tl-title">🔒 一時的なオーソリゼーションホールド</span>
+        <div class="tl-desc">デフォルトのカード、またはバックアップカード (有効化している場合) に、しきい値と同額のホールドがかかる</div>
+      </div>
+      <div class="tl-item green">
+        <span class="tl-when">確認に成功</span><span class="tl-title">🔓 ホールドを解除し、当月は再確認なし</span>
+        <div class="tl-desc">解除は通常数分以内。銀行が利用可能額に反映するまで数日かかる場合がある</div>
+      </div>
+      <div class="tl-item red">
+        <span class="tl-when">確認に失敗</span><span class="tl-title">🔁 請求月内に複数回再試行 → ⛔ 制限</span>
+        <div class="tl-desc">何度か試行しても確認できない場合、新しいリソースの使用、使用量の拡大、新しいアカウントのリンクが制限される</div>
+      </div>
+      <div class="tl-item gray">
+        <span class="tl-when">月末が近づくと</span><span class="tl-title">⏸️ 使用量の更新と確認が停止</span>
+        <div class="tl-desc">月次の請求書がまもなく発行されるため、確認は行われない</div>
+      </div>
+      <div class="tl-item teal">
+        <span class="tl-when">翌請求月</span><span class="tl-title">📅 Payment Threshold が再び開始</span>
+        <div class="tl-desc">新しい請求月の使用量に対して、改めてしきい値が適用される</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <span class="card-icon">🎯</span>
+        <h4><span class="card-num">1</span>Payment Threshold の自動設定</h4>
+        <ul>
+          <li>対象アカウントは自動的に登録され、AWS が Payment Threshold を設定する</li>
+          <li>金額はアカウント履歴、支払い履歴、登録販売者に基づいて AWS が設定、管理、更新する</li>
+          <li>お客様は<strong class="w">金額を変更できず、変更をリクエストすることもできない</strong></li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">📊</span>
+        <h4><span class="card-num">2</span>コンソールでの使用量の可視化</h4>
+        <ul>
+          <li>AWS Billing and Cost Management コンソールの <span class="ui">[Payments]</span> ページの <span class="ui">[Summary of balances]</span> セクションに表示される</li>
+          <li>Payment Threshold (優先通貨で表示)、進行状況バー、現在の月間使用量、使用量の最終更新時刻、ステータスを確認できる</li>
+          <li>対象外のアカウントでは、コンソールに Payment Threshold は表示されない</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <span class="card-icon">📧</span>
+        <h4><span class="card-num">3</span>しきい値到達時の通知とカードの確認</h4>
+        <ul>
+          <li>使用量が Payment Threshold に達すると、メールで通知され、Payments ページにも表示される</li>
+          <li>数日以内に、デフォルトのカード、またはバックアップカード (有効化している場合) に十分な資金があるかを確認する</li>
+          <li>確認には、Payment Threshold と同額の一時的なオーソリゼーションホールドを使用する。例えば Payment Threshold が 100 ドルの場合、100 ドルのホールドがかかる</li>
+          <li>ホールドは請求ではなく、確認が完了すると通常は数分以内に解除される。ただし、銀行が利用可能額に反映するまでに数日かかる場合がある</li>
+        </ul>
+      </div>
+      <div class="card red">
+        <span class="card-icon">🔓</span>
+        <h4><span class="card-num">4</span>確認に失敗した場合の制限と解除</h4>
+        <ul>
+          <li>AWS は請求月内に複数回、資金の確認を試みる</li>
+          <li>何度か試行しても確認できない場合、新しいリソースの使用、使用量の拡大、新しいアカウントのリンクが制限される</li>
+          <li>お客様自身で制限を解除でき、確認に成功すると制限は自動で解除される</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip ng">⛔ 新しいリソースの使用</span>
+          <span class="chip ng">⛔ 使用量の拡大</span>
+          <span class="chip ng">⛔ 新しいアカウントのリンク</span>
+        </div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🖥️ Payments ページの表示項目 (イメージ)</p>
+    <div class="console-mock">
+      <div class="console-bar">
+        <span class="crumb">Billing and Cost Management</span><span>›</span><span class="crumb">Payments</span><span>›</span><span>Summary of balances</span>
+      </div>
+      <div class="console-body">
+        <div class="c-title">💳 Payment Threshold</div>
+        <div class="c-row"><span class="c-key">Payment Threshold</span><span class="c-val">100 ドル (例、優先通貨で表示)</span></div>
+        <div class="c-row"><span class="c-key">進行状況バー</span><div class="c-val"><div class="progress"><span></span></div></div></div>
+        <div class="c-row"><span class="c-key">現在の月間使用量</span><span class="c-val">64 ドル (例)</span></div>
+        <div class="c-row"><span class="c-key">最終更新時刻</span><span class="c-val">使用量の金額が最後に更新された時刻</span></div>
+        <div class="c-row"><span class="c-key">ステータス</span><span class="c-val"><span class="dot teal"></span><span class="status-en">Your usage is within the Payment Threshold.</span></span></div>
+      </div>
+    </div>
+    <p class="mock-note">※ ドキュメントに記載されている表示項目を示す模式図です。金額は説明用の例であり、実際の画面のレイアウトや表記とは異なる場合があります。</p>
+
+    <p class="diagram-caption">🔒 オーソリゼーションホールドの流れ (What's New の例)</p>
+    <div class="flow-diagram">
+      <div class="flow-step">💳 しきい値に到達<small>例: Payment Threshold 100 ドル</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">🔒 100 ドルのホールド<small>請求ではない。利用可能額が一時的に減る</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">🔓 ホールドを解除<small>確認完了後、通常は数分以内</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step warn">🏦 銀行の反映<small>利用可能額に戻るまで数日かかる場合あり</small></div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📐 Payment Threshold の仕様</h3>
+    <p style="font-size: 14px;">ドキュメントに記載されている主な仕様は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>項目</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr><td class="nowrap">対象</td><td>クレジットカードまたはデビットカードで AWS に直接支払うアカウント</td></tr>
+          <tr><td class="nowrap">登録</td><td>自動 (オプトインは不要)</td></tr>
+          <tr><td class="nowrap">しきい値の決定</td><td>アカウント履歴、支払い履歴、登録販売者に基づき AWS が設定。お客様は変更不可</td></tr>
+          <tr><td class="nowrap">表示場所</td><td>Billing and Cost Management コンソール &gt; <span class="ui">[Payments]</span> &gt; <span class="ui">[Summary of balances]</span></td></tr>
+          <tr><td class="nowrap">到達時の通知</td><td>メール、および Payments ページのステータス</td></tr>
+          <tr><td class="nowrap">確認対象のカード</td><td>デフォルトのカード、またはバックアップカード (有効化している場合)</td></tr>
+          <tr><td class="nowrap">確認方法</td><td>Payment Threshold と同額の一時的なオーソリゼーションホールド</td></tr>
+          <tr><td class="nowrap">確認後</td><td>サービスは中断なく継続し、その請求月は再確認されない。翌請求月に Payment Threshold が再び開始される</td></tr>
+          <tr><td class="nowrap">月末の扱い</td><td>月末が近づくと使用量の更新が止まり、確認も行われない (月次の請求書がまもなく発行されるため)</td></tr>
+          <tr><td class="nowrap">計算の対象外</td><td>AWS Marketplace での購入</td></tr>
+          <tr class="focus"><td class="nowrap">料金と請求書への影響</td><td>追加料金なし。通常の月次の請求書にも影響しない</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚦 コンソールに表示されるステータス</h3>
+    <p style="font-size: 14px;">ドキュメントによると、Payment Threshold のステータスは以下のいずれかです。</p>
+    <div class="status-map">
+      <div class="st-box teal"><span class="dot teal"></span>使用量がしきい値内<small>within the Payment Threshold</small></div>
+      <div class="st-arrow">→</div>
+      <div class="st-box orange"><span class="dot orange"></span>しきい値に到達<small>has reached the Payment Threshold</small></div>
+      <div class="st-arrow">→</div>
+      <div class="st-branch">
+        <div class="st-box green"><span class="dot green"></span>✅ 資金を確認できた<small>verified that your card has enough funds</small></div>
+        <div class="st-sub">
+          <div class="st-box warn"><span class="dot warn"></span>資金を確認できなかった<small>couldn't verify</small></div>
+          <span class="st-arrow">→</span>
+          <div class="st-box red"><span class="dot red"></span>⛔ 制限を適用<small>applied restrictions</small></div>
+        </div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>ステータス (ドキュメントの記載)</th><th>意味</th></tr></thead>
+        <tbody>
+          <tr><td><span class="dot teal"></span><span class="status-en">Your usage is within the Payment Threshold.</span></td><td>使用量が Payment Threshold 内にある</td></tr>
+          <tr><td><span class="dot orange"></span><span class="status-en">Your usage has reached the Payment Threshold.</span></td><td>使用量が Payment Threshold に達した</td></tr>
+          <tr><td><span class="dot green"></span><span class="status-en">AWS verified that your card has enough funds.</span></td><td>カードに十分な資金があることを AWS が確認した</td></tr>
+          <tr><td><span class="dot warn"></span><span class="status-en">AWS couldn't verify that your card has enough funds.</span></td><td>カードに十分な資金があることを AWS が確認できなかった</td></tr>
+          <tr><td><span class="dot red"></span><span class="status-en">AWS has applied restrictions to your account.</span></td><td>AWS がアカウントに制限を適用した</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚫 対象外のアカウント</h3>
+    <div class="ok-banner">✓ <strong>対象</strong>: クレジットカードまたはデビットカードで AWS に直接支払うアカウント。対象外のアカウントでは、コンソールに Payment Threshold が表示されません。</div>
+    <p style="font-size: 14px;">ドキュメントによると、現時点では以下のアカウントで Payment Threshold を利用できません。</p>
+    <div class="grid-3">
+      <div class="ng-card">
+        <h4>✗ 支払い方法</h4>
+        銀行口座、請求書払い、支払い条件付き (net payment terms) の請求、3D Secure (3DS) を使用するクレジットカードまたはデビットカードで支払うアカウント
+      </div>
+      <div class="ng-card">
+        <h4>✗ 請求形態</h4>
+        リセラー経由、または別のアカウント経由で請求されるアカウント (管理対象アカウントやメンバーアカウントなど)
+      </div>
+      <div class="ng-card">
+        <h4>✗ サポートプラン</h4>
+        Enterprise Support の対象アカウント
+      </div>
+      <div class="ng-card">
+        <h4>✗ プログラム</h4>
+        AWS Free Tier プログラム、または AWS fast sign-up experience のアカウント
+      </div>
+      <div class="ng-card">
+        <h4>✗ 登録販売者</h4>
+        複数の登録販売者に関連付けられているアカウント
+      </div>
+      <div class="ng-card">
+        <h4>✗ 地域、契約当事者</h4>
+        中国リージョンのアカウント、または契約当事者が AWS India のアカウント
+      </div>
+    </div>
+
+    <h3>🧾 API 変更履歴</h3>
+    <div class="info-box">
+      awsapichanges.com の RSS フィード (2026 年 12 月 18 日取得、過去 7 日分) では、Payment Threshold に対応する API 変更エントリは確認できませんでした。ドキュメントに記載されている確認方法は、<strong>AWS Billing and Cost Management コンソールの Payments ページからの操作</strong>です。
+    </div>
+
+    <h3>🔓 制限の解除方法</h3>
+    <div class="resolve-grid">
+      <div class="resolve due">
+        <span class="r-cond">📄 支払期限を過ぎた月次の請求書がある</span>
+        <div class="r-act">💵 Payments ページで、期限を過ぎた請求書をすべて支払う</div>
+      </div>
+      <div class="resolve">
+        <span class="r-cond">📄 支払期限を過ぎた月次の請求書がない</span>
+        以下のいずれかで再確認を実行する。
+        <div class="r-act">➕ 有効な新しいカードを追加する</div>
+        <div class="r-act">🔄 既存のデフォルトのカードを更新する</div>
+        <div class="r-act">✔️ Payment preferences で未検証のカードを検証する</div>
+      </div>
+    </div>
+    <div class="flow-diagram">
+      <div class="flow-step teal">👤 カードの追加、更新、検証</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔁 AWS が確認を再度実行<small>Payment Threshold の確認</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">🔓 制限を自動で解除<small>確認に成功した場合</small></div>
+    </div>
+    <p style="font-size: 14px;">カードを追加、更新、検証すると、AWS は Payment Threshold の確認を再度実行します。確認に成功すると、制限は自動で解除されます。</p>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>クレジットカードまたはデビットカードで AWS に直接支払っており、「対象外のアカウント」に該当しないこと</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>AWS Billing and Cost Management コンソールの Payments ページと Payment preferences ページにアクセスできること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>有効期限内のクレジットカードまたはデビットカードが登録されていること</span></div>
+
+    <div class="info-box">
+      💡 Payment Threshold は<strong>自動的に有効になるため、機能を有効化する手順はありません</strong>。以下は、Payment Threshold を確認し、カードの確認に備えるための手順です。
+    </div>
+
+    <h3>🪜 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">🔍 STEP 1<small>Payments ページで確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip teal">💳 STEP 2<small>支払い方法を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip green">🔔 STEP 3<small>AWS Budgets で補完</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip red">🔓 STEP 4<small>制限された場合の対応</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>Payments ページで Payment Threshold を確認</h4>
+        <ol>
+          <li>AWS マネジメントコンソールにサインインし、AWS Billing and Cost Management コンソール (<a href="https://console.aws.amazon.com/costmanagement/" target="_blank" rel="noopener noreferrer" class="aws-link">https://console.aws.amazon.com/costmanagement/</a>) を開きます</li>
+          <li>ナビゲーションペインで <span class="ui">[Payments]</span> (日本語表示では <span class="ui">[支払い]</span>) を選択します</li>
+          <li><span class="ui">[Summary of balances]</span> (日本語表示では <span class="ui">[残高の概要]</span>) セクションで、Payment Threshold、進行状況バー、現在の月間使用量、最終更新時刻、ステータスを確認します</li>
+        </ol>
+        <div class="path-row">
+          <span class="ui">Billing and Cost Management</span><span class="sep">›</span><span class="ui">[Payments] / [支払い]</span><span class="sep">›</span><span class="ui">[Summary of balances] / [残高の概要]</span>
+        </div>
+        <div class="warn-box">📌 Payment Threshold が表示されない場合、そのアカウントは<strong>対象外</strong>です。</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>支払い方法を確認</h4>
+        <ol>
+          <li>AWS Billing and Cost Management コンソールのナビゲーションペインで <span class="ui">[Payment preferences]</span> を選択します</li>
+          <li><span class="ui">[Payment methods]</span> セクションで、有効期限内のカードがデフォルトの支払い方法になっているかを確認します</li>
+          <li>カードが未検証の場合は <span class="ui">[Verify]</span> を選択し、表示される手順に従って検証します</li>
+        </ol>
+        <div class="info-box">
+          <strong>📘 ドキュメントで案内されている確認への備え</strong>
+          <ul class="plain">
+            <li>✓ 有効なカードを登録しておく</li>
+            <li>✓ Payment Threshold をカバーできる資金がカードにあることを確認しておく</li>
+            <li>✓ カードが有効なのに確認できない場合は銀行に問い合わせる。銀行が確認を拒否している可能性があります</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>自社の基準で AWS Budgets のアラートを設定<span class="step-tag">補完策</span></h4>
+        <p>Payment Threshold の金額は AWS が決めるため、お客様が任意の金額で通知を受けることはできません。自社の基準で早めに通知を受けたい場合は、AWS Budgets を組み合わせます。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS Budgets のコスト予算とメール通知</span>
+          </div>
+          <pre><code class="language-bash"># 月額 100 USD のコスト予算を作成し、実績が 80% を超えたらメールで通知
+aws budgets create-budget \
+  --account-id 111122223333 \
+  --budget '{"BudgetName":"monthly-cost-budget","BudgetLimit":{"Amount":"100","Unit":"USD"},"TimeUnit":"MONTHLY","BudgetType":"COST"}' \
+  --notifications-with-subscribers '[{"Notification":{"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":80,"ThresholdType":"PERCENTAGE"},"Subscribers":[{"SubscriptionType":"EMAIL","Address":"billing@example.com"}]}]'</code></pre>
+        </div>
+        <p>このコマンドは、月額 100 USD のコスト予算を作成し、当月の実績コストが予算の 80% を超えた時点で指定したメールアドレスに通知する設定を登録します。アカウント ID、予算額、メールアドレスは環境に合わせて置き換えてください。</p>
+        <p class="diagram-caption" style="font-size: 14px;">📏 イメージ: Payment Threshold より低い金額で予算を設定した場合</p>
+        <div class="flow-diagram">
+          <div class="flow-step teal">📈 当月の使用量が増加</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step green">🔔 Budgets のアラート<small>自社の基準で早めに通知</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">📋 予算額に到達<small>例: 100 USD (80% は 80 USD)</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step purple">💳 Payment Threshold に到達<small>AWS が設定した金額で通知</small></div>
+        </div>
+        <p>Payment Threshold より低い金額で予算を設定すると、<strong class="w">しきい値に達する前に支出の増加に気付けます</strong>。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>アカウントが制限された場合の対応<span class="step-tag red">必要な場合</span></h4>
+        <ol>
+          <li>Payments ページで、支払期限を過ぎた月次の請求書があるかを確認し、ある場合はすべて支払います</li>
+          <li>期限を過ぎた請求書がない場合は、Payment preferences ページで、有効な新しいカードを追加する、既存のデフォルトのカードを更新する、未検証のカードを検証する、のいずれかを行います</li>
+          <li>AWS が Payment Threshold の確認を再度実行し、成功すると制限が自動で解除されます</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🚀 メリット</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>💼 ビジネス面</h4>
+        <ul>
+          <li><strong class="w">想定外の請求の予防</strong>: 使用量がしきい値に達した時点でメール通知を受けられるため、月末の請求で驚く前に支出の急増に対応できる</li>
+          <li><strong class="w">不正利用の早期発見</strong>: 認証情報の漏えいなどによる不正利用の可能性を、請求月の途中で把握するきっかけになる</li>
+          <li><strong class="w">追加料金なし</strong>: 追加料金はかからず、通常の月次の請求書にも影響しない</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <ul>
+          <li><strong class="w">設定不要</strong>: 対象アカウントは自動的に登録されるため、有効化の作業が不要</li>
+          <li><strong class="w">使用量の可視化</strong>: 進行状況バーと最終更新時刻により、しきい値に対する現在の使用量を一目で把握できる</li>
+          <li><strong class="w">セルフサービスでの復旧</strong>: 制限がかかった場合も、カードの追加、更新、検証によって、お客様自身で解除できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>Payment Threshold の金額は AWS が設定し、お客様は<strong class="w">変更も変更のリクエストもできない</strong></span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>銀行口座払い、請求書払い、3D Secure を使用するカード、メンバーアカウント、Enterprise Support の対象アカウント、AWS Free Tier のアカウントなど、多くのアカウントが現時点では対象外</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>AWS Marketplace での購入は、Payment Threshold に対する使用量の計算に含まれない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>月末が近づくと使用量の更新が止まり、確認も行われない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>確認に何度も失敗すると、新しいリソースの使用、使用量の拡大、新しいアカウントのリンクが制限される</span></div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">カードの利用可能額</strong>: ホールドは請求ではないものの、カードの利用可能額を一時的に減らす。解除後も、銀行が利用可能額に反映するまで数日かかる場合があるため、カードの利用可能額に余裕を持たせておく</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">前月の未払いの請求書</strong>: ドキュメントによると、カードを追加または更新すると、前月の未払いの請求書がそのカードに請求される。制限の解除のためにカードを追加、更新する際は、この点を考慮する</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">予算の代わりにはならない</strong>: Payment Threshold は請求上の確認のための仕組みであり、コスト管理のための予算ではない。自社の基準で支出を管理するには、AWS Budgets や AWS Cost Anomaly Detection を併用する</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">本番環境への影響</strong>: カードの確認に失敗すると、本番環境でのスケールアウトや新規リソースの作成にも影響する可能性がある。請求担当者のメールアドレスで通知を確実に受け取れるようにしておく</span></div>
+
+    <p class="diagram-caption">🧭 役割の違い</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>項目</th><th>💳 Payment Threshold</th><th>🔔 AWS Budgets</th><th>🔍 AWS Cost Anomaly Detection</th></tr></thead>
+        <tbody>
+          <tr><td>目的</td><td>請求上の確認 (カードの資金の確認)</td><td>自社の基準での予算管理</td><td>コストの異常の検出</td></tr>
+          <tr><td>金額や条件</td><td>AWS が設定。お客様は変更不可</td><td>お客様が任意の金額で設定</td><td>機械学習で異常を検出</td></tr>
+          <tr><td>設定</td><td>不要 (自動登録)</td><td>予算とアラートの作成が必要</td><td>モニターとサブスクリプションの作成が必要</td></tr>
+          <tr><td>主な用途</td><td>しきい値到達の通知、カードの確認</td><td>しきい値より早い段階での通知</td><td>支出の急増の原因となるサービスの特定</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 1</span>🚚 大規模な移行に伴う支出の急増への備え</h4>
+      <p><span class="uc-label">シナリオ</span>: クレジットカードで AWS に支払っているスタートアップが、オンプレミスからの大規模な移行を計画している。移行期間中は使用量が一時的に大きく増えるため、カードの確認によって新規リソースの作成が止まる事態を避けたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例: 移行前と移行期間中のチェックリスト</span>
+        </div>
+        <pre><code class="language-plaintext">移行前の確認:
+  1. Payments &gt; Summary of balances で Payment Threshold と現在の使用量を確認
+  2. Payment preferences でデフォルトのカードが有効で、検証済みであることを確認
+  3. しきい値と同額のホールドに対応できる利用可能額がカードにあるかを確認
+  4. 必要に応じてカード会社に利用可能額を確認
+
+移行期間中:
+  しきい値到達のメール通知を受けたら、カードの確認が完了したことを示す
+  ステータスが Payments ページに表示されるまで確認する</code></pre>
+      </div>
+      <div class="flow-diagram">
+        <div class="flow-step teal">📊 しきい値を確認<small>現在の使用量もあわせて確認</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">💳 カードを確認<small>有効性と利用可能額</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step purple">🚚 移行を実施<small>しきい値到達メールを監視</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">✅ ステータスを確認<small>カードの確認完了を示す表示</small></div>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: しきい値への到達とカードの確認のタイミングを事前に想定できるため、移行作業中に新規リソースの作成やスケールアウトが制限されるリスクを下げられる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 2</span>🕵️ 不正利用の可能性の早期検知</h4>
+      <p><span class="uc-label">シナリオ</span>: 個人開発者のアカウントで認証情報が漏えいし、身に覚えのないリソースが起動された。通常の利用額では Payment Threshold に達しないはずなのに、月の途中でしきい値到達のメールが届いた。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例: サービス別のコスト異常を検知するモニター</span>
+        </div>
+        <pre><code class="language-bash"># サービス別のコスト異常を検知するモニターを作成
+aws ce create-anomaly-monitor \
+  --anomaly-monitor '{"MonitorName":"service-anomaly-monitor","MonitorType":"DIMENSIONAL","MonitorDimension":"SERVICE"}'</code></pre>
+      </div>
+      <p>このコマンドは、AWS Cost Anomaly Detection でサービス別のコスト異常を検知するモニターを作成します。通知を受けるには、別途 <code class="inline">aws ce create-anomaly-subscription</code> でサブスクリプションを作成します。</p>
+      <div class="flow-diagram">
+        <div class="flow-step red">📧 想定外の到達メール<small>月の途中でしきい値に到達</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step teal">🔍 Cost Anomaly Detection<small>コストが増えているサービスを特定</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">🛑 迅速に対応<small>不正なリソースの停止、認証情報の無効化</small></div>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: Payment Threshold の通知を、想定外の支出に気付くための追加のシグナルとして活用できる。Cost Anomaly Detection と組み合わせると、どのサービスでコストが増えているのかを特定し、不正なリソースの停止や認証情報の無効化などの対応を早められる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 3</span>🏢 中小企業の経理担当者によるカードの利用可能額の管理</h4>
+      <p><span class="uc-label">シナリオ</span>: 中小企業が法人カードで AWS に支払っており、同じカードで他の SaaS の支払いも行っている。AWS のホールドによって利用可能額が一時的に減り、他の支払いが失敗することを避けたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Text</span>
+          <span class="code-title">実装例: 月次の運用</span>
+        </div>
+        <pre><code class="language-plaintext">月次の運用:
+  - 月初に Payments ページで当月の Payment Threshold を確認する
+  - Payment Threshold と同額のホールドがかかる前提で、カードの利用可能額を見積もる
+  - しきい値到達のメール通知を経理担当者も受け取れるようにしておく
+  - ホールドの解除後、銀行の反映に数日かかる場合がある点を考慮する</code></pre>
+      </div>
+      <p class="diagram-caption" style="font-size: 14px;">💳 カードの利用可能額の見積もり (イメージ)</p>
+      <div class="avail-bar">
+        <div class="saas">他の SaaS の支払い</div>
+        <div class="hold">AWS のホールド<br>(しきい値と同額)</div>
+        <div class="free">余裕</div>
+      </div>
+      <p class="mock-note">※ ホールドがかかっても他の支払いに必要な額が残るように、利用可能額を見積もります。比率は説明用のイメージです。</p>
+      <div class="uc-effect"><strong>効果</strong>: ホールドの金額とタイミングを事前に把握できるため、カードの利用可能額不足による AWS の確認失敗や、他の支払いへの影響を避けやすくなる。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="grid-2" style="margin-top: 0;">
+      <div class="price-tag" style="margin: 0;">
+        <span class="p-value">💳 Payment Threshold: 追加料金なし</span>
+        <small>追加の請求ではなく、通常の月次の請求書にも影響しない</small>
+      </div>
+      <div class="price-tag info" style="margin: 0;">
+        <span class="p-value">🔒 一時的なホールド: 請求ではない</span>
+        <small>カードの確認に使用し、確認が完了するとすぐに解除される</small>
+      </div>
+    </div>
+    <p>Payment Threshold は追加料金なしで利用できます。ドキュメントによると、Payment Threshold は追加の請求ではなく、通常の月次の請求書にも影響しません。カードの確認に使う一時的なホールドも請求ではなく、確認が完了するとすぐに解除されます。</p>
+
+    <h3>🧮 料金例</h3>
+    <p style="font-size: 14px;">What's New に記載されている例は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Payment Threshold</th><th>一時的なホールドの金額</th><th>追加料金</th></tr></thead>
+        <tbody>
+          <tr class="focus"><td>100 ドル</td><td>100 ドル (確認が完了すると解除)</td><td class="ok">なし</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-box">
+      <span class="r-value">🧾 アカウント単位の請求機能 (提供リージョンの記載なし)</span>
+      <small>What's New とドキュメントには、提供リージョンの記載はありません</small>
+    </div>
+    <p>ドキュメントによると、以下のアカウントは現時点では対象外です。</p>
+    <div class="chip-row">
+      <span class="chip ng">✗ 中国リージョンのアカウント</span>
+      <span class="chip ng">✗ 契約当事者が AWS India のアカウント</span>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <h4>💳 AWS Billing and Cost Management の Payments ページ</h4>
+        Payment Threshold、現在の使用量、ステータスを確認する場所。期限を過ぎた請求書の支払いもここで行う
+      </div>
+      <div class="related">
+        <h4>⚙️ Payment preferences</h4>
+        クレジットカードの追加、更新、検証を行うページ。制限の解除に使用する
+      </div>
+      <div class="related">
+        <h4>🔔 AWS Budgets</h4>
+        お客様が任意の金額で予算とアラートを設定できるサービス。Payment Threshold の補完策として有効
+      </div>
+      <div class="related">
+        <h4>🔍 AWS Cost Anomaly Detection</h4>
+        機械学習でコストの異常を検出するサービス。支出の急増の原因となるサービスの特定に役立つ
+      </div>
+      <div class="related">
+        <h4>🛒 AWS Marketplace</h4>
+        Marketplace での購入は、Payment Threshold に対する使用量の計算に含まれない
+      </div>
+      <div class="related">
+        <h4>🏢 AWS Organizations</h4>
+        別のアカウント経由で請求されるメンバーアカウントは、Payment Threshold の対象外
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>
+      Payment Threshold により、クレジットカードまたはデビットカードで AWS に支払うお客様は、<strong class="w">請求月の途中でカードが確認される金額と、それに対する現在の使用量</strong>を把握できるようになりました。想定外の支出に早く気付ける体制を整えるために、以下の対応を推奨します。
+    </p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">POINT 1</span>
+        <strong>🔍 表示を確認する</strong>
+        Payments ページで、自分のアカウントに Payment Threshold が表示されるかを確認する
+      </div>
+      <div class="action">
+        <span class="a-num">POINT 2</span>
+        <strong>💳 カードを準備する</strong>
+        デフォルトのカードが有効で、ホールドに対応できる利用可能額があるかを確かめる
+      </div>
+      <div class="action">
+        <span class="a-num">POINT 3</span>
+        <strong>🔔 自社の基準のアラートを設定する</strong>
+        AWS Budgets や AWS Cost Anomaly Detection で、想定外の支出に早く気付ける体制を整える
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p class="footer-title">📎 出典・参考リンク</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/aws-payment-threshold/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): AWS announces Payment Threshold to help customers anticipate unexpected charges</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/payment-threshold.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Payment Threshold</a></li>
+      <li><a href="https://docs.aws.amazon.com/ja_jp/awsaccountbilling/latest/aboutv2/payment-threshold.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: 支払いしきい値 (日本語)</a></li>
+      <li><a href="https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/manage-cc.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Managing credit cards</a></li>
+    </ul>
+    <h4>コンソール</h4>
+    <ul>
+      <li><a href="https://console.aws.amazon.com/costmanagement/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Billing and Cost Management コンソール</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

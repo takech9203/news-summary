@@ -1,0 +1,2154 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon CloudWatch Logs - サブスクリプションフィルターが OTLP エンドポイントへの直接配信に対応</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+.service-badge.otel {
+  background: rgba(140, 79, 255, 0.22);
+  color: #D3BFFF;
+  border: 1px solid var(--aws-purple);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 15px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2 {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.small-text { font-size: 14px; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(140, 79, 255, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-value.mid { font-size: 21px; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* パイプライン比較 */
+.pipe-compare { margin: 18px 0 8px 0; }
+
+.pipe-row {
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 10px 0;
+}
+
+.pipe-row.before { background: rgba(209, 50, 18, 0.08); border: 1px solid rgba(255, 107, 74, 0.45); }
+.pipe-row.after { background: rgba(29, 129, 2, 0.1); border: 1px solid rgba(76, 175, 80, 0.55); }
+
+.pipe-title { font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+.pipe-row.before .pipe-title { color: #FF8F75; }
+.pipe-row.after .pipe-title { color: #A5E3A7; }
+
+.pipe {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pipe-node {
+  flex: 1;
+  min-width: 120px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.pipe-node small { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.pipe-node small code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); }
+.pipe-node.extra { border: 2px dashed rgba(255, 107, 74, 0.8); background: rgba(209, 50, 18, 0.12); }
+.pipe-node.cw { border-color: rgba(255, 153, 0, 0.6); }
+.pipe-node.otlp { border: 2px solid var(--aws-purple); background: rgba(140, 79, 255, 0.14); }
+.pipe-node.dst { border-color: rgba(0, 161, 201, 0.7); background: rgba(0, 161, 201, 0.12); }
+
+.pipe-arrow {
+  color: var(--aws-orange);
+  font-weight: 700;
+  font-size: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+}
+
+.pipe-arrow small { font-size: 10px; color: var(--aws-light-gray); font-weight: 500; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box p, .after-box p { font-size: 14px; margin: 0 0 8px 0; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 173, 51, 0.8); color: #FFD08A; background: rgba(255, 173, 51, 0.1); }
+.chip.otel { border-color: rgba(140, 79, 255, 0.8); color: #D3BFFF; background: rgba(140, 79, 255, 0.14); }
+.chip code { font-family: 'Courier New', monospace; font-size: 12px; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.wide { grid-column: 1 / -1; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* URL 付加のミニ図 */
+.url-map {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 6px 10px;
+  align-items: center;
+  margin: 12px 0 4px 0;
+  font-size: 12px;
+}
+
+.url-base {
+  grid-row: span 2;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: rgba(255, 153, 0, 0.12);
+  border: 1px solid rgba(255, 153, 0, 0.6);
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.url-base code, .url-out code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); word-break: break-all; }
+.url-base code { display: block; }
+.url-base small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.url-arrow { color: var(--aws-orange); font-weight: 700; font-size: 16px; }
+
+.url-out {
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: rgba(0, 161, 201, 0.12);
+  border: 1px solid rgba(0, 161, 201, 0.6);
+  color: var(--aws-white);
+}
+
+/* 認証方式 */
+.auth-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 12px 0 4px 0;
+}
+
+.auth-item {
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 173, 51, 0.55);
+  font-size: 12px;
+  text-align: center;
+}
+
+.auth-item code { display: block; font-family: 'Courier New', monospace; font-size: 13px; font-weight: 700; color: var(--aws-smile-orange); }
+.auth-item span { color: var(--aws-white); }
+
+/* 検証ステップ */
+.verify-flow {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 12px 0 4px 0;
+}
+
+.verify-step {
+  flex: 1;
+  min-width: 110px;
+  border-radius: 8px;
+  padding: 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--aws-white);
+  background: rgba(0, 161, 201, 0.1);
+  border: 1px solid rgba(0, 161, 201, 0.55);
+}
+
+.verify-step.done { background: rgba(29, 129, 2, 0.15); border-color: rgba(76, 175, 80, 0.7); }
+.verify-step b { display: block; color: #9EE3F5; font-size: 11px; }
+.verify-step.done b { color: #A5E3A7; }
+
+/* ルーティングシミュレーター */
+.route-sim {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 10px;
+  padding: 16px;
+  margin: 12px 0;
+}
+
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.preset-btn {
+  background: transparent;
+  border: 1px solid rgba(255, 153, 0, 0.6);
+  color: var(--aws-smile-orange);
+  border-radius: 16px;
+  padding: 4px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.preset-btn:hover { background: rgba(255, 153, 0, 0.12); }
+.preset-btn.active { background: var(--aws-orange); color: var(--aws-squid-ink); font-weight: 700; }
+
+.preset-desc {
+  font-size: 13px;
+  color: var(--aws-light-gray);
+  margin: 4px 0 12px 0;
+  min-height: 20px;
+}
+
+.route-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.route-config {
+  background: #1a1a2e;
+  border: 1px solid rgba(255, 153, 0, 0.25);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+
+.route-config .rc-title { font-size: 12px; color: var(--aws-orange); font-weight: 700; }
+
+.route-config pre {
+  margin: 6px 0 0 0;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #98C379;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.lane {
+  display: grid;
+  grid-template-columns: 120px auto 1fr;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.lane-sig {
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--aws-white);
+  text-align: center;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.lane-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+.lane-dst {
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--aws-white);
+  min-width: 0;
+}
+
+.lane-dst code { display: block; font-family: 'Courier New', monospace; word-break: break-all; }
+.lane-dst small { display: block; color: var(--aws-light-gray); font-size: 11px; margin-top: 2px; }
+.lane-dst.send { background: rgba(29, 129, 2, 0.15); border: 1px solid rgba(76, 175, 80, 0.7); }
+.lane-dst.send code { color: #A5E3A7; }
+.lane-dst.skip { background: rgba(138, 149, 153, 0.12); border: 1px dashed rgba(138, 149, 153, 0.7); color: #B0BABD; }
+.lane-dst.error { background: rgba(209, 50, 18, 0.15); border: 1px solid rgba(255, 107, 74, 0.7); }
+.lane-dst.error code { color: #FFB3A3; }
+
+.route-status {
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.route-status.ok { background: rgba(29, 129, 2, 0.15); border-left: 3px solid #4CAF50; color: var(--aws-white); }
+.route-status.ng { background: rgba(209, 50, 18, 0.15); border-left: 3px solid #FF6B4A; color: var(--aws-white); }
+
+/* ペイロードサイズ */
+.range-wrap { margin: 16px 0 8px 0; }
+
+.range-track {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  background: linear-gradient(90deg, rgba(0, 161, 201, 0.5), rgba(255, 153, 0, 0.7));
+}
+
+.range-marker {
+  position: absolute;
+  top: -6px;
+  width: 4px;
+  height: 26px;
+  border-radius: 2px;
+  background: var(--aws-white);
+  transform: translateX(-2px);
+}
+
+.range-labels {
+  position: relative;
+  height: 44px;
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+.range-labels span { position: absolute; top: 0; white-space: nowrap; }
+.range-labels b { color: var(--aws-white); display: block; }
+.range-labels .rl-min { left: 0; }
+.range-labels .rl-def { left: 23.8%; transform: translateX(-50%); text-align: center; color: var(--aws-smile-orange); }
+.range-labels .rl-def b { color: var(--aws-orange); }
+.range-labels .rl-max { right: 0; text-align: right; }
+
+/* URL チェック */
+.url-check {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.url-case {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.url-case.ok { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(76, 175, 80, 0.6); }
+.url-case.ng { background: rgba(209, 50, 18, 0.1); border: 1px solid rgba(255, 107, 74, 0.5); }
+.url-case code { font-family: 'Courier New', monospace; font-size: 12px; color: var(--aws-white); word-break: break-all; display: block; }
+.url-case small { display: block; font-size: 12px; color: var(--aws-light-gray); }
+.url-case .uc-mark { font-weight: 700; flex-shrink: 0; }
+.url-case.ok .uc-mark { color: #4CAF50; }
+.url-case.ng .uc-mark { color: #FF6B4A; }
+
+/* 再試行 */
+.retry-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.retry-box {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.retry-box h4 { margin: 0 0 8px 0; font-size: 15px; }
+.retry-box.retry { background: rgba(255, 173, 51, 0.08); border: 1px solid rgba(255, 173, 51, 0.6); }
+.retry-box.retry h4 { color: var(--aws-smile-orange); }
+.retry-box.drop { background: rgba(209, 50, 18, 0.08); border: 1px solid rgba(255, 107, 74, 0.5); }
+.retry-box.drop h4 { color: #FF8F75; }
+.retry-box p { margin: 6px 0 0 0; font-size: 13px; }
+
+.code-chip {
+  display: inline-block;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 2px 10px;
+  border-radius: 12px;
+  margin: 3px 2px;
+  color: var(--aws-white);
+}
+
+.retry .code-chip { background: rgba(255, 173, 51, 0.2); border: 1px solid rgba(255, 173, 51, 0.8); }
+.drop .code-chip { background: rgba(209, 50, 18, 0.2); border: 1px solid rgba(255, 107, 74, 0.8); }
+
+.timeline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.tl-node {
+  border-radius: 8px;
+  padding: 6px 12px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.tl-node.go { border-color: rgba(76, 175, 80, 0.7); background: rgba(29, 129, 2, 0.12); }
+.tl-node.wait { border-color: rgba(255, 173, 51, 0.8); background: rgba(255, 173, 51, 0.1); }
+.tl-node.stop { border-color: rgba(255, 107, 74, 0.7); background: rgba(209, 50, 18, 0.12); }
+.tl-arrow { color: var(--aws-orange); font-weight: 700; }
+
+/* レコード変換 */
+.record-compare {
+  display: grid;
+  grid-template-columns: 1fr auto 1.25fr;
+  gap: 12px;
+  align-items: center;
+  margin: 16px 0 6px 0;
+}
+
+.record-box {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  background: rgba(0, 0, 0, 0.25);
+  word-break: break-all;
+}
+
+.record-box .rb-title {
+  font-family: 'Noto Sans JP', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  display: block;
+  margin-bottom: 6px;
+}
+
+.record-box.src { border: 1px solid rgba(255, 173, 51, 0.6); }
+.record-box.src .rb-title { color: var(--aws-smile-orange); }
+.record-box.otlp { border: 1px solid rgba(140, 79, 255, 0.7); }
+.record-box.otlp .rb-title { color: #D3BFFF; }
+.record-box .k { color: #9EE3F5; }
+.record-box .v { color: var(--aws-white); }
+.record-box .attr { color: #A5E3A7; }
+.record-box .note { font-family: 'Noto Sans JP', sans-serif; color: var(--aws-light-gray); font-size: 11px; }
+.record-box .drop { color: #8A9599; text-decoration: line-through; }
+.record-arrow { color: var(--aws-orange); font-size: 28px; font-weight: 700; text-align: center; }
+.record-arrow small { display: block; font-size: 12px; color: var(--aws-light-gray); font-weight: 500; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 120px;
+}
+
+.step-chip.optional { border-style: dashed; }
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; font-family: 'Courier New', monospace; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 8px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.uc-tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-smile-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+/* リージョン */
+.region-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(0, 161, 201, 0.15), rgba(255, 153, 0, 0.1));
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+
+.region-box .rb-icon { font-size: 36px; }
+.region-box .rb-main { color: var(--aws-white); font-weight: 700; font-size: 17px; }
+.region-box .rb-sub { font-size: 14px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .route-body, .url-check, .retry-grid { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .auth-grid { grid-template-columns: 1fr; }
+  .record-compare { grid-template-columns: 1fr; }
+  .record-arrow { transform: rotate(90deg); }
+  .lane { grid-template-columns: 1fr; gap: 4px; }
+  .lane-arrow { transform: rotate(90deg); text-align: center; }
+  .pipe-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .range-labels { height: 64px; }
+  .range-labels .rl-def { top: 22px; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon CloudWatch Logs</span>
+      <span class="service-badge otel">OpenTelemetry</span>
+      <span class="service-badge outline">OTLP delivery for subscription filters</span>
+      <span class="service-badge outline">ログとトレース</span>
+      <span class="service-badge ok">変換パイプライン不要</span>
+      <span class="service-badge outline">中東 2 リージョンを除く全商用リージョン</span>
+    </div>
+    <h1>🔭 Amazon CloudWatch Logs - サブスクリプションフィルターが OpenTelemetry Protocol (OTLP) エンドポイントへの直接配信に対応</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 16 日</span> | Amazon CloudWatch Logs | サブスクリプションフィルターの OTLP 配信 (OTLP delivery for subscription filters)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon CloudWatch Logs のサブスクリプションフィルターが、<strong>OpenTelemetry Protocol (OTLP) に対応した HTTPS エンドポイント</strong>へ、ログとトレースを直接配信できるようになりました。サブスクリプションフィルターは、CloudWatch Logs に取り込まれたログイベントやトレースイベントを、Amazon Kinesis Data Streams、Amazon Data Firehose、AWS Lambda などの配信先へほぼリアルタイムに配信する機能です。今回のアップデートで、配信先として OpenTelemetry (OTel) 対応のサードパーティ製オブザーバビリティプラットフォームなどを直接指定できるようになりました。
+    </p>
+    <p>
+      発表によると、サブスクリプションフィルターの宛先に OTLP エンドポイントを指定すると、CloudWatch はログとトレースを<span class="highlight">ネイティブな OTLP 形式で数秒以内に配信</span>します。OpenTelemetry 形式で取り込まれていないログは OTLP ログレコードに変換され、送信元のロググループとログストリームの情報が属性として付与されます。これにより、OTel をサポートする任意のツールで、トレースから関連するログをたどることができます。設定はロググループ単位のサブスクリプションフィルターに加えて、アカウントレベルのサブスクリプションフィルターポリシーでも行えます。
+    </p>
+    <p>
+      本アップデートは、OpenTelemetry を標準として採用し、OTLP でテレメトリーを任意のバックエンドへ集約しているプラットフォームチームや SRE (Site Reliability Engineering) チームに有用です。CloudWatch に蓄積されたログやトレースを、<strong>変換用のパイプラインを構築せずに</strong>既存の OTel バックエンドへ連携できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">⚡</div>
+        <div class="stat-value">数秒以内</div>
+        <div class="stat-label">ネイティブな OTLP 形式で<br>ログとトレースを配信 (発表より)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔐</div>
+        <div class="stat-value">3 <small>種類</small></div>
+        <div class="stat-label">認証方式<br>apiKey / bearerToken / httpBasic</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔁</div>
+        <div class="stat-value">最大 24 <small>時間</small></div>
+        <div class="stat-label">ログイベントの取り込みからの<br>再試行期間</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔌</div>
+        <div class="stat-value">443 / 4318</div>
+        <div class="stat-label">HTTPS エンドポイントで<br>使用できるポート</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📦</div>
+        <div class="stat-value mid">1,048,576 <small>バイト</small></div>
+        <div class="stat-label">1 リクエストの非圧縮ボディの<br>最大サイズ (デフォルト)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧩</div>
+        <div class="stat-value">5 <small>つ</small></div>
+        <div class="stat-label">1 ロググループあたりの<br>サブスクリプションフィルター上限</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔄 配信経路の変化 (イメージ)</p>
+    <div class="pipe-compare">
+      <div class="pipe-row before">
+        <div class="pipe-title">❌ これまで: OTLP へ変換する独自の仕組みが必要</div>
+        <div class="pipe">
+          <div class="pipe-node cw">📜 CloudWatch Logs<small>ロググループ</small></div>
+          <span class="pipe-arrow">→</span>
+          <div class="pipe-node cw">🔍 サブスクリプションフィルター<small><code>destinationArn</code></small></div>
+          <span class="pipe-arrow">→</span>
+          <div class="pipe-node extra">🌊 Kinesis Data Streams / Firehose / Lambda<small>AWS リソースのみ指定可能</small></div>
+          <span class="pipe-arrow">→</span>
+          <div class="pipe-node extra">🔧 OTel Collector など<small>gzip JSON の <code>logEvents</code> を OTLP に変換</small></div>
+          <span class="pipe-arrow">→</span>
+          <div class="pipe-node dst">🌐 OTel 対応バックエンド</div>
+        </div>
+      </div>
+      <div class="pipe-row after">
+        <div class="pipe-title">✅ これから: OTLP エンドポイントへ直接配信</div>
+        <div class="pipe">
+          <div class="pipe-node cw">📜 CloudWatch Logs<small>ロググループ</small></div>
+          <span class="pipe-arrow">→</span>
+          <div class="pipe-node otlp">🔍 サブスクリプションフィルター<small><code>otlpDestination</code></small></div>
+          <span class="pipe-arrow">→<small>数秒以内</small></span>
+          <div class="pipe-node dst">🌐 OTel 対応バックエンド<small>gzip 圧縮の OTLP protobuf</small></div>
+        </div>
+      </div>
+    </div>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <p>発表によると、OTel を標準とするチームが CloudWatch のデータを OTLP 対応ツールへ取り込むには、独自の仕組みが必要でした。</p>
+        <ul>
+          <li>サブスクリプションフィルターの配信先が Kinesis Data Streams、Firehose、Lambda などの AWS リソースに限られており、OTLP 対応のバックエンドへ送るにはカスタムソリューションを構築、運用する必要があった</li>
+          <li>OpenTelemetry Collector を運用し、ストリーミングされた CloudWatch Logs のデータを OTLP に変換する必要があった</li>
+          <li>CloudWatch Logs 独自のペイロード形式 (gzip 圧縮された JSON の <code class="inline">logEvents</code> 配列) を解釈し、OTLP へ変換する処理を利用者側で保守する必要があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <p>今回のアップデートにより、以下が可能になりました。</p>
+        <ul>
+          <li>サブスクリプションフィルターの宛先として OTLP エンドポイントを直接指定でき、ログとトレースがネイティブな OTLP 形式で数秒以内に配信されるようになった</li>
+          <li>OTel 形式以外で取り込まれたログも OTLP ログレコードへ自動変換され、<code class="inline">aws.log.group.names</code> などの属性が付与されるため、OTel 対応ツールでトレースとログを関連付けられるようになった</li>
+          <li><code class="inline">@data_format</code> を使ったフィールド選択条件により、ログとスパンを別々の URL に振り分けたり、片方のシグナルだけを配信したりできるようになった</li>
+          <li>エンドポイントの認証情報を AWS Secrets Manager で管理でき、シークレットの値を更新するだけで、サブスクリプションフィルターを変更せずに認証情報をローテーションできるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption">ログとトレースが OTel 対応バックエンドへ届くまでの全体像</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Sources["📡 ログとトレースの送信元"]
+        direction LR
+        Lambda["⚡ AWS Lambda"]
+        Compute["🖥️ EC2 / ECS / EKS"]
+        OTelApp["🔭 OTel 計装アプリ<br/>CloudWatch の OTLP<br/>エンドポイント経由"]
+        Lambda ~~~ Compute ~~~ OTelApp
+    end
+
+    subgraph CW["☁️ Amazon CloudWatch Logs"]
+        LG[("📜 ロググループ<br/>Standard ログクラス")]
+        SF["🔍 サブスクリプションフィルター<br/>フィルターパターン<br/>フィールド選択条件"]
+        Conv["🔄 OTLP 形式に整形<br/>ロググループとストリームの<br/>属性を付与"]
+        Route{"🔀 @data_format<br/>による振り分け"}
+    end
+
+    subgraph Auth["🔐 認証情報の管理"]
+        direction LR
+        SM["🔑 AWS Secrets Manager<br/>API キー / Bearer トークン<br/>/ Basic 認証"]
+        KMS["🛡️ AWS KMS<br/>カスタマー管理キー"]
+        SM ~~~ KMS
+    end
+
+    subgraph Backend["🌐 OTel 対応バックエンド"]
+        direction LR
+        LogsEP{{"📥 Logs URL<br/>/v1/logs"}}
+        TracesEP{{"📥 Traces URL<br/>/v1/traces"}}
+        LogsEP ~~~ TracesEP
+    end
+
+    Sources --> LG
+    LG --> SF
+    SF --> Conv
+    Conv --> Route
+    Route -->|ログイベント| LogsEP
+    Route -->|スパン| TracesEP
+    KMS -.->|復号| SM
+    SM -.->|認証ヘッダー| Route
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class Sources,CW,Auth,Backend cloud
+    class Lambda,Compute,OTelApp compute
+    class LG database
+    class SF process
+    class Conv internal
+    class Route decision
+    class LogsEP,TracesEP input
+    class SM,KMS warning
+      </pre>
+    </div>
+    <div class="diagram-note">
+      ロググループに取り込まれたログとスパンは、サブスクリプションフィルターで絞り込まれた後、OTLP 形式に整形されて配信されます。<code class="inline">@data_format</code> が <code class="inline">AWS-OTEL-TRACE-V1</code> のイベント (スパン) は <strong>Traces URL</strong> へ、それ以外のログイベントは <strong>Logs URL</strong> へ送られ、認証には Secrets Manager に保管した認証情報が使われます。
+    </div>
+
+    <p class="diagram-caption">サブスクリプションフィルター作成時に CloudWatch Logs が行う事前検証の流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 管理者
+    participant CWL as 📜 CloudWatch Logs
+    participant SM as 🔑 Secrets Manager
+    participant EP as 🌐 OTLP エンドポイント
+
+    U->>CWL: PutSubscriptionFilter で otlpDestination を指定
+    CWL->>CWL: 設定内容とエンドポイント URL を検証
+    CWL->>CWL: 呼び出し元がシークレットを読み取れるか確認
+    CWL->>SM: サービスプリンシパルでシークレットを取得
+    SM-->>CWL: 認証情報
+    CWL->>EP: シグナルごとの URL にテストレコードを送信
+    alt 2xx 応答
+        EP-->>CWL: 成功
+        CWL-->>U: サブスクリプションフィルターを作成
+    else 検証失敗
+        EP-->>CWL: エラー応答または到達不可
+        CWL-->>U: InvalidParameterException などでリクエストを拒否
+    end
+      </pre>
+    </div>
+    <div class="diagram-note">
+      <strong>すべての検証に成功した場合にのみ</strong>、サブスクリプションフィルターが作成されます。誤った URL や認証情報は、作成の時点で検出されます。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>OTLP エンドポイントへの直接配信<span class="card-en">Direct delivery to OTLP endpoints</span></h4>
+        <ul>
+          <li><code class="inline">PutSubscriptionFilter</code> で <code class="inline">destinationArn</code> の代わりに <code class="inline">otlpDestination</code> を指定し、OTLP over HTTP を受け付ける HTTPS エンドポイントへ配信する</li>
+          <li>配信データは gzip 圧縮された OTLP protobuf ペイロードで、base64 エンコードはされない</li>
+          <li>ベース URL の <code class="inline">endpoint</code> を指定すると、ログは <code class="inline">/v1/logs</code>、トレースは <code class="inline">/v1/traces</code> を付加した URL へ送信される。<code class="inline">logsEndpoint</code> と <code class="inline">tracesEndpoint</code> で個別の URL も指定できる</li>
+        </ul>
+        <div class="url-map">
+          <div class="url-base">🌐 endpoint<code>https://otlp.example.com</code><small>ベース URL</small></div>
+          <span class="url-arrow">→</span>
+          <div class="url-out">📜 ログ <code>…/v1/logs</code></div>
+          <span class="url-arrow">→</span>
+          <div class="url-out">🧵 トレース <code>…/v1/traces</code></div>
+        </div>
+      </div>
+
+      <div class="card purple">
+        <h4><span class="card-num">2</span>OTLP ログレコードへの自動変換と属性付与<span class="card-en">Automatic conversion and attributes</span></h4>
+        <ul>
+          <li>CloudWatch Logs の OTLP エンドポイント経由で取り込まれたログは、既存の resource、scope、attributes を保持したまま <code class="inline">aws.*</code> 属性が追加される</li>
+          <li><code class="inline">PutLogEvents</code>、AWS のサービスログ、その他の HTTP エンドポイントから取り込まれたログは、OTLP ログレコードに変換される</li>
+          <li>すべてのレコードに、ロググループとログストリームの名前と ARN を示す <code class="inline">aws.log.*</code> 属性が付与される。属性名は OpenTelemetry のセマンティック規約に準拠している</li>
+          <li>サブスクリプションフィルターが送信するトレーススパンにも同じ属性が付与される</li>
+        </ul>
+      </div>
+
+      <div class="card teal">
+        <h4><span class="card-num">3</span>シグナル単位のルーティング<span class="card-en">Per-signal routing with @data_format</span></h4>
+        <ul>
+          <li>フィールド選択条件 (<code class="inline">fieldSelectionCriteria</code>) で <code class="inline">@data_format</code> を指定し、配信するシグナルを選択できる</li>
+          <li><code class="inline">@data_format = "AWS-OTEL-TRACE-V1"</code> でスパンのみ、<code class="inline">@data_format != "AWS-OTEL-TRACE-V1"</code> でログイベントのみを配信する</li>
+          <li><code class="inline">@data_format</code> は OTLP 宛先でのみ利用でき、<code class="inline">destinationArn</code> とは併用できない</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip otel">🧵 <code>= "AWS-OTEL-TRACE-V1"</code> → スパンのみ</span>
+          <span class="chip info">📜 <code>!= "AWS-OTEL-TRACE-V1"</code> → ログのみ</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h4><span class="card-num">4</span>AWS Secrets Manager による認証情報管理<span class="card-en">Credentials stored in AWS Secrets Manager</span></h4>
+        <ul>
+          <li>認証方式は次の 3 種類から 1 つを選択する</li>
+          <li>サブスクリプションフィルターにはシークレットの ARN のみが保存され、<code class="inline">DescribeSubscriptionFilters</code> の応答にもシークレットの値は含まれない</li>
+          <li>シークレットの値を更新すると、サブスクリプションフィルターを変更せずに新しい値が使われる</li>
+        </ul>
+        <div class="auth-grid">
+          <div class="auth-item"><code>apiKey</code><span>任意のヘッダー名で送信</span></div>
+          <div class="auth-item"><code>bearerToken</code><span>Authorization ヘッダーで送信</span></div>
+          <div class="auth-item"><code>httpBasic</code><span>ユーザー名 + シークレットの値をパスワードとして送信</span></div>
+        </div>
+      </div>
+
+      <div class="card green">
+        <h4><span class="card-num">5</span>作成時の事前検証<span class="card-en">Pre-creation validation</span></h4>
+        <ul>
+          <li>作成時と更新時に、設定内容の検証、呼び出し元と CloudWatch Logs の双方がシークレットを読み取れるかの確認、各 URL へのテストレコード送信が行われる</li>
+          <li>各 URL が 2xx を返した場合にのみ作成が成功する</li>
+        </ul>
+        <div class="verify-flow">
+          <div class="verify-step"><b>CHECK 1</b>設定内容と URL</div>
+          <div class="verify-step"><b>CHECK 2</b>シークレットの読み取り</div>
+          <div class="verify-step"><b>CHECK 3</b>テストレコード送信</div>
+          <div class="verify-step done"><b>OK</b>2xx 応答で作成</div>
+        </div>
+      </div>
+
+      <div class="card purple">
+        <h4><span class="card-num">6</span>アカウントレベルのサブスクリプションフィルターポリシー<span class="card-en">Account-level subscription filter policy</span></h4>
+        <ul>
+          <li><code class="inline">put-account-policy</code> のポリシードキュメントで <code class="inline">DestinationArn</code> の代わりに <code class="inline">OtlpDestination</code> を指定し、アカウント内の複数のロググループから OTLP エンドポイントへ配信できる</li>
+          <li>フィールド名はロググループレベルと同じ項目を PascalCase で記述し、<code class="inline">RoleArn</code> は含めない</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip"><code>endpoint</code> → <code>Endpoint</code></span>
+          <span class="chip"><code>authentication</code> → <code>Authentication</code></span>
+          <span class="chip ng">✗ <code>RoleArn</code> は不要</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">⚙️ OTLP 宛先の設定項目 (OtlpDestinationConfiguration)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">endpoint</code></td><td>OTLP エンドポイントのベース URL。ログには <code class="inline">/v1/logs</code>、トレースには <code class="inline">/v1/traces</code> が付加される</td></tr>
+          <tr><td><code class="inline">logsEndpoint</code></td><td>ログの送信先 URL。指定した URL がそのまま使われ、<code class="inline">endpoint</code> より優先される</td></tr>
+          <tr><td><code class="inline">tracesEndpoint</code></td><td>トレースの送信先 URL。指定した URL がそのまま使われ、<code class="inline">endpoint</code> より優先される</td></tr>
+          <tr class="focus"><td><code class="inline">authentication</code></td><td>必須。<code class="inline">apiKey</code>、<code class="inline">bearerToken</code>、<code class="inline">httpBasic</code> のいずれか 1 つを指定する</td></tr>
+          <tr><td><code class="inline">headers</code></td><td>追加の HTTP ヘッダー (最大 20 個)。標準の HTTP ヘッダー名、<code class="inline">x-amz-</code> や <code class="inline">proxy-</code> で始まる名前、認証用ヘッダーは使用不可</td></tr>
+          <tr><td><code class="inline">maxPayloadSizeInBytes</code></td><td>1 リクエストあたりの非圧縮ボディの最大サイズ。65,536 - 4,194,304 バイトで、デフォルトは 1,048,576 バイト</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="diagram-caption">📦 maxPayloadSizeInBytes の設定範囲</p>
+    <div class="range-wrap">
+      <div class="range-track"><div class="range-marker" style="left: 23.8%;"></div></div>
+      <div class="range-labels">
+        <span class="rl-min"><b>最小</b>65,536 バイト</span>
+        <span class="rl-def"><b>▲ デフォルト</b>1,048,576 バイト</span>
+        <span class="rl-max"><b>最大</b>4,194,304 バイト</span>
+      </div>
+    </div>
+
+    <h3>🧪 宛先 URL の決まり方シミュレーター</h3>
+    <p class="small-text">設定パターンを切り替えると、ログイベントとスパンがどの URL へ送られるかを確認できます。設定値は本ページの設定例をもとにした説明用のイメージです。</p>
+    <div class="route-sim" id="routeSim">
+      <div class="preset-row">
+        <button type="button" class="preset-btn active" data-route="base">🌐 endpoint のみ</button>
+        <button type="button" class="preset-btn" data-route="split">🔀 logsEndpoint + tracesEndpoint</button>
+        <button type="button" class="preset-btn" data-route="logsOnly">📜 ログのみ配信</button>
+        <button type="button" class="preset-btn" data-route="tracesOnly">🧵 スパンのみ配信</button>
+        <button type="button" class="preset-btn" data-route="override">⚖️ endpoint + logsEndpoint</button>
+        <button type="button" class="preset-btn" data-route="invalid">🚫 logsEndpoint のみ (条件なし)</button>
+      </div>
+      <div class="preset-desc" id="routeDesc"></div>
+      <div class="route-body">
+        <div class="route-config">
+          <span class="rc-title">⚙️ put-subscription-filter の主なオプション</span>
+          <pre id="routeConfig"></pre>
+        </div>
+        <div>
+          <div class="lane">
+            <span class="lane-sig">📜 ログイベント</span>
+            <span class="lane-arrow">→</span>
+            <div class="lane-dst" id="laneLogs"></div>
+          </div>
+          <div class="lane">
+            <span class="lane-sig">🧵 スパン</span>
+            <span class="lane-arrow">→</span>
+            <div class="lane-dst" id="laneTraces"></div>
+          </div>
+          <div class="route-status" id="routeStatus"></div>
+        </div>
+      </div>
+    </div>
+    <div class="info-box">
+      <strong>📌 ルール</strong>: <code class="inline">logsEndpoint</code> または <code class="inline">tracesEndpoint</code> の片方だけを指定する場合、エンドポイントのないシグナルを除外するフィールド選択条件が必須です。条件を指定しない場合は両方のシグナルが配信されるため、<code class="inline">endpoint</code> または両方の URL が必要になります。
+    </div>
+
+    <h3>🔗 エンドポイント URL の要件</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>プロトコルとポート</td><td>HTTPS のみ。ポートは 443 または 4318</td></tr>
+          <tr><td>ホスト</td><td>パブリック IP アドレスのみに解決される DNS ホスト名</td></tr>
+          <tr><td>使用できない形式</td><td>IP アドレス、ユーザー情報、クエリ文字列、フラグメントを含む URL</td></tr>
+          <tr><td>使用できない宛先</td><td>CloudWatch Logs または AWS X-Ray のエンドポイント</td></tr>
+          <tr><td>リダイレクト</td><td>HTTP リダイレクトは追跡されない</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small-text">要件を URL の例に当てはめると、次のようになります (URL は説明用の例です)。</p>
+    <div class="url-check">
+      <div class="url-case ok"><span class="uc-mark">✓</span><div><code>https://otlp.example.com</code><small>HTTPS、ポート 443 (既定)</small></div></div>
+      <div class="url-case ok"><span class="uc-mark">✓</span><div><code>https://otlp.example.com:4318</code><small>HTTPS、ポート 4318</small></div></div>
+      <div class="url-case ng"><span class="uc-mark">✗</span><div><code>http://otlp.example.com</code><small>HTTPS 以外のプロトコル</small></div></div>
+      <div class="url-case ng"><span class="uc-mark">✗</span><div><code>https://otlp.example.com:8443</code><small>443、4318 以外のポート</small></div></div>
+      <div class="url-case ng"><span class="uc-mark">✗</span><div><code>https://203.0.113.10</code><small>IP アドレスでの指定</small></div></div>
+      <div class="url-case ng"><span class="uc-mark">✗</span><div><code>https://user:pass@otlp.example.com</code><small>ユーザー情報を含む</small></div></div>
+      <div class="url-case ng"><span class="uc-mark">✗</span><div><code>https://otlp.example.com/v1/logs?key=abc</code><small>クエリ文字列を含む</small></div></div>
+      <div class="url-case ng"><span class="uc-mark">✗</span><div><code>https://otlp.example.com/v1/logs#frag</code><small>フラグメントを含む</small></div></div>
+    </div>
+
+    <h3>🔁 配信と再試行の動作</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>配信フォーマット</td><td>gzip 圧縮された OTLP protobuf ペイロード (base64 エンコードなし)</td></tr>
+          <tr class="focus"><td>配信保証</td><td>少なくとも 1 回 (at-least-once) の配信。重複が発生する場合がある</td></tr>
+          <tr><td>再試行期間</td><td>ログイベントの取り込みから最大 24 時間。超過した未配信イベントは破棄される</td></tr>
+          <tr><td>再試行対象</td><td>HTTP ステータスコード 401、403、429、502、503、504、タイムアウト、接続エラー</td></tr>
+          <tr><td>再試行対象外</td><td>上記以外の応答 (3xx リダイレクトを含む)。該当するイベントは破棄される</td></tr>
+          <tr><td>失敗が続く場合</td><td>サブスクリプションフィルターは無効化されず、配信を一時停止して 24 時間以内の再試行に備えてデータを保持する</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="retry-grid">
+      <div class="retry-box retry">
+        <h4>🔁 再試行される応答</h4>
+        <span class="code-chip">401</span><span class="code-chip">403</span><span class="code-chip">429</span><span class="code-chip">502</span><span class="code-chip">503</span><span class="code-chip">504</span><span class="code-chip">タイムアウト</span><span class="code-chip">接続エラー</span>
+        <p>取り込みから最大 24 時間まで再試行されます。</p>
+      </div>
+      <div class="retry-box drop">
+        <h4>🗑️ 再試行されずに破棄される応答</h4>
+        <span class="code-chip">上記以外の応答</span><span class="code-chip">3xx リダイレクト</span>
+        <p>HTTP リダイレクトは追跡されないため、3xx 応答も破棄の対象です。</p>
+      </div>
+    </div>
+    <div class="timeline">
+      <span class="tl-node go">📥 ログイベントを取り込み</span>
+      <span class="tl-arrow">→</span>
+      <span class="tl-node go">📤 OTLP で配信</span>
+      <span class="tl-arrow">→</span>
+      <span class="tl-node wait">⚠️ 再試行対象のエラー</span>
+      <span class="tl-arrow">→</span>
+      <span class="tl-node wait">⏸️ 配信を一時停止しデータを保持</span>
+      <span class="tl-arrow">→</span>
+      <span class="tl-node stop">🗑️ 24 時間を超えた未配信分は破棄</span>
+    </div>
+
+    <h3>🔄 OTLP ログレコードへの変換</h3>
+    <p class="small-text">OTLP 形式以外で取り込まれたログイベントは、以下のように変換されます。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>OTLP フィールド</th><th>値</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">body</code></td><td>元のログメッセージをそのまま文字列として格納。JSON メッセージは解析されない</td></tr>
+          <tr><td><code class="inline">time_unix_nano</code></td><td>イベントのタイムスタンプ</td></tr>
+          <tr><td><code class="inline">observed_time_unix_nano</code></td><td>CloudWatch Logs がログイベントを取り込んだ時刻</td></tr>
+          <tr><td>Severity、trace ID、span ID、instrumentation scope</td><td>設定されない</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="diagram-caption">🧾 変換のイメージ (値は省略)</p>
+    <div class="record-compare">
+      <div class="record-box src">
+        <span class="rb-title">📥 PutLogEvents で取り込んだログイベント</span>
+        <span class="k">timestamp</span>: <span class="v">...</span><br>
+        <span class="k">message</span>: <span class="v">{"level":"ERROR","msg":"..."}</span><br>
+        <span class="note">ロググループ / ログストリームに格納</span>
+      </div>
+      <div class="record-arrow">→<small>OTLP に変換</small></div>
+      <div class="record-box otlp">
+        <span class="rb-title">📤 配信される OTLP ログレコード</span>
+        <span class="k">body</span>: <span class="v">"{\"level\":\"ERROR\",\"msg\":\"...\"}"</span> <span class="note">← 文字列のまま</span><br>
+        <span class="k">time_unix_nano</span>: <span class="note">イベントのタイムスタンプ</span><br>
+        <span class="k">observed_time_unix_nano</span>: <span class="note">取り込み時刻</span><br>
+        <span class="attr">aws.log.group.names / aws.log.group.arns</span><br>
+        <span class="attr">aws.log.stream.names / aws.log.stream.arns</span><br>
+        <span class="drop">severity  trace_id  span_id  scope</span> <span class="note">← 設定されない</span>
+      </div>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ Severity は自動設定されない</strong>: <code class="inline">body</code> は元のメッセージ文字列のままで JSON は解析されないため、<code class="inline">"level":"ERROR"</code> のようなフィールドがあっても Severity は設定されません。
+    </div>
+
+    <h3>🏷️ 付与される主な属性</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>属性グループ</th><th>主な属性</th><th>付与条件</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>ロググループとストリーム</td><td><code class="inline">aws.log.group.names</code>、<code class="inline">aws.log.group.arns</code>、<code class="inline">aws.log.stream.names</code>、<code class="inline">aws.log.stream.arns</code></td><td>すべてのレコード</td></tr>
+          <tr><td>クラウド</td><td><code class="inline">cloud.provider</code>、<code class="inline">cloud.platform</code>、<code class="inline">cloud.account.id</code>、<code class="inline">cloud.region</code>、<code class="inline">cloud.resource_id</code></td><td>非 OTLP ログのうち、AWS のサービスが配信するログや Lambda、EC2、ECS、EKS のログなど、AWS 上で生成されたことが判明している場合</td></tr>
+          <tr><td>サービス、ホスト、コンテナ</td><td><code class="inline">service.name</code>、<code class="inline">host.id</code>、<code class="inline">faas.name</code>、<code class="inline">k8s.pod.name</code>、<code class="inline">aws.ecs.task.arn</code> など</td><td><code class="inline">PutLogEvents</code> で送信され、これらの情報を持つエンティティがログイベントに含まれる場合</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      <strong>📖 ドキュメントによると</strong>: CloudWatch Logs は既存の属性を上書きしません。属性はプレフィックス単位のグループ (<code class="inline">aws.log.*</code>、<code class="inline">cloud.*</code> など) で扱われ、リソースに同じプレフィックスの属性が 1 つもない場合にのみ、そのグループが追加されます。
+    </div>
+
+    <h3>📜 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>2026/12/16</td><td><a href="https://awsapichanges.com/archive/changes/b4d0d2-logs.html" target="_blank" rel="noopener noreferrer" class="aws-link">logs</a></td><td>2 updated api methods - <code class="inline">PutSubscriptionFilter</code> と <code class="inline">DescribeSubscriptionFilters</code> に <code class="inline">otlpDestination</code> (<code class="inline">endpoint</code>、<code class="inline">logsEndpoint</code>、<code class="inline">tracesEndpoint</code>、<code class="inline">maxPayloadSizeInBytes</code>、<code class="inline">headers</code>、<code class="inline">authentication</code>) を追加</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔑 シークレットとキーのポリシー</h3>
+    <p class="small-text">シークレットのリソースポリシーで、CloudWatch Logs のサービスプリンシパルに読み取りを許可します。<code class="inline">aws:SourceAccount</code> と <code class="inline">aws:SourceArn</code> の条件は、混乱した代理問題 (confused deputy problem) の防止に役立ちます。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">シークレットのリソースポリシー</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": { "Service": "logs.amazonaws.com" },
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": { "aws:SourceAccount": "123456789012" },
+        "ArnLike": { "aws:SourceArn": "arn:aws:logs:ap-northeast-1:123456789012:log-group:*" }
+      }
+    }
+  ]
+}</code></pre>
+    </div>
+    <p class="small-text">シークレットを暗号化するカスタマー管理キーのキーポリシーには、以下のステートメントを追加します。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">カスタマー管理キーのキーポリシー (追加するステートメント)</span>
+      </div>
+      <pre><code class="language-json">{
+  "Sid": "AllowCloudWatchLogsToDecryptOtlpSecret",
+  "Effect": "Allow",
+  "Principal": { "Service": "logs.amazonaws.com" },
+  "Action": "kms:Decrypt",
+  "Resource": "*",
+  "Condition": {
+    "StringEquals": {
+      "kms:ViaService": "secretsmanager.ap-northeast-1.amazonaws.com",
+      "aws:SourceAccount": "123456789012"
+    }
+  }
+}</code></pre>
+    </div>
+    <div class="chip-row">
+      <span class="chip ok">🔑 secretsmanager:GetSecretValue → logs.amazonaws.com</span>
+      <span class="chip ok">🛡️ kms:Decrypt → logs.amazonaws.com</span>
+      <span class="chip info">🧷 aws:SourceAccount / aws:SourceArn で範囲を限定</span>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📌 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Standard ログクラスのロググループがあること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>OTLP over HTTP を受け付けるパブリックな HTTPS エンドポイントと、そのエンドポイントが要求する認証情報 (API キーなど) があること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>AWS KMS のカスタマー管理キーがあること (AWS マネージドキー <code class="inline">aws/secretsmanager</code> はキーポリシーで CloudWatch Logs にアクセスを許可できないため使用不可)</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>サブスクリプションフィルターを作成する IAM プリンシパルに、<code class="inline">logs:PutSubscriptionFilter</code> (アカウントレベルの場合は <code class="inline">logs:PutAccountPolicy</code> と <code class="inline">logs:PutSubscriptionFilter</code> の両方)、シークレットに対する <code class="inline">secretsmanager:GetSecretValue</code>、カスタマー管理キーに対する <code class="inline">kms:Decrypt</code> の権限があること。OTLP 宛先では <code class="inline">iam:PassRole</code> は不要</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">🔑 認証情報を保存<small>create-secret</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📝 ポリシーを設定<small>put-resource-policy</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔍 フィルターを作成<small>put-subscription-filter</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip optional">🔀 シグナルを限定<small>オプション</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">✅ 設定を確認<small>describe-subscription-filters</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>認証情報を Secrets Manager に保存</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">カスタマー管理キーで暗号化したシークレットを作成</span>
+          </div>
+          <pre><code class="language-bash">aws secretsmanager create-secret \
+    --name otlp-endpoint-api-key \
+    --kms-key-id arn:aws:kms:ap-northeast-1:123456789012:key/key-id \
+    --secret-string 'api-key-value'</code></pre>
+        </div>
+        <p>カスタマー管理キーで暗号化したシークレットを作成します。出力される ARN は後のステップで使用します。</p>
+        <div class="warn-box">
+          <strong>⚠️ シークレットの形式</strong>: シークレット文字列全体が認証情報として送信されるため、JSON のキーと値のペアではなく、エンドポイントが期待する値 (API キーそのものなど) をプレーンテキストで保存します。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>シークレットにリソースポリシーを設定</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">リソースポリシーをシークレットに適用</span>
+          </div>
+          <pre><code class="language-bash">aws secretsmanager put-resource-policy \
+    --secret-id otlp-endpoint-api-key \
+    --resource-policy file://~/SecretPolicyForCWL-OTLP.json</code></pre>
+        </div>
+        <p>「シークレットとキーのポリシー」に示したリソースポリシーをファイルに保存し、シークレットに適用します。これにより、<code class="inline">logs.amazonaws.com</code> がシークレットを読み取れるようになります。あわせて、カスタマー管理キーのキーポリシーに <code class="inline">kms:Decrypt</code> を許可するステートメントを追加します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>サブスクリプションフィルターを作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">otlpDestination を指定してフィルターを作成</span>
+          </div>
+          <pre><code class="language-bash">aws logs put-subscription-filter \
+    --log-group-name "my-log-group" \
+    --filter-name "otlp-export" \
+    --filter-pattern "" \
+    --otlp-destination '{
+        "endpoint": "https://otlp.example.com",
+        "authentication": {
+            "apiKey": {
+                "headerName": "x-api-key",
+                "secretArn": "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:otlp-endpoint-api-key-AbCdEf"
+            }
+        }
+    }'</code></pre>
+        </div>
+        <p>ロググループ <code class="inline">my-log-group</code> のすべてのログイベント (フィルターパターンが空) を、OTLP エンドポイントへ配信するサブスクリプションフィルターを作成します。この例では、ログは <code class="inline">https://otlp.example.com/v1/logs</code>、トレースは <code class="inline">https://otlp.example.com/v1/traces</code> へ送信され、API キーは <code class="inline">x-api-key</code> ヘッダーで送られます。</p>
+        <div class="info-box">
+          <strong>📌 併用できないパラメータ</strong>: <code class="inline">otlpDestination</code> を指定する場合、<code class="inline">roleArn</code> と <code class="inline">emitSystemFields</code> は指定できません。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>配信するシグナルを限定 (オプション)</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">スパンを除外してログイベントのみを配信</span>
+          </div>
+          <pre><code class="language-bash">aws logs put-subscription-filter \
+    --log-group-name "my-log-group" \
+    --filter-name "otlp-logs-only" \
+    --filter-pattern "" \
+    --field-selection-criteria '@data_format != "AWS-OTEL-TRACE-V1"' \
+    --otlp-destination '{
+        "logsEndpoint": "https://otlp.example.com/v1/logs",
+        "authentication": {
+            "apiKey": {
+                "headerName": "x-api-key",
+                "secretArn": "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:otlp-endpoint-api-key-AbCdEf"
+            }
+        }
+    }'</code></pre>
+        </div>
+        <p>スパンを除外し、ログイベントのみを <code class="inline">logsEndpoint</code> へ配信します。<code class="inline">logsEndpoint</code> または <code class="inline">tracesEndpoint</code> の片方だけを指定する場合、エンドポイントのないシグナルを除外するフィールド選択条件が必須です。条件を指定しない場合は両方のシグナルが配信されるため、<code class="inline">endpoint</code> または両方の URL が必要になります。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>設定を確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">作成したサブスクリプションフィルターを確認</span>
+          </div>
+          <pre><code class="language-bash">aws logs describe-subscription-filters --log-group-name "my-log-group"</code></pre>
+        </div>
+        <p>OTLP 宛先のフィルターでは、応答に <code class="inline">otlpDestination</code> が含まれ、<code class="inline">destinationArn</code> は含まれません。シークレットの値は返されず、シークレットの ARN のみが表示されます。</p>
+        <div class="chip-row">
+          <span class="chip ok">✓ otlpDestination</span>
+          <span class="chip ok">✓ シークレットの ARN</span>
+          <span class="chip ng">✗ destinationArn</span>
+          <span class="chip ng">✗ シークレットの値</span>
+        </div>
+        <div class="info-box">
+          <strong>🔄 設定の変更</strong>: エンドポイント、ヘッダー、シークレットを変更する場合は、同じフィルター名で <code class="inline">put-subscription-filter</code> を再実行します (フィルター全体が置き換えられます)。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>💰 運用コストの削減</strong>OTLP 変換用の OpenTelemetry Collector や Lambda 関数などの中継コンポーネントを構築、運用する必要がなくなり、保守負担を軽減できる</div>
+        <div class="merit-item"><strong>🧰 ツール選択の柔軟性</strong>OTel を標準とする組織が、CloudWatch のデータを既存の OTel 対応バックエンドへ取り込めるため、オブザーバビリティツールの選択肢を維持しやすい</div>
+        <div class="merit-item"><strong>🚑 障害調査の迅速化</strong>トレースから関連ログへたどれるため、複数のツールをまたいだ調査にかかる時間の短縮が期待できる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>⚡ 低レイテンシーな配信</strong>発表によると、ログとトレースは数秒以内にネイティブな OTLP 形式で配信される</div>
+        <div class="merit-item"><strong>🏷️ セマンティック規約に沿ったメタデータ</strong>ロググループ、ログストリーム、クラウド、サービスなどの属性が OpenTelemetry のセマンティック規約に沿って付与されるため、バックエンド側で追加設定なしにグループ化、フィルタリング、相関付けを行える</div>
+        <div class="merit-item"><strong>🔐 安全な認証情報管理</strong>認証情報は Secrets Manager とカスタマー管理キーで保護され、作成時に呼び出し元がシークレットを読み取れるかが確認されるため、サブスクリプションフィルターを作成できるユーザーが、自身では読み取れないシークレットをエンドポイントへ送信することを防げる</div>
+        <div class="merit-item"><strong>🧪 設定ミスの早期検出</strong>作成時にテストレコードを送信して到達性と認証を検証するため、誤った URL や認証情報による配信失敗を事前に検出できる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>Standard ログクラスのロググループのみが対象</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>1 つのロググループに関連付けられるサブスクリプションフィルターは最大 5 つで、OTLP 宛先のフィルターもこの上限に含まれる。アカウントレベルのサブスクリプションフィルターは、1 アカウントにつきリージョンごとに 1 つ</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>エンドポイントはパブリック IP アドレスのみに解決される HTTPS URL (ポート 443 または 4318) である必要があり、IP アドレスでの指定はできない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>シークレットはサブスクリプションフィルターと同じアカウント、同じリージョンにある必要があり、AWS マネージドキー <code class="inline">aws/secretsmanager</code> で暗号化したシークレットは使用できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">emitSystemFields</code> (<code class="inline">@aws.account</code>、<code class="inline">@aws.region</code>、<code class="inline">@source.log</code>) は OTLP 宛先と併用できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>変換された OTLP ログレコードでは、<code class="inline">body</code> は元のメッセージ文字列のままで JSON は解析されず、Severity も設定されない (例: <code class="inline">"level":"ERROR"</code> から Severity は設定されない)</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>中東 (バーレーン) リージョンと中東 (UAE) リージョンでは利用できない</span></div>
+    </div>
+
+    <h3>💡 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🧪 テストレコードの表示</h4>
+        <p>作成時や更新時に送信されるテストレコードが、オブザーバビリティプラットフォーム上に表示される場合がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔁 重複とイベントの破棄</h4>
+        <p>配信は at-least-once のため重複が発生する場合がある。また、24 時間以内に配信できなかったイベントや、再試行対象外の応答を受けたイベントは破棄されるため、エンドポイント側の可用性とレート制限を確認しておく</p>
+      </div>
+      <div class="consider-card">
+        <h4>📈 アカウントレベルでの合計流量</h4>
+        <p>アカウントレベルのポリシーでは多数のロググループのデータが 1 つのエンドポイントへ送られるため、エンドポイントプロバイダーのレート制限とクォータが合計の流量に対応できるか確認する</p>
+      </div>
+      <div class="consider-card">
+        <h4>♾️ 書き戻しによる無限ループ</h4>
+        <p>受信側のパイプラインが CloudWatch Logs にログを書き戻す構成では、無限ループによる取り込み料金の増大を避けるため、選択条件で該当するロググループを除外する</p>
+      </div>
+      <div class="consider-card">
+        <h4>🧰 既存ツールやスクリプトへの影響</h4>
+        <p><code class="inline">DescribeSubscriptionFilters</code> の出力で <code class="inline">destinationArn</code> が常に存在することを前提としたツールやスクリプトは、<code class="inline">otlpDestination</code> のみを持つフィルターに対応するよう更新が必要</p>
+      </div>
+      <div class="consider-card">
+        <h4>📊 配信状況の監視方法</h4>
+        <p>2026 年 12 月 18 日時点のメトリクスのドキュメントでは、サブスクリプション関連メトリクスの <code class="inline">DestinationType</code> ディメンションの値として Lambda、Kinesis Data Streams、Firehose のみが記載されている。OTLP 宛先の配信状況の監視方法は、別途確認が必要</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>⚡ ユースケース 1: サードパーティの OTel 対応プラットフォームへの Lambda ログ連携<span class="uc-tag">bearerToken</span></h4>
+      <p><span class="label">シナリオ</span>: Lambda 関数のログを、OTLP で受信できる外部のオブザーバビリティプラットフォームへ送信しています。従来は CloudWatch Logs のペイロードを OTLP に変換する転送用の Lambda 関数を運用していましたが、この中継処理をなくしたいと考えています。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例: ログとトレースを個別の URL へ配信</span>
+        </div>
+        <pre><code class="language-bash">aws logs put-subscription-filter \
+    --log-group-name "/aws/lambda/checkout" \
+    --filter-name "otlp-vendor" \
+    --filter-pattern "" \
+    --otlp-destination '{
+        "logsEndpoint": "https://otlp.example.com/otlp/v1/logs",
+        "tracesEndpoint": "https://otlp.example.com/otlp/v1/traces",
+        "authentication": {
+            "bearerToken": {
+                "secretArn": "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:otlp-endpoint-token-AbCdEf"
+            }
+        }
+    }'</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: 転送用の中継処理が不要になります。配信されるレコードには <code class="inline">aws.log.group.names</code>、<code class="inline">cloud.platform = aws_lambda</code>、<code class="inline">faas.name</code> などの属性が付与されるため、バックエンド側で関数単位のフィルタリングや相関付けを行えます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🏢 ユースケース 2: アカウント全体のログを OTLP バックエンドへ集約<span class="uc-tag">put-account-policy</span></h4>
+      <p><span class="label">シナリオ</span>: アカウント内の多数のロググループのログを、ロググループごとの設定なしに 1 つの OTel バックエンドへ集約したいと考えています。受信側のパイプラインが CloudWatch Logs に書き込むログは、ループを防ぐために除外します。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例: アカウントレベルのサブスクリプションフィルターポリシー</span>
+        </div>
+        <pre><code class="language-bash">aws logs put-account-policy \
+    --policy-name "otlp-account-export" \
+    --policy-type "SUBSCRIPTION_FILTER_POLICY" \
+    --policy-document '{
+        "OtlpDestination": {
+            "Endpoint": "https://otlp.example.com",
+            "Authentication": {
+                "ApiKey": {
+                    "HeaderName": "x-api-key",
+                    "SecretArn": "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:otlp-endpoint-api-key-AbCdEf"
+                }
+            }
+        },
+        "FilterPattern": ""
+    }' \
+    --selection-criteria 'LogGroupName NOT IN ["LogGroupToExclude1", "LogGroupToExclude2"]' \
+    --scope "ALL"</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: アカウントレベルのポリシー 1 つで、対象となるロググループのログを OTLP バックエンドへ配信できます。ロググループが追加されるたびに個別のサブスクリプションフィルターを作成する運用が不要になります。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🔀 ユースケース 3: ログとトレースを別々のバックエンドへ配信<span class="uc-tag">@data_format</span></h4>
+      <p><span class="label">シナリオ</span>: トレースは APM 用のバックエンドへ、ログはログ分析用の別のバックエンドへ送りたいと考えています。1 つのロググループに 2 つのサブスクリプションフィルターを設定し、<code class="inline">@data_format</code> でシグナルを振り分けます。</p>
+      <div class="pipe" style="margin: 10px 0;">
+        <div class="pipe-node cw">📜 my-app-telemetry<small>ロググループ</small></div>
+        <span class="pipe-arrow">→</span>
+        <div class="pipe-node otlp">🧵 otlp-traces-apm<small><code>= "AWS-OTEL-TRACE-V1"</code> / bearerToken</small></div>
+        <span class="pipe-arrow">→</span>
+        <div class="pipe-node dst">📈 APM バックエンド<small><code>apm.example.com/v1/traces</code></small></div>
+      </div>
+      <div class="pipe" style="margin: 10px 0;">
+        <div class="pipe-node cw">📜 my-app-telemetry<small>ロググループ</small></div>
+        <span class="pipe-arrow">→</span>
+        <div class="pipe-node otlp">📜 otlp-logs-analytics<small><code>!= "AWS-OTEL-TRACE-V1"</code> / httpBasic</small></div>
+        <span class="pipe-arrow">→</span>
+        <div class="pipe-node dst">🔎 ログ分析バックエンド<small><code>logs.example.com/v1/logs</code></small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例: 2 つのサブスクリプションフィルターでシグナルを振り分け</span>
+        </div>
+        <pre><code class="language-bash"># スパンのみを APM バックエンドへ配信
+aws logs put-subscription-filter \
+    --log-group-name "my-app-telemetry" \
+    --filter-name "otlp-traces-apm" \
+    --filter-pattern "" \
+    --field-selection-criteria '@data_format = "AWS-OTEL-TRACE-V1"' \
+    --otlp-destination '{
+        "tracesEndpoint": "https://apm.example.com/v1/traces",
+        "authentication": {
+            "bearerToken": {
+                "secretArn": "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:apm-token-AbCdEf"
+            }
+        }
+    }'
+
+# ログイベントのみをログ分析バックエンドへ配信
+aws logs put-subscription-filter \
+    --log-group-name "my-app-telemetry" \
+    --filter-name "otlp-logs-analytics" \
+    --filter-pattern "" \
+    --field-selection-criteria '@data_format != "AWS-OTEL-TRACE-V1"' \
+    --otlp-destination '{
+        "logsEndpoint": "https://logs.example.com/v1/logs",
+        "authentication": {
+            "httpBasic": {
+                "username": "cwl-exporter",
+                "secretArn": "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:logs-password-AbCdEf"
+            }
+        }
+    }'</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: シグナルごとに最適なバックエンドを選択できます。どちらのレコードにもロググループとログストリームの属性が付与されるため、バックエンドが異なっていてもトレースと関連ログを照合しやすくなります。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="info-box">
+      <strong>📌 料金の記載状況</strong>: What's New の発表には、OTLP 配信の料金に関する記載はありません。また、2026 年 12 月 18 日時点で Amazon CloudWatch の料金ページを確認したところ、サブスクリプションフィルターによる OTLP 配信に関する個別の料金項目は見つかりませんでした。最新の料金は <a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a> で確認してください。
+    </div>
+
+    <h3>🧮 関連するコスト要素</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>コスト要素</th><th>内容</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>📜 CloudWatch Logs</td><td>ログの取り込みと保存は、既存の CloudWatch Logs の料金体系が適用される。OTLP 配信自体の料金の有無は確認が必要</td></tr>
+          <tr><td>🔑 AWS Secrets Manager</td><td>認証情報を保存するシークレットの料金が、Secrets Manager の料金体系に従って発生する</td></tr>
+          <tr><td>🛡️ AWS KMS</td><td>シークレットの暗号化に使用するカスタマー管理キーの料金が、AWS KMS の料金体系に従って発生する</td></tr>
+          <tr><td>🌐 配信先のバックエンド</td><td>OTel 対応バックエンド側の取り込み料金や保存料金は、各プロバイダーの料金体系に従う</td></tr>
+          <tr><td>📡 データ転送</td><td>パブリックな HTTPS エンドポイントへの送信に伴うデータ転送料金の扱いは、確認が必要</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="chip-row">
+      <span class="chip ok">✓ 既存の料金体系: CloudWatch Logs / Secrets Manager / KMS</span>
+      <span class="chip warn">? 確認が必要: OTLP 配信自体の料金、データ転送料金</span>
+      <span class="chip info">↗ 配信先のプロバイダーの料金体系</span>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-box">
+      <span class="rb-icon">🌐</span>
+      <div>
+        <div class="rb-main">中東 (バーレーン) と中東 (UAE) を除くすべての AWS 商用リージョン</div>
+        <div class="rb-sub">発表の記載に基づくと、アジアパシフィック (東京) リージョンおよびアジアパシフィック (大阪) リージョンも対象に含まれます。</div>
+      </div>
+    </div>
+    <div class="chip-row">
+      <span class="chip ok">✓ アジアパシフィック (東京)</span>
+      <span class="chip ok">✓ アジアパシフィック (大阪)</span>
+      <span class="chip ok">✓ その他の AWS 商用リージョン</span>
+      <span class="chip ng">✗ 中東 (バーレーン)</span>
+      <span class="chip ng">✗ 中東 (UAE)</span>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🌊 Amazon Kinesis Data Streams / Amazon Data Firehose / AWS Lambda</strong>従来から利用できるサブスクリプションフィルターの配信先。独自の加工処理や AWS 内での配信が必要な場合は引き続き選択肢となる</div>
+      <div class="related-card"><strong>🔑 AWS Secrets Manager / AWS KMS</strong>OTLP エンドポイントの認証情報を保管、暗号化する。シークレットの値を更新するだけで認証情報をローテーションできる</div>
+      <div class="related-card"><strong>🔭 CloudWatch の OTLP エンドポイント</strong>OpenTelemetry のログやスパンを CloudWatch に取り込むためのエンドポイント。ここから取り込まれた OTel ログは、既存の属性を保持したまま OTLP 宛先へ配信される</div>
+      <div class="related-card"><strong>🔄 CloudWatch Logs のログ変換</strong>OTLP 宛先のサブスクリプションフィルターも <code class="inline">applyOnTransformedLogs</code> をサポートしており、変換後のログイベントにフィルターを適用できる</div>
+      <div class="related-card"><strong>🗂️ CloudWatch Logs の一元化 (Centralization)</strong>一元化されたログでは、<code class="inline">cloud.account.id</code> と <code class="inline">cloud.region</code> に送信元のアカウントとリージョンが設定される。ただし <code class="inline">emitSystemFields</code> は OTLP 宛先では使用できない</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、CloudWatch Logs のサブスクリプションフィルターから OTel 対応バックエンドへ、<span class="highlight">変換用のパイプラインなしでログとトレースを直接配信</span>できるようになりました。OpenTelemetry を標準とする組織にとって、CloudWatch のデータを既存のオブザーバビリティ基盤に統合するための運用負担を大きく減らせるアップデートです。現在 OpenTelemetry Collector や転送用の Lambda 関数で OTLP 変換を行っている場合は、検証環境で OTLP 宛先のサブスクリプションフィルターを作成し、属性の付与内容、再試行の動作、エンドポイント側のレート制限を確認したうえで、段階的な移行を検討することを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🧪 検証環境で作成</strong>
+        Secrets Manager とカスタマー管理キーを準備し、OTLP 宛先のサブスクリプションフィルターを検証環境で作成する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🔍 動作を確認</strong>
+        属性の付与内容、再試行の動作、エンドポイント側のレート制限を確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🚀 段階的に移行</strong>
+        OpenTelemetry Collector や転送用の Lambda 関数による OTLP 変換から、段階的に移行する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/cloudwatch-logs-otlp-delivery/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Subscriptions.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Real-time processing of log data with subscriptions</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/SubscriptionFilters.html#OTLPDestinationExample" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Log group-level subscription filters (Example 5: OTLP endpoint)</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/SubscriptionFilters-AccountLevel.html#OTLPDestinationExample-AccountLevel" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Account-level subscription filters (Example 4: OTLP endpoint)</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Subscriptions-otlp-attributes.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: OpenTelemetry attributes added to exported logs</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-OTLPEndpoint.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: CloudWatch の OTLP エンドポイント</a></li>
+    </ul>
+    <h4>API リファレンス</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_PutSubscriptionFilter.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: PutSubscriptionFilter</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_OtlpDestinationConfiguration.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: OtlpDestinationConfiguration</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b4d0d2-logs.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: logs (2026/12/16)</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/cloudwatch/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ (Amazon CloudWatch)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script>
+(function () {
+  var AUTH = '  "authentication": { ... }';
+  var routes = {
+    base: {
+      desc: 'ベース URL を endpoint に指定する基本形です (設定方法のステップ 3)。ログには /v1/logs、トレースには /v1/traces が付加されます。',
+      config: '--otlp-destination \'{\n  "endpoint": "https://otlp.example.com",\n' + AUTH + '\n}\'',
+      logs: { cls: 'send', url: 'https://otlp.example.com/v1/logs', note: 'endpoint + /v1/logs' },
+      traces: { cls: 'send', url: 'https://otlp.example.com/v1/traces', note: 'endpoint + /v1/traces' },
+      ok: true
+    },
+    split: {
+      desc: 'シグナルごとに URL を個別に指定します (ユースケース 1)。指定した URL がそのまま使われます。',
+      config: '--otlp-destination \'{\n  "logsEndpoint": "https://otlp.example.com/otlp/v1/logs",\n  "tracesEndpoint": "https://otlp.example.com/otlp/v1/traces",\n' + AUTH + '\n}\'',
+      logs: { cls: 'send', url: 'https://otlp.example.com/otlp/v1/logs', note: 'logsEndpoint をそのまま使用' },
+      traces: { cls: 'send', url: 'https://otlp.example.com/otlp/v1/traces', note: 'tracesEndpoint をそのまま使用' },
+      ok: true
+    },
+    logsOnly: {
+      desc: 'フィールド選択条件でスパンを除外し、ログイベントのみを配信します (設定方法のステップ 4)。',
+      config: '--field-selection-criteria \'@data_format != "AWS-OTEL-TRACE-V1"\'\n--otlp-destination \'{\n  "logsEndpoint": "https://otlp.example.com/v1/logs",\n' + AUTH + '\n}\'',
+      logs: { cls: 'send', url: 'https://otlp.example.com/v1/logs', note: 'logsEndpoint をそのまま使用' },
+      traces: { cls: 'skip', url: '配信対象外', note: 'フィールド選択条件で除外' },
+      ok: true
+    },
+    tracesOnly: {
+      desc: 'フィールド選択条件でスパンのみを選択し、APM 用のバックエンドへ配信します (ユースケース 3)。',
+      config: '--field-selection-criteria \'@data_format = "AWS-OTEL-TRACE-V1"\'\n--otlp-destination \'{\n  "tracesEndpoint": "https://apm.example.com/v1/traces",\n' + AUTH + '\n}\'',
+      logs: { cls: 'skip', url: '配信対象外', note: 'フィールド選択条件で除外' },
+      traces: { cls: 'send', url: 'https://apm.example.com/v1/traces', note: 'tracesEndpoint をそのまま使用' },
+      ok: true
+    },
+    override: {
+      desc: 'endpoint と logsEndpoint を両方指定した場合の考え方です。ログは endpoint より優先される logsEndpoint へ、トレースは endpoint を基に組み立てた URL へ送られます。',
+      config: '--otlp-destination \'{\n  "endpoint": "https://otlp.example.com",\n  "logsEndpoint": "https://logs.example.com/v1/logs",\n' + AUTH + '\n}\'',
+      logs: { cls: 'send', url: 'https://logs.example.com/v1/logs', note: 'logsEndpoint が endpoint より優先' },
+      traces: { cls: 'send', url: 'https://otlp.example.com/v1/traces', note: 'endpoint + /v1/traces' },
+      ok: true
+    },
+    invalid: {
+      desc: '片方の URL だけを指定し、フィールド選択条件を指定しない構成です。条件がないため、両方のシグナルが配信対象になります。',
+      config: '--otlp-destination \'{\n  "logsEndpoint": "https://otlp.example.com/v1/logs",\n' + AUTH + '\n}\'',
+      logs: { cls: 'send', url: 'https://otlp.example.com/v1/logs', note: 'logsEndpoint をそのまま使用' },
+      traces: { cls: 'error', url: '送信先 URL なし', note: 'endpoint も tracesEndpoint も未指定' },
+      ok: false
+    }
+  };
+
+  var btns = Array.prototype.slice.call(document.querySelectorAll('#routeSim .preset-btn'));
+  var desc = document.getElementById('routeDesc');
+  var cfg = document.getElementById('routeConfig');
+  var laneLogs = document.getElementById('laneLogs');
+  var laneTraces = document.getElementById('laneTraces');
+  var status = document.getElementById('routeStatus');
+
+  function fillLane(el, d) {
+    el.className = 'lane-dst ' + d.cls;
+    el.textContent = '';
+    var code = document.createElement('code');
+    code.textContent = (d.cls === 'send' ? '✓ ' : (d.cls === 'skip' ? '− ' : '✗ ')) + d.url;
+    var small = document.createElement('small');
+    small.textContent = d.note;
+    el.appendChild(code);
+    el.appendChild(small);
+  }
+
+  function apply(key) {
+    var r = routes[key];
+    btns.forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-route') === key); });
+    desc.textContent = r.desc;
+    cfg.textContent = r.config;
+    fillLane(laneLogs, r.logs);
+    fillLane(laneTraces, r.traces);
+    if (r.ok) {
+      status.className = 'route-status ok';
+      status.textContent = '✅ 有効な構成: 作成時に配信対象の各 URL へテストレコードが送信され、2xx 応答が返るとサブスクリプションフィルターが作成されます。';
+    } else {
+      status.className = 'route-status ng';
+      status.textContent = '❌ 要件を満たさない構成: 片方の URL だけを指定する場合は、エンドポイントのないシグナルを除外するフィールド選択条件が必須です。endpoint または両方の URL を指定するか、条件を追加します。';
+    }
+  }
+
+  btns.forEach(function (b) {
+    b.addEventListener('click', function () { apply(b.getAttribute('data-route')); });
+  });
+
+  apply('base');
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
