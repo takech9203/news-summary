@@ -1,0 +1,1652 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spanner: データベース全体のデフォルト分離レベルと読み取りロックモードの設定</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    /* Google Cloud Light Theme Base Styles */
+    :root {
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+
+      --gc-purple: #A142F4;
+      --gc-teal: #00BCD4;
+      --gc-orange: #FF6D00;
+      --gc-database: #F4B400;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      margin-bottom: 32px;
+      flex-wrap: wrap;
+      padding-bottom: 16px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+
+    .header-main { flex: 1 1 560px; }
+
+    h1, .title {
+      font-size: 36px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 8px 0 0;
+      line-height: 1.35;
+    }
+
+    .header-meta {
+      text-align: right;
+      font-size: 14px;
+      color: var(--gc-outline);
+      line-height: 1.6;
+    }
+
+    .header-meta .date {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+    }
+
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin-top: 0;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    h3 {
+      font-size: 19px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 28px 0 12px;
+    }
+
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 16px 0 8px;
+    }
+
+    p { margin: 8px 0 12px; }
+
+    .subtitle {
+      font-size: 16px;
+      color: var(--gc-outline);
+      margin-top: 8px;
+    }
+
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    .highlight-green {
+      background-color: var(--gc-green-tint);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: #137333;
+      border-bottom: 2px solid var(--gc-green);
+    }
+
+    .highlight-red {
+      background-color: var(--gc-red-tint);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: #A50E0E;
+      border-bottom: 2px solid var(--gc-red);
+    }
+
+    .card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 12px 0;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+      color: var(--gc-on-surface);
+    }
+
+    .gc-link {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .gc-link:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    /* バッジ */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+
+    .badge { background: var(--gc-blue-600); }
+    .badge-ga { background: var(--gc-green); color: #FFFFFF; }
+    .badge-preview { background: var(--gc-orange); color: #FFFFFF; }
+    .badge-deprecated { background: var(--gc-red); color: #FFFFFF; }
+    .badge-db { background: #B06000; color: #FFFFFF; }
+    .badge-teal { background: #00796B; color: #FFFFFF; }
+
+    /* フロー図 */
+    .flow-diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 24px 0;
+    }
+
+    .flow-step {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 12px 16px;
+      text-align: center;
+      min-width: 120px;
+      max-width: 170px;
+      color: var(--gc-on-surface);
+      font-size: 14px;
+      line-height: 1.5;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .flow-step .num {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+      margin-bottom: 4px;
+    }
+
+    .flow-step.green { border-color: var(--gc-green); }
+    .flow-step.green .num { color: #137333; }
+    .flow-step.optional { border-style: dashed; border-color: var(--gc-outline); }
+    .flow-step.optional .num { color: var(--gc-outline); }
+
+    .flow-arrow {
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: bold;
+      align-self: center;
+    }
+
+    /* コードブロック */
+    .code-block,
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      border-radius: 8px;
+      padding: 16px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      overflow-x: auto;
+      color: #E8E8E8;
+      margin: 16px 0;
+    }
+
+    pre code {
+      background: none;
+      border: none;
+      padding: 0;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    pre:not(.mermaid) code.hljs {
+      padding: 0;
+      background: transparent;
+    }
+
+    .code-label {
+      display: inline-block;
+      background: #2D2D2D;
+      color: #9CDCFE;
+      padding: 4px 12px;
+      border-radius: 8px 8px 0 0;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-top: 8px;
+    }
+
+    .code-label .code-title {
+      color: #AAAAAA;
+      text-transform: none;
+      font-weight: 400;
+      margin-left: 8px;
+      letter-spacing: 0;
+    }
+
+    .code-label + pre:not(.mermaid),
+    .code-label + .code-block {
+      border-top-left-radius: 0;
+      margin-top: 0;
+    }
+
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 0.86em;
+      color: var(--gc-blue-900);
+      word-break: break-all;
+    }
+
+    /* テーブル */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin: 16px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 12px 16px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+      vertical-align: top;
+    }
+
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      vertical-align: top;
+      color: var(--gc-on-surface);
+    }
+
+    tr:nth-child(even) { background: var(--gc-surface-container-lowest); }
+    tr:hover { background: var(--gc-blue-50); }
+
+    td.row-head {
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      white-space: nowrap;
+    }
+
+    .val {
+      display: inline-block;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 13px;
+      font-weight: 700;
+      border-radius: 6px;
+      padding: 0 8px;
+      white-space: nowrap;
+    }
+
+    .val.ser { background: var(--gc-blue-50); color: var(--gc-blue-900); border: 1px solid var(--gc-blue-200); }
+    .val.rr { background: var(--gc-purple-tint); color: #7627BB; border: 1px solid #D7AEFB; }
+    .val.pes { background: var(--gc-yellow-tint); color: #8A5A00; border: 1px solid var(--gc-yellow); }
+    .val.opt { background: var(--gc-teal-tint); color: #00695C; border: 1px solid #80DEEA; }
+    .val.none { background: var(--gc-surface-container-low); color: var(--gc-outline); border: 1px solid var(--gc-outline-variant); font-weight: 600; }
+
+    td.set-cell { background: rgba(251, 188, 4, 0.10); }
+
+    .table-caption {
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+      margin: 4px 0 0;
+    }
+
+    /* ボックス */
+    .note-box,
+    .warning-box,
+    .error-box,
+    .ai-box,
+    .success-box {
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+      color: var(--gc-on-surface);
+    }
+
+    .note-box { background: var(--gc-blue-tint); border-left: 4px solid var(--gc-blue-600); }
+    .warning-box { background: var(--gc-yellow-tint); border-left: 4px solid var(--gc-yellow); }
+    .error-box { background: var(--gc-red-tint); border-left: 4px solid var(--gc-red); }
+    .ai-box { background: var(--gc-purple-tint); border-left: 4px solid var(--gc-purple); }
+    .success-box { background: var(--gc-green-tint); border-left: 4px solid var(--gc-green); }
+
+    .note-box ul, .warning-box ul, .error-box ul, .ai-box ul, .success-box ul {
+      margin: 8px 0 0;
+      padding-left: 20px;
+    }
+
+    .note-box li, .warning-box li, .error-box li, .success-box li { margin-bottom: 6px; }
+
+    /* 統計カード */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin: 24px 0;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .stat-card.green { background: linear-gradient(135deg, #34A853, #188038); }
+    .stat-card.purple { background: linear-gradient(135deg, #A142F4, #7627BB); }
+    .stat-card.amber { background: linear-gradient(135deg, #E37400, #B06000); }
+
+    .stat-value {
+      font-size: 34px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      line-height: 1.2;
+    }
+
+    .stat-value small { font-size: 18px; font-weight: 600; }
+
+    .stat-label {
+      font-size: 14px;
+      opacity: 0.95;
+    }
+
+    /* 対象読者 */
+    .audience {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 12px 0 4px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-blue-200);
+      color: var(--gc-blue-900);
+      border-radius: 16px;
+      padding: 4px 12px;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    /* Before / After */
+    .before-after {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 20px 0 0;
+    }
+
+    .before-box, .after-box {
+      border-radius: 12px;
+      padding: 20px;
+      color: var(--gc-on-surface);
+    }
+
+    .before-box {
+      background: var(--gc-red-tint);
+      border: 2px solid var(--gc-red);
+    }
+
+    .after-box {
+      background: var(--gc-green-tint);
+      border: 2px solid var(--gc-green);
+    }
+
+    .before-box h3, .after-box h3 { margin-top: 0; font-size: 18px; }
+    .before-box h3 { color: #A50E0E; }
+    .after-box h3 { color: #137333; }
+
+    .before-box ul, .after-box ul {
+      margin: 0;
+      padding-left: 20px;
+    }
+
+    .before-box li, .after-box li { margin-bottom: 8px; font-size: 15px; }
+
+    /* Mermaid */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      margin: 0;
+      background: #FFFFFF;
+    }
+
+    .diagram-caption {
+      font-size: 15px;
+      color: var(--gc-on-surface-variant);
+      background: var(--gc-surface);
+      border-radius: 8px;
+      padding: 12px 16px;
+      border: 1px dashed var(--gc-blue-200);
+    }
+
+    /* 優先順位ラダー */
+    .ladder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      margin: 20px 0;
+    }
+
+    .tier {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 12px 18px;
+      color: var(--gc-on-surface);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+
+    .tier.t1 { width: 64%; }
+    .tier.t2 { width: 74%; }
+    .tier.t3 { width: 86%; border-color: var(--gc-database); background: #FFF8E1; border-width: 3px; }
+    .tier.t4 { width: 100%; border-color: var(--gc-outline); background: var(--gc-surface-container-lowest); }
+
+    .tier .rank {
+      flex: 0 0 auto;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+    }
+
+    .tier.t3 .rank { background: #E37400; }
+    .tier.t4 .rank { background: var(--gc-outline); }
+
+    .tier .t-name { font-weight: 700; font-size: 16px; }
+    .tier .t-desc { font-size: 13px; color: var(--gc-on-surface-variant); }
+
+    .tier-arrow {
+      font-size: 13px;
+      color: var(--gc-blue-600);
+      font-weight: 600;
+    }
+
+    .new-tag {
+      display: inline-block;
+      background: var(--gc-yellow);
+      color: #202124;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 10px;
+      padding: 1px 8px;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+
+    .ladder-legend {
+      display: flex;
+      justify-content: space-between;
+      width: 100%;
+      font-size: 12px;
+      color: var(--gc-outline);
+      margin-bottom: 4px;
+    }
+
+    /* 機能カード */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .feature-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+      color: var(--gc-on-surface);
+    }
+
+    .feature-card.purple { border-left-color: var(--gc-purple); }
+    .feature-card.amber { border-left-color: var(--gc-database); }
+    .feature-card.green { border-left-color: var(--gc-green); }
+
+    .feature-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+
+    .feature-icon { font-size: 28px; }
+
+    .feature-title {
+      font-weight: 700;
+      font-size: 17px;
+      color: var(--gc-on-surface);
+      line-height: 1.4;
+    }
+
+    .feature-num {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+    }
+
+    .feature-card ul {
+      margin: 0;
+      padding-left: 20px;
+      font-size: 14px;
+    }
+
+    .feature-card li { margin-bottom: 6px; }
+
+    /* 組み合わせマトリクス */
+    .matrix {
+      display: grid;
+      grid-template-columns: 150px 1fr 1fr;
+      gap: 10px;
+      margin: 16px 0;
+    }
+
+    .matrix .m-head {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-weight: 700;
+      text-align: center;
+      color: var(--gc-on-surface);
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .matrix .m-corner {
+      font-size: 12px;
+      color: var(--gc-outline);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .matrix .m-cell {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px;
+      border: 2px solid var(--gc-outline-variant);
+      font-size: 14px;
+      color: var(--gc-on-surface);
+    }
+
+    .matrix .m-cell.sys { border-color: var(--gc-blue-600); }
+    .matrix .m-cell.rec { border-color: var(--gc-green); background: #F6FBF7; }
+    .matrix .m-cell.risk { border-color: var(--gc-yellow); }
+
+    .m-cell .m-title { font-weight: 700; font-size: 15px; margin-bottom: 6px; }
+    .m-cell .m-row { margin: 4px 0; }
+    .m-cell .m-k { font-size: 12px; font-weight: 700; color: var(--gc-outline); display: block; }
+
+    .mini-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 10px;
+      padding: 1px 8px;
+      margin: 0 4px 4px 0;
+      color: #FFFFFF;
+    }
+
+    .mini-tag.blue { background: var(--gc-blue-600); }
+    .mini-tag.green { background: #188038; }
+    .mini-tag.purple { background: #7627BB; }
+    .mini-tag.amber { background: #B06000; }
+
+    /* 手順 */
+    .prereq-list {
+      counter-reset: pre;
+      list-style: none;
+      padding: 0;
+      margin: 12px 0;
+    }
+
+    .prereq-list li {
+      counter-increment: pre;
+      position: relative;
+      padding: 10px 14px 10px 48px;
+      background: var(--gc-surface);
+      border-radius: 10px;
+      margin-bottom: 8px;
+      border: 1px solid var(--gc-outline-variant);
+      color: var(--gc-on-surface);
+      font-size: 15px;
+    }
+
+    .prereq-list li::before {
+      content: counter(pre);
+      position: absolute;
+      left: 12px;
+      top: 10px;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .step-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 16px 0;
+      border: 1px solid var(--gc-outline-variant);
+      box-shadow: 0 1px 2px rgba(60, 64, 67, 0.08);
+      color: var(--gc-on-surface);
+    }
+
+    .step-card.alt { border-style: dashed; }
+
+    .step-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 17px;
+      color: var(--gc-on-surface);
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .step-num {
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      border-radius: 8px;
+      padding: 2px 10px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .step-card.alt .step-num { background: var(--gc-outline); }
+
+    .perm-box {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 16px 18px;
+      color: var(--gc-on-surface);
+    }
+
+    .perm-box .perm-arrow { color: var(--gc-blue-600); font-weight: 700; }
+
+    /* メリット / 制約 */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .merit-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border-top: 4px solid var(--gc-green);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      color: var(--gc-on-surface);
+    }
+
+    .merit-card.tech { border-top-color: var(--gc-blue-600); }
+
+    .merit-card h3 { margin-top: 0; font-size: 18px; }
+
+    .merit-item { margin: 12px 0; }
+    .merit-item .mi-title { font-weight: 700; display: flex; gap: 6px; align-items: baseline; }
+    .merit-item .mi-title::before { content: "✓"; color: var(--gc-green); font-weight: 700; }
+    .merit-card.tech .merit-item .mi-title::before { color: var(--gc-blue-600); }
+    .merit-item .mi-desc { font-size: 14px; color: var(--gc-on-surface-variant); margin-left: 18px; }
+
+    .limit-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    .limit-list li {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 8px;
+      font-size: 15px;
+      color: var(--gc-on-surface);
+    }
+
+    .limit-list .li-icon { flex: 0 0 auto; }
+
+    /* ユースケース */
+    .usecase {
+      background: var(--gc-blue-tint);
+      border-radius: 12px;
+      padding: 20px 22px;
+      margin: 16px 0;
+      border: 1px solid var(--gc-blue-100);
+      color: var(--gc-on-surface);
+    }
+
+    .usecase .uc-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .usecase .uc-num {
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      border-radius: 8px;
+      padding: 2px 10px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .usecase .uc-title { font-size: 18px; font-weight: 700; }
+
+    .uc-label {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--gc-blue-800);
+      margin: 12px 0 4px;
+    }
+
+    .uc-effect {
+      background: var(--gc-surface);
+      border-left: 4px solid var(--gc-green);
+      border-radius: 0 10px 10px 0;
+      padding: 12px 16px;
+      margin-top: 12px;
+      font-size: 15px;
+    }
+
+    .svc-split {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 12px 0;
+    }
+
+    .svc-box {
+      flex: 1 1 180px;
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 10px 14px;
+      border: 2px solid var(--gc-purple);
+      font-size: 14px;
+      text-align: center;
+    }
+
+    .svc-box.pay { border-color: var(--gc-blue-600); }
+    .svc-box .svc-name { font-weight: 700; }
+
+    /* 関連サービス */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 12px;
+    }
+
+    .related-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 18px;
+      border: 1px solid var(--gc-outline-variant);
+      color: var(--gc-on-surface);
+      font-size: 14px;
+    }
+
+    .related-card .rc-title { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .summary-points {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 16px 0;
+    }
+
+    .summary-point {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px;
+      text-align: center;
+      border: 1px solid var(--gc-outline-variant);
+      color: var(--gc-on-surface);
+      font-size: 14px;
+    }
+
+    .summary-point .sp-icon { font-size: 30px; }
+    .summary-point .sp-title { font-weight: 700; font-size: 16px; margin: 4px 0; }
+
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    footer ul { padding-left: 20px; margin: 8px 0; }
+    footer li { margin-bottom: 4px; word-break: break-all; }
+
+    @media (max-width: 760px) {
+      body { padding: 12px; }
+      h1, .title { font-size: 26px; }
+      h2, .section-title { font-size: 20px; }
+      .section { padding: 18px; }
+      .header-meta { text-align: left; }
+      .before-after,
+      .feature-grid,
+      .two-col,
+      .info-grid,
+      .summary-points { grid-template-columns: 1fr; }
+      .matrix { grid-template-columns: 1fr; }
+      .matrix .m-corner { display: none; }
+      .matrix .m-head.col { display: none; }
+      .tier.t1, .tier.t2, .tier.t3, .tier.t4 { width: 100%; }
+      .flow-arrow { transform: rotate(90deg); }
+      .flow-diagram { flex-direction: column; align-items: center; }
+      .flow-step { max-width: 100%; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- タイトルエリア -->
+    <div class="header">
+      <div class="header-main">
+        <div>
+          <span class="badge badge-db">🗄️ Spanner</span>
+          <span class="badge badge-ga">GA (Feature)</span>
+          <span class="badge">GoogleSQL</span>
+          <span class="badge badge-teal">PostgreSQL</span>
+        </div>
+        <h1>🔒 Spanner: データベース全体のデフォルト分離レベルと読み取りロックモード</h1>
+        <div class="subtitle"><code>ALTER DATABASE</code> で <code>default_transaction_isolation</code> と <code>default_read_lock_mode</code> をデータベース単位で設定</div>
+      </div>
+      <div class="header-meta">
+        <div>リリース日</div>
+        <div class="date">2026-12-16</div>
+        <div>Google Cloud Release Notes</div>
+      </div>
+    </div>
+
+    <!-- 概要 -->
+    <div class="section">
+      <h2>📌 概要</h2>
+      <p>
+        Spanner で、データベース全体に適用される<span class="highlight">デフォルトのトランザクション分離レベル</span> (<code>default_transaction_isolation</code>) と<span class="highlight">読み取りロックモード</span> (<code>default_read_lock_mode</code>) を設定できるようになりました。クライアントレベルやトランザクションレベルで分離レベルや読み取りロックモードを指定していないトランザクションには、このデータベースのデフォルトが適用されます。設定には GoogleSQL DDL または PostgreSQL DDL の <code>ALTER DATABASE</code> ステートメントを使います。
+      </p>
+      <p>
+        Spanner には 2 つの分離レベルがあります。外部一貫性を保証する<strong>シリアライザブル</strong> (<code>SERIALIZABLE</code>、システムデフォルト) と、スナップショット分離として実装された<strong>リピータブルリード</strong> (<code>REPEATABLE_READ</code>) です。読み取りロックモードも<strong>悲観的</strong> (<code>PESSIMISTIC</code>) と<strong>楽観的</strong> (<code>OPTIMISTIC</code>) の 2 種類です。これまではこれらをアプリケーションごとにクライアントライブラリ、ドライバの接続パラメータ、またはトランザクションオプションで指定する必要がありました。今回のアップデートで、データベース管理者がデータベース単位で一元的に既定の動作を決められるようになりました。
+      </p>
+
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-value">2</div>
+          <div class="stat-label">分離レベル<br>SERIALIZABLE / REPEATABLE_READ</div>
+        </div>
+        <div class="stat-card purple">
+          <div class="stat-value">2</div>
+          <div class="stat-label">読み取りロックモード<br>PESSIMISTIC / OPTIMISTIC</div>
+        </div>
+        <div class="stat-card amber">
+          <div class="stat-value">4 <small>段階</small></div>
+          <div class="stat-label">設定の優先順位<br>トランザクション &gt; クライアント &gt; DB &gt; システム</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-value">0 <small>行</small></div>
+          <div class="stat-label">アプリケーションコードの変更<br>DB 側の DDL だけで既定動作を切り替え</div>
+        </div>
+      </div>
+
+      <h4>🎯 主な対象</h4>
+      <div class="audience">
+        <span class="chip">🔁 MySQL / PostgreSQL から Spanner に移行するチーム</span>
+        <span class="chip">🧩 多数のアプリやマイクロサービスでデータベースを共有する組織</span>
+        <span class="chip">🛠️ データベース管理者 / プラットフォームエンジニア</span>
+      </div>
+
+      <div class="note-box">
+        <strong>💡 公式ドキュメントの推奨:</strong> 他のデータベースから移行するワークロードには<strong>リピータブルリード</strong>を推奨しています。<code>SELECT ... FOR UPDATE</code> を使うワークロードには、<strong>リピータブルリードと悲観的同時実行制御の組み合わせ</strong>を推奨しています。
+      </div>
+
+      <div class="before-after">
+        <div class="before-box">
+          <h3>❌ アップデート前の課題</h3>
+          <ul>
+            <li>分離レベルと読み取りロックモードは、トランザクションレベルかクライアントレベル (DatabaseClient やドライバの接続パラメータ) でしか指定できず、指定がなければシステムデフォルト (SERIALIZABLE + PESSIMISTIC) が使われていた</li>
+            <li>データベースを共有する複数のアプリケーションでリピータブルリードを使いたい場合、各アプリケーションのクライアント設定やコードを個別に変更する必要があった</li>
+            <li>移行元データベース (MySQL / PostgreSQL) の既定の分離レベルに合わせたい場合も、アプリケーションや ORM の接続設定ごとに対応する必要があった</li>
+          </ul>
+        </div>
+        <div class="after-box">
+          <h3>✅ アップデート後の改善</h3>
+          <ul>
+            <li><code>ALTER DATABASE</code> でデータベース全体のデフォルト分離レベルと読み取りロックモードを設定できるようになった</li>
+            <li>アプリケーションコードやクライアント設定を変えずに、データベース単位で既定のトランザクション動作を切り替えられるようになった</li>
+            <li><code>INFORMATION_SCHEMA.DATABASE_OPTIONS</code> で現在のデフォルト設定を確認できるため、データベースごとの設定を把握しやすくなった</li>
+            <li>トランザクションレベル / クライアントレベルの指定は引き続き優先されるため、特定の処理だけ別の分離レベルを使うといった使い分けも維持できる</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- アーキテクチャ図 -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図: 設定の解決フロー</h2>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    DBA([👤 DBA / プラットフォーム管理者]) -->|ALTER DATABASE| OPT[(🗄️ データベースオプション<br/>default_transaction_isolation<br/>default_read_lock_mode)]
+    APP([💻 アプリケーション / ドライバ]) --> TX[🔄 読み書きトランザクション開始]
+    TX --> Q1{トランザクションレベルで<br/>指定あり?}
+    Q1 -->|Yes| R1[✅ トランザクション設定を適用]
+    Q1 -->|No| Q2{クライアントレベルで<br/>指定あり?}
+    Q2 -->|Yes| R2[✅ クライアント設定を適用]
+    Q2 -->|No| Q3{データベース全体の<br/>デフォルトあり?}
+    OPT -.->|参照| Q3
+    Q3 -->|Yes| R3[🆕 データベースデフォルトを適用]
+    Q3 -->|No| R4[⚙️ システムデフォルト<br/>SERIALIZABLE / ロックモードは<br/>分離レベルに応じて決定]
+        </pre>
+      </div>
+      <p class="diagram-caption">
+        📝 分離レベルと読み取りロックモードは、トランザクションレベル、クライアントレベル、データベースレベル (今回追加)、システムデフォルトの順に解決されます。この解決は<strong>分離レベルとロックモードのそれぞれで独立して</strong>行われます。
+      </p>
+
+      <h3>🪜 優先順位の 4 階層</h3>
+      <div class="ladder">
+        <div class="ladder-legend"><span>⬆️ 優先度: 高</span><span>⬇️ 優先度: 低 (フォールバック)</span></div>
+        <div class="tier t1">
+          <span class="rank">1</span>
+          <div>
+            <div class="t-name">🔄 トランザクションレベル</div>
+            <div class="t-desc">個々のトランザクションのオプション。クライアントとデータベースのデフォルトを上書き</div>
+          </div>
+        </div>
+        <div class="tier-arrow">↓ 指定なしなら</div>
+        <div class="tier t2">
+          <span class="rank">2</span>
+          <div>
+            <div class="t-name">💻 クライアントレベル</div>
+            <div class="t-desc">DatabaseClient インスタンスのデフォルト、ドライバの接続パラメータ。データベースのデフォルトを上書き</div>
+          </div>
+        </div>
+        <div class="tier-arrow">↓ 指定なしなら</div>
+        <div class="tier t3">
+          <span class="rank">3</span>
+          <div>
+            <div class="t-name">🗄️ データベースレベル <span class="new-tag">NEW</span></div>
+            <div class="t-desc"><code>ALTER DATABASE</code> で設定する <code>default_transaction_isolation</code> / <code>default_read_lock_mode</code></div>
+          </div>
+        </div>
+        <div class="tier-arrow">↓ 設定なしなら</div>
+        <div class="tier t4">
+          <span class="rank">4</span>
+          <div>
+            <div class="t-name">⚙️ システムデフォルト</div>
+            <div class="t-desc">分離レベルは <span class="val ser">SERIALIZABLE</span>。ロックモードは分離レベルに応じて決定 (SERIALIZABLE は <span class="val pes">PESSIMISTIC</span>、REPEATABLE_READ は <span class="val opt">OPTIMISTIC</span>)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 主要機能 -->
+    <div class="section">
+      <h2>⚡ 主要機能</h2>
+      <div class="feature-grid">
+        <div class="feature-card">
+          <div class="feature-head">
+            <span class="feature-icon">🧱</span>
+            <div>
+              <div class="feature-num">FEATURE 1</div>
+              <div class="feature-title">データベース全体のデフォルト分離レベル<br><code>default_transaction_isolation</code></div>
+            </div>
+          </div>
+          <ul>
+            <li><code>'repeatable read'</code>、<code>'serializable'</code>、<code>null</code> (PostgreSQL では <code>DEFAULT</code>) を指定できる</li>
+            <li>トランザクションで分離レベルが指定されていない場合に使われる。<code>null</code> / <code>DEFAULT</code> の場合はシリアライザブルになる</li>
+            <li>デフォルト分離レベルだけを設定した場合、ロックモードはその分離レベルのシステムデフォルト (リピータブルリードは OPTIMISTIC、シリアライザブルは PESSIMISTIC) になる</li>
+          </ul>
+        </div>
+        <div class="feature-card purple">
+          <div class="feature-head">
+            <span class="feature-icon">🔐</span>
+            <div>
+              <div class="feature-num">FEATURE 2</div>
+              <div class="feature-title">データベース全体のデフォルト読み取りロックモード<br><code>default_read_lock_mode</code></div>
+            </div>
+          </div>
+          <ul>
+            <li><code>'pessimistic'</code>、<code>'optimistic'</code>、<code>null</code> (PostgreSQL では <code>DEFAULT</code>) を指定できる</li>
+            <li>読み書きトランザクションでロックモードが指定されていない場合に使われる</li>
+            <li>設定すると、分離レベルごとのシステムデフォルトのロックモードを上書きする。例: <code>'pessimistic'</code> を設定すると、ロックモード未指定で <code>REPEATABLE_READ</code> を要求したトランザクションは、標準の OPTIMISTIC ではなく PESSIMISTIC で実行される</li>
+          </ul>
+        </div>
+        <div class="feature-card amber">
+          <div class="feature-head">
+            <span class="feature-icon">🪜</span>
+            <div>
+              <div class="feature-num">FEATURE 3</div>
+              <div class="feature-title">階層的な優先順位</div>
+            </div>
+          </div>
+          <ul>
+            <li>優先度は高い順にトランザクションレベル、クライアントレベル (DatabaseClient インスタンス)、データベースレベル (<code>ALTER DATABASE</code>)、システムデフォルト (SERIALIZABLE + PESSIMISTIC)</li>
+            <li>既存のクライアント / トランザクション指定はそのまま優先される</li>
+          </ul>
+        </div>
+        <div class="feature-card green">
+          <div class="feature-head">
+            <span class="feature-icon">🌐</span>
+            <div>
+              <div class="feature-num">FEATURE 4</div>
+              <div class="feature-title">GoogleSQL / PostgreSQL の両方言に対応</div>
+            </div>
+          </div>
+          <ul>
+            <li>GoogleSQL は <code>ALTER DATABASE ... SET OPTIONS (...)</code> 構文で設定する</li>
+            <li>PostgreSQL では、分離レベルは標準の <code>default_transaction_isolation</code>、読み取りロックモードは <code>spanner.default_read_lock_mode</code> パラメータで設定する</li>
+            <li>設定値は <code>INFORMATION_SCHEMA.DATABASE_OPTIONS</code> で確認できる</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 技術仕様 -->
+    <div class="section">
+      <h2>🔧 技術仕様</h2>
+
+      <h3 style="margin-top: 0;">🗂️ データベースオプション</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>GoogleSQL</th><th>PostgreSQL</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="row-head">分離レベルのオプション名</td><td><code>default_transaction_isolation</code></td><td><code>default_transaction_isolation</code></td></tr>
+            <tr><td class="row-head">分離レベルの設定値</td><td><code>'repeatable read'</code> / <code>'serializable'</code> / <code>null</code></td><td><code>'repeatable read'</code> / <code>'serializable'</code> / <code>DEFAULT</code></td></tr>
+            <tr><td class="row-head">ロックモードのオプション名</td><td><code>default_read_lock_mode</code></td><td><code>spanner.default_read_lock_mode</code></td></tr>
+            <tr><td class="row-head">ロックモードの設定値</td><td><code>'pessimistic'</code> / <code>'optimistic'</code> / <code>null</code></td><td><code>'pessimistic'</code> / <code>'optimistic'</code> / <code>DEFAULT</code></td></tr>
+            <tr><td class="row-head">設定構文</td><td><code>ALTER DATABASE db SET OPTIONS (...)</code></td><td><code>ALTER DATABASE db SET param { TO | = } value</code></td></tr>
+            <tr><td class="row-head">リセット</td><td><code>null</code> を設定</td><td><code>DEFAULT</code> を設定、または <code>RESET</code></td></tr>
+            <tr><td class="row-head">確認方法</td><td><code>INFORMATION_SCHEMA.DATABASE_OPTIONS</code> (<code>schema_name = ''</code>)</td><td><code>information_schema.database_options</code> (<code>schema_name = 'public'</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🧮 実効設定の決まり方 (ドキュメント記載例)</h3>
+      <h4>ケース A: DB の <code>default_transaction_isolation</code> だけを設定 (クライアントは分離レベル未指定、<code>default_read_lock_mode</code> は未設定)</h4>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>DB の default_transaction_isolation</th><th>クライアントのロックモード</th><th>実効分離レベル</th><th>実効ロックモード</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="set-cell"><span class="val none">未設定</span></td><td><span class="val none">未設定</span></td><td><span class="val ser">SERIALIZABLE</span></td><td><span class="val pes">PESSIMISTIC</span></td></tr>
+            <tr><td class="set-cell"><span class="val none">未設定</span></td><td><span class="val opt">OPTIMISTIC</span></td><td><span class="val ser">SERIALIZABLE</span></td><td><span class="val opt">OPTIMISTIC</span></td></tr>
+            <tr><td class="set-cell"><span class="val rr">repeatable read</span></td><td><span class="val pes">PESSIMISTIC</span></td><td><span class="val rr">REPEATABLE_READ</span></td><td><span class="val pes">PESSIMISTIC</span></td></tr>
+            <tr><td class="set-cell"><span class="val ser">serializable</span></td><td><span class="val opt">OPTIMISTIC</span></td><td><span class="val ser">SERIALIZABLE</span></td><td><span class="val opt">OPTIMISTIC</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>ケース B: DB の <code>default_read_lock_mode</code> だけを設定 (クライアントはロックモード未指定、<code>default_transaction_isolation</code> は未設定)</h4>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>クライアントの分離レベル</th><th>DB の default_read_lock_mode</th><th>実効分離レベル</th><th>実効ロックモード</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><span class="val rr">REPEATABLE_READ</span></td><td class="set-cell"><span class="val pes">pessimistic</span></td><td><span class="val rr">REPEATABLE_READ</span></td><td><span class="val pes">PESSIMISTIC</span></td></tr>
+            <tr><td><span class="val rr">REPEATABLE_READ</span></td><td class="set-cell"><span class="val none">未設定</span></td><td><span class="val rr">REPEATABLE_READ</span></td><td><span class="val opt">OPTIMISTIC</span></td></tr>
+            <tr><td><span class="val ser">SERIALIZABLE</span></td><td class="set-cell"><span class="val opt">optimistic</span></td><td><span class="val ser">SERIALIZABLE</span></td><td><span class="val opt">OPTIMISTIC</span></td></tr>
+            <tr><td><span class="val ser">SERIALIZABLE</span></td><td class="set-cell"><span class="val none">未設定</span></td><td><span class="val ser">SERIALIZABLE</span></td><td><span class="val pes">PESSIMISTIC</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-caption">🟨 黄色の列がデータベース側で設定したオプションです。分離レベルとロックモードは独立して解決されるため、片方だけを DB で設定し、もう片方をクライアントで指定する組み合わせも成立します。</p>
+
+      <h3>🧩 分離レベル / ロックモードの組み合わせと特性</h3>
+      <div class="matrix">
+        <div class="m-corner">分離レベル ＼ ロックモード</div>
+        <div class="m-head col">🔒 PESSIMISTIC (悲観的)</div>
+        <div class="m-head col">🕊️ OPTIMISTIC (楽観的)</div>
+
+        <div class="m-head">🧱 SERIALIZABLE</div>
+        <div class="m-cell sys">
+          <span class="mini-tag blue">システムデフォルト</span>
+          <div class="m-title">SERIALIZABLE + PESSIMISTIC</div>
+          <div class="m-row"><span class="m-k">読み取り時の挙動</span>共有読み取りロック (ReaderShared) を取得</div>
+          <div class="m-row"><span class="m-k">主な特性</span>競合が多いワークロードでも古いトランザクションを優先して前進させる (wound-wait)</div>
+        </div>
+        <div class="m-cell risk">
+          <span class="mini-tag amber">競合が多いとアボート増</span>
+          <div class="m-title">SERIALIZABLE + OPTIMISTIC</div>
+          <div class="m-row"><span class="m-k">読み取り時の挙動</span>ロックなし、コミット時にすべての読み取りを検証</div>
+          <div class="m-row"><span class="m-k">主な特性</span>長時間の読み取りが書き込みをブロックしないが、競合が多いとアボートが増える</div>
+        </div>
+
+        <div class="m-head">📸 REPEATABLE_READ</div>
+        <div class="m-cell rec">
+          <span class="mini-tag green">FOR UPDATE を使う移行向け推奨</span>
+          <div class="m-title">REPEATABLE_READ + PESSIMISTIC</div>
+          <div class="m-row"><span class="m-k">読み取り時の挙動</span>スナップショット読み取り、FOR UPDATE / DML の対象データに排他ロック</div>
+          <div class="m-row"><span class="m-k">主な特性</span>書き込みを直列化でき、FOR UPDATE を使う移行ワークロード向け</div>
+        </div>
+        <div class="m-cell">
+          <span class="mini-tag purple">REPEATABLE_READ の標準</span>
+          <div class="m-title">REPEATABLE_READ + OPTIMISTIC</div>
+          <div class="m-row"><span class="m-k">読み取り時の挙動</span>スナップショット読み取り、FOR UPDATE / <code>lock_scanned_ranges=exclusive</code> の読み取りのみコミット時に検証</div>
+          <div class="m-row"><span class="m-k">主な特性</span>ロックのオーバーヘッドが小さく、他 DB の既定動作に近い</div>
+        </div>
+      </div>
+
+      <div class="note-box">
+        <strong>📘 ロックモード選択の目安 (同時実行制御ドキュメントより):</strong>
+        <ul>
+          <li>楽観的同時実行制御は、<strong>読み書きの競合が少ない</strong>トランザクションワークロードに向いている。シリアライザブルでは、アボートを許容できるワークロードにも向く</li>
+          <li>読み書きの競合が頻繁に起きる、レイテンシ重視のトランザクションワークロードでは楽観的同時実行制御を避ける</li>
+          <li>悲観的同時実行制御では、読み書きの競合が起きると古いトランザクションのコミットを優先し、新しいトランザクションを再試行させる</li>
+        </ul>
+      </div>
+
+      <h3>🔑 必要な権限</h3>
+      <div class="perm-box">
+        <span><code>ALTER DATABASE</code> (スキーマ更新 / DDL)</span>
+        <span class="perm-arrow">→</span>
+        <span><code>spanner.databases.updateDdl</code> 権限が必要</span>
+        <span class="perm-arrow">→</span>
+        <span>含まれるロール例: <code>roles/spanner.databaseUser</code> / <code>roles/spanner.editor</code> / <code>roles/spanner.admin</code></span>
+      </div>
+    </div>
+
+    <!-- 設定方法 -->
+    <div class="section">
+      <h2>🛠️ 設定方法</h2>
+
+      <h3 style="margin-top: 0;">📋 前提条件</h3>
+      <ol class="prereq-list">
+        <li>Spanner インスタンスとデータベース (GoogleSQL 言語または PostgreSQL 言語) が作成済みであること</li>
+        <li>対象データベースに対する <code>spanner.databases.updateDdl</code> 権限を持っていること</li>
+      </ol>
+
+      <div class="flow-diagram">
+        <div class="flow-step"><span class="num">STEP 1</span>⚙️ デフォルトを設定<br><small>GoogleSQL / PostgreSQL / gcloud</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="num">STEP 2</span>🔍 設定内容を確認<br><small>DATABASE_OPTIONS</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step optional"><span class="num">STEP 3</span>↩️ 必要に応じて戻す<br><small>null / RESET</small></div>
+      </div>
+
+      <div class="step-card">
+        <div class="step-title"><span class="step-num">ステップ 1</span>データベースのデフォルトを設定する (GoogleSQL)</div>
+        <span class="code-label">SQL<span class="code-title">GoogleSQL DDL</span></span>
+        <pre><code class="language-sql">-- デフォルト分離レベルをリピータブルリードに設定
+ALTER DATABASE orders_db SET OPTIONS (
+  default_transaction_isolation = 'repeatable read'
+);
+
+-- デフォルト読み取りロックモードを悲観的に設定
+ALTER DATABASE orders_db SET OPTIONS (
+  default_read_lock_mode = 'pessimistic'
+);</code></pre>
+        <div class="note-box" style="margin-bottom: 0;">💡 データベース名にハイフンが含まれる場合や予約語の場合は、バッククォート (<code>`</code>) で囲みます。</div>
+      </div>
+
+      <div class="step-card alt">
+        <div class="step-title"><span class="step-num">ステップ 1 (代替)</span>データベースのデフォルトを設定する (PostgreSQL)</div>
+        <span class="code-label">SQL<span class="code-title">PostgreSQL DDL</span></span>
+        <pre><code class="language-sql">ALTER DATABASE orders_db SET default_transaction_isolation = 'repeatable read';
+ALTER DATABASE orders_db SET spanner.default_read_lock_mode = 'pessimistic';</code></pre>
+      </div>
+
+      <div class="step-card alt">
+        <div class="step-title"><span class="step-num">ステップ 1 (代替)</span>gcloud CLI で設定する</div>
+        <span class="code-label">Bash<span class="code-title">gcloud spanner databases ddl update</span></span>
+        <pre><code class="language-bash">gcloud spanner databases ddl update orders_db \
+  --instance=my-instance \
+  --ddl="ALTER DATABASE orders_db SET OPTIONS (default_transaction_isolation = 'repeatable read')"</code></pre>
+        <p style="margin-bottom: 0;">🖥️ Google Cloud コンソールの <strong>Spanner Studio</strong> で DDL を実行することもできます。</p>
+      </div>
+
+      <div class="step-card">
+        <div class="step-title"><span class="step-num">ステップ 2</span>設定内容を確認する</div>
+        <span class="code-label">SQL<span class="code-title">INFORMATION_SCHEMA.DATABASE_OPTIONS</span></span>
+        <pre><code class="language-sql">-- GoogleSQL
+SELECT s.option_name, s.option_value
+FROM information_schema.database_options s
+WHERE s.schema_name = ''
+  AND s.option_name IN ('default_transaction_isolation', 'default_read_lock_mode');
+
+-- PostgreSQL
+SELECT s.option_name, s.option_value
+FROM information_schema.database_options s
+WHERE s.schema_name = 'public'
+  AND s.option_name IN ('default_transaction_isolation', 'default_read_lock_mode');</code></pre>
+      </div>
+
+      <div class="step-card">
+        <div class="step-title"><span class="step-num">ステップ 3</span>必要に応じて元に戻す</div>
+        <span class="code-label">SQL<span class="code-title">システムデフォルトに戻す</span></span>
+        <pre><code class="language-sql">-- GoogleSQL: null を設定するとシステムデフォルトに戻る
+ALTER DATABASE orders_db SET OPTIONS (
+  default_transaction_isolation = null,
+  default_read_lock_mode = null
+);
+
+-- PostgreSQL
+ALTER DATABASE orders_db RESET default_transaction_isolation;
+ALTER DATABASE orders_db RESET spanner.default_read_lock_mode;</code></pre>
+      </div>
+    </div>
+
+    <!-- メリット -->
+    <div class="section">
+      <h2>🚀 メリット</h2>
+      <div class="two-col">
+        <div class="merit-card">
+          <h3>💼 ビジネス面</h3>
+          <div class="merit-item">
+            <div class="mi-title">移行コストの削減</div>
+            <div class="mi-desc">MySQL / PostgreSQL からの移行時に、移行元の既定の分離レベルに近い動作をデータベース単位で設定できるため、アプリケーションの改修範囲を小さくできる</div>
+          </div>
+          <div class="merit-item">
+            <div class="mi-title">運用ガバナンスの向上</div>
+            <div class="mi-desc">トランザクション動作の既定値を DBA が一元的に管理でき、アプリケーションごとの設定のばらつきを減らせる</div>
+          </div>
+        </div>
+        <div class="merit-card tech">
+          <h3>🧑‍💻 技術面</h3>
+          <div class="merit-item">
+            <div class="mi-title">コード変更不要での切り替え</div>
+            <div class="mi-desc">クライアントライブラリやドライバの設定を変えずに、データベース全体の既定動作を変えられる</div>
+          </div>
+          <div class="merit-item">
+            <div class="mi-title">柔軟な上書き</div>
+            <div class="mi-desc">クライアントレベル / トランザクションレベルの指定が優先されるため、厳密な一貫性が必要な処理だけ SERIALIZABLE を明示するといった使い分けができる</div>
+          </div>
+          <div class="merit-item">
+            <div class="mi-title">可視性</div>
+            <div class="mi-desc"><code>INFORMATION_SCHEMA.DATABASE_OPTIONS</code> で現在の設定を SQL で確認できる</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- デメリット・制約事項 -->
+    <div class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+      <div class="two-col">
+        <div>
+          <h3 style="margin-top: 0;">🚫 制限事項</h3>
+          <ul class="limit-list">
+            <li><span class="li-icon">🔄</span><span>読み取りロックモードは<strong>読み書きトランザクション</strong>に適用される設定である</span></li>
+            <li><span class="li-icon">🧩</span><span><strong>パーティション化 DML</strong> トランザクションにはリピータブルリードを設定できない</span></li>
+            <li><span class="li-icon">📖</span><span><strong>読み取り専用トランザクション</strong>は固定スナップショットで動作しロックを取得しないため、リピータブルリードを設定しても動作は変わらない</span></li>
+            <li><span class="li-icon">⬆️</span><span>クライアントレベルまたはトランザクションレベルで明示的に指定されている場合、データベースのデフォルトは適用されない</span></li>
+          </ul>
+        </div>
+        <div>
+          <h3 style="margin-top: 0;">🤔 考慮すべき点</h3>
+          <div class="error-box" style="margin-top: 0;">
+            <strong>📉 既存アプリすべての動作が変わる</strong><br>
+            分離レベルやロックモードを指定していない既存アプリケーションすべての動作が変わります。特に SERIALIZABLE からリピータブルリードに変えると、スキーマで強制されないアプリケーション固有の制約に依存する処理で<span class="highlight-red">書き込みスキュー (write skew)</span> などの異常が起きる可能性があります。必要に応じて <code>SELECT ... FOR UPDATE</code> を併用します。
+          </div>
+          <div class="warning-box">
+            <strong>🔁 SERIALIZABLE + OPTIMISTIC の注意</strong><br>
+            読み書きの競合が多いとアボート率が上がり、トランザクションスタベーションが起きるおそれがあります。変更前にワークロードの競合特性を確認します。
+          </div>
+          <div class="note-box">
+            <strong>🧪 本番前に検証</strong><br>
+            本番データベースで変更する前に、ステージング環境でアボート率やレイテンシを検証することが望ましいです。
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ユースケース -->
+    <div class="section">
+      <h2>💡 ユースケース</h2>
+
+      <div class="usecase">
+        <div class="uc-head">
+          <span class="uc-num">ユースケース 1</span>
+          <span class="uc-title">🔁 PostgreSQL / MySQL からの移行ワークロード</span>
+        </div>
+        <div class="uc-label">📖 シナリオ</div>
+        <p style="margin-top: 0;"><code>SELECT ... FOR UPDATE</code> を使う既存の受注処理アプリケーションを、PGAdapter 経由で Spanner の PostgreSQL 言語データベースに移行する。アプリケーションや ORM の接続設定はできるだけ変えたくない。</p>
+        <div class="flow-diagram" style="margin: 12px 0;">
+          <div class="flow-step">🧾 受注処理アプリ<br><small>FOR UPDATE を使用</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🔌 PGAdapter<br><small>接続設定は変更なし</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step green"><span class="num">DB デフォルト</span>🗄️ orders_db<br><small>REPEATABLE_READ + PESSIMISTIC</small></div>
+        </div>
+        <div class="uc-label">🛠️ 実装例</div>
+        <span class="code-label">SQL<span class="code-title">PostgreSQL DDL</span></span>
+        <pre><code class="language-sql">-- 移行先データベースでリピータブルリード + 悲観的ロックを既定にする
+ALTER DATABASE orders_db SET default_transaction_isolation = 'repeatable read';
+ALTER DATABASE orders_db SET spanner.default_read_lock_mode = 'pessimistic';</code></pre>
+        <div class="uc-effect">
+          <strong>✅ 効果:</strong> アプリケーション側で分離レベルを指定しなくても、ドキュメントが移行ワークロード向けに推奨する「リピータブルリード + 悲観的同時実行制御」で実行される。FOR UPDATE で読み取ったデータには従来の DB と同様に排他ロックがかかる。
+        </div>
+      </div>
+
+      <div class="usecase">
+        <div class="uc-head">
+          <span class="uc-num">ユースケース 2</span>
+          <span class="uc-title">🧩 複数サービスが共有するデータベースの既定動作を統一する</span>
+        </div>
+        <div class="uc-label">📖 シナリオ</div>
+        <p style="margin-top: 0;">複数のマイクロサービスが 1 つの Spanner データベースを共有している。大半の処理はリピータブルリードで十分だが、決済処理だけは厳密な直列化が必要である。</p>
+        <div class="svc-split">
+          <div class="svc-box"><div class="svc-name">📦 在庫サービス</div><span class="val rr">REPEATABLE_READ</span><br><small>DB デフォルトを継承</small></div>
+          <div class="svc-box"><div class="svc-name">🛒 カートサービス</div><span class="val rr">REPEATABLE_READ</span><br><small>DB デフォルトを継承</small></div>
+          <div class="svc-box pay"><div class="svc-name">💳 決済サービス</div><span class="val ser">SERIALIZABLE</span><br><small>クライアント / トランザクションで明示</small></div>
+        </div>
+        <div class="uc-label">🛠️ 実装例</div>
+        <span class="code-label">SQL<span class="code-title">GoogleSQL DDL</span></span>
+        <pre><code class="language-sql">-- データベース全体の既定はリピータブルリード
+ALTER DATABASE shared_db SET OPTIONS (
+  default_transaction_isolation = 'repeatable read'
+);
+-- 決済サービスはクライアントレベルまたはトランザクションレベルで SERIALIZABLE を明示する</code></pre>
+        <span class="code-label">Python<span class="code-title">決済サービス側で SERIALIZABLE を明示 (公式サンプルを基にした例)</span></span>
+        <pre><code class="language-python">from google.cloud import spanner
+from google.cloud.spanner_v1 import TransactionOptions, DefaultTransactionOptions
+
+# クライアントレベル: この DatabaseClient の読み書きトランザクションすべてに適用 (DB デフォルトより優先)
+spanner_client = spanner.Client(
+    default_transaction_options=DefaultTransactionOptions(
+        isolation_level=TransactionOptions.IsolationLevel.SERIALIZABLE
+    )
+)
+database = spanner_client.instance("my-instance").database("shared_db")
+
+# トランザクションレベル: クライアントレベルの設定よりさらに優先される
+database.run_in_transaction(
+    charge_payment,  # 決済処理を行う関数
+    isolation_level=TransactionOptions.IsolationLevel.SERIALIZABLE,
+)</code></pre>
+        <div class="uc-effect">
+          <strong>✅ 効果:</strong> 各サービスの設定を個別に変えなくても既定動作を統一できる。厳密な一貫性が必要な決済処理は、上位レベルの明示的な指定で SERIALIZABLE を維持できる。
+        </div>
+      </div>
+    </div>
+
+    <!-- 料金・リージョン -->
+    <div class="section">
+      <h2>💰 料金と利用可能リージョン</h2>
+      <div class="info-grid">
+        <div class="card">
+          <h4 style="margin-top: 0;">💰 料金</h4>
+          <p style="margin-bottom: 0;">本機能はデータベースオプションの設定機能で、公式ドキュメントには<strong>本機能固有の料金は記載されていません</strong>。通常の Spanner の料金体系 (コンピュート容量、ストレージ、ネットワーク) が適用されます。詳細は <a href="https://cloud.google.com/spanner/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">Spanner の料金ページ</a> を参照してください。</p>
+        </div>
+        <div class="card" style="border-left-color: var(--gc-green);">
+          <h4 style="margin-top: 0;">🌍 利用可能リージョン</h4>
+          <p style="margin-bottom: 0;">公式ドキュメントには、本機能を特定のリージョンやエディションに限定する記載はありません。<strong>GoogleSQL 言語と PostgreSQL 言語の両方</strong>のデータベースで利用できます。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 関連サービス -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related-card">
+          <div class="rc-title">🧱 <a href="https://docs.cloud.google.com/spanner/docs/isolation-levels" target="_blank" rel="noopener noreferrer" class="gc-link">Spanner 分離レベル</a></div>
+          シリアライザブルとリピータブルリードの違い、書き込みスキューなどの異常の解説
+        </div>
+        <div class="related-card">
+          <div class="rc-title">🔐 <a href="https://docs.cloud.google.com/spanner/docs/concurrency-control" target="_blank" rel="noopener noreferrer" class="gc-link">同時実行制御 (Concurrency control)</a></div>
+          悲観的 / 楽観的ロックモードの動作、メリットとリスク
+        </div>
+        <div class="related-card">
+          <div class="rc-title">🔏 <a href="https://docs.cloud.google.com/spanner/docs/use-select-for-update-repeatable-read" target="_blank" rel="noopener noreferrer" class="gc-link">リピータブルリードでの SELECT FOR UPDATE</a></div>
+          リピータブルリードで書き込みスキューを防ぐ方法
+        </div>
+        <div class="related-card">
+          <div class="rc-title">🔌 <a href="https://docs.cloud.google.com/spanner/docs/drivers-overview" target="_blank" rel="noopener noreferrer" class="gc-link">PGAdapter / Spanner ドライバ</a></div>
+          接続パラメータや SET ステートメントで分離レベル / ロックモードを指定でき、データベースデフォルトより優先される
+        </div>
+        <div class="related-card">
+          <div class="rc-title">📊 <a href="https://docs.cloud.google.com/spanner/docs/introspection/lock-statistics" target="_blank" rel="noopener noreferrer" class="gc-link">ロック統計</a></div>
+          設定変更前後のロック競合の調査に使える
+        </div>
+      </div>
+    </div>
+
+    <!-- まとめ -->
+    <div class="section">
+      <h2>📝 まとめ</h2>
+      <p>
+        このアップデートで、トランザクションの分離レベルと読み取りロックモードの既定値を、<span class="highlight">アプリケーション側ではなくデータベース側で一元管理</span>できるようになりました。特に他のデータベースから移行する場合、推奨構成 (リピータブルリード、必要に応じて悲観的ロック) をコード変更なしで適用しやすくなります。ただし設定を変えると、分離レベルを明示していない既存アプリケーションすべての動作が変わります。まずステージング環境で、書き込みスキューのリスクとアボート率への影響を確認してから本番に適用することを推奨します。
+      </p>
+
+      <div class="summary-points">
+        <div class="summary-point">
+          <div class="sp-icon">🗄️</div>
+          <div class="sp-title">DB 単位で既定値を一元管理</div>
+          <code>ALTER DATABASE</code> で分離レベルとロックモードを設定
+        </div>
+        <div class="summary-point">
+          <div class="sp-icon">🔁</div>
+          <div class="sp-title">移行がスムーズに</div>
+          リピータブルリード + 悲観的ロックをコード変更なしで適用
+        </div>
+        <div class="summary-point">
+          <div class="sp-icon">🧪</div>
+          <div class="sp-title">本番前に影響を検証</div>
+          書き込みスキューとアボート率をステージングで確認
+        </div>
+      </div>
+
+      <h3>🚦 推奨される導入ステップ</h3>
+      <div class="flow-diagram">
+        <div class="flow-step"><span class="num">1</span>📈 ワークロードの<br>競合特性を確認</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="num">2</span>🧪 ステージングで<br>ALTER DATABASE</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="num">3</span>📊 アボート率 / レイテンシ<br>/ ロック統計を検証</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green"><span class="num">4</span>🚀 本番に適用</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step optional"><span class="num">必要時</span>↩️ null / RESET で<br>システムデフォルトに戻す</div>
+      </div>
+    </div>
+
+    <!-- フッター -->
+    <footer>
+      <p><strong>📎 出典・参考リンク</strong></p>
+      <ul>
+        <li>公式リリースノート (2026-12-16): <a href="https://docs.cloud.google.com/release-notes#December_16_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#December_16_2026</a></li>
+        <li>Spanner リリースノート: <a href="https://docs.cloud.google.com/spanner/docs/release-notes" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/release-notes</a></li>
+        <li>ドキュメント: リピータブルリード分離の使用: <a href="https://docs.cloud.google.com/spanner/docs/use-repeatable-read-isolation" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/use-repeatable-read-isolation</a></li>
+        <li>ドキュメント: 同時実行制御: <a href="https://docs.cloud.google.com/spanner/docs/concurrency-control" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/concurrency-control</a></li>
+        <li>ドキュメント: GoogleSQL DDL - ALTER DATABASE: <a href="https://docs.cloud.google.com/spanner/docs/reference/standard-sql/data-definition-language#alter-database" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/reference/standard-sql/data-definition-language#alter-database</a></li>
+        <li>ドキュメント: PostgreSQL DDL - ALTER DATABASE: <a href="https://docs.cloud.google.com/spanner/docs/reference/postgresql/data-definition-language#alter-database" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/reference/postgresql/data-definition-language#alter-database</a></li>
+        <li>ドキュメント: 分離レベルの概要: <a href="https://docs.cloud.google.com/spanner/docs/isolation-levels" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/isolation-levels</a></li>
+        <li>ドキュメント: リピータブルリードでの SELECT FOR UPDATE: <a href="https://docs.cloud.google.com/spanner/docs/use-select-for-update-repeatable-read" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/use-select-for-update-repeatable-read</a></li>
+        <li>ドキュメント: ドライバの概要: <a href="https://docs.cloud.google.com/spanner/docs/drivers-overview" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/drivers-overview</a></li>
+        <li>ドキュメント: ロック統計: <a href="https://docs.cloud.google.com/spanner/docs/introspection/lock-statistics" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/spanner/docs/introspection/lock-statistics</a></li>
+        <li>Spanner の料金: <a href="https://cloud.google.com/spanner/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/spanner/pricing</a></li>
+      </ul>
+      <p>タグ: #Spanner #IsolationLevel #RepeatableRead #ConcurrencyControl #ReadLockMode #ALTERDATABASE #PostgreSQL #DatabaseMigration #Transaction</p>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124'
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>
