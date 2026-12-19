@@ -1,0 +1,1909 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ChatGPT の Intelligent UI はどのように構築されたか: 新しい応答フォーマットと 3 層のレンダリング基盤 - OpenAI News</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&family=Yomogi&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+    <style>
+        :root {
+            /* OpenAI Brand Colors */
+            --openai-green: #10A37F;
+            --openai-dark: #343541;
+            --openai-light: #F7F7F8;
+            --openai-gray: #ECECF1;
+
+            /* Semantic Colors */
+            --text-primary: #343541;
+            --text-secondary: #565869;
+            --text-muted: #8E8EA0;
+            --success: #10A37F;
+            --warning: #F59E0B;
+            --info: #3B82F6;
+
+            /* Gradients */
+            --gradient-header: linear-gradient(135deg, #343541 0%, #444654 100%);
+            --gradient-accent: linear-gradient(135deg, #10A37F 0%, #1DB791 100%);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Zen Maru Gothic', sans-serif;
+            background: var(--openai-light);
+            background-image: radial-gradient(rgba(16, 163, 127, 0.08) 1px, transparent 1px);
+            background-size: 22px 22px;
+            color: var(--text-primary);
+            line-height: 1.7;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 40px 24px;
+        }
+
+        .hand {
+            font-family: 'Yomogi', 'Zen Maru Gothic', cursive;
+        }
+
+        .marker {
+            background: linear-gradient(transparent 60%, rgba(16, 163, 127, 0.28) 60%);
+            padding: 0 2px;
+            font-weight: 700;
+        }
+
+        .marker-yellow {
+            background: linear-gradient(transparent 60%, rgba(245, 158, 11, 0.35) 60%);
+            padding: 0 2px;
+            font-weight: 700;
+        }
+
+        .body-text {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-bottom: 14px;
+        }
+
+        code.inline {
+            font-family: 'JetBrains Mono', 'Fira Code', monospace;
+            font-size: 0.88em;
+            background: rgba(16, 163, 127, 0.1);
+            color: #0D8A6A;
+            border: 1px solid rgba(16, 163, 127, 0.25);
+            border-radius: 6px;
+            padding: 1px 6px;
+        }
+
+        /* Header */
+        .header {
+            background: var(--gradient-header);
+            color: white;
+            padding: 48px 32px;
+            border-radius: 24px;
+            margin-bottom: 32px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .header::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            right: -20%;
+            width: 400px;
+            height: 400px;
+            background: radial-gradient(circle, rgba(16, 163, 127, 0.15) 0%, transparent 70%);
+            border-radius: 50%;
+        }
+
+        .header::after {
+            content: '';
+            position: absolute;
+            left: 24px;
+            right: 24px;
+            bottom: 16px;
+            border-bottom: 2px dashed rgba(16, 163, 127, 0.45);
+        }
+
+        .header-content {
+            position: relative;
+            z-index: 1;
+        }
+
+        .badges {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+
+        .category-badge {
+            display: inline-block;
+            background: var(--openai-green);
+            color: white;
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .category-badge.outline {
+            background: transparent;
+            border: 1.5px solid var(--openai-green);
+            color: #7CE0C3;
+            text-transform: none;
+        }
+
+        .header h1 {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 12px;
+            line-height: 1.4;
+        }
+
+        .header h1 .sub {
+            display: block;
+            font-size: 1.2rem;
+            font-weight: 500;
+            color: #B9F0DF;
+            margin-top: 6px;
+        }
+
+        .header .original {
+            font-size: 13px;
+            color: #C5C5D2;
+            margin-bottom: 10px;
+            font-style: italic;
+        }
+
+        .header .date {
+            font-size: 14px;
+            opacity: 0.8;
+        }
+
+        .header-doodle {
+            display: block;
+            width: fit-content;
+            margin: 14px 0 0 auto;
+            font-size: 15px;
+            color: #FDE68A;
+            transform: rotate(6deg);
+            border: 2px dashed rgba(253, 230, 138, 0.7);
+            border-radius: 14px;
+            padding: 6px 12px;
+        }
+
+        /* Section */
+        .section {
+            background: white;
+            border-radius: 20px;
+            padding: 32px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+            border: 1px solid rgba(16, 163, 127, 0.1);
+            position: relative;
+        }
+
+        .section-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .section-title::before {
+            content: '';
+            width: 4px;
+            height: 24px;
+            background: var(--openai-green);
+            border-radius: 2px;
+            flex-shrink: 0;
+        }
+
+        .section-num {
+            position: absolute;
+            top: -14px;
+            right: 24px;
+            background: white;
+            border: 2px solid var(--openai-green);
+            color: var(--openai-green);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Yomogi', cursive;
+            font-size: 18px;
+            transform: rotate(-8deg);
+        }
+
+        .sub-title {
+            font-size: 1.05rem;
+            font-weight: 700;
+            margin: 32px 0 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--openai-dark);
+            padding-bottom: 6px;
+            border-bottom: 2px dashed rgba(16, 163, 127, 0.3);
+        }
+
+        .sub-title.first {
+            margin-top: 0;
+        }
+
+        .lead {
+            background: var(--openai-light);
+            border: 2px dashed rgba(16, 163, 127, 0.35);
+            border-radius: 14px;
+            padding: 18px 22px;
+            margin-bottom: 22px;
+            font-size: 15px;
+            color: var(--text-secondary);
+        }
+
+        .lead p + p {
+            margin-top: 10px;
+        }
+
+        /* Key Points */
+        .key-points {
+            display: grid;
+            gap: 16px;
+        }
+
+        .key-point {
+            display: flex;
+            align-items: flex-start;
+            gap: 16px;
+            padding: 20px;
+            background: var(--openai-gray);
+            border-radius: 12px;
+        }
+
+        .key-point-icon {
+            width: 48px;
+            height: 48px;
+            background: var(--gradient-accent);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            flex-shrink: 0;
+        }
+
+        .key-point-content h3 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+
+        .key-point-content p {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        /* Stats */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+        }
+
+        @media (max-width: 700px) {
+            .stats-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        .stat-card {
+            background: var(--gradient-header);
+            color: white;
+            padding: 24px 16px;
+            border-radius: 16px;
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 2.2rem;
+            font-weight: 700;
+            color: var(--openai-green);
+            margin-bottom: 6px;
+            line-height: 1.2;
+        }
+
+        .stat-value small {
+            font-size: 1rem;
+            color: #B9F0DF;
+        }
+
+        .stat-value.text {
+            font-size: 1.6rem;
+        }
+
+        .stat-label {
+            font-size: 14px;
+            opacity: 0.95;
+        }
+
+        .stat-note {
+            font-size: 12px;
+            opacity: 0.7;
+            margin-top: 6px;
+        }
+
+        /* Table */
+        .table-wrap {
+            overflow-x: auto;
+            margin-bottom: 16px;
+        }
+
+        .info-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            font-size: 14px;
+            border: 2px solid rgba(16, 163, 127, 0.25);
+            border-radius: 14px;
+            overflow: hidden;
+        }
+
+        .info-table th,
+        .info-table td {
+            padding: 12px 16px;
+            text-align: left;
+            vertical-align: middle;
+            border-bottom: 1px dashed rgba(16, 163, 127, 0.25);
+        }
+
+        .info-table tr:last-child th,
+        .info-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        .info-table th {
+            background: rgba(16, 163, 127, 0.08);
+            color: var(--openai-dark);
+            width: 28%;
+            white-space: nowrap;
+            font-weight: 700;
+        }
+
+        .info-table thead th {
+            background: var(--openai-dark);
+            color: white;
+            width: auto;
+        }
+
+        .info-table a {
+            color: var(--openai-green);
+            word-break: break-all;
+        }
+
+        .info-table.wrap th {
+            white-space: normal;
+        }
+
+        .info-table .en {
+            font-style: italic;
+        }
+
+        /* Chips */
+        .chip-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 10px 0 18px;
+        }
+
+        .chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: var(--openai-gray);
+            border: 1.5px solid rgba(52, 53, 65, 0.25);
+            font-size: 13px;
+            font-weight: 500;
+        }
+
+        .chip.green {
+            background: var(--openai-green);
+            border-color: #0D8A6A;
+            color: white;
+        }
+
+        .chip.dark {
+            background: var(--openai-dark);
+            border-color: #444654;
+            color: white;
+        }
+
+        .chip.light {
+            background: var(--openai-light);
+            border-color: #C5C5D2;
+            color: var(--openai-dark);
+        }
+
+        /* Pipeline */
+        .pipeline {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+            margin: 12px 0 4px;
+        }
+
+        .pipeline .chip {
+            font-size: 12px;
+        }
+
+        .pipeline .arrow {
+            color: var(--openai-green);
+            font-family: 'Yomogi', cursive;
+            font-size: 16px;
+        }
+
+        .pipeline.big .chip {
+            font-size: 14px;
+            padding: 6px 14px;
+        }
+
+        .pipeline.big .arrow {
+            font-size: 20px;
+        }
+
+        /* Feature Cards */
+        .feature-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 20px;
+        }
+
+        .feature-grid.three {
+            grid-template-columns: repeat(3, 1fr);
+        }
+
+        @media (max-width: 760px) {
+            .feature-grid.three {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .feature-card {
+            background: linear-gradient(135deg, #FFFFFF 0%, var(--openai-gray) 100%);
+            border: 2px solid rgba(16, 163, 127, 0.2);
+            border-radius: 16px;
+            padding: 24px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .feature-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 30px rgba(16, 163, 127, 0.15);
+        }
+
+        .feature-card h3 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .feature-card p {
+            font-size: 14px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+        }
+
+        .feature-card .tag {
+            display: inline-block;
+            font-family: 'Yomogi', cursive;
+            font-size: 13px;
+            color: var(--openai-green);
+            border: 1.5px dashed var(--openai-green);
+            border-radius: 8px;
+            padding: 1px 8px;
+            margin-bottom: 10px;
+            transform: rotate(-2deg);
+        }
+
+        .feature-card ul {
+            font-size: 14px;
+            color: var(--text-secondary);
+            padding-left: 20px;
+            margin-top: 6px;
+        }
+
+        .feature-card li {
+            margin-bottom: 4px;
+        }
+
+        .pro-con {
+            margin-top: 10px;
+            display: grid;
+            gap: 8px;
+        }
+
+        .pro-con div {
+            font-size: 13px;
+            border-radius: 10px;
+            padding: 8px 12px;
+            color: var(--text-primary);
+        }
+
+        .pro-con .pro {
+            background: rgba(16, 163, 127, 0.1);
+            border: 1.5px solid rgba(16, 163, 127, 0.35);
+        }
+
+        .pro-con .con {
+            background: #FEF2F2;
+            border: 1.5px dashed #F87171;
+        }
+
+        .pro-con strong {
+            display: block;
+            font-size: 12px;
+            letter-spacing: 1px;
+            margin-bottom: 2px;
+        }
+
+        .pro-con .pro strong {
+            color: #0D8A6A;
+        }
+
+        .pro-con .con strong {
+            color: #DC2626;
+        }
+
+        .goal-card {
+            text-align: center;
+            border-radius: 16px;
+            padding: 22px 18px;
+            background: white;
+            border: 2px solid var(--openai-green);
+            box-shadow: 4px 5px 0 rgba(16, 163, 127, 0.18);
+        }
+
+        .goal-card .goal-icon {
+            font-size: 34px;
+            margin-bottom: 6px;
+        }
+
+        .goal-card h3 {
+            font-size: 1.1rem;
+            color: var(--openai-dark);
+            margin-bottom: 6px;
+        }
+
+        .goal-card p {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .goal-card .eq {
+            display: inline-block;
+            margin-top: 10px;
+            font-family: 'Yomogi', cursive;
+            color: var(--openai-green);
+            font-size: 15px;
+        }
+
+        .result-badge {
+            display: inline-block;
+            background: var(--openai-dark);
+            color: white;
+            border-radius: 10px;
+            padding: 8px 14px;
+            font-size: 13px;
+            margin-top: 12px;
+        }
+
+        .result-badge strong {
+            color: #7CE0C3;
+        }
+
+        /* Before/After Comparison */
+        .comparison {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            gap: 16px;
+            align-items: stretch;
+            margin-bottom: 18px;
+        }
+
+        .comparison-arrow {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Yomogi', cursive;
+            font-size: 28px;
+            color: var(--openai-green);
+            line-height: 1.2;
+            max-width: 170px;
+        }
+
+        .comparison-arrow small {
+            font-size: 12px;
+            color: var(--text-secondary);
+            text-align: center;
+        }
+
+        @media (max-width: 700px) {
+            .comparison {
+                grid-template-columns: 1fr;
+            }
+
+            .comparison-arrow {
+                max-width: none;
+            }
+        }
+
+        .comparison-card {
+            padding: 20px 22px;
+            border-radius: 16px;
+            font-size: 14px;
+            text-align: center;
+        }
+
+        .comparison-card.before {
+            background: linear-gradient(135deg, #FEE2E2 0%, #FECACA 100%);
+            border: 2px solid #F87171;
+        }
+
+        .comparison-card.after {
+            background: linear-gradient(135deg, #D1FAE5 0%, #A7F3D0 100%);
+            border: 2px solid #34D399;
+        }
+
+        .comparison-card h4 {
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            margin-bottom: 6px;
+        }
+
+        .comparison-card.before h4 {
+            color: #DC2626;
+        }
+
+        .comparison-card.after h4 {
+            color: #059669;
+        }
+
+        .comparison-card .big {
+            font-size: 2.2rem;
+            font-weight: 700;
+            line-height: 1.2;
+            color: var(--openai-dark);
+        }
+
+        .comparison-card .big.text {
+            font-size: 1.5rem;
+            padding: 6px 0;
+        }
+
+        .comparison-card .big small {
+            font-size: 1rem;
+        }
+
+        .comparison-card p {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        /* Callout */
+        .callout {
+            display: flex;
+            gap: 14px;
+            align-items: flex-start;
+            background: #FFFBEB;
+            border: 2px dashed #F59E0B;
+            border-radius: 14px;
+            padding: 16px 20px;
+            margin: 16px 0;
+            font-size: 14px;
+            color: var(--text-primary);
+        }
+
+        .callout .callout-icon {
+            font-size: 22px;
+            flex-shrink: 0;
+        }
+
+        .callout.info {
+            background: #EFF6FF;
+            border-color: #3B82F6;
+        }
+
+        .callout a {
+            color: var(--openai-green);
+            word-break: break-all;
+        }
+
+        .callout ul {
+            padding-left: 20px;
+            margin-top: 6px;
+        }
+
+        .callout li {
+            margin-bottom: 4px;
+        }
+
+        /* Quote */
+        .quote {
+            display: flex;
+            gap: 16px;
+            align-items: flex-start;
+            margin: 18px 0 4px;
+        }
+
+        .quote-avatar {
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: var(--openai-dark);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 22px;
+            flex-shrink: 0;
+            border: 3px solid var(--openai-green);
+        }
+
+        .quote-bubble {
+            background: white;
+            border: 2px solid var(--openai-dark);
+            border-radius: 18px 18px 18px 4px;
+            padding: 12px 18px;
+            font-size: 14px;
+            box-shadow: 3px 4px 0 rgba(245, 158, 11, 0.3);
+            flex: 1;
+        }
+
+        .quote-bubble .who {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--openai-green);
+            margin-bottom: 4px;
+        }
+
+        .quote-bubble .en {
+            font-size: 15px;
+            color: var(--openai-dark);
+            font-style: italic;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+
+        .quote-bubble .ja {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .quote-bubble .ja.strong {
+            font-size: 15px;
+            color: var(--openai-dark);
+            font-weight: 700;
+        }
+
+        /* Steps */
+        .steps {
+            display: grid;
+            gap: 14px;
+            margin-bottom: 18px;
+        }
+
+        .step {
+            display: grid;
+            grid-template-columns: 52px 1fr;
+            gap: 16px;
+            align-items: start;
+            background: linear-gradient(135deg, #FFFFFF 0%, var(--openai-gray) 100%);
+            border: 2px solid rgba(16, 163, 127, 0.25);
+            border-radius: 16px;
+            padding: 16px 18px;
+            position: relative;
+        }
+
+        .step + .step::before {
+            content: '';
+            position: absolute;
+            left: 43px;
+            top: -16px;
+            height: 16px;
+            border-left: 2px dashed var(--openai-green);
+        }
+
+        .step-no {
+            width: 52px;
+            height: 52px;
+            border-radius: 50%;
+            background: var(--gradient-accent);
+            color: white;
+            font-family: 'Yomogi', cursive;
+            font-size: 22px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .step h4 {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--openai-dark);
+            margin-bottom: 4px;
+        }
+
+        .step p {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .step ul {
+            font-size: 14px;
+            color: var(--text-secondary);
+            padding-left: 20px;
+            margin-top: 4px;
+        }
+
+        .step li {
+            margin-bottom: 3px;
+        }
+
+        .step .where {
+            display: inline-block;
+            font-size: 12px;
+            font-weight: 700;
+            color: white;
+            background: var(--openai-dark);
+            border-radius: 6px;
+            padding: 1px 8px;
+            margin-left: 6px;
+            vertical-align: middle;
+        }
+
+        /* Example cards */
+        .example-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 16px;
+        }
+
+        .example-card {
+            background: white;
+            border: 2px solid var(--openai-dark);
+            border-radius: 14px;
+            padding: 16px 18px;
+            box-shadow: 4px 4px 0 rgba(16, 163, 127, 0.25);
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .example-card.wide {
+            grid-column: 1 / -1;
+        }
+
+        .example-card h4 {
+            font-size: 15px;
+            color: var(--openai-dark);
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .example-card ul {
+            padding-left: 18px;
+        }
+
+        .example-card li {
+            margin-bottom: 3px;
+        }
+
+        .num-hl {
+            font-weight: 700;
+            color: var(--openai-dark);
+        }
+
+        .weather {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin: 8px 0;
+        }
+
+        @media (max-width: 600px) {
+            .weather {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .weather-city {
+            background: var(--openai-light);
+            border: 1.5px dashed rgba(16, 163, 127, 0.45);
+            border-radius: 12px;
+            padding: 10px 14px;
+        }
+
+        .weather-city .city {
+            font-weight: 700;
+            color: var(--openai-dark);
+        }
+
+        .weather-city .temp {
+            font-size: 1.6rem;
+            font-weight: 700;
+            color: var(--openai-green);
+            line-height: 1.2;
+        }
+
+        .weather-city dl {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            gap: 2px 10px;
+            font-size: 13px;
+            margin-top: 4px;
+        }
+
+        .weather-city dt {
+            color: var(--text-muted);
+        }
+
+        .weather-city dd {
+            color: var(--openai-dark);
+            font-weight: 500;
+        }
+
+        /* Code Block */
+        .code-block {
+            background: #343541;
+            border-radius: 12px;
+            overflow: hidden;
+            margin: 16px 0;
+        }
+
+        .code-header {
+            background: #444654;
+            padding: 12px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .code-lang {
+            color: var(--openai-green);
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+
+        .code-title {
+            color: #a0a0b0;
+            font-size: 12px;
+        }
+
+        .code-block pre {
+            margin: 0;
+            padding: 0;
+        }
+
+        .code-block code {
+            font-family: 'JetBrains Mono', 'Fira Code', monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            padding: 20px !important;
+        }
+
+        /* Mermaid */
+        .mermaid-container {
+            background: #FFFFFF;
+            border-radius: 12px;
+            padding: 24px;
+            margin: 20px 0;
+            border: 2px solid rgba(16, 163, 127, 0.3);
+            overflow-x: auto;
+        }
+
+        .mermaid {
+            display: flex;
+            justify-content: center;
+            background: #FFFFFF;
+            font-family: 'Zen Maru Gothic', sans-serif;
+        }
+
+        .diagram-caption {
+            font-size: 13px;
+            color: var(--text-muted);
+            text-align: center;
+            margin-top: -8px;
+            margin-bottom: 8px;
+        }
+
+        .legend-row {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 4px;
+        }
+
+        /* Use Cases */
+        .use-case {
+            background: linear-gradient(135deg, var(--openai-gray) 0%, #F7F7F8 100%);
+            border-left: 4px solid var(--openai-green);
+            padding: 18px 22px;
+            border-radius: 0 12px 12px 0;
+            margin-bottom: 14px;
+        }
+
+        .use-case h4 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 8px;
+            color: var(--openai-dark);
+        }
+
+        .use-case p {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        /* Summary */
+        .summary-note {
+            background: #FEF9C3;
+            border-radius: 4px 18px 6px 16px;
+            padding: 26px 28px;
+            box-shadow: 4px 6px 0 rgba(52, 53, 65, 0.12);
+            transform: rotate(-0.4deg);
+            position: relative;
+            font-size: 15px;
+        }
+
+        .summary-note::before {
+            content: '';
+            position: absolute;
+            top: -12px;
+            left: 50%;
+            width: 110px;
+            height: 24px;
+            transform: translateX(-50%) rotate(2deg);
+            background: rgba(16, 163, 127, 0.35);
+            border-radius: 3px;
+        }
+
+        .summary-note h3 {
+            font-family: 'Yomogi', cursive;
+            font-size: 1.3rem;
+            color: var(--openai-dark);
+            margin-bottom: 10px;
+        }
+
+        .summary-note ul {
+            padding-left: 22px;
+        }
+
+        .summary-note li {
+            margin-bottom: 8px;
+        }
+
+        /* Footer */
+        .footer {
+            margin-top: 40px;
+            padding: 24px 32px;
+            background: var(--openai-gray);
+            border-radius: 16px;
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+
+        .footer a {
+            color: var(--openai-green);
+            text-decoration: none;
+            word-break: break-all;
+        }
+
+        .footer a:hover {
+            text-decoration: underline;
+        }
+
+        .footer ul {
+            padding-left: 20px;
+            margin-top: 6px;
+        }
+
+        .footer li {
+            margin-bottom: 4px;
+        }
+
+        /* Responsive */
+        @media (max-width: 600px) {
+            .header {
+                padding: 32px 24px 40px;
+            }
+
+            .header h1 {
+                font-size: 1.5rem;
+            }
+
+            .header h1 .sub {
+                font-size: 1rem;
+            }
+
+            .header-doodle {
+                margin: 14px 0 0 0;
+                transform: rotate(2deg);
+            }
+
+            .section {
+                padding: 24px;
+            }
+
+            .feature-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .info-table th {
+                white-space: normal;
+            }
+
+            .info-table th,
+            .info-table td {
+                padding: 10px 12px;
+            }
+
+            .step {
+                grid-template-columns: 44px 1fr;
+                gap: 12px;
+            }
+
+            .step-no {
+                width: 44px;
+                height: 44px;
+                font-size: 18px;
+            }
+
+            .step + .step::before {
+                left: 39px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-content">
+                <div class="badges">
+                    <span class="category-badge">Engineering</span>
+                    <span class="category-badge outline">ChatGPT</span>
+                    <span class="category-badge outline">Intelligent UI</span>
+                    <span class="category-badge outline">OpenAI News</span>
+                </div>
+                <h1>ChatGPT の Intelligent UI はどのように構築されたか <span class="sub">新しい応答フォーマットと 3 層のレンダリング基盤</span></h1>
+                <p class="original">原題: How we built Intelligent UI in ChatGPT</p>
+                <p class="date">📅 発表日: 2026-12-18 / ✍️ 著者: Andrew Chen、Ethan Kay (Members of Technical Staff)</p>
+                <div class="header-doodle hand">🧩 MDX 風フォーマット × 🏗️ 3 層アーキテクチャ</div>
+            </div>
+        </header>
+
+        <!-- 1. Overview -->
+        <section class="section">
+            <span class="section-num">1</span>
+            <h2 class="section-title">概要</h2>
+            <div class="lead">
+                <p>OpenAI は 2026 年 12 月 18 日、Engineering カテゴリの記事「How we built Intelligent UI in ChatGPT」を公開し、ChatGPT の Intelligent UI の設計と実装を解説した。Intelligent UI は、ChatGPT が<span class="marker">「その回答のためだけに設計されたユーザーインターフェース」</span>で質問に答えられるようにするシステムである。ユーザーが何を見るか、どう操作するかの両方を制御する新しい応答フォーマットに基づいており、著者はこれらの変更を「ChatGPT のオリジナルのローンチ以来、応答システムに対する最大級のアップデートの 1 つ」と位置付けている。</p>
+                <p>記事では、Markdown、インライン HTML、事前構築済みの回答カードという従来手法の限界を出発点に、低レベルの JSX プリミティブと React 風の状態管理を組み合わせた <span class="marker">MDX 風の応答フォーマット</span>、サーバーサイドコンパイラ・クライアントランタイム・プラットフォームネイティブレンダラーからなる <span class="marker">3 層のアーキテクチャ</span>、そしてセキュリティとパフォーマンスという 2 つの大きな課題への対処を説明している。初期の負荷テストでは、試したすべてのワークロードでサーバー CPU 使用量が 2 倍を超えたが、Codex エージェントによる並列プロファイリングを活用して数日で数十件の最適化を取り込み、ローンチ時点では CPU コストの増分を<span class="marker-yellow">低い一桁台のパーセンテージ</span>まで削減した。</p>
+            </div>
+
+            <div class="table-wrap">
+                <table class="info-table">
+                    <tbody>
+                        <tr>
+                            <th>発表日</th>
+                            <td>2026-12-18</td>
+                        </tr>
+                        <tr>
+                            <th>ソース</th>
+                            <td>OpenAI News</td>
+                        </tr>
+                        <tr>
+                            <th>カテゴリ</th>
+                            <td>Engineering</td>
+                        </tr>
+                        <tr>
+                            <th>原題</th>
+                            <td class="en">How we built Intelligent UI in ChatGPT</td>
+                        </tr>
+                        <tr>
+                            <th>著者</th>
+                            <td>Andrew Chen、Ethan Kay (Members of Technical Staff)</td>
+                        </tr>
+                        <tr>
+                            <th>公式リンク</th>
+                            <td><a href="https://openai.com/index/how-we-built-intelligent-ui/" target="_blank" rel="noopener noreferrer">https://openai.com/index/how-we-built-intelligent-ui/</a></td>
+                        </tr>
+                        <tr>
+                            <th>関連</th>
+                            <td><a href="https://takech9203.github.io/news-summary/openai/2026-10-07-gpt-6-intelligent-ui-for-everyone.html" target="_blank" rel="noopener noreferrer">GPT-6 と Intelligent UI が ChatGPT で全ユーザーに展開 (2026-10-07)</a></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="key-points">
+                <div class="key-point">
+                    <div class="key-point-icon">🎨</div>
+                    <div class="key-point-content">
+                        <h3>回答ごとに専用の UI を生成</h3>
+                        <p>Intelligent UI は、ユーザーが何を見るか、どう操作するかの両方を制御する新しい応答フォーマットに基づき、回答のためだけに設計されたインターフェースで質問に答える</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">🧩</div>
+                    <div class="key-point-content">
+                        <h3>MDX 風の応答フォーマット</h3>
+                        <p>低レベルの JSX プリミティブと React 風の状態管理を組み合わせ、Markdown、JSX、JavaScript という既存の標準に基づいて設計された</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">🏗️</div>
+                    <div class="key-point-content">
+                        <h3>3 層のアーキテクチャ</h3>
+                        <p>サーバーサイドコンパイラ、クライアントランタイム、プラットフォームネイティブレンダラーの 3 つのコンポーネントを経て回答が表示される</p>
+                    </div>
+                </div>
+                <div class="key-point">
+                    <div class="key-point-icon">🛡️</div>
+                    <div class="key-point-content">
+                        <h3>セキュリティとパフォーマンスへの対処</h3>
+                        <p>データ持ち出しのリスクには大規模な自動レッドチーミングで対処し、2 倍超に増えたサーバー CPU 使用量は Codex エージェントを活用して低い一桁台のパーセンテージの増分まで削減した</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="quote">
+                <div class="quote-avatar">✍️</div>
+                <div class="quote-bubble">
+                    <p class="who">著者 (Andrew Chen、Ethan Kay)</p>
+                    <p class="ja strong">「ChatGPT のオリジナルのローンチ以来、応答システムに対する最大級のアップデートの 1 つ」</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. Background / Stats -->
+        <section class="section">
+            <span class="section-num">2</span>
+            <h2 class="section-title">背景: ChatGPT の規模と数字で見る Intelligent UI</h2>
+            <p class="body-text">記事によると、ChatGPT は 4 年間稼働しており、ユーザーは 1 日あたり数十億件 (billions) のメッセージを送信している。また、ChatGPT の会話の大半はモバイルで始まり、この点が<span class="marker">レンダラーの設計に影響している</span>。</p>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-value">4<small> 年間</small></div>
+                    <div class="stat-label">ChatGPT の稼働期間</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value text">数十億件</div>
+                    <div class="stat-label">1 日あたりにユーザーが送信するメッセージ</div>
+                    <div class="stat-note">billions</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value text">📱 大半</div>
+                    <div class="stat-label">モバイルで始まる会話</div>
+                    <div class="stat-note">レンダラーの設計に影響</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">2<small> 倍超</small></div>
+                    <div class="stat-label">初期の負荷テストでのサーバー CPU 使用量</div>
+                    <div class="stat-note">試したすべてのワークロード</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value text">数十件</div>
+                    <div class="stat-label">数日間で取り込んだ最適化</div>
+                    <div class="stat-note">Codex エージェントの並列プロファイリングを活用</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value text">低い一桁台 %</div>
+                    <div class="stat-label">ローンチ時点の CPU コストの増分</div>
+                    <div class="stat-note">low single-digit percentage</div>
+                </div>
+            </div>
+
+            <div class="quote">
+                <div class="quote-avatar">📱</div>
+                <div class="quote-bubble">
+                    <p class="who">記事より</p>
+                    <p class="en">"The majority of ChatGPT conversations start on mobile"</p>
+                    <p class="ja">ChatGPT の会話の大半はモバイルで始まる</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. Legacy formats -->
+        <section class="section">
+            <span class="section-num">3</span>
+            <h2 class="section-title">従来の応答フォーマットの限界</h2>
+            <p class="body-text">OpenAI は、Intelligent UI 以前に使われていた 3 つの手法について、それぞれの長所と限界を次のように整理している。</p>
+            <div class="feature-grid three">
+                <div class="feature-card">
+                    <span class="tag">手法 1</span>
+                    <h3>📝 Markdown</h3>
+                    <div class="pro-con">
+                        <div class="pro"><strong>長所</strong>コンパクトで、モデルが事前学習から熟知している</div>
+                        <div class="con"><strong>限界</strong>テキストと基本的な書式しか表現できない</div>
+                    </div>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">手法 2</span>
+                    <h3>🌐 インライン HTML</h3>
+                    <div class="pro-con">
+                        <div class="pro"><strong>長所</strong>柔軟</div>
+                        <div class="con"><strong>限界</strong>
+                            <ul style="padding-left: 16px; margin: 0;">
+                                <li>生成が遅い (「HTML is slow to generate」)</li>
+                                <li>モバイルでは WebView が必要で、複数開くとアプリがクラッシュすることがあった</li>
+                                <li>HTML と ChatGPT の他の部分との「継ぎ目」が明らかだった</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">手法 3</span>
+                    <h3>🃏 事前構築済みの回答カード</h3>
+                    <div class="pro-con">
+                        <div class="pro"><strong>長所</strong>高速で完成度が高い</div>
+                        <div class="con"><strong>限界</strong>硬直的。例えば天気カードは 1 地点のみを対象とし、2 都市を並べて比較できなかった</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. Design goals -->
+        <section class="section">
+            <span class="section-num">4</span>
+            <h2 class="section-title">3 つの設計目標</h2>
+            <p class="body-text">チームは、新しい仕組みに次の 3 つを<span class="marker">同時に</span>求めた。</p>
+            <div class="feature-grid three">
+                <div class="goal-card">
+                    <div class="goal-icon">🎭</div>
+                    <h3>表現力</h3>
+                    <p>HTML と同等の表現の幅</p>
+                    <span class="eq">≈ インライン HTML</span>
+                </div>
+                <div class="goal-card">
+                    <div class="goal-icon">💎</div>
+                    <h3>完成度</h3>
+                    <p>回答カードと同等の洗練された見た目</p>
+                    <span class="eq">≈ 回答カード</span>
+                </div>
+                <div class="goal-card">
+                    <div class="goal-icon">⚡</div>
+                    <h3>速度</h3>
+                    <p>日常のチャットと同等の速さ</p>
+                    <span class="eq">≈ 日常のチャット</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 5. New response format -->
+        <section class="section">
+            <span class="section-num">5</span>
+            <h2 class="section-title">新しい応答フォーマットの設計</h2>
+            <p class="body-text">新しいフォーマットは、Markdown、JSX、JavaScript という既存の標準を組み合わせたものである。</p>
+            <div class="pipeline big" style="margin-bottom: 18px;">
+                <span class="chip dark">📝 Markdown</span>
+                <span class="arrow">+</span>
+                <span class="chip dark">🧱 JSX プリミティブ</span>
+                <span class="arrow">+</span>
+                <span class="chip dark">⚙️ JavaScript</span>
+                <span class="arrow">=</span>
+                <span class="chip green">🧩 MDX 風 + 独自のコンポーネントライブラリ</span>
+            </div>
+
+            <div class="feature-grid">
+                <div class="feature-card">
+                    <span class="tag">プリミティブ</span>
+                    <h3>🧱 低レベルの JSX プリミティブ</h3>
+                    <p>モデルは <code class="inline">div</code> や <code class="inline">span</code> の代わりに、<code class="inline">box</code> や <code class="inline">text</code> といった低レベルの JSX プリミティブからインターフェースを組み立てる。</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">インタラクション</span>
+                    <h3>🔁 React 風のインタラクティブ性</h3>
+                    <p>インタラクティブな挙動は、React 風の状態 (state)、バインディング、コールバックを用いた JavaScript で実現する。</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">標準準拠</span>
+                    <h3>📐 既存標準の踏襲</h3>
+                    <p>Markdown、JSX、JavaScript という既存の標準に基づき、標準からの逸脱は<span class="marker">セキュリティまたはレイテンシ上の必要がある場合に限定</span>した。</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">デフォルト</span>
+                    <h3>✨ 強いデフォルト値</h3>
+                    <p>ChatGPT のスタイルの多くはコンポーネントのデフォルト値に組み込まれている。</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">コスト</span>
+                    <h3>🪙 少ないトークン数</h3>
+                    <p>Markdown と強いデフォルト値によってトークン数を低く抑え、<span class="marker">レイテンシと計算コストの両方を削減</span>している。</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">ストリーミング</span>
+                    <h3>🌊 ストリーミング対応</h3>
+                    <p>JSX タグと Markdown を自動で閉じる。さらに特別な区切り文字によって、モデルはコントロールが表示される直前にそのコントロールのコードを書けるため、ユーザーは回答の残りがストリーミング中でも、すでに表示された部分を操作できる。</p>
+                </div>
+                <div class="feature-card">
+                    <span class="tag">エスケープハッチ</span>
+                    <h3>🚪 インライン HTML も利用可能</h3>
+                    <p>3D ライブラリや Web Audio API を使う場合など、モデルは引き続きインライン HTML を書くこともでき、その HTML には ChatGPT の共有スタイルが適用される。</p>
+                </div>
+            </div>
+
+            <div class="quote">
+                <div class="quote-avatar">🧩</div>
+                <div class="quote-bubble">
+                    <p class="who">著者</p>
+                    <p class="ja strong">「結果として得られたフォーマットは MDX に似ているが、独自のコンポーネントライブラリを使う」</p>
+                </div>
+            </div>
+            <div class="quote">
+                <div class="quote-avatar">✨</div>
+                <div class="quote-bubble">
+                    <p class="who">強いデフォルト値について</p>
+                    <p class="ja strong">「すべてのコンポーネントは、プロパティを 1 つも設定しなくても見栄えが良くなければならなかった」</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 6. Three-layer architecture -->
+        <section class="section">
+            <span class="section-num">6</span>
+            <h2 class="section-title">回答がレンダリングされるまで: 3 層のアーキテクチャ</h2>
+            <p class="body-text">Intelligent UI の回答は、次の 3 つのコンポーネントを経て表示される。</p>
+            <div class="steps">
+                <div class="step">
+                    <div class="step-no">1</div>
+                    <div>
+                        <h4>⚙️ サーバーサイドコンパイラ <span class="where">サーバー</span></h4>
+                        <ul>
+                            <li>トークンの到着に合わせて、モデル出力を JavaScript プログラムに変換する</li>
+                            <li>開始タグが完成した時点で暗黙の終了タグを追加する</li>
+                            <li>非同期処理を早期に開始する。例えば、<span class="marker">エッフェル塔の画像検索</span>はモデルが書き続けている間に開始され、結果の準備ができた時点でパッチとして差し込まれる</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="step">
+                    <div class="step-no">2</div>
+                    <div>
+                        <h4>🧠 クライアントランタイム <span class="where">クライアント</span></h4>
+                        <ul>
+                            <li>プログラムを実行し、ローカル状態を追跡し、ユーザー操作を処理する</li>
+                            <li>カスタムリコンサイラーが、インターフェースのうち変更された部分のみをレンダラーに送る</li>
+                            <li>コードを chatgpt.com 上で直接実行するとページレベルの権限を与えてしまうため、<span class="marker">隔離されたサンドボックス内で実行</span>し、アクションは制限された API を通じて行う</li>
+                            <li>コンポーネントの同一性 (identity) と状態は更新をまたいで保持されるため、ユーザーが動かしたスライダーが、回答の続きが届いても元に戻らない</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="step">
+                    <div class="step-no">3</div>
+                    <div>
+                        <h4>📱 プラットフォームネイティブレンダラー <span class="where">クライアント</span></h4>
+                        <ul>
+                            <li>会話の大半がモバイルで始まることを踏まえ、モバイルではコンポーネントを<span class="marker">ネイティブビュー</span>として描画する</li>
+                            <li>これにより、システムのジェスチャー、アニメーション、ナビゲーション、オーバーレイ、地図、画像ビューアーと連携して動作する</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="chip-row" style="margin-bottom: 0;">
+                <span class="chip light">👆 ジェスチャー</span>
+                <span class="chip light">🎞️ アニメーション</span>
+                <span class="chip light">🧭 ナビゲーション</span>
+                <span class="chip light">🪟 オーバーレイ</span>
+                <span class="chip light">🗺️ 地図</span>
+                <span class="chip light">🖼️ 画像ビューアー</span>
+            </div>
+        </section>
+
+        <!-- 7. Engineering challenges -->
+        <section class="section">
+            <span class="section-num">7</span>
+            <h2 class="section-title">エンジニアリング上の課題と解決策</h2>
+
+            <h3 class="sub-title first">🔐 セキュリティ: データ持ち出しへの対策</h3>
+            <p class="body-text"><code class="inline">fetch</code> を許可すると、モデルが ChatGPT の外部へデータを送信できてしまう可能性がある。OpenAI は、<a href="https://openai.com/daybreak/" target="_blank" rel="noopener noreferrer" style="color: var(--openai-green);">Daybreak</a> 対応モデル (Daybreak-enabled models) を用いた大規模な自動レッドチーミングを実施し、ハニーポットのエンドポイントへの到達を試みる攻撃も含めて検証した。</p>
+            <div class="pipeline">
+                <span class="chip light">⚠️ fetch によるデータ持ち出しのリスク</span>
+                <span class="arrow">→</span>
+                <span class="chip dark">🤖 Daybreak 対応モデルによる自動レッドチーミング</span>
+                <span class="arrow">→</span>
+                <span class="chip dark">🍯 ハニーポットへの到達も検証</span>
+                <span class="arrow">→</span>
+                <span class="chip dark">🔧 成功した試行をすべて対策</span>
+                <span class="arrow">→</span>
+                <span class="chip green">✅ 最も能力の高いモデルでも失敗するまで強化</span>
+            </div>
+            <div class="quote">
+                <div class="quote-avatar">🛡️</div>
+                <div class="quote-bubble">
+                    <p class="who">著者</p>
+                    <p class="ja strong">「Intelligent UI は現在、私たちのコードベースの中で最もテストされたものの 1 つ」</p>
+                </div>
+            </div>
+
+            <h3 class="sub-title">🚀 パフォーマンス: サーバー CPU 使用量の削減</h3>
+            <p class="body-text">初期の負荷テストでは、新しいスタックが「試したすべてのワークロードでサーバー CPU 使用量を 2 倍以上に増やした」。そこで Codex エージェントがスタックを並列にプロファイリングし、エンジニアは数日間で数十件の最適化を取り込んだ。</p>
+            <div class="comparison">
+                <div class="comparison-card before">
+                    <h4>初期の負荷テスト</h4>
+                    <div class="big">2<small> 倍超</small></div>
+                    <p>試したすべてのワークロードでのサーバー CPU 使用量</p>
+                </div>
+                <div class="comparison-arrow">➜<small>Codex エージェントによる並列プロファイリング<br>数日間で数十件の最適化</small></div>
+                <div class="comparison-card after">
+                    <h4>ローンチ時点</h4>
+                    <div class="big text">低い一桁台 %</div>
+                    <p>CPU コストの増分 (low single-digit percentage)</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 8. Examples -->
+        <section class="section">
+            <span class="section-num">8</span>
+            <h2 class="section-title">記事に掲載された回答例 (抜粋)</h2>
+            <p class="body-text">記事には、Intelligent UI による回答例が多数掲載されている。記事中で確認できた数値とあわせて一部を示す。</p>
+            <div class="example-grid">
+                <div class="example-card wide">
+                    <h4>🌦️ 天気の比較</h4>
+                    <div class="weather">
+                        <div class="weather-city">
+                            <div class="city">シアトル</div>
+                            <div class="temp">53°F</div>
+                            <dl>
+                                <dt>最低</dt><dd>38°F</dd>
+                                <dt>降水確率</dt><dd>2%</dd>
+                                <dt>最も晴れる</dt><dd>1–5 PM</dd>
+                            </dl>
+                        </div>
+                        <div class="weather-city">
+                            <div class="city">ポートランド</div>
+                            <div class="temp">56°F</div>
+                            <dl>
+                                <dt>最低</dt><dd>39°F</dd>
+                                <dt>降水確率</dt><dd>3%</dd>
+                                <dt>最も晴れる</dt><dd>9 AM–5 PM</dd>
+                            </dl>
+                        </div>
+                    </div>
+                    <p>2 都市を並べ、<span class="marker">ポートランドがシアトルより約 3°F 暖かい</span>ことを示す (従来の天気カードでは 2 都市の比較はできなかった)。</p>
+                </div>
+                <div class="example-card">
+                    <h4>🥯 ベーグルの分量換算</h4>
+                    <p>3 個分から 7 個分 (×7/3) に換算</p>
+                    <div class="chip-row" style="margin: 8px 0 0;">
+                        <span class="chip light">小麦粉 <span class="num-hl">525 g</span></span>
+                        <span class="chip light">水 <span class="num-hl">315 g</span></span>
+                        <span class="chip light">塩 <span class="num-hl">14 g</span></span>
+                    </div>
+                </div>
+                <div class="example-card">
+                    <h4>🏃 5K ランの記録</h4>
+                    <p>8 回のランの記録</p>
+                    <div class="pipeline">
+                        <span class="chip light">28:10</span>
+                        <span class="arrow">→</span>
+                        <span class="chip green">25:40</span>
+                    </div>
+                    <div class="result-badge"><strong>2:30</strong> 短縮</div>
+                </div>
+                <div class="example-card">
+                    <h4>🌐 タイムゾーン</h4>
+                    <p>7 am–11 pm の生活時間で <span class="marker">8 時間の重なり</span></p>
+                </div>
+                <div class="example-card">
+                    <h4>⌚ 腕時計のサイズ</h4>
+                    <p>36 mm、40 mm、44 mm のケースを比較</p>
+                    <ul style="margin-top: 6px;">
+                        <li>40 mm ケースの例: ラグ・トゥ・ラグ <span class="num-hl">48 mm</span></li>
+                        <li>ラグ幅 <span class="num-hl">20 mm</span></li>
+                        <li>厚さ <span class="num-hl">12 mm</span></li>
+                    </ul>
+                </div>
+                <div class="example-card">
+                    <h4>🌇 日没の方角</h4>
+                    <ul>
+                        <li>地軸の傾き <span class="num-hl">23.4°</span></li>
+                        <li>SF ベイエリアでは年間約 <span class="num-hl">60°</span> 移動</li>
+                        <li>6 月 21 日の方位は <span class="num-hl">300°</span> (真西は 270°)</li>
+                    </ul>
+                </div>
+                <div class="example-card">
+                    <h4>🧁 ベークセール</h4>
+                    <p><code class="inline">useState(10)</code> を用いて「$20 raised」と表示</p>
+                </div>
+                <div class="example-card wide">
+                    <h4>✨ その他</h4>
+                    <div class="chip-row" style="margin: 0;">
+                        <span class="chip light">🌌 星の軌跡 (露光 15 分)</span>
+                        <span class="chip light">👏 手拍子 (three against two、6 ステップ中のステップ 1)</span>
+                        <span class="chip light">📄 ドラフトの差分 (ベータを火曜から木曜へ移動、50 チームを招待)</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 9. Availability and vision -->
+        <section class="section">
+            <span class="section-num">9</span>
+            <h2 class="section-title">提供状況と今後のビジョン</h2>
+
+            <h3 class="sub-title first">📦 提供状況</h3>
+            <div class="callout info">
+                <span class="callout-icon">ℹ️</span>
+                <div>本記事は構築方法を解説するエンジニアリング記事であり、<strong>対象プラン、地域、ロールアウト時期については記載されていない</strong>。Intelligent UI の ChatGPT での提供は、2026 年 10 月 7 日の発表「GPT-6 and Intelligent UI for everyone」で告知されている (<a href="https://takech9203.github.io/news-summary/openai/2026-10-07-gpt-6-intelligent-ui-for-everyone.html" target="_blank" rel="noopener noreferrer">GPT-6 と Intelligent UI が ChatGPT で全ユーザーに展開</a>を参照)。また、本記事では Intelligent UI に相当する機能の API 提供については言及されていない。</div>
+            </div>
+
+            <h3 class="sub-title">🔭 今後のビジョン</h3>
+            <p class="body-text">著者は、<span class="marker">テキスト、音声、タッチ</span>を通じて各ユーザーに適応するソフトウェアを構想している。その中で OpenAI の役割は、個々のインターフェースを構築することから、モデルにデザイン原則を教えることへと移っていくという。</p>
+            <div class="pipeline big" style="margin-bottom: 8px;">
+                <span class="chip light">🛠️ 個々のインターフェースを構築する</span>
+                <span class="arrow">→</span>
+                <span class="chip green">🎓 モデルにデザイン原則を教える</span>
+            </div>
+            <div class="quote">
+                <div class="quote-avatar">🌅</div>
+                <div class="quote-bubble">
+                    <p class="who">記事の結び</p>
+                    <p class="en">"Intelligent UI is the first step toward this interface to AGI"</p>
+                    <p class="ja">Intelligent UI は、AGI へのこのインターフェースに向けた最初の一歩である</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 10. Technical details -->
+        <section class="section">
+            <span class="section-num">10</span>
+            <h2 class="section-title">技術的な詳細</h2>
+
+            <h3 class="sub-title first">🧱 応答フォーマットの構成要素</h3>
+            <div class="table-wrap">
+                <table class="info-table wrap">
+                    <thead>
+                        <tr>
+                            <th>要素</th>
+                            <th>役割</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th>📝 Markdown</th>
+                            <td>テキストと基本的な書式。トークン数を抑える役割も担う</td>
+                        </tr>
+                        <tr>
+                            <th>🧱 JSX プリミティブ (<code class="inline">box</code>、<code class="inline">text</code> など)</th>
+                            <td>レイアウトと表示要素を組み立てる。独自のコンポーネントライブラリに基づく</td>
+                        </tr>
+                        <tr>
+                            <th>⚙️ JavaScript (React 風の state、バインディング、コールバック)</th>
+                            <td>インタラクティブな挙動を実現する</td>
+                        </tr>
+                        <tr>
+                            <th>🔖 特別な区切り文字</th>
+                            <td>コントロールの直前にそのコードを書けるようにし、ストリーミング中の操作を可能にする</td>
+                        </tr>
+                        <tr>
+                            <th>🚪 インライン HTML (エスケープハッチ)</th>
+                            <td>3D ライブラリや Web Audio API などが必要な場合に使用し、ChatGPT の共有スタイルを適用する</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3 class="sub-title">🌊 ストリーミングと低レイテンシを両立する工夫</h3>
+            <div class="feature-grid">
+                <div class="feature-card">
+                    <h3>🔚 自動クローズ</h3>
+                    <p>JSX タグと Markdown を自動で閉じ、開始タグが完成した時点で暗黙の終了タグを追加することで、生成途中の出力でも描画できる。</p>
+                </div>
+                <div class="feature-card">
+                    <h3>⏩ 非同期処理の早期開始</h3>
+                    <p>画像検索などの非同期処理を、モデルの生成完了を待たずに開始し、結果を後からパッチとして差し込む。</p>
+                </div>
+                <div class="feature-card">
+                    <h3>🧮 差分のみの送信</h3>
+                    <p>カスタムリコンサイラーが変更部分だけをレンダラーに送る。</p>
+                </div>
+                <div class="feature-card">
+                    <h3>📌 状態の保持</h3>
+                    <p>コンポーネントの同一性と状態を更新をまたいで保持し、ユーザー操作が回答の続きの到着で失われないようにする。</p>
+                </div>
+            </div>
+
+            <h3 class="sub-title">🔍 記事中で確認できたコード要素</h3>
+            <p class="body-text">記事では、<code class="inline">box</code>、<code class="inline">text</code> といった JSX プリミティブ、ベークセールの例で使われた <code class="inline">useState(10)</code>、セキュリティ上の論点として挙げられた <code class="inline">fetch</code> が登場する。</p>
+            <div class="code-block">
+                <div class="code-header">
+                    <span class="code-lang">JavaScript</span>
+                    <span class="code-title">記事中で確認できた要素の一覧</span>
+                </div>
+                <pre><code class="language-javascript">// JSX プリミティブ (div や span の代わりに使う)
+box
+text
+
+// React 風の状態 (ベークセールの例)
+useState(10)
+
+// セキュリティ上の論点 (データ持ち出しのリスク)
+fetch</code></pre>
+            </div>
+            <div class="callout">
+                <span class="callout-icon">⚠️</span>
+                <div>上記は記事に登場した要素を列挙したものであり、実際の応答フォーマットのコードではない。<strong>応答フォーマットの完全な構文仕様は確認できていない</strong>。</div>
+            </div>
+        </section>
+
+        <!-- 11. Architecture -->
+        <section class="section">
+            <span class="section-num">11</span>
+            <h2 class="section-title">アーキテクチャ</h2>
+            <p class="body-text">記事で説明されている、モデル出力からユーザーの画面に表示されるまでの流れを示す。</p>
+            <div class="mermaid-container">
+                <pre class="mermaid">
+flowchart TD
+    Model(["モデル出力<br/>(MDX 風フォーマット)"])
+
+    subgraph Server["サーバー"]
+        Compiler["サーバーサイドコンパイラ<br/>トークン到着ごとに JavaScript へ変換<br/>暗黙の終了タグを追加"]
+        Async["非同期処理の早期開始<br/>(例: 画像検索)"]
+    end
+
+    subgraph Client["クライアント"]
+        subgraph Sandbox["隔離されたサンドボックス"]
+            Runtime["クライアントランタイム<br/>プログラム実行・ローカル状態・操作処理"]
+            Reconciler["カスタムリコンサイラー<br/>変更部分のみを送信"]
+        end
+        LimitedAPI["制限された API<br/>(アクションの実行)"]
+        Renderer["プラットフォームネイティブレンダラー<br/>(モバイルではネイティブビュー)"]
+    end
+
+    User(["ユーザー"])
+
+    Model -->|ストリーミング| Compiler
+    Compiler --> Async
+    Async -->|結果をパッチとして差し込み| Compiler
+    Compiler -->|JavaScript プログラム| Runtime
+    Runtime --> Reconciler
+    Reconciler -->|差分| Renderer
+    Runtime -->|アクション| LimitedAPI
+    Renderer --> User
+    User -->|操作| Runtime
+
+    classDef openai fill:#10A37F,stroke:#0D8A6A,stroke-width:2px,color:white
+    classDef dark fill:#343541,stroke:#444654,stroke-width:2px,color:white
+
+    class Compiler,Runtime,Reconciler,Renderer openai
+    class Model,Async,LimitedAPI,User dark
+                </pre>
+            </div>
+            <p class="diagram-caption">図 1: モデル出力からユーザーの画面に表示されるまでの流れ</p>
+            <div class="legend-row">
+                <span class="chip green">3 層の主要コンポーネント (コンパイラ、ランタイム、リコンサイラー、レンダラー)</span>
+                <span class="chip dark">入出力と補助的な処理</span>
+            </div>
+        </section>
+
+        <!-- 12. Developer Impact -->
+        <section class="section">
+            <span class="section-num">12</span>
+            <h2 class="section-title">開発者への影響</h2>
+            <div class="use-case">
+                <h4>📭 Intelligent UI の API 提供は未言及</h4>
+                <p>本記事は ChatGPT 内部の実装解説であり、Intelligent UI に相当する機能を API で利用できるかどうかは記載されていない。続報は公式ドキュメントや API Changelog で確認する必要がある。</p>
+            </div>
+            <div class="use-case">
+                <h4>📐 生成 UI 設計の参考パターン</h4>
+                <p>Markdown、JSX、JavaScript といったモデルが熟知した既存標準をベースにし、逸脱をセキュリティとレイテンシ上の必要に限定する方針は、LLM に UI を生成させる仕組みを設計する際の参考になる。</p>
+            </div>
+            <div class="use-case">
+                <h4>🪙 強いデフォルト値によるトークン削減</h4>
+                <p>「プロパティなしでも見栄えが良い」コンポーネント設計によって出力トークン数を抑え、レイテンシと計算コストを同時に削減するアプローチは、生成 UI のコスト最適化に応用できる。</p>
+            </div>
+            <div class="use-case">
+                <h4>🌊 ストリーミング前提のパイプライン</h4>
+                <p>タグの自動クローズ、非同期処理の早期開始、差分レンダリング、状態の保持を組み合わせることで、生成途中でも操作可能な UI を実現している。</p>
+            </div>
+            <div class="use-case">
+                <h4>🔐 モデル生成コードの安全な実行</h4>
+                <p>モデルが書いたコードを隔離サンドボックスと制限された API で実行し、能力の高いモデルを用いた自動レッドチーミング (ハニーポットを含む) で検証する手法は、エージェントや生成コードを扱うプロダクトのセキュリティ設計に示唆を与える。</p>
+            </div>
+            <div class="use-case">
+                <h4>🤖 エージェントによるパフォーマンス改善</h4>
+                <p>2 倍超に増えたサーバー CPU 使用量を、Codex エージェントによる並列プロファイリングを活用して数日で低い一桁台のパーセンテージの増分まで抑えた事例は、コーディングエージェントを性能最適化に活用する実例である。</p>
+            </div>
+        </section>
+
+        <!-- 13. Summary -->
+        <section class="section">
+            <span class="section-num">13</span>
+            <h2 class="section-title">まとめ</h2>
+            <div class="summary-note">
+                <h3>✏️ 要点の整理</h3>
+                <ul>
+                    <li>Intelligent UI は、ChatGPT が回答ごとに専用のユーザーインターフェースを生成できるようにするシステムである</li>
+                    <li>Markdown、JSX、JavaScript をベースにした <span class="marker">MDX 風の新しい応答フォーマット</span>と、サーバーサイドコンパイラ、サンドボックス化されたクライアントランタイム、プラットフォームネイティブレンダラーの <span class="marker">3 層構成</span>によって実現されている</li>
+                    <li>従来の Markdown、インライン HTML、回答カードの限界を踏まえ、HTML の表現力、回答カードの完成度、日常のチャットの速さを同時に満たすことを目指した</li>
+                    <li>モデル生成コードによるデータ持ち出しのリスクには、隔離サンドボックスと大規模な自動レッドチーミングで対処した</li>
+                    <li>当初 2 倍超に増えたサーバー CPU 使用量は、ローンチまでに<span class="marker-yellow">低い一桁台のパーセンテージの増分</span>まで削減した</li>
+                    <li>OpenAI は Intelligent UI を、各ユーザーに適応するソフトウェア、すなわち「AGI へのインターフェース」に向けた最初の一歩と位置付けている</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p><strong>出典:</strong> <a href="https://openai.com/index/how-we-built-intelligent-ui/" target="_blank" rel="noopener noreferrer">https://openai.com/index/how-we-built-intelligent-ui/</a></p>
+            <p style="margin-top: 12px;"><strong>関連リンク:</strong></p>
+            <ul>
+                <li><a href="https://openai.com/index/how-we-built-intelligent-ui/" target="_blank" rel="noopener noreferrer">How we built Intelligent UI in ChatGPT (公式記事)</a></li>
+                <li><a href="https://openai.com/index/gpt-6-for-everyone" target="_blank" rel="noopener noreferrer">GPT-6 and Intelligent UI for everyone (公式発表)</a></li>
+                <li><a href="https://openai.com/daybreak/" target="_blank" rel="noopener noreferrer">Daybreak</a></li>
+                <li><a href="https://openai.com/global-affairs/new-economic-analysis/" target="_blank" rel="noopener noreferrer">OpenAI Global Affairs の経済分析 (1 日あたり数十億件のメッセージの出典として記事内でリンク)</a></li>
+                <li><a href="https://openai.com/index/continuous-voice-interaction-with-gpt-live/" target="_blank" rel="noopener noreferrer">How we built a realtime system for responsive voice AI in six months (記事内「Keep reading」、2026-08-03)</a></li>
+                <li><a href="https://openai.com/index/scaling-storage-one-billion-users-part-one/" target="_blank" rel="noopener noreferrer">Rapidly scaling online storage to serve over 1 billion ChatGPT users (記事内「Keep reading」、2026-09-11)</a></li>
+                <li><a href="https://openai.com/index/building-codex-windows-sandbox/" target="_blank" rel="noopener noreferrer">Codex の Windows サンドボックス構築に関する記事 (記事内「Keep reading」、2026-05-13)</a></li>
+                <li><a href="https://openai.com/news/engineering/" target="_blank" rel="noopener noreferrer">OpenAI News: Engineering</a></li>
+                <li><a href="https://openai.com/news" target="_blank" rel="noopener noreferrer">OpenAI News</a></li>
+                <li><a href="https://takech9203.github.io/news-summary/openai/2026-10-07-gpt-6-intelligent-ui-for-everyone.html" target="_blank" rel="noopener noreferrer">GPT-6 と Intelligent UI が ChatGPT で全ユーザーに展開 (2026-10-07)</a></li>
+            </ul>
+        </footer>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script>
+        mermaid.initialize({
+            startOnLoad: true,
+            theme: 'base',
+            themeVariables: {
+                fontFamily: "'Zen Maru Gothic', sans-serif",
+                primaryColor: '#10A37F',
+                primaryTextColor: '#343541',
+                primaryBorderColor: '#10A37F',
+                lineColor: '#10A37F',
+                secondaryColor: '#F5F5F5',
+                tertiaryColor: '#FAFAFA',
+                background: '#FFFFFF',
+                mainBkg: '#F7F7F8',
+                nodeBorder: '#10A37F',
+                clusterBkg: '#F7F7F8',
+                clusterBorder: '#10A37F',
+                edgeLabelBackground: '#FFFFFF',
+                textColor: '#343541'
+            }
+        });
+    </script>
+    <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+    <script>hljs.highlightAll();</script>
+</body>
+</html>
