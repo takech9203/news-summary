@@ -1,0 +1,1745 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Aurora DSQL - スリーアクティブのマルチリージョンクラスターピアリング</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-all;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* トポロジー早見図 */
+.topo-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.topo-card {
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.topo-card.old { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.3); }
+.topo-card.new { background: rgba(29, 129, 2, 0.1); border: 2px solid #4CAF50; }
+.topo-card h4 { margin: 0 0 10px 0; color: var(--aws-white); font-size: 15px; }
+
+.topo-nodes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.topo-node {
+  border-radius: 8px;
+  padding: 8px 6px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--aws-white);
+  line-height: 1.4;
+}
+
+.topo-node b { display: block; font-size: 13px; }
+.topo-node.peer { background: rgba(0, 161, 201, 0.15); border: 2px solid var(--aws-teal); }
+.topo-node.witness { background: rgba(255, 152, 0, 0.1); border: 2px dashed var(--aws-orange); color: var(--aws-light-gray); }
+.topo-node .tn-ok { color: #A5E3A7; display: block; }
+.topo-node .tn-ng { color: #FFB3A3; display: block; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.wide { grid-column: 1 / -1; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 173, 51, 0.8); color: #FFD08A; background: rgba(255, 173, 51, 0.1); }
+
+/* ステータスの流れ */
+.status-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.status-node {
+  border-radius: 8px;
+  padding: 8px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 120px;
+}
+
+.status-node code { font-family: 'Courier New', monospace; font-weight: 700; display: block; font-size: 14px; }
+.status-node small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.status-node.pending { background: rgba(255, 173, 51, 0.12); border: 2px solid var(--aws-smile-orange); }
+.status-node.progress { background: rgba(0, 161, 201, 0.12); border: 2px solid var(--aws-teal); }
+.status-node.active { background: rgba(29, 129, 2, 0.15); border: 2px solid #4CAF50; }
+.status-node.del { background: rgba(209, 50, 18, 0.12); border: 2px solid #FF6B4A; }
+
+.status-arrow {
+  color: var(--aws-orange);
+  font-weight: 700;
+  font-size: 12px;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.status-arrow .sa { display: block; font-size: 20px; }
+
+/* フロー */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 110px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.optional { border-style: dashed; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box ul, .warn-box ul { margin: 6px 0 0 0; padding-left: 20px; }
+.danger-box li, .warn-box li { margin: 5px 0; }
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+th.old-col { background: rgba(255, 255, 255, 0.06); color: var(--aws-light-gray); }
+th.new-col { background: rgba(29, 129, 2, 0.25); color: #A5E3A7; }
+td.new-val { color: #C8F0CA; font-weight: 600; }
+
+/* クォータ図 */
+.quota-trio {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.quota-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.quota-card .qc-region { color: var(--aws-white); font-weight: 700; font-size: 14px; }
+.quota-card .qc-bar {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  margin: 8px 0 6px 0;
+}
+
+.quota-card .qc-bar i {
+  display: block;
+  height: 14px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px dashed rgba(255, 255, 255, 0.3);
+}
+
+.quota-card .qc-bar i.used { background: var(--aws-orange); border: 1px solid var(--aws-orange); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-num.sub { background: transparent; color: var(--aws-orange); border: 2px dashed var(--aws-orange); font-size: 13px; }
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; }
+
+.tradeoff-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.region-trio {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.region-chip {
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  background: rgba(0, 161, 201, 0.12);
+  border: 1px solid var(--aws-teal);
+}
+
+.region-chip code { display: block; font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.region-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+
+.impl-note {
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 120px;
+  max-width: 220px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 11px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.red { border-color: #FF6B4A; }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* 料金 */
+.price-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.price-part {
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.16), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.price-part .pp-head { display: flex; align-items: center; gap: 10px; color: var(--aws-white); font-weight: 700; font-size: 16px; margin-bottom: 6px; }
+.price-part .pp-head span { font-size: 26px; }
+.price-part ul { margin: 6px 0 0 0; padding-left: 20px; }
+.price-part li { margin: 5px 0; }
+
+/* リージョン */
+.region-groups {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.region-group {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.region-group h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 15px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.region-group h4 .count {
+  background: var(--aws-teal);
+  color: var(--aws-white);
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+}
+
+.region-group .chip-row { margin: 0; gap: 6px; }
+.region-group .chip { font-size: 12px; padding: 2px 10px; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .price-grid, .region-trio, .topo-compare, .quota-trio, .region-groups { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .status-arrow { width: 100%; }
+  .status-arrow .sa { transform: rotate(90deg); }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon Aurora DSQL</span>
+      <span class="service-badge outline">Three-active</span>
+      <span class="service-badge outline">マルチリージョンクラスター</span>
+      <span class="service-badge ok">3 ピアリージョン</span>
+      <span class="service-badge outline">ウィットネスリージョンなし</span>
+    </div>
+    <h1>🌐 Amazon Aurora DSQL - スリーアクティブのマルチリージョンクラスターピアリング</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 18 日</span> | Amazon Aurora DSQL | Three-active multi-Region cluster peering (3 つのピアリージョンで構成するマルチリージョンクラスター)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon Aurora DSQL が、3 つのリージョンすべてをアクティブにするマルチリージョンクラスターピアリング (<span class="highlight">スリーアクティブ</span>) に対応しました。ピアリングした 3 つのリージョンはそれぞれ<strong>独自のリージョンエンドポイントとデータの完全なコピー</strong>を持ち、3 リージョンのアプリケーションが<strong>強整合性を備えた 1 つのデータベース</strong>に読み書きできます。
+    </p>
+    <p>
+      これまでの Aurora DSQL のマルチリージョンクラスターは、2 つのピアリージョンと 1 つのウィットネスリージョンで構成されていました。ウィットネスリージョンは暗号化されたトランザクションログを保存しますが、エンドポイントを持たず、データにアクセスすることもできません。今回追加された 3 つのピアリージョンのトポロジーでは<span class="highlight">ウィットネスリージョンがなくなり</span>、クラスター内のすべてのリージョンが読み書きを処理します。トポロジーはマルチリージョンクラスターの作成時に選択します。
+    </p>
+    <div class="info-box">
+      <strong>📚 ドキュメント履歴</strong>: ユーザーガイドのドキュメント履歴では、2026 年 12 月 17 日付で「New feature: three-Region clusters」として追加されています。3 つのリージョンにユーザーやアプリケーションを持ち、各リージョンからローカルのエンドポイントで強整合性のある読み書きを行いたいお客様にとって重要なアップデートです。
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🗄️</div>
+        <div class="stat-value">3 <small>ピアリージョン</small></div>
+        <div class="stat-label">すべてのリージョンがエンドポイントと<br>データの完全なコピーを保持</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🚫</div>
+        <div class="stat-value">ウィットネスなし</div>
+        <div class="stat-label">クラスター内のすべてのリージョンが<br>読み書きを処理</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔒</div>
+        <div class="stat-value">強整合性</div>
+        <div class="stat-label">3 つのリージョンエンドポイントが<br>単一の論理データベースを提示</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🛡️</div>
+        <div class="stat-value">99.999%</div>
+        <div class="stat-label">マルチリージョンクラスターの可用性<br>(シングルリージョンは 99.99%)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧩</div>
+        <div class="stat-value">既存 API を拡張</div>
+        <div class="stat-label"><code class="inline">CreateCluster</code> と <code class="inline">UpdateCluster</code> の<br><code class="inline">multiRegionEnabled</code></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🗺️</div>
+        <div class="stat-value">19 <small>リージョン</small></div>
+        <div class="stat-label">マルチリージョンクラスター対応リージョン<br>(2026 年 12 月 19 日時点)</div>
+      </div>
+    </div>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>マルチリージョンクラスターのトポロジーは「2 つのピアリージョン + ウィットネスリージョン」のみで、リージョンエンドポイントを持つのは 2 リージョンに限られていた</li>
+          <li>ウィットネスリージョンはエンドポイントを持たずデータにもアクセスできないため、3 つ目のリージョンで稼働するアプリケーションには、そのリージョン内で読み書きできるエンドポイントがなかった</li>
+          <li>データの完全なコピーを保持するのは 2 つのピアリージョンのみだった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>3 つのピアリージョンすべてがリージョンエンドポイントとデータの完全なコピーを持ち、読み書きを処理できるようになった</li>
+          <li>3 リージョンのアプリケーションが、強整合性を備えた単一の論理データベースに同時に読み書きできるようになった</li>
+          <li>既存の <code class="inline">CreateCluster</code> と <code class="inline">UpdateCluster</code> API に追加された <code class="inline">multiRegionEnabled</code> パラメーターで、ウィットネスリージョンを持たないトポロジーを作成できるようになった</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">👀 3 つ目のリージョンの役割の違い</p>
+    <div class="topo-compare">
+      <div class="topo-card old">
+        <h4>📦 従来: 2 ピアリージョン + ウィットネスリージョン</h4>
+        <div class="topo-nodes">
+          <div class="topo-node peer"><b>🗄️ ピア A</b><span class="tn-ok">✓ エンドポイント</span><span class="tn-ok">✓ 完全なコピー</span></div>
+          <div class="topo-node peer"><b>🗄️ ピア B</b><span class="tn-ok">✓ エンドポイント</span><span class="tn-ok">✓ 完全なコピー</span></div>
+          <div class="topo-node witness"><b>🗳️ ウィットネス</b><span class="tn-ng">✗ エンドポイント</span><span>暗号化ログのみ</span></div>
+        </div>
+      </div>
+      <div class="topo-card new">
+        <h4>🆕 新規: 3 ピアリージョン (スリーアクティブ)</h4>
+        <div class="topo-nodes">
+          <div class="topo-node peer"><b>🗄️ ピア A</b><span class="tn-ok">✓ エンドポイント</span><span class="tn-ok">✓ 完全なコピー</span></div>
+          <div class="topo-node peer"><b>🗄️ ピア B</b><span class="tn-ok">✓ エンドポイント</span><span class="tn-ok">✓ 完全なコピー</span></div>
+          <div class="topo-node peer"><b>🗄️ ピア C</b><span class="tn-ok">✓ エンドポイント</span><span class="tn-ok">✓ 完全なコピー</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">🔀 トポロジーの比較</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Before["📦 従来のトポロジー: 2 ピアリージョン + ウィットネスリージョン"]
+        direction LR
+        BA["🗄️ ピアリージョン A<br/>リージョンエンドポイントあり<br/>データの完全なコピー"]
+        BB["🗄️ ピアリージョン B<br/>リージョンエンドポイントあり<br/>データの完全なコピー"]
+        BW["🗳️ ウィットネスリージョン<br/>暗号化トランザクションログ<br/>エンドポイントなし"]
+        BA <-->|同期コミット| BB
+        BA -.-> BW
+        BB -.-> BW
+    end
+
+    subgraph After["🆕 新しいトポロジー: 3 ピアリージョン"]
+        direction LR
+        AA["🗄️ ピアリージョン A<br/>リージョンエンドポイントあり<br/>データの完全なコピー"]
+        AB["🗄️ ピアリージョン B<br/>リージョンエンドポイントあり<br/>データの完全なコピー"]
+        AC["🗄️ ピアリージョン C<br/>リージョンエンドポイントあり<br/>データの完全なコピー"]
+        AA <-->|同期コミット| AB
+        AB <-->|同期コミット| AC
+        AA <-->|同期コミット| AC
+    end
+
+    AppB(["👤 アプリケーション<br/>2 リージョンから読み書き"]) --> BA
+    AppB --> BB
+    AppA(["👤 アプリケーション<br/>3 リージョンから読み書き"]) --> AA
+    AppA --> AB
+    AppA --> AC
+
+    Before ~~~ After
+
+    classDef boundary fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef peer fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef witness fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#5D4037
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class Before,After boundary
+    class BA,BB,AA,AB,AC peer
+    class BW witness
+    class AppA,AppB user
+      </pre>
+    </div>
+    <div class="diagram-note">
+      従来のトポロジーでは、読み書きできるエンドポイントは 2 つのピアリージョンにのみ存在し、ウィットネスリージョンは暗号化されたトランザクションログのみを保存します。新しいトポロジーでは <strong>3 つのリージョンすべてがピア</strong>となり、それぞれのリージョンエンドポイントから単一の論理データベースに読み書きできます。
+    </div>
+
+    <p class="diagram-caption">🧭 3 リージョンクラスターの作成フロー</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant Op as 👤 管理者
+    participant R1 as 🗄️ リージョン 1
+    participant R2 as 🗄️ リージョン 2
+    participant R3 as 🗄️ リージョン 3
+
+    Op->>R1: CreateCluster multiRegionEnabled=true
+    R1-->>Op: ARN 1 と PENDING_SETUP
+    Op->>R2: CreateCluster multiRegionEnabled=true
+    R2-->>Op: ARN 2 と PENDING_SETUP
+    Op->>R3: CreateCluster multiRegionEnabled=true
+    R3-->>Op: ARN 3 と PENDING_SETUP
+    Note over R1,R3: ウィットネスとピアは指定しない
+    Op->>R1: UpdateCluster clusters=ARN 1,2,3
+    Op->>R2: UpdateCluster clusters=ARN 1,2,3
+    Op->>R3: UpdateCluster clusters=ARN 1,2,3
+    Note over R1,R3: PENDING_SETUP から CREATING を経て ACTIVE へ
+    Op->>R1: GetCluster
+    R1-->>Op: ACTIVE と 3 つの ARN
+      </pre>
+    </div>
+    <div class="diagram-note">
+      各リージョンで <code class="inline">multiRegionEnabled</code> を有効にしたクラスターを作成した後、<strong>3 つのクラスターすべてに同じ ARN のリストを指定</strong>してピアリングします。3 つすべての更新が完了すると、クラスターは <code class="inline">ACTIVE</code> に遷移します。
+    </div>
+
+    <p class="diagram-caption">📈 補足: クラスターのステータスの流れ</p>
+    <div class="status-flow">
+      <div class="status-node pending"><code>PENDING_SETUP</code><small>CreateCluster 直後</small></div>
+      <div class="status-arrow"><span class="sa">→</span>3 つすべてを<br>UpdateCluster</div>
+      <div class="status-node progress"><code>CREATING</code><small>ピアリング処理中</small></div>
+      <div class="status-arrow"><span class="sa">→</span></div>
+      <div class="status-node active"><code>ACTIVE</code><small>3 つの ARN が揃う</small></div>
+    </div>
+    <div class="status-flow">
+      <div class="status-node del"><code>PENDING_DELETE</code><small>delete-cluster 実行</small></div>
+      <div class="status-arrow"><span class="sa">→</span></div>
+      <div class="status-node del"><code>DELETING</code><small>全ピアの削除まで維持</small></div>
+    </div>
+    <div class="diagram-note">
+      設定方法の記載をもとに、作成時と削除時のステータスの流れを補足として図示しています。<code class="inline">update-cluster</code> の各コマンドは <code class="inline">UPDATING</code> ステータスを返します。ピアリングしないクラスターは <strong><code class="inline">PENDING_SETUP</code> のままクォータを消費し続ける</strong>ため、作成後は必ずピアリングまで実行します。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4><span class="card-num">1</span>3 つのピアリージョンによるスリーアクティブ構成<span class="card-en">Three-active topology</span></h4>
+        <ul>
+          <li>ピアリングした 3 つのリージョンが、それぞれ独自のリージョンエンドポイントとデータの完全なコピーを持つ</li>
+          <li>3 リージョンのアプリケーションが、強整合性を備えた 1 つのデータベースに読み書きできる</li>
+          <li>ウィットネスリージョンは存在しない</li>
+        </ul>
+      </div>
+
+      <div class="card teal">
+        <h4><span class="card-num">2</span>作成時のトポロジー選択<span class="card-en">Topology selection at creation</span></h4>
+        <ul>
+          <li>マルチリージョンクラスターの作成時に「2 ピアリージョン + ウィットネスリージョン」または「3 ピアリージョン」のトポロジーを選択する</li>
+          <li>ドキュメントによると、選択したトポロジーはクラスターのライフサイクル全体で固定される</li>
+          <li><code class="inline">GetCluster</code> のレスポンスに <code class="inline">witnessRegion</code> が含まれるかどうかで、トポロジーを判別できる</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip warn">witnessRegion あり → 2 ピア + ウィットネス</span>
+          <span class="chip ok">witnessRegion なし → 3 ピア</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h4><span class="card-num">3</span><code class="inline">multiRegionEnabled</code> パラメーターによる構成<span class="card-en">Configuration with multiRegionEnabled</span></h4>
+        <ul>
+          <li><code class="inline">CreateCluster</code> で <code class="inline">multiRegionProperties</code> の <code class="inline">multiRegionEnabled</code> を <code class="inline">true</code> に設定し、<code class="inline">witnessRegion</code> を省略すると、3 ピアリージョン用のクラスターを作成できる</li>
+          <li>作成したクラスターは <code class="inline">PENDING_SETUP</code> 状態になり、<code class="inline">UpdateCluster</code> で 3 つのクラスターの ARN を指定してピアリングする</li>
+          <li>AWS CLI と AWS SDK の作成手順がユーザーガイドに掲載されている</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip info">Python</span>
+          <span class="chip info">C++</span>
+          <span class="chip info">JavaScript</span>
+          <span class="chip info">Java</span>
+          <span class="chip info">Rust</span>
+          <span class="chip info">Ruby</span>
+          <span class="chip info">Golang</span>
+          <span class="chip info">.NET</span>
+        </div>
+      </div>
+
+      <div class="card purple">
+        <h4><span class="card-num">4</span>既存のマルチリージョン対応リージョンで利用可能<span class="card-en">Available in all multi-Region Regions</span></h4>
+        <ul>
+          <li>Aurora DSQL がマルチリージョンクラスターをサポートするすべてのリージョンで利用できる</li>
+          <li>ドキュメントによると、3 リージョンクラスターは他のマルチリージョンクラスターと同じリージョンセットと考慮事項が適用される</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🔀 トポロジーの比較</h3>
+    <p style="font-size: 14px;">ユーザーガイドの「Multi-Region cluster topologies」に記載されている比較は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th class="old-col">2 ピアリージョン + ウィットネスリージョン</th><th class="new-col">3 ピアリージョン</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>ピアリージョン数</td><td>2</td><td class="new-val">3</td></tr>
+          <tr class="focus"><td>ウィットネスリージョン</td><td>1</td><td class="new-val">なし</td></tr>
+          <tr><td>リージョンエンドポイント</td><td>各ピアリージョンに 1 つ</td><td>各ピアリージョンに 1 つ</td></tr>
+          <tr><td>データの完全なコピー</td><td>各ピアリージョン</td><td>各ピアリージョン</td></tr>
+          <tr><td><code class="inline">GetCluster</code> の <code class="inline">witnessRegion</code></td><td>あり</td><td class="new-val">なし</td></tr>
+          <tr><td>トポロジーの変更</td><td>作成後は変更不可</td><td>作成後は変更不可</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      <strong>🗳️ ウィットネスリージョンとは</strong>: 暗号化されたトランザクションログを保存しますが、暗号化キーは保存せず、マネージドエンドポイントを持たず、ユーザーがデータにアクセスすることはできません。
+    </div>
+
+    <h3>📊 クラスターのクォータ</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>マルチリージョンクラスターの上限</td><td>AWS アカウントごと、リージョンごとに 5 クラスター (引き上げ可能)</td></tr>
+          <tr class="focus"><td>3 リージョンクラスターのクォータ消費</td><td>3 つのリージョンそれぞれで 1 クラスターずつ消費する</td></tr>
+          <tr><td>ピアリング前のクラスター</td><td><code class="inline">multiRegionEnabled</code> で作成した時点でクォータを消費する。ピアリングしない場合は <code class="inline">PENDING_SETUP</code> のまま、削除するまでクォータを消費し続ける</td></tr>
+          <tr><td>可用性</td><td>シングルリージョンクラスター 99.99%、マルチリージョンクラスター 99.999%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="diagram-caption">🧮 3 リージョンクラスター 1 つあたりのクォータ消費 (デフォルト上限 5 クラスターの場合)</p>
+    <div class="quota-trio">
+      <div class="quota-card">
+        <div class="qc-region">🗄️ リージョン 1</div>
+        <div class="qc-bar"><i class="used"></i><i></i><i></i><i></i><i></i></div>
+        1 / 5 クラスターを消費
+      </div>
+      <div class="quota-card">
+        <div class="qc-region">🗄️ リージョン 2</div>
+        <div class="qc-bar"><i class="used"></i><i></i><i></i><i></i><i></i></div>
+        1 / 5 クラスターを消費
+      </div>
+      <div class="quota-card">
+        <div class="qc-region">🗄️ リージョン 3</div>
+        <div class="qc-bar"><i class="used"></i><i></i><i></i><i></i><i></i></div>
+        1 / 5 クラスターを消費
+      </div>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>2026/12/17</td>
+            <td><a href="https://awsapichanges.com/archive/changes/776fae-dsql.html" target="_blank" rel="noopener noreferrer" class="aws-link">dsql</a></td>
+            <td>3 updated api methods - <code class="inline">CreateCluster</code>、<code class="inline">UpdateCluster</code>、<code class="inline">GetCluster</code> の <code class="inline">multiRegionProperties</code> に <code class="inline">multiRegionEnabled</code> (boolean) を追加。ウィットネスリージョンを持たない 3 リージョンのマルチリージョンクラスターに対応</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 <code class="inline">MultiRegionProperties</code> の仕様</h3>
+    <p style="font-size: 14px;">API リファレンスによると、<code class="inline">MultiRegionProperties</code> の各プロパティは以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>プロパティ</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">clusters</code></td><td>マルチリージョンクラスターを構成するクラスターの ARN のリスト (リージョンごとに 1 クラスター)。<code class="inline">GetCluster</code> はリクエストしたクラスター自身を含むすべての ARN を返す</td></tr>
+          <tr class="focus"><td><code class="inline">multiRegionEnabled</code></td><td>マルチリージョンクラスターの一部としてクラスターを作成するかどうかを指定する。3 ピアリージョンのクラスターを作成する場合は <code class="inline">true</code> に設定し、<code class="inline">witnessRegion</code> を省略する。リクエストでのみ指定し、<code class="inline">GetCluster</code> は返さない</td></tr>
+          <tr><td><code class="inline">witnessRegion</code></td><td>2 ピアリージョン + ウィットネスリージョンのトポロジーでのみ使用する。3 ピアリージョンのクラスターにはこのプロパティが含まれない</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="danger-box">
+      <strong>🚫 リクエストが拒否される場合</strong>: API リファレンスでは、以下の場合にリクエストが拒否されると記載されています。
+      <ul>
+        <li><code class="inline">multiRegionEnabled</code>、<code class="inline">witnessRegion</code>、<code class="inline">clusters</code> のいずれも指定せずに <code class="inline">multiRegionProperties</code> を指定した場合 (シングルリージョンクラスターを作成する場合は <code class="inline">multiRegionProperties</code> を省略する)</li>
+        <li><code class="inline">CreateCluster</code> で <code class="inline">multiRegionEnabled</code> を <code class="inline">false</code> に設定し、同時に <code class="inline">witnessRegion</code> または空でない <code class="inline">clusters</code> を指定した場合</li>
+        <li><code class="inline">UpdateCluster</code> で <code class="inline">multiRegionEnabled</code> を <code class="inline">false</code> に設定した場合</li>
+      </ul>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ シングルリージョンへの変更は不可</strong>: <code class="inline">multiRegionProperties</code> を削除しても、マルチリージョンクラスターはシングルリージョンクラスターに変更されません。
+    </div>
+
+    <h3>🔗 ピアリング時のパラメーター例</h3>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">UpdateCluster の multiRegionProperties</span>
+      </div>
+      <pre><code class="language-json">{
+  "clusters": [
+    "arn:aws:dsql:us-east-1:111122223333:cluster/abcd1234efgh5678ijkl9012mn",
+    "arn:aws:dsql:us-east-2:111122223333:cluster/wxyz9876stuv5432pqrs1098op",
+    "arn:aws:dsql:us-west-2:111122223333:cluster/mnpq4567rstu8901vwxy2345zb"
+  ]
+}</code></pre>
+    </div>
+    <p style="font-size: 14px;">3 つのリージョンそれぞれの <code class="inline">UpdateCluster</code> に、<strong>更新対象のクラスター自身の ARN を含む</strong>、同じ 3 つの ARN のリストを指定します。<code class="inline">witnessRegion</code> は指定しません。</p>
+
+    <h3>🔑 必要な IAM アクション</h3>
+    <p style="font-size: 14px;">Service Authorization Reference の API とアクションの対応表によると、<code class="inline">CreateCluster</code> と <code class="inline">UpdateCluster</code> の実行には以下のアクションが関係します (要求されるアクションはリクエスト内容によって異なります)。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>API</th><th>関連する IAM アクション (抜粋)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">CreateCluster</code></td><td>
+            <div class="chip-row" style="margin: 0;">
+              <span class="chip code">dsql:CreateCluster</span>
+              <span class="chip code">dsql:PutMultiRegionProperties</span>
+              <span class="chip code">dsql:AddPeerCluster</span>
+              <span class="chip code">dsql:PutWitnessRegion</span>
+              <span class="chip code">dsql:TagResource</span>
+              <span class="chip">など</span>
+            </div>
+          </td></tr>
+          <tr><td><code class="inline">UpdateCluster</code></td><td>
+            <div class="chip-row" style="margin: 0;">
+              <span class="chip code">dsql:UpdateCluster</span>
+              <span class="chip code">dsql:GetCluster</span>
+              <span class="chip code">dsql:PutMultiRegionProperties</span>
+              <span class="chip code">dsql:AddPeerCluster</span>
+              <span class="chip code">dsql:PutWitnessRegion</span>
+              <span class="chip code">dsql:RemovePeerCluster</span>
+              <span class="chip">など</span>
+            </div>
+          </td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📌 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Aurora DSQL のマルチリージョンクラスターをサポートするリージョンから、異なる 3 つのリージョンを選択していること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span><code class="inline">multiRegionEnabled</code> パラメーターに対応した最新バージョンの AWS CLI または AWS SDK を使用していること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>3 つのリージョンで、マルチリージョンクラスターのクォータに空きがあること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>オプトインリージョンを使用する場合は、事前にアカウントでリージョンを有効化していること</span></div>
+    <div class="check-item"><span class="prereq-num">5</span><span>上記の IAM アクションを実行できる権限があること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <p style="font-size: 14px;">以下は、ユーザーガイドの手順に沿って、米国東部 (バージニア北部)、米国東部 (オハイオ)、米国西部 (オレゴン) の 3 リージョンでクラスターを作成する例です。クラスター識別子と ARN はプレースホルダーのため、実際の値に置き換えてください。</p>
+    <div class="step-flow">
+      <div class="step-chip">🆕 各リージョンに作成<small>create-cluster × 3</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔗 3 つをピアリング<small>update-cluster × 3</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔍 プロパティを確認<small>get-cluster</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔌 各リージョンに接続<small>IAM 認証トークン</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip optional">🐍 SDK で作成<small>Python の例</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>各リージョンにクラスターを作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">multiRegionEnabled を true にして 3 リージョンで作成</span>
+          </div>
+          <pre><code class="language-bash">aws dsql create-cluster \
+    --region us-east-1 \
+    --multi-region-properties multiRegionEnabled=true
+
+aws dsql create-cluster \
+    --region us-east-2 \
+    --multi-region-properties multiRegionEnabled=true
+
+aws dsql create-cluster \
+    --region us-west-2 \
+    --multi-region-properties multiRegionEnabled=true</code></pre>
+        </div>
+        <p>3 つのリージョンそれぞれに、<code class="inline">multiRegionEnabled</code> を <code class="inline">true</code> にしたクラスターを作成します。ウィットネスリージョンとピアは指定しません。各クラスターは <code class="inline">PENDING_SETUP</code> 状態になり、レスポンスにクラスター識別子と ARN が含まれます。</p>
+        <div class="warn-box">
+          <strong>⚠️ 次のステップまで確実に実行</strong>: ピアリングしないクラスターは <code class="inline">PENDING_SETUP</code> のままクォータを消費し続けます。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>3 つのクラスターをピアリング</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">3 つのクラスターすべてに同じ ARN のリストを指定</span>
+          </div>
+          <pre><code class="language-bash">CLUSTERS='{"clusters": ["arn:aws:dsql:us-east-1:111122223333:cluster/abcd1234efgh5678ijkl9012mn","arn:aws:dsql:us-east-2:111122223333:cluster/wxyz9876stuv5432pqrs1098op","arn:aws:dsql:us-west-2:111122223333:cluster/mnpq4567rstu8901vwxy2345zb"]}'
+
+aws dsql update-cluster \
+    --region us-east-1 \
+    --identifier 'abcd1234efgh5678ijkl9012mn' \
+    --multi-region-properties "$CLUSTERS"
+
+aws dsql update-cluster \
+    --region us-east-2 \
+    --identifier 'wxyz9876stuv5432pqrs1098op' \
+    --multi-region-properties "$CLUSTERS"
+
+aws dsql update-cluster \
+    --region us-west-2 \
+    --identifier 'mnpq4567rstu8901vwxy2345zb' \
+    --multi-region-properties "$CLUSTERS"</code></pre>
+        </div>
+        <p>各リージョンで <code class="inline">update-cluster</code> を実行し、3 つのクラスターすべての ARN を含む同じリストを指定します。リストには、更新対象のクラスター自身の ARN も含めます。各コマンドは <code class="inline">UPDATING</code> ステータスを返し、3 つすべての更新が完了すると、クラスターは <code class="inline">PENDING_SETUP</code> から <code class="inline">CREATING</code> を経て <code class="inline">ACTIVE</code> に遷移します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>クラスターのプロパティを確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">ステータスとピアの ARN を確認</span>
+          </div>
+          <pre><code class="language-bash">aws dsql get-cluster \
+    --region us-east-1 \
+    --identifier 'abcd1234efgh5678ijkl9012mn'</code></pre>
+        </div>
+        <p><code class="inline">get-cluster</code> でクラスターの状態を確認します。以下の 3 つを満たす場合、3 リージョンクラスターの準備が完了しています。</p>
+        <div class="chip-row">
+          <span class="chip ok">✓ status が ACTIVE</span>
+          <span class="chip ok">✓ multiRegionProperties.clusters に 3 つの ARN</span>
+          <span class="chip ok">✓ witnessRegion フィールドがない</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>各リージョンのエンドポイントに接続</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">接続先リージョンの IAM 認証トークンを生成</span>
+          </div>
+          <pre><code class="language-bash">aws dsql generate-db-connect-admin-auth-token \
+    --region us-west-2 \
+    --hostname &lt;us-west-2-cluster-endpoint&gt; \
+    --expires-in 3600</code></pre>
+        </div>
+        <p>接続するリージョンのクラスターエンドポイントを指定して IAM 認証トークンを生成し、<code class="inline">psql</code> などの PostgreSQL 互換クライアントで接続します。<strong>3 つのリージョンエンドポイントのいずれからも読み書きできます</strong>。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>AWS SDK で作成する場合 (Python の例)</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Python</span>
+            <span class="code-title">boto3 で作成からピアリング、ACTIVE 待機まで</span>
+          </div>
+          <pre><code class="language-python">import boto3
+
+regions = ["us-east-1", "us-east-2", "us-west-2"]
+clients = [boto3.client("dsql", region_name=r) for r in regions]
+
+# 各リージョンで multiRegionEnabled を有効にしたクラスターを作成
+clusters = [
+    c.create_cluster(
+        deletionProtectionEnabled=True,
+        multiRegionProperties={"multiRegionEnabled": True},
+    )
+    for c in clients
+]
+cluster_arns = [cl["arn"] for cl in clusters]
+
+# 3 つのクラスターすべてに、自身を含む同じ ARN のリストを指定してピアリング
+for c, cl in zip(clients, clusters):
+    c.update_cluster(
+        identifier=cl["identifier"],
+        multiRegionProperties={"clusters": cluster_arns},
+    )
+
+# 各クラスターが ACTIVE になるまで待機
+for c, cl in zip(clients, clusters):
+    c.get_waiter("cluster_active").wait(identifier=cl["identifier"])</code></pre>
+        </div>
+        <p>ユーザーガイドの Python の例を簡略化したコードです。<code class="inline">create_cluster</code> で 3 つのクラスターを作成し、<code class="inline">update_cluster</code> でピアリングした後、<code class="inline">cluster_active</code> ウェイターで <code class="inline">ACTIVE</code> になるまで待機します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num sub">補足</div>
+      <div class="step-body">
+        <h4>3 リージョンクラスターの削除</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">削除保護を無効にしてから削除</span>
+          </div>
+          <pre><code class="language-bash">aws dsql update-cluster --region us-east-1 --identifier 'abcd1234efgh5678ijkl9012mn' --no-deletion-protection-enabled
+aws dsql delete-cluster --region us-east-1 --identifier 'abcd1234efgh5678ijkl9012mn'
+# us-east-2 と us-west-2 のクラスターでも同様に実行する</code></pre>
+        </div>
+        <p>3 つのピアリージョンそれぞれで削除保護を無効にし、<code class="inline">delete-cluster</code> を実行します。<code class="inline">delete-cluster</code> を実行したクラスターは <code class="inline">PENDING_DELETE</code> から <code class="inline">DELETING</code> に遷移し、<strong>すべてのピアリージョンでクラスターを削除するまで <code class="inline">DELETING</code> のまま</strong>になります。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>📍 3 拠点でのローカルな読み書き</strong>3 つのリージョンのユーザーやアプリケーションが、それぞれ近いリージョンのエンドポイントから読み書きできる</div>
+        <div class="merit-item"><strong>🧬 データの冗長性の向上</strong>データの完全なコピーを 3 つのリージョンに保持できる</div>
+        <div class="merit-item"><strong>🧘 運用負担の軽減</strong>サーバーレスかつアクティブ - アクティブの構成のため、従来型のプライマリ - セカンダリのフェイルオーバー運用やレプリケーション管理を 3 リージョン分実装する必要がない</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>🔒 3 リージョンでの強整合性</strong>3 つのリージョンエンドポイントが単一の論理データベースを提示し、強整合性のある読み書きを提供する</div>
+        <div class="merit-item"><strong>🧩 既存 API の拡張で利用可能</strong>新しい API ではなく、<code class="inline">CreateCluster</code> と <code class="inline">UpdateCluster</code> の <code class="inline">multiRegionEnabled</code> パラメーターで構成できるため、既存の自動化スクリプトを拡張しやすい</div>
+        <div class="merit-item"><strong>🔍 トポロジーの明確な判別</strong><code class="inline">GetCluster</code> のレスポンスで <code class="inline">witnessRegion</code> の有無を確認することで、クラスターのトポロジーを判別できる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span><strong style="color: var(--aws-white);">トポロジーは作成時に固定</strong>: トポロジーはクラスターの作成時に選択し、ライフサイクル全体で固定される。既存の「2 ピアリージョン + ウィットネスリージョン」のクラスターを 3 ピアリージョンに変更することはできず、新しいクラスターを作成する必要がある</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>3 つのリージョンは、マルチリージョンクラスターに対応したリージョンの中から異なるリージョンを選択する必要がある</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>3 リージョンクラスターは、3 つのリージョンそれぞれでマルチリージョンクラスターのクォータ (デフォルトはリージョンごとに 5 クラスター) を 1 つずつ消費する</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>2026 年 12 月 19 日時点のユーザーガイドでは、3 リージョンクラスターの作成手順は AWS CLI と AWS SDK について記載されている。AWS マネジメントコンソールの作成手順と AWS CloudFormation のページには、「2 ピアリージョン + ウィットネスリージョン」の例のみが掲載されている</span></div>
+    </div>
+    <div class="chip-row">
+      <span class="chip ok">✓ AWS CLI の手順あり</span>
+      <span class="chip ok">✓ AWS SDK の手順あり</span>
+      <span class="chip warn">コンソール: 2 ピア + ウィットネスの例のみ</span>
+      <span class="chip warn">CloudFormation: 2 ピア + ウィットネスの例のみ</span>
+    </div>
+
+    <h3>💡 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card wide">
+        <h4>⏱️ 書き込みレイテンシーとリージョン選定</h4>
+        <p>Aurora DSQL はマルチリージョンクラスターのアクティブなリージョン間で書き込みを同期的にコミットし、<strong>書き込みレイテンシーはリージョン間の地理的な距離に依存</strong>する。3 つのリージョンを選択する際は、以下のトレードオフを考慮する。</p>
+        <div class="tradeoff-row">
+          <span class="chip info">🧱 障害ドメインの分離</span>
+          <span class="chip info">⏱️ 書き込みレイテンシー</span>
+          <span class="chip info">📍 データレジデンシー</span>
+          <span class="chip info">📜 規制要件</span>
+        </div>
+      </div>
+      <div class="consider-card">
+        <h4>📍 データレジデンシー</h4>
+        <p>データの完全なコピーが 3 つのリージョンに保存されるため、データレジデンシーの要件を評価する際は 3 リージョンすべての配置を確認する</p>
+      </div>
+      <div class="consider-card">
+        <h4>💰 ストレージ料金</h4>
+        <p>ストレージ料金は 3 つのリージョンすべてで発生する。2 ピアリージョン構成からの移行を検討する場合は、事前にコストを試算する</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔁 リトライと再接続の実装</h4>
+        <p>稀なマルチリージョンのリンククラスター復旧シナリオでは、一時的な同時実行制御エラーや接続エラーが発生する可能性がある。アプリケーションにはトランザクションの再試行や再接続を実装する</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔐 <code class="inline">dsql:WitnessRegion</code> 条件キー</h4>
+        <p>IAM ポリシーで <code class="inline">dsql:WitnessRegion</code> 条件キーを使用してウィットネスリージョンを制限している場合は、ウィットネスリージョンを持たない 3 リージョンクラスターの作成がポリシーでどのように扱われるかを事前に検証することをお勧めします</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🗾 ユースケース 1: 日本と近隣リージョンでの 3 拠点アクティブ構成</h4>
+      <p><span class="label">シナリオ</span>: 日本と韓国にユーザーを持つ決済や会員管理のアプリケーションで、東京、大阪、ソウルの各リージョンから強整合性のある読み書きを行いたい。</p>
+      <div class="region-trio">
+        <div class="region-chip">🗄️ ピアリージョン 1<code>ap-northeast-1</code><small>アジアパシフィック (東京)</small></div>
+        <div class="region-chip">🗄️ ピアリージョン 2<code>ap-northeast-3</code><small>アジアパシフィック (大阪)</small></div>
+        <div class="region-chip">🗄️ ピアリージョン 3<code>ap-northeast-2</code><small>アジアパシフィック (ソウル)</small></div>
+      </div>
+      <div class="impl-note">🔌 各リージョンのアプリケーションは、同じリージョンのクラスターエンドポイントに接続する。</div>
+      <div class="effect"><strong>✅ 効果</strong>: 3 つのリージョンすべてにエンドポイントとデータの完全なコピーを配置し、各リージョンのアプリケーションがローカルのエンドポイントから単一の論理データベースに読み書きできる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🌎 ユースケース 2: 北米 3 リージョンでの SaaS 展開</h4>
+      <p><span class="label">シナリオ</span>: 北米全域にユーザーを持つ SaaS アプリケーションで、東海岸と西海岸の両方にアクティブなデータベースエンドポイントを配置したい。</p>
+      <div class="region-trio">
+        <div class="region-chip">🗄️ ピアリージョン 1<code>us-east-1</code><small>米国東部 (バージニア北部)</small></div>
+        <div class="region-chip">🗄️ ピアリージョン 2<code>us-east-2</code><small>米国東部 (オハイオ)</small></div>
+        <div class="region-chip">🗄️ ピアリージョン 3<code>us-west-2</code><small>米国西部 (オレゴン)</small></div>
+      </div>
+      <div class="impl-note">🧭 Amazon Route 53 のレイテンシーベースルーティングでユーザーを最寄りのリージョンに誘導する。</div>
+      <div class="effect"><strong>✅ 効果</strong>: 従来の構成ではウィットネスリージョンとして使われていたリージョンにもエンドポイントを配置でき、3 つのリージョンすべてでアプリケーションを稼働できる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🧪 ユースケース 3: リージョン障害時の挙動の検証</h4>
+      <p><span class="label">シナリオ</span>: 3 リージョンクラスターを本番環境に導入する前に、1 つのリージョンで接続エラーが増加した場合のアプリケーションの挙動を検証したい。</p>
+      <div class="flow-diagram">
+        <div class="flow-step teal">🆕 検証用の<br>3 リージョンクラスター<small>本番とは別に作成</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step red">💥 AWS FIS で注入<small>1 つのリージョンの接続エラー率を上昇</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">🔍 挙動を確認<small>アプリの再試行処理、Route 53 による他リージョンへの切り替え</small></div>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: 本番導入前に、リージョン障害時のアプリケーションの挙動と復旧手順を確認できる。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p style="font-size: 14px;">Aurora DSQL の料金は、データベースのアクティビティを表す <strong>DPU (Distributed Processing Unit)</strong> と、<strong>ストレージ使用量 (GB - 月)</strong> に基づく従量課金制です。料金ページに記載されているマルチリージョンクラスターの料金体系は以下のとおりです。</p>
+    <div class="price-grid">
+      <div class="price-part">
+        <div class="pp-head"><span>⚡</span>DPU</div>
+        <ul>
+          <li>各リージョンでのリクエストに伴う DPU は、リクエスト元のリージョンで課金される</li>
+          <li>書き込みは他リージョンの各ピアクラスターに自動的にレプリケーションされ、レプリケーションされた書き込みには元の書き込みと同等の DPU が追加で発生する (<code class="inline">MultiRegionWriteDPU</code> として計上され、元の書き込みと同じリージョンで課金される)</li>
+          <li>レプリケーションに対する個別のデータ転送料金は発生しない</li>
+        </ul>
+      </div>
+      <div class="price-part">
+        <div class="pp-head"><span>💾</span>ストレージ</div>
+        <ul>
+          <li>ストレージは、データがレプリケーションされる各リージョンで課金される</li>
+          <li><strong>3 リージョンクラスターでは 3 つのリージョンすべてでストレージ料金が発生する</strong></li>
+          <li>ポイントインタイムリカバリ (PITR) を有効にしている場合、PITR のストレージ料金と復元料金は発生した各リージョンで課金される</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">💾 3 リージョンクラスターのストレージ課金</p>
+    <div class="quota-trio">
+      <div class="quota-card"><div class="qc-region">🗄️ リージョン 1</div>💾 データの完全なコピー<br>ストレージ料金が発生</div>
+      <div class="quota-card"><div class="qc-region">🗄️ リージョン 2</div>💾 データの完全なコピー<br>ストレージ料金が発生</div>
+      <div class="quota-card"><div class="qc-region">🗄️ リージョン 3</div>💾 データの完全なコピー<br>ストレージ料金が発生</div>
+    </div>
+
+    <h3>🧮 料金例</h3>
+    <p style="font-size: 14px;">料金ページに掲載されている米国東部の例に基づく単価は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>内容</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>DPU 単価の例: 米国東部 (オハイオ)</td><td>100 万 DPU あたり 8 USD</td></tr>
+          <tr><td>ストレージ単価の例: 米国東部</td><td>0.33 USD/GB - 月</td></tr>
+          <tr><td>無料利用枠</td><td>毎月 100,000 DPU と 1 GB のストレージ</td></tr>
+          <tr><td>レプリケーションのデータ転送</td><td>個別の料金なし (<code class="inline">MultiRegionWriteDPU</code> に含まれる)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      <strong>📌 料金の確認</strong>: 料金ページには、3 リージョンクラスターに特化した料金例は掲載されていません。正確な料金は <a href="https://aws.amazon.com/rds/aurora/dsql/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a> または AWS Pricing Calculator で確認してください。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p style="font-size: 14px;">Aurora DSQL がマルチリージョンクラスターをサポートするすべてのリージョンで利用できます。2026 年 12 月 19 日時点のユーザーガイドに掲載されている対応リージョンは以下の <strong>19 リージョン</strong>です。</p>
+    <div class="region-groups">
+      <div class="region-group">
+        <h4>🌎 北米 <span class="count">5</span></h4>
+        <div class="chip-row">
+          <span class="chip">米国東部 (バージニア北部)</span>
+          <span class="chip">米国東部 (オハイオ)</span>
+          <span class="chip">米国西部 (オレゴン)</span>
+          <span class="chip">カナダ (中部)</span>
+          <span class="chip">カナダ西部 (カルガリー)</span>
+        </div>
+      </div>
+      <div class="region-group">
+        <h4>🌏 アジアパシフィック <span class="count">8</span></h4>
+        <div class="chip-row">
+          <span class="chip">香港</span>
+          <span class="chip">メルボルン</span>
+          <span class="chip">ムンバイ</span>
+          <span class="chip">大阪</span>
+          <span class="chip">ソウル</span>
+          <span class="chip">シンガポール</span>
+          <span class="chip">シドニー</span>
+          <span class="chip">東京</span>
+        </div>
+      </div>
+      <div class="region-group">
+        <h4>🌍 欧州 <span class="count">6</span></h4>
+        <div class="chip-row">
+          <span class="chip">フランクフルト</span>
+          <span class="chip">アイルランド</span>
+          <span class="chip">ロンドン</span>
+          <span class="chip">パリ</span>
+          <span class="chip">スペイン</span>
+          <span class="chip">ストックホルム</span>
+        </div>
+      </div>
+    </div>
+    <div class="info-box">
+      <strong>🔀 地域をまたいだ組み合わせ</strong>: ユーザーガイドでは地域ごとにグループ化されていますが、地域に関係なく任意のリージョンを組み合わせることができます。オプトインリージョンを使用する場合は、事前にアカウントでリージョンを有効化してください。
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🧭 Amazon Route 53</strong>レイテンシーベースルーティングやヘルスチェックにより、ユーザーを 3 つのリージョンエンドポイントのうち最適なリージョンへ誘導できる</div>
+      <div class="related-card"><strong>💥 AWS Fault Injection Service</strong>Aurora DSQL クラスターに接続エラー率の上昇を注入し、マルチリージョン構成でのリージョン間のトラフィック切り替えを検証できる</div>
+      <div class="related-card"><strong>⏪ Aurora DSQL のポイントインタイムリカバリ</strong>2026 年 12 月 10 日に追加された機能で、指定した時点の状態から新しいクラスターを作成できる (<a href="https://takech9203.github.io/news-summary/aws/20261210-aurora-dsql-point-in-time-recovery.html" target="_blank" rel="noopener noreferrer" class="aws-link">インフォグラフィック</a>)</div>
+      <div class="related-card"><strong>🌐 Amazon DynamoDB global tables</strong>NoSQL データモデルでマルチリージョンのアクティブ - アクティブ構成を実現する選択肢</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Aurora DSQL のマルチリージョンクラスターに、ウィットネスリージョンを持たない 3 つのピアリージョンのトポロジーが追加され、<span class="highlight">3 リージョンすべてで強整合性のある読み書き</span>ができるようになりました。トポロジーは作成時に固定されるため、3 つの拠点でアプリケーションを稼働させる計画があるお客様は、書き込みレイテンシー、ストレージコスト、データレジデンシーを検証したうえで、新規クラスター作成時に 3 リージョン構成を選択することをお勧めします。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🗺️ 3 つのリージョンを選定</strong>
+        障害ドメインの分離、書き込みレイテンシー、データレジデンシー、規制要件のトレードオフを検証する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>💰 コストとクォータを確認</strong>
+        3 リージョン分のストレージ料金を試算し、各リージョンのクォータの空きと IAM ポリシーの条件キーを確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🆕 新規作成時に 3 ピア構成を選択</strong>
+        既存クラスターは変更できないため、<code class="inline">multiRegionEnabled</code> で新しいクラスターを作成してピアリングする
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表・ブログ</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/aurora-dsql-three-active-multi-region-cluster-peering/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/database/introducing-amazon-aurora-dsql/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Introducing Amazon Aurora DSQL</a> (Aurora DSQL のアーキテクチャの背景情報)</li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/multi-region-topologies.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Multi-Region cluster topologies</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/multi-region-aws-cli.html#creating-three-region-clusters" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Using AWS CLI - Create a three-Region cluster</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/multi-region-aws-sdks.html#multi-region-create-three-region-cluster-sdk" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Using AWS SDKs - Create a three-Region cluster</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/what-is-aurora-dsql.html#aurora-dsql-multi-region-availability" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Multi-Region cluster availability for Aurora DSQL</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Cluster quotas</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/disaster-recovery-resiliency.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Resilience in Amazon Aurora DSQL</a></li>
+    </ul>
+    <h4>API、権限、料金</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/APIReference/API_MultiRegionProperties.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: MultiRegionProperties</a></li>
+      <li><a href="https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonauroradsql.html" target="_blank" rel="noopener noreferrer" class="aws-link">Service Authorization Reference: Amazon Aurora DSQL</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/776fae-dsql.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: dsql (2026/12/17)</a></li>
+      <li><a href="https://aws.amazon.com/rds/aurora/dsql/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

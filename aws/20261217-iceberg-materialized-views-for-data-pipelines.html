@@ -1,0 +1,1928 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Glue / Amazon EMR - Apache Iceberg マテリアライズドビューによる SQL ベースのデータレイクパイプライン構築</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.teal {
+  background: rgba(0, 161, 201, 0.2);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+.small-text { font-size: 14px; }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card.hero {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.35), rgba(140, 79, 255, 0.2));
+  border: 2px solid var(--aws-orange);
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card.hero .stat-value { font-size: 30px; color: var(--aws-smile-orange); }
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* パイプライン比較 */
+.compare-flow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.cf-card {
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.cf-card.old { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.3); }
+.cf-card.new { background: rgba(29, 129, 2, 0.1); border: 2px solid #4CAF50; }
+.cf-card h4 { margin: 0 0 10px 0; color: var(--aws-white); font-size: 15px; }
+
+.cf-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.cf-step {
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 13px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.cf-step.stage { background: rgba(76, 175, 80, 0.14); border: 1px solid #4CAF50; }
+.cf-step.job { background: rgba(255, 107, 74, 0.12); border: 1px solid #FF6B4A; }
+.cf-step.mv { background: rgba(255, 153, 0, 0.12); border: 1px solid var(--aws-orange); }
+.cf-step small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.cf-arrow { color: var(--aws-orange); text-align: center; font-size: 16px; line-height: 1; }
+.cf-foot { margin-top: 10px; font-size: 13px; }
+.cf-foot.ng { color: #FFB3A3; }
+.cf-foot.ok { color: #A5E3A7; }
+
+/* 変更行のみマージのビジュアル */
+.delta-visual {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.dv-card {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 13px;
+}
+
+.dv-card.full { background: rgba(255, 173, 51, 0.07); border: 1px solid rgba(255, 173, 51, 0.5); }
+.dv-card.inc { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.55); }
+.dv-card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 15px; }
+
+.dv-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+  margin: 10px 0;
+}
+
+.dv-cell {
+  height: 16px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.dv-cell.work { background: rgba(255, 173, 51, 0.55); border-color: var(--aws-smile-orange); }
+.dv-cell.changed { background: rgba(0, 161, 201, 0.7); border-color: #4FC3E8; }
+.dv-legend { font-size: 12px; }
+
+/* 行リネージのビジュアル */
+.lineage {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 14px 0;
+  font-size: 13px;
+}
+
+.lin-col {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.lin-col.mv { border-color: var(--aws-orange); background: rgba(255, 153, 0, 0.07); }
+.lin-title { color: var(--aws-white); font-weight: 600; margin-bottom: 6px; font-size: 13px; }
+
+.lin-row {
+  border-radius: 4px;
+  padding: 4px 8px;
+  margin: 4px 0;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  color: var(--aws-white);
+}
+
+.lin-row.a { background: rgba(0, 161, 201, 0.18); border-left: 3px solid var(--aws-teal); }
+.lin-row.b { background: rgba(140, 79, 255, 0.18); border-left: 3px solid var(--aws-purple); }
+.lin-row.del { text-decoration: line-through; opacity: 0.75; border-left-color: #FF6B4A; background: rgba(209, 50, 18, 0.15); }
+.lin-arrow { color: var(--aws-orange); font-size: 26px; font-weight: 700; text-align: center; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.card .mini-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 12px 0 0 0;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 173, 51, 0.8); color: #FFD08A; background: rgba(255, 173, 51, 0.1); }
+
+/* 増分 / フルのマップ */
+.refresh-map {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.rm-col {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 13px;
+}
+
+.rm-col.inc { background: rgba(29, 129, 2, 0.1); border: 2px solid #4CAF50; }
+.rm-col.full { background: rgba(209, 50, 18, 0.08); border: 2px solid rgba(255, 107, 74, 0.7); }
+.rm-col h4 { margin: 0 0 8px 0; font-size: 15px; }
+.rm-col.inc h4 { color: #A5E3A7; }
+.rm-col.full h4 { color: #FFB3A3; }
+.rm-col .chip { font-size: 12px; }
+.rm-col .chip small { color: var(--aws-light-gray); font-size: 11px; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box ul, .warn-box ul { margin: 6px 0 0 0; padding-left: 20px; }
+.danger-box li, .warn-box li { margin: 5px 0; }
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+table.params td:first-child code.inline { word-break: break-all; }
+table.params td:first-child { width: 42%; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+.tag-inc, .tag-full, .tag-cond {
+  display: inline-block;
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 1px 10px;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+
+.tag-inc { background: rgba(29, 129, 2, 0.3); color: #A5E3A7; border: 1px solid #4CAF50; }
+.tag-full { background: rgba(209, 50, 18, 0.25); color: #FFB3A3; border: 1px solid #FF6B4A; }
+.tag-cond { background: rgba(255, 173, 51, 0.15); color: #FFD08A; border: 1px solid var(--aws-smile-orange); }
+
+td .mark-ok { color: #4CAF50; font-weight: 700; }
+td .mark-ng { color: #FF6B4A; font-weight: 700; }
+td .mark-warn { color: var(--aws-smile-orange); font-weight: 700; }
+
+/* フォールバック条件 */
+.fallback-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.fb-card {
+  background: rgba(255, 173, 51, 0.07);
+  border: 1px solid rgba(255, 173, 51, 0.45);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.fb-card .fb-icon { font-size: 22px; display: block; }
+
+/* SDP モード */
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.mode-card {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.mode-card .mode-name {
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--aws-white);
+  display: block;
+  word-break: break-all;
+  margin-bottom: 8px;
+}
+
+.mode-card .mode-row { margin: 6px 0; }
+.mode-card .mode-row strong { color: var(--aws-white); display: block; font-size: 12px; }
+.mode-card.preferred { background: rgba(29, 129, 2, 0.1); border: 2px solid #4CAF50; }
+.mode-card.only { background: rgba(140, 79, 255, 0.1); border: 2px solid var(--aws-purple); }
+.mode-card.none { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.35); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 110px;
+}
+
+.step-chip.optional { border-style: dashed; border-color: var(--aws-teal); }
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; }
+
+.doc-diff {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 10px 0 4px 0;
+}
+
+.doc-diff div {
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.doc-diff .glue { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(255, 107, 74, 0.6); }
+.doc-diff .emr { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(76, 175, 80, 0.6); }
+.doc-diff strong { color: var(--aws-white); display: block; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 120px;
+  max-width: 230px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 11px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.red { border-color: #FF6B4A; }
+.flow-step.purple { border-color: var(--aws-purple); }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* 料金 */
+.price-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.18), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.price-banner .pb-icon { font-size: 40px; flex-shrink: 0; }
+.price-banner .pb-main { font-size: 22px; font-weight: 700; color: var(--aws-white); display: block; }
+
+.cost-bars { margin: 16px 0; }
+
+.cb-row {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 14px;
+  align-items: center;
+  margin: 12px 0;
+}
+
+.cb-label { font-size: 13px; color: var(--aws-white); }
+.cb-label small { display: block; color: var(--aws-light-gray); font-size: 12px; }
+
+.cb-track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 6px;
+  padding: 4px;
+}
+
+.cb-bar {
+  height: 26px;
+  border-radius: 4px;
+}
+
+.cb-bar.before { background: linear-gradient(90deg, rgba(255, 173, 51, 0.6), rgba(255, 153, 0, 0.9)); }
+.cb-bar.after { background: linear-gradient(90deg, rgba(0, 161, 201, 0.6), rgba(0, 161, 201, 0.95)); }
+.cb-value { font-weight: 700; color: var(--aws-white); font-size: 15px; white-space: nowrap; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .compare-flow, .delta-visual, .refresh-map, .mode-grid, .doc-diff { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .fallback-grid { grid-template-columns: 1fr 1fr; }
+  .lineage { grid-template-columns: 1fr; }
+  .lin-arrow { transform: rotate(90deg); }
+  .cb-row { grid-template-columns: 1fr; gap: 4px; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .price-banner { flex-direction: column; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS Glue 6.1</span>
+      <span class="service-badge">Amazon EMR 8.2</span>
+      <span class="service-badge outline">Apache Iceberg</span>
+      <span class="service-badge outline">AWS Glue Data Catalog</span>
+      <span class="service-badge outline">AWS Lake Formation</span>
+      <span class="service-badge teal">Spark Declarative Pipelines</span>
+    </div>
+    <h1>🧊 AWS Glue / Amazon EMR - Apache Iceberg マテリアライズドビューによる SQL ベースのデータレイクパイプライン構築</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 17 日</span> | AWS Glue、Amazon EMR (AWS Glue Data Catalog) | Apache Iceberg materialized views for data lake pipelines
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS は、<span class="highlight">Apache Iceberg マテリアライズドビュー</span>を使用して、データレイクパイプライン全体を SQL で構築できるようになったことを発表しました。マテリアライズドビューはクエリを事前計算し、その結果を AWS Glue Data Catalog 上の Apache Iceberg テーブルとして保存するため、繰り返し実行される複雑なクエリを高速化できます。AWS のテストでは、Glue Iceberg マテリアライズドビューを使用した代表的な分析スイートが、基盤テーブルに直接クエリする場合と比較して <strong>9 倍以上高速</strong>に実行されました。
+    </p>
+    <p>
+      今回のアップデートにより、増分リフレッシュの対象が集約 (<code class="inline">SUM</code>、<code class="inline">COUNT</code>) だけでなく、<strong>射影 (projection)、フィルタ、内部結合 (<code class="inline">INNER JOIN</code>)</strong> を行うマテリアライズドビューにも拡張されました。各ステージは変更された行のみをマージしてリフレッシュされるため、パイプラインを最新に保つコストは<span class="highlight">データ全体のサイズではなく変更量に比例</span>します。あわせて、AWS Lake Formation の細粒度アクセス制御 (FGAC) が適用されたソーステーブル上でのマテリアライズドビュー作成、<code class="inline">CREATE OR REPLACE MATERIALIZED VIEW</code> による定義のインプレース変更、Spark Declarative Pipelines (SDP) のマテリアライズドビューを Iceberg マテリアライズドビューで実装するルーティング機能が追加されました。
+    </p>
+    <p>
+      本機能は <strong>AWS Glue 6.1</strong> および <strong>Amazon EMR 8.2</strong> で利用できます。raw (生データ) から cleaned (クレンジング済み)、served (提供用) までの各ステージを、オーケストレーションコードとテーブル全体の再構築で組み立ててきたデータエンジニアやデータプラットフォームチームに特に有用なアップデートです。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card hero">
+        <div class="stat-icon">🚀</div>
+        <div class="stat-value">9 倍以上</div>
+        <div class="stat-label">代表的な分析スイートの高速化<br>(AWS のテスト、基盤テーブルへの直接クエリ比)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧩</div>
+        <div class="stat-value">4 <small>つの新機能</small></div>
+        <div class="stat-label">非集約 MV の増分リフレッシュ、<br>CREATE OR REPLACE、FGAC、SDP</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⚡</div>
+        <div class="stat-value">変更行のみ</div>
+        <div class="stat-label">増分リフレッシュでマージ<br>(コストは変更量に比例)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧰</div>
+        <div class="stat-value">Glue 6.1 <small>/</small> EMR 8.2</div>
+        <div class="stat-label">今回の新機能に必要な<br>バージョン</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">10 <small>分</small>〜90 <small>日</small></div>
+        <div class="stat-label">自動リフレッシュ間隔<br>(最小と最大)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">$0.44 <small>/DPU 時間</small></div>
+        <div class="stat-label">自動リフレッシュの料金<br>(1 秒単位課金、最低 1 分)</div>
+      </div>
+    </div>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>パイプラインの各ステージを、オーケストレーションコードとテーブル全体の再構築によって連結する必要があった</li>
+          <li>増分リフレッシュの対象は集約 (<code class="inline">SUM</code>、<code class="inline">COUNT</code>) を行うマテリアライズドビューに限られ、射影・フィルタ・結合のみを行うマテリアライズドビューはリフレッシュのたびに全体を再計算していた</li>
+          <li>マテリアライズドビューの定義を変更するには、ビューを削除して再作成する必要があった</li>
+          <li>Lake Formation の細粒度アクセス制御 (行フィルタ、列マスク) が適用されたソーステーブル上に、マテリアライズドビューを直接作成できなかった</li>
+          <li>SDP のマテリアライズドビューは通常の Iceberg テーブルとして扱われ、パイプライン実行のたびに全体が再構築されていた</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>各テーブルに含めるべき内容を SQL で宣言するだけで、依存関係、リフレッシュ、コンピュートをサービス側が処理するようになった</li>
+          <li>射影、フィルタ、内部結合を行うマテリアライズドビューも、変更行のみをマージする増分リフレッシュの対象になった</li>
+          <li><code class="inline">CREATE OR REPLACE MATERIALIZED VIEW</code> により、ビューを削除せず、名前と権限を維持したまま定義を変更できるようになった</li>
+          <li>Lake Formation の細粒度アクセス制御が適用されたソーステーブル上で、マテリアライズドビューの作成、読み取り、リフレッシュ、削除が可能になった</li>
+          <li>SDP のマテリアライズドビューを Glue Iceberg マテリアライズドビューにルーティングし、同じパイプラインコードのまま増分リフレッシュできるようになった</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">👀 raw から served までのパイプラインの組み立て方の違い</p>
+    <div class="compare-flow">
+      <div class="cf-card old">
+        <h4>📦 従来: ジョブとオーケストレーションで連結</h4>
+        <div class="cf-lane">
+          <div class="cf-step stage">📥 Raw<small>ソーステーブル</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step job">🛠️ Spark ジョブ + ワークフローエンジン<small>依存関係を自前で管理</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step stage">🧹 Cleaned<small>テーブル全体を再構築</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step job">🛠️ Spark ジョブ + ワークフローエンジン<small>依存関係を自前で管理</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step stage">📊 Served<small>テーブル全体を再構築</small></div>
+        </div>
+        <div class="cf-foot ng">✗ 更新コストはデータ全体のサイズに比例し、オーケストレーションコードの保守も必要</div>
+      </div>
+      <div class="cf-card new">
+        <h4>🆕 新規: SQL のマテリアライズドビューで宣言</h4>
+        <div class="cf-lane">
+          <div class="cf-step stage">📥 Raw<small>Iceberg ソーステーブル</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step mv">🧊 CREATE MATERIALIZED VIEW<small>射影 / フィルタ / 内部結合</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step stage">🧹 Cleaned<small>変更行のみマージ</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step mv">🧊 CREATE MATERIALIZED VIEW<small>集約 SUM / COUNT</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step stage">📊 Served<small>影響を受けたグループのみ更新</small></div>
+        </div>
+        <div class="cf-foot ok">✓ 依存関係、リフレッシュ、コンピュートはサービス側が処理し、コストは変更量に比例</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">📐 「コストは変更量に比例」のイメージ (説明用)</p>
+    <div class="delta-visual">
+      <div class="dv-card full">
+        <h4>🔁 フルリフレッシュ</h4>
+        <div class="dv-grid">
+          <span class="dv-cell work"></span><span class="dv-cell work"></span><span class="dv-cell work"></span><span class="dv-cell work"></span><span class="dv-cell work"></span>
+          <span class="dv-cell work"></span><span class="dv-cell work"></span><span class="dv-cell work"></span><span class="dv-cell work"></span><span class="dv-cell work"></span>
+          <span class="dv-cell work"></span><span class="dv-cell work"></span><span class="dv-cell work"></span><span class="dv-cell work"></span><span class="dv-cell work"></span>
+          <span class="dv-cell work"></span><span class="dv-cell work"></span><span class="dv-cell work"></span><span class="dv-cell work"></span><span class="dv-cell work"></span>
+        </div>
+        <div class="dv-legend">ソースの一部が変更されただけでも、結果全体を再計算する。処理量はデータ全体のサイズに比例</div>
+      </div>
+      <div class="dv-card inc">
+        <h4>⚡ 増分リフレッシュ</h4>
+        <div class="dv-grid">
+          <span class="dv-cell"></span><span class="dv-cell"></span><span class="dv-cell changed"></span><span class="dv-cell"></span><span class="dv-cell"></span>
+          <span class="dv-cell"></span><span class="dv-cell"></span><span class="dv-cell"></span><span class="dv-cell"></span><span class="dv-cell"></span>
+          <span class="dv-cell"></span><span class="dv-cell"></span><span class="dv-cell"></span><span class="dv-cell"></span><span class="dv-cell changed"></span>
+          <span class="dv-cell"></span><span class="dv-cell"></span><span class="dv-cell"></span><span class="dv-cell changed"></span><span class="dv-cell"></span>
+        </div>
+        <div class="dv-legend">前回のリフレッシュ以降に変更された行のみをマージする。処理量は変更量に比例</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption" style="margin-top: 0;">🧭 SQL で宣言するデータレイクパイプラインの全体像</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    User(["👤 データエンジニア<br/>SQL で各ステージを宣言"])
+
+    subgraph Compute["⚙️ 実行エンジン"]
+        direction LR
+        Glue["⚡ AWS Glue 6.1"]
+        EMR["⚡ Amazon EMR 8.2"]
+        SDP["📜 Spark Declarative<br/>Pipelines"]
+        Glue ~~~ EMR ~~~ SDP
+    end
+
+    subgraph Catalog["📚 AWS Glue Data Catalog"]
+        direction LR
+        Detect["🔍 ソースの変更検知"]
+        Decide{"🔀 増分 / フル<br/>リフレッシュ判定"}
+        Detect ~~~ Decide
+    end
+
+    subgraph Lake["🗄️ データレイク Apache Iceberg"]
+        direction LR
+        Raw[("📥 Raw<br/>ソーステーブル")]
+        Clean[("🧹 Cleaned<br/>射影 / フィルタ / 内部結合")]
+        Served[("📊 Served<br/>集約 SUM / COUNT")]
+        Raw --> Clean --> Served
+    end
+
+    LF["🔐 AWS Lake Formation<br/>行フィルタ / 列マスク"]
+    Readers["🔍 Athena / Redshift / Spark"]
+
+    User --> Compute
+    Compute --> Catalog
+    Catalog -->|変更行のみマージ| Lake
+    LF -.->|アクセス制御| Lake
+    Readers -.->|読み取り| Served
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef layer fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+
+    class User user
+    class Glue,EMR,SDP compute
+    class Detect internal
+    class Decide decision
+    class Raw,Clean,Served storage
+    class LF warning
+    class Readers process
+    class Compute,Catalog,Lake layer
+      </pre>
+    </div>
+    <div class="diagram-note">
+      データエンジニアは AWS Glue 6.1、Amazon EMR 8.2、または SDP から、raw から served までの各ステージを SQL のマテリアライズドビューとして宣言します。<strong>AWS Glue Data Catalog がソースの変更を検知して増分リフレッシュかフルリフレッシュかを判定</strong>し、変更行のみを Iceberg テーブルにマージします。結果は Athena や Redshift などの Iceberg 互換エンジンから読み取れます。
+    </div>
+
+    <p class="diagram-caption">🔀 リフレッシュ方式の判定フロー</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Start(["🔄 リフレッシュ実行<br/>スケジュール / 手動 / パイプライン"])
+    Eligible{"MV 定義が増分<br/>リフレッシュの対象か"}
+    Delta{"今回の変更は<br/>増分処理に適しているか"}
+    Inc["⚡ 増分リフレッシュ<br/>変更行のみマージ"]
+    Full["🔁 フルリフレッシュ<br/>結果全体を再計算"]
+    Log["📝 フォールバック理由を<br/>Spark イベントログに記録"]
+
+    Start --> Eligible
+    Eligible -->|対象| Delta
+    Eligible -->|対象外| Full
+    Delta -->|はい| Inc
+    Delta -->|いいえ| Full
+    Full -.-> Log
+
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+
+    class Start input
+    class Eligible,Delta decision
+    class Inc compute
+    class Full warning
+    class Log internal
+      </pre>
+    </div>
+    <div class="diagram-note">
+      リフレッシュ時は、まずマテリアライズドビュー (MV) の定義が増分リフレッシュの対象となる SQL パターンかどうかが判定され、次に変更量などの条件が確認されます。変更された行やデータファイルが多い場合、複数のソーステーブルが変更された場合、ソーススナップショットが期限切れの場合などはフルリフレッシュにフォールバックするため、<strong>結果は常に正しく保たれます</strong>。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>非集約マテリアライズドビューの増分リフレッシュ<span class="card-en">Incremental refresh for projection, filter, and inner join</span></h4>
+        <ul>
+          <li>射影、フィルタ、内部結合を行うマテリアライズドビューで、前回のリフレッシュ以降に変更された行のみをマージする</li>
+          <li>各 MV 行を、その行を生成したソース行に紐づけて追跡する。Iceberg フォーマットバージョン 3 のソーステーブルでは<strong>行リネージ (row lineage)</strong> を使用し、コンパクション後も追跡情報が有効に保たれる</li>
+          <li>内部結合ではすべてのソーステーブルの行を追跡し、寄与するソース行のいずれかが削除されると、対応する MV 行も削除される</li>
+          <li>raw データをクレンジングして整形する変換ステージをマテリアライズドビューとして構築でき、テーブル全体を再計算する必要がなくなる</li>
+        </ul>
+      </div>
+
+      <div class="card teal">
+        <h4><span class="card-num">2</span>CREATE OR REPLACE による定義のインプレース変更<span class="card-en">CREATE OR REPLACE MATERIALIZED VIEW</span></h4>
+        <ul>
+          <li>マテリアライズドビューを削除せずに SQL 定義を更新し、新しい定義に基づいてフルリフレッシュを実行する</li>
+          <li>マテリアライズドビューの名前と付与済みの権限 (grants) は維持される</li>
+          <li>Amazon EMR のドキュメントによると、再計算されたデータが単一のコミットで書き込まれるまで読み取り側は以前の結果を参照できるため、変更中も分析が中断されない</li>
+          <li>ソーステーブルに追加された列の取り込み、結合の追加、集約の変更、ソース拡張後の <code class="inline">SELECT *</code> の再展開に利用できる</li>
+        </ul>
+      </div>
+
+      <div class="card purple">
+        <h4><span class="card-num">3</span>Lake Formation 細粒度アクセス制御ソーステーブルへの対応<span class="card-en">Fine-grained access control (FGAC) source tables</span></h4>
+        <ul>
+          <li>細粒度アクセス制御を適用するクラスター上で、保護されたソーステーブルに対してマテリアライズドビューの作成、読み取り、リフレッシュ、削除が可能</li>
+          <li>マテリアライズドビューには、<code class="inline">CREATE</code> または <code class="inline">REFRESH</code> を実行したユーザーが参照を許可されている行と列のみが含まれる。Lake Formation は直接読み取り時と同じ行フィルタと列マスクを適用する</li>
+          <li>マテリアライズドビューのアクセス権限はベーステーブルとは別に設定し、マテリアライズドビュー自体に直接付与する</li>
+        </ul>
+      </div>
+
+      <div class="card green">
+        <h4><span class="card-num">4</span>Spark Declarative Pipelines との統合<span class="card-en">SDP routing to Glue Iceberg materialized views</span></h4>
+        <ul>
+          <li>SDP では作成したいデータセットとそれを定義する SQL を宣言し、パイプラインが依存関係グラフを解決して実行する</li>
+          <li>SDP のマテリアライズドビューを Glue Iceberg マテリアライズドビューにルーティングすると、ソースと最後に読み取ったスナップショットが記録される</li>
+          <li>パイプライン実行時、定義とソースに変更がないマテリアライズドビューはスキップされ、ソースが変更された場合は対象条件を満たせば差分のみがマージされる</li>
+          <li>既存のパイプラインコードを変更せず、パイプライン仕様の設定のみで切り替えられる</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔗 機能 1: 内部結合 MV の行の追跡 (説明用の例)</p>
+    <div class="lineage">
+      <div class="lin-col">
+        <div class="lin-title">📥 orders (ソース)</div>
+        <div class="lin-row a">order 101 / cust 7</div>
+        <div class="lin-row b">order 102 / cust 8</div>
+      </div>
+      <div class="lin-col">
+        <div class="lin-title">📥 customers (ソース)</div>
+        <div class="lin-row a">cust 7 / APAC</div>
+        <div class="lin-row b del">cust 8 / EMEA</div>
+        <div class="small-text" style="font-size: 12px; color: #FFB3A3;">🗑️ ソース行を削除</div>
+      </div>
+      <div class="lin-arrow">→</div>
+      <div class="lin-col mv">
+        <div class="lin-title">🧹 completed_orders (MV)</div>
+        <div class="lin-row a">101 / APAC ✓ 維持</div>
+        <div class="lin-row b del">102 / EMEA</div>
+        <div class="small-text" style="font-size: 12px; color: #FFB3A3;">✗ 対応する MV 行も削除</div>
+      </div>
+    </div>
+    <div class="diagram-note">
+      各 MV 行は、その行を生成したすべてのソーステーブルの行に紐づけて追跡されます。寄与するソース行のいずれかが削除されると、対応する MV 行だけが削除され、残りの行は再計算されません。
+    </div>
+
+    <p class="diagram-caption">✏️ 機能 2: CREATE OR REPLACE 実行中の読み取り側の見え方</p>
+    <div class="flow-diagram">
+      <div class="flow-step teal">📊 旧定義の結果<small>読み取り側は通常どおり参照</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">✏️ CREATE OR REPLACE<small>新しい定義でフルリフレッシュ (読み取りは旧結果)</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">✅ 単一コミット<small>新しい結果に切り替え (名前と権限は維持)</small></div>
+    </div>
+
+    <p class="diagram-caption">🔐 機能 3: FGAC ソーステーブル上のマテリアライズドビュー</p>
+    <div class="flow-diagram">
+      <div class="flow-step purple">🔐 Lake Formation<small>行フィルタ / 列マスク</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">👤 CREATE / REFRESH 実行ユーザー<small>参照を許可された行と列のみ</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🧊 マテリアライズドビュー<small>許可された範囲のみを保存</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">🎫 MV に直接権限を付与<small>ベーステーブルとは別に設定</small></div>
+    </div>
+
+    <p class="diagram-caption">📜 機能 4: SDP からのルーティング</p>
+    <div class="flow-diagram">
+      <div class="flow-step teal">📜 SDP パイプライン<small>データセットと SQL を宣言</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🔀 ルーティングモード<small>パイプライン仕様で設定</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🧊 Glue Iceberg MV<small>ソースと最後に読み取ったスナップショットを記録</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">⏭️ 変更なしはスキップ<small>変更ありは差分のみマージ</small></div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🧰 バージョン要件</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>AWS Glue</th><th>Amazon EMR</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>マテリアライズドビューの基本サポート</td><td>5.1 以降</td><td>7.12.0 以降</td></tr>
+          <tr class="focus"><td>今回の新機能 (非集約 MV の増分リフレッシュ、CREATE OR REPLACE、FGAC ソーステーブル、SDP ルーティング)</td><td>6.1</td><td>8.2.0 以降</td></tr>
+          <tr><td>Apache Hive (非 Iceberg) ソーステーブル</td><td>6.0 以降</td><td>7.14.0 以降</td></tr>
+          <tr class="focus"><td>非集約 MV の増分リフレッシュに必要なソーステーブル</td><td>Iceberg フォーマットバージョン 2 または 3 (3 を推奨)</td><td>Iceberg フォーマットバージョン 3 が必須</td></tr>
+          <tr><td>自動リフレッシュ間隔</td><td>最小 10 分 (6.0 以降)、最大 90 日</td><td>最小 10 分 (7.14.0 以降)、最大 90 日</td></tr>
+          <tr><td>保存先</td><td>Amazon S3 Tables バケットまたは S3 汎用バケット</td><td>Amazon S3 Tables バケットまたは S3 汎用バケット</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🗺️ 増分リフレッシュの対象となる SQL パターン</h3>
+    <div class="refresh-map">
+      <div class="rm-col inc">
+        <h4>⚡ 増分リフレッシュの対象</h4>
+        <div class="chip-row">
+          <span class="chip ok">集約 SUM</span>
+          <span class="chip ok">集約 COUNT</span>
+          <span class="chip ok">射影 <small>NEW</small></span>
+          <span class="chip ok">フィルタ WHERE <small>NEW</small></span>
+          <span class="chip ok">内部結合 <small>NEW / 結合ヒントなし</small></span>
+        </div>
+      </div>
+      <div class="rm-col full">
+        <h4>🔁 常にフルリフレッシュ</h4>
+        <div class="chip-row">
+          <span class="chip ng">AVG / MIN / MAX / DISTINCT 集約</span>
+          <span class="chip ng">外部結合 / クロス結合 / セミ結合 / アンチ結合</span>
+          <span class="chip ng">UNION などの集合演算</span>
+          <span class="chip ng">サブクエリ</span>
+          <span class="chip ng">DISTINCT</span>
+          <span class="chip ng">ウィンドウ関数</span>
+          <span class="chip ng">LIMIT / ORDER BY</span>
+          <span class="chip warn">結合 + 集約 (EMR ドキュメント)</span>
+        </div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>SQL パターン</th><th>リフレッシュ方式</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>集約 <code class="inline">SUM</code>、<code class="inline">COUNT</code></td><td><span class="tag-inc">増分</span></td></tr>
+          <tr class="focus"><td>射影、フィルタ (<code class="inline">WHERE</code>)</td><td><span class="tag-inc">増分</span>Glue 6.1 / EMR 8.2.0 以降</td></tr>
+          <tr class="focus"><td>内部結合 (結合ヒントなし)</td><td><span class="tag-inc">増分</span>前回のリフレッシュ以降に変更されたソーステーブルが 1 つの場合</td></tr>
+          <tr><td>集約 <code class="inline">AVG</code>、<code class="inline">MIN</code>、<code class="inline">MAX</code>、<code class="inline">DISTINCT</code></td><td><span class="tag-full">常にフル</span></td></tr>
+          <tr><td>外部結合、クロス結合、セミ結合、アンチ結合</td><td><span class="tag-full">常にフル</span></td></tr>
+          <tr><td><code class="inline">UNION</code> などの集合演算、サブクエリ (<code class="inline">IN (SELECT ...)</code> を含む)、<code class="inline">DISTINCT</code>、ウィンドウ関数、<code class="inline">LIMIT</code>、<code class="inline">ORDER BY</code></td><td><span class="tag-full">常にフル</span></td></tr>
+          <tr><td>結合と集約の組み合わせ (結合結果に対する <code class="inline">GROUP BY</code>)</td><td><span class="tag-cond">フル</span>Amazon EMR のドキュメントではフルと記載</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>↩️ フルリフレッシュへのフォールバック条件</h3>
+    <p class="small-text">対象となる SQL パターンであっても、以下の場合はフルリフレッシュにフォールバックし、理由が Spark イベントログに記録されます。</p>
+    <div class="fallback-grid">
+      <div class="fb-card"><span class="fb-icon">📈</span>ソーステーブルで変更された行またはデータファイルが多すぎる</div>
+      <div class="fb-card"><span class="fb-icon">🔀</span>複数のソーステーブルが変更された</div>
+      <div class="fb-card"><span class="fb-icon">🗜️</span>フォーマットバージョン 2 のソーステーブルがコンパクションまたはリライトされた (Glue)</div>
+      <div class="fb-card"><span class="fb-icon">🔐</span>ソーステーブルの Lake Formation ポリシーが変更された</div>
+      <div class="fb-card"><span class="fb-icon">⌛</span>ソーススナップショットが期限切れになった</div>
+      <div class="fb-card"><span class="fb-icon">🌐</span>作成時からセッションのタイムゾーンが変更された</div>
+      <div class="fb-card"><span class="fb-icon">🙋</span>フルリフレッシュが明示的に要求された</div>
+      <div class="fb-card"><span class="fb-icon">🧪</span>マテリアライズドビューの整合性チェックに失敗した</div>
+    </div>
+
+    <h3>🔐 Lake Formation 細粒度アクセス制御ソーステーブルでの対応範囲</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>操作</th><th>サポート</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>作成、読み取り、フルリフレッシュ、削除</td><td><span class="mark-ok">✓</span> 対応</td></tr>
+          <tr><td>増分リフレッシュ</td><td><span class="mark-warn">△</span> 単一の Iceberg ソーステーブルに対する集約 MV (<code class="inline">SUM</code> または <code class="inline">COUNT</code>、結合なし) のみ</td></tr>
+          <tr><td>自動クエリ書き換え</td><td><span class="mark-ng">✗</span> 非対応</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔧 主要な Spark 設定パラメータ</h3>
+    <div class="table-wrap">
+      <table class="params">
+        <thead>
+          <tr><th>パラメータ</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td><code class="inline">spark.sql.optimizer.incrementalMVRefresh.enabled</code></td><td><code class="inline">true</code> で増分リフレッシュを有効化する</td></tr>
+          <tr><td><code class="inline">spark.sql.optimizer.incrementalMVRefresh.nonAggregate.enabled</code></td><td>デフォルト <code class="inline">true</code>。非集約 MV (射影、フィルタ、内部結合) の増分リフレッシュを許可する。<code class="inline">false</code> にすると集約 MV のみが増分対象になる (Glue 6.1 / EMR 8.2.0 以降)</td></tr>
+          <tr><td><code class="inline">spark.sql.optimizer.incrementalMVRefresh.deltaThresholdCheckEnabled</code></td><td>Glue のドキュメントに記載。デフォルトでは変更量を事前チェックし、増分の方が遅くなりそうな場合はフルリフレッシュを選択する。デフォルトのままにすることが推奨されている</td></tr>
+          <tr><td><code class="inline">spark.sql.optimizer.answerQueriesWithMVs.enabled</code></td><td><code class="inline">true</code> で自動クエリ書き換えを有効化する</td></tr>
+          <tr><td><code class="inline">spark.sql.catalog.glue_catalog.glue.lakeformation-enabled</code></td><td>Lake Formation でデータレイクを管理している場合に <code class="inline">true</code> を設定する</td></tr>
+          <tr><td><code class="inline">spark.sql.pipelines.materializedView.implWithGlueIcebergMVMode</code></td><td>SDP のマテリアライズドビューの実装モード (パイプライン仕様で設定)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📜 SDP のルーティングモード</h3>
+    <div class="mode-grid">
+      <div class="mode-card preferred">
+        <span class="mode-name">GLUE_ICEBERG_MV_PREFERRED</span>
+        <div class="mode-row"><strong>✓ Glue が MV を実装できる場合</strong>Glue Iceberg マテリアライズドビュー</div>
+        <div class="mode-row"><strong>✗ Glue が MV を実装できない場合</strong>通常の Glue Iceberg テーブル (理由をログに記録)</div>
+      </div>
+      <div class="mode-card only">
+        <span class="mode-name">GLUE_ICEBERG_MV_ONLY</span>
+        <div class="mode-row"><strong>✓ Glue が MV を実装できる場合</strong>Glue Iceberg マテリアライズドビュー</div>
+        <div class="mode-row"><strong>✗ Glue が MV を実装できない場合</strong>パイプライン実行が失敗する</div>
+      </div>
+      <div class="mode-card none">
+        <span class="mode-name">NO_GLUE_ICEBERG_MV (デフォルト)</span>
+        <div class="mode-row"><strong>✓ Glue が MV を実装できる場合</strong>通常の Glue Iceberg テーブル</div>
+        <div class="mode-row"><strong>✗ Glue が MV を実装できない場合</strong>通常の Glue Iceberg テーブル</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📌 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>AWS Glue 6.1 のジョブ、または Amazon EMR 8.2.0 以降のクラスターを使用していること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>ソーステーブルが AWS Glue Data Catalog に登録された Apache Iceberg テーブルであること (非集約 MV の増分リフレッシュには、Glue ではフォーマットバージョン 3 を推奨、EMR ではフォーマットバージョン 3 が必須)</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>マテリアライズドビューの保存先となる Amazon S3 Tables バケットまたは S3 汎用バケットがあること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>ビュー作成者 (definer) ロールに、AWS Glue Data Catalog の <code class="inline">GetTable</code>、<code class="inline">GetTables</code>、<code class="inline">CreateTable</code> 権限と、ソーステーブルの S3 ロケーションへの読み取り権限 (Lake Formation を使用する場合は <code class="inline">SELECT</code> または <code class="inline">ALL</code> 権限) があること</span></div>
+    <div class="check-item"><span class="prereq-num">5</span><span>自動リフレッシュを使用する場合、ロールに <code class="inline">glue.amazonaws.com</code> を信頼する信頼ポリシーと <code class="inline">iam:PassRole</code> 権限があること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">⚙️ ジョブ設定<small>増分リフレッシュを有効化</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🧹 cleaned<small>非集約 MV</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📊 served<small>集約 MV</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔄 リフレッシュ<small>方式を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">✏️ 定義変更<small>CREATE OR REPLACE</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip optional">📜 SDP<small>任意</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>AWS Glue 6.1 ジョブで増分リフレッシュを有効化</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Python</span>
+            <span class="code-title">boto3 で Glue 6.1 ジョブを作成</span>
+          </div>
+          <pre><code class="language-python">import boto3
+
+glue = boto3.client('glue')
+
+job = glue.create_job(
+    Name='mv-pipeline-job',
+    Role='arn:aws:iam::111122223333:role/GlueServiceRole',
+    Command={
+        'Name': 'glueetl',
+        'ScriptLocation': 's3://amzn-s3-demo-bucket/scripts/mv-script.py',
+        'PythonVersion': '3'
+    },
+    DefaultArguments={
+        '--enable-glue-datacatalog': 'true',
+        '--conf': 'spark.sql.extensions=org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions '
+                  '--conf spark.sql.catalog.glue_catalog=org.apache.iceberg.spark.SparkCatalog '
+                  '--conf spark.sql.catalog.glue_catalog.type=glue '
+                  '--conf spark.sql.catalog.glue_catalog.warehouse=s3://amzn-s3-demo-bucket/warehouse '
+                  '--conf spark.sql.catalog.glue_catalog.glue.region=us-east-1 '
+                  '--conf spark.sql.catalog.glue_catalog.glue.id=111122223333 '
+                  '--conf spark.sql.catalog.glue_catalog.glue.account-id=111122223333 '
+                  '--conf spark.sql.defaultCatalog=glue_catalog '
+                  '--conf spark.sql.optimizer.answerQueriesWithMVs.enabled=true '
+                  '--conf spark.sql.materializedViews.metadataCache.enabled=true '
+                  '--conf spark.sql.optimizer.incrementalMVRefresh.enabled=true'
+    },
+    GlueVersion='6.1'
+)</code></pre>
+        </div>
+        <p>AWS Glue 6.1 のジョブを作成し、Iceberg の Spark 拡張、AWS Glue Data Catalog を Iceberg カタログとして参照する設定、自動クエリ書き換え、増分リフレッシュの有効化 (<code class="inline">spark.sql.optimizer.incrementalMVRefresh.enabled=true</code>) を指定しています。Glue 6.1 では、増分リフレッシュを有効化すると<strong>集約 MV と非集約 MV の両方</strong>が対象になります。Lake Formation を使用する場合は、各カタログ設定に <code class="inline">spark.sql.catalog.glue_catalog.glue.lakeformation-enabled=true</code> を追加します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>cleaned ステージを非集約マテリアライズドビューとして作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Python</span>
+            <span class="code-title">内部結合 + フィルタの非集約 MV</span>
+          </div>
+          <pre><code class="language-python">spark.sql("""
+    CREATE MATERIALIZED VIEW completed_orders
+    AS
+    SELECT o.order_id, o.customer_name, c.region, o.amount
+    FROM glue_catalog.sales.orders o
+    JOIN glue_catalog.sales.customers c ON o.customer_id = c.customer_id
+    WHERE o.status = 'complete'
+""")</code></pre>
+        </div>
+        <p>2 つの Iceberg ソーステーブルを内部結合し、完了済みの注文のみをフィルタする非集約マテリアライズドビューを作成しています。ビュー定義内のテーブルは、自動リフレッシュがデフォルトのカタログやデータベース設定を使用しないため、<strong>3 部構成の名前 (カタログ.データベース.テーブル)</strong> で指定します。Amazon EMR で作成する場合は、<code class="inline">TBLPROPERTIES ('format-version'='3')</code> を指定し、ソーステーブルもフォーマットバージョン 3 である必要があります。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>served ステージを集約マテリアライズドビューとして作成</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Python</span>
+            <span class="code-title">1 時間ごとに自動リフレッシュする集約 MV</span>
+          </div>
+          <pre><code class="language-python">spark.sql("""
+    CREATE MATERIALIZED VIEW daily_sales_summary
+    SCHEDULE REFRESH EVERY 1 HOUR
+    AS
+    SELECT
+        order_date,
+        SUM(amount) AS total_amount,
+        COUNT(*) AS order_count
+    FROM glue_catalog.sales.orders
+    GROUP BY order_date
+""")</code></pre>
+        </div>
+        <p>1 時間ごとに自動リフレッシュされる集約マテリアライズドビューを作成しています。<code class="inline">SUM</code> と <code class="inline">COUNT</code> による集約は増分リフレッシュの対象であり、影響を受けたグループのみが更新されます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>リフレッシュの実行と方式の確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Python</span>
+            <span class="code-title">手動リフレッシュと lastRefreshType の確認</span>
+          </div>
+          <pre><code class="language-python"># 増分リフレッシュ (対象外の場合は自動でフルリフレッシュにフォールバック)
+spark.sql("REFRESH MATERIALIZED VIEW completed_orders")
+
+# 直近のリフレッシュ方式 (INCREMENTAL または FULL) を確認
+spark.sql("DESCRIBE TABLE EXTENDED completed_orders").show(truncate=False)</code></pre>
+        </div>
+        <p>手動でリフレッシュを実行し、<code class="inline">DESCRIBE TABLE EXTENDED</code> の出力に含まれる <code class="inline">lastRefreshType</code> で、増分 (<code class="inline">INCREMENTAL</code>) とフル (<code class="inline">FULL</code>) のどちらで実行されたかを確認しています。Amazon EMR では <code class="inline">SHOW TBLPROPERTIES &lt;mvName&gt;("lastRefreshType")</code> でも確認できます。フルリフレッシュにフォールバックした場合は、理由が Spark イベントログに記録されます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>定義のインプレース変更</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Python</span>
+            <span class="code-title">channel 列を追加</span>
+          </div>
+          <pre><code class="language-python">spark.sql("""
+    CREATE OR REPLACE MATERIALIZED VIEW completed_orders
+    AS
+    SELECT o.order_id, o.customer_name, c.region, o.amount, o.channel
+    FROM glue_catalog.sales.orders o
+    JOIN glue_catalog.sales.customers c ON o.customer_id = c.customer_id
+    WHERE o.status = 'complete'
+""")</code></pre>
+        </div>
+        <p>既存のマテリアライズドビューに <code class="inline">channel</code> 列を追加しています。ビューは削除されず、名前と権限は維持されたまま、新しい定義でフルリフレッシュが実行されます。</p>
+        <div class="chip-row">
+          <span class="chip info">定義の変更: CREATE OR REPLACE MATERIALIZED VIEW</span>
+          <span class="chip warn">スケジュールなど運用上の変更: ALTER MATERIALIZED VIEW</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">6</div>
+      <div class="step-body">
+        <h4>Spark Declarative Pipelines での利用 (任意)</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">YAML</span>
+            <span class="code-title">spark-pipeline.yml</span>
+          </div>
+          <pre><code class="language-yaml"># spark-pipeline.yml
+name: sales_pipeline
+catalog: glue_catalog
+database: sdp_demo
+storage: s3://amzn-s3-demo-bucket/pipeline-storage/
+configuration:
+  spark.sql.optimizer.incrementalMVRefresh.enabled: "true"
+  spark.sql.pipelines.materializedView.implWithGlueIcebergMVMode: "GLUE_ICEBERG_MV_PREFERRED"
+libraries:
+  - glob:
+      include: transformations/**</code></pre>
+        </div>
+        <p>パイプライン仕様の <code class="inline">configuration</code> ブロックで、増分リフレッシュのオプトインと、Glue Iceberg マテリアライズドビューへのルーティングモード (<code class="inline">GLUE_ICEBERG_MV_PREFERRED</code>) を設定しています。AWS Glue 6.1 の <code class="inline">glueetl</code> ジョブでは、ジョブ引数に <code class="inline">--enable-spark-declarative-pipeline true</code>、<code class="inline">--datalake-formats iceberg</code>、<code class="inline">--conf spark.glue.sdp.jobMode=RUN</code> を指定し、Iceberg カタログ設定 (<code class="inline">glue.id</code> と <code class="inline">glue.region</code> は必須) を <code class="inline">--conf</code> で指定します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">ターゲットデータベースを作成</span>
+          </div>
+          <pre><code class="language-bash">aws glue create-database --database-input '{
+    "Name": "sdp_demo",
+    "CreateTableDefaultPermissions": []
+}'</code></pre>
+        </div>
+        <p>パイプラインがデータベース内のマテリアライズドビューを管理できるよう、<code class="inline">CreateTableDefaultPermissions</code> を空のリストに設定してターゲットデータベースを作成しています。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>🚀 クエリ性能の向上</strong>AWS のテストでは、代表的な分析スイートが基盤テーブルへの直接クエリと比較して 9 倍以上高速に実行されており、ダッシュボードや定型分析の応答性向上が期待できる</div>
+        <div class="merit-item"><strong>💰 パイプライン維持コストの最適化</strong>各ステージが変更行のみをマージしてリフレッシュされるため、データを最新に保つコストがデータ全体のサイズではなく変更量に比例する</div>
+        <div class="merit-item"><strong>🧑‍💻 開発・運用負荷の軽減</strong>各ステージを SQL で宣言するだけで依存関係、リフレッシュ、コンピュートをサービスが処理するため、オーケストレーションコードの開発と保守の負担を減らせる</div>
+        <div class="merit-item"><strong>🛡️ ガバナンスを維持したデータ活用</strong>Lake Formation で保護されたデータから、作成者が参照可能な範囲のみを含むマテリアライズドビューを作成し、個別にアクセス権限を付与して共有できる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>⚡ 増分リフレッシュの適用範囲拡大</strong>射影、フィルタ、内部結合を含むクレンジング・整形ステージも増分で維持できる</div>
+        <div class="merit-item"><strong>✅ 正しさの保証</strong>増分処理に適さない定義や変更は自動的にフルリフレッシュにフォールバックするため、結果は常に正しく保たれる</div>
+        <div class="merit-item"><strong>✏️ 無停止の定義変更</strong><code class="inline">CREATE OR REPLACE MATERIALIZED VIEW</code> により、ビューの削除や読み取り側の中断なしに定義を更新できる</div>
+        <div class="merit-item"><strong>📜 既存パイプラインの段階的な増分化</strong>SDP のパイプラインコードを変更せず、設定のみで Glue Iceberg マテリアライズドビューに切り替えられる</div>
+        <div class="merit-item"><strong>🧊 オープンフォーマット</strong>結果は Apache Iceberg テーブルとして保存され、Amazon Athena や Amazon Redshift など複数のエンジンから参照できる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>今回の新機能には AWS Glue 6.1 または Amazon EMR 8.2.0 以降が必要</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Amazon EMR では、非集約 MV の増分リフレッシュにフォーマットバージョン 3 のソーステーブルが必須 (マテリアライズドビューのみをバージョン 3 にしても不十分)。フォーマットバージョン 2 のソーステーブルでは集約 MV のみが増分対象になる</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>AWS Glue では、フォーマットバージョン 2 のソーステーブルが前回のリフレッシュ以降にコンパクションまたはリライトされると、次回のリフレッシュはフルになる。バージョン 2 からアップグレードしたテーブルの既存行には行リネージが付与されないため、それらの行がリライトされるまでこの制限が残る</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>内部結合の増分リフレッシュは結合ヒントなしの場合のみで、前回のリフレッシュ以降に複数のソーステーブルが変更された場合はフルにフォールバックする</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Lake Formation の細粒度アクセス制御を適用するクラスターでは、非集約 MV や結合を含む MV は常にフルリフレッシュとなり、自動クエリ書き換えは無効になる。また、Iceberg フォーマットバージョン 3 のマテリアライズドビューは作成・リフレッシュできないため、バージョン 2 で作成する必要がある</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Amazon EMR では、細粒度アクセス制御ソーステーブル上のマテリアライズドビューでスケジュールによる自動リフレッシュがサポートされず、<code class="inline">REFRESH MATERIALIZED VIEW</code> による手動リフレッシュが必要</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>SDP からルーティングされたマテリアライズドビューはパイプライン実行時のみリフレッシュされ、単独の <code class="inline">REFRESH</code>、スケジュールによる自動リフレッシュ、自動クエリ書き換えはサポートされない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">CREATE OR REPLACE MATERIALIZED VIEW</code> は常にフルリフレッシュを実行する。また、Amazon EMR のドキュメントによると、ビューが参照するソース列の名前変更、型変更、削除は破壊的変更となり、ビューの削除と再作成が必要</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>ソーステーブルはマテリアライズドビューと同一のリージョン・アカウントに存在する必要がある (クロスリージョン・クロスアカウントは非サポート)。Apache Hudi と Delta Lake のソーステーブルは非サポート</span></div>
+    </div>
+
+    <h3>💡 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card wide">
+        <h4>🧱 マテリアライズドビューを別の MV のソースにできるか</h4>
+        <p>raw から served までの多段構成を設計する際の重要な確認事項です。エンジンごとにドキュメントの記載が異なるため、使用するエンジンのドキュメントを確認することを推奨します。</p>
+        <div class="doc-diff">
+          <div class="glue"><strong>AWS Glue のドキュメント</strong>MV を別の MV のソースとして参照できない</div>
+          <div class="emr"><strong>Amazon EMR のドキュメント</strong>MV を別の MV のソースとして参照できる</div>
+        </div>
+      </div>
+      <div class="consider-card">
+        <h4>🔢 Spark バージョンの一致</h4>
+        <p>マテリアライズドビューは計算時の Spark バージョンなどを記録しており、AWS Glue のドキュメントによると、異なる Spark バージョン (パッチバージョンを含む) や異なる ANSI 設定からのリフレッシュはブロックされます。既存のマテリアライズドビューを Glue 6.1 や EMR 8.2 で利用する場合は、同じ Spark バージョンで実行するか、削除して再作成する必要があります</p>
+      </div>
+      <div class="consider-card">
+        <h4>👤 リフレッシュを実行するプリンシパル</h4>
+        <p>細粒度アクセス制御ソーステーブル上のマテリアライズドビューの内容は、フルリフレッシュを実行したユーザーのポリシーで決まります。異なるポリシーを持つユーザーが実行すると内容が置き換わるため、<strong>常に同じプリンシパルでリフレッシュを実行</strong>することが推奨されています</p>
+      </div>
+      <div class="consider-card">
+        <h4>🏷️ システム列 __ivm_</h4>
+        <p>増分リフレッシュを有効にすると、マテリアライズドビューのテーブルにシステム用の <code class="inline">__ivm_</code> で始まる列が含まれ、Amazon Athena などの他のリーダーからも参照できます。これらの列はクエリや変更の対象にしないでください</p>
+      </div>
+      <div class="consider-card">
+        <h4>⏳ 結果整合性</h4>
+        <p>マテリアライズドビューはソーステーブルと結果整合性であり、リフレッシュまでの間は古いデータが返る可能性があります</p>
+      </div>
+      <div class="consider-card wide">
+        <h4>📊 性能効果の検証</h4>
+        <p>9 倍以上の高速化は AWS のテストにおける代表的な分析スイートの結果です。実際の効果はワークロードやクエリパターンによって異なるため、本番導入前に検証することを推奨します</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🛒 ユースケース 1: raw から served までのデータレイクパイプラインを SQL で構築</h4>
+      <p><span class="label">シナリオ</span>: EC サイトの注文データを raw テーブルに取り込み、クレンジング済みテーブルと日次集計テーブルを生成している。従来はステージごとに Spark ジョブを作成し、ワークフローエンジンで依存関係を管理しながら、毎回テーブル全体を再構築していた。</p>
+      <div class="flow-diagram">
+        <div class="flow-step teal">📥 ソーステーブル<small>sales.orders / sales.customers</small></div>
+        <span class="flow-arrow">→</span>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <div class="flow-step">🧹 analytics.completed_orders<small>cleaned: 非集約 MV / 1 時間ごと</small></div>
+          <div class="flow-step">📊 analytics.daily_order_totals<small>served: 集約 MV / 1 時間ごと</small></div>
+        </div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-sql">-- cleaned ステージ: 非集約 MV (射影 / フィルタ / 内部結合)
+CREATE MATERIALIZED VIEW glue_catalog.analytics.completed_orders
+SCHEDULE REFRESH EVERY 1 HOUR
+AS
+SELECT o.order_id, o.order_date, c.region, o.amount
+FROM glue_catalog.sales.orders o
+JOIN glue_catalog.sales.customers c ON o.customer_id = c.customer_id
+WHERE o.status = 'complete';
+
+-- served ステージ: 集約 MV
+CREATE MATERIALIZED VIEW glue_catalog.analytics.daily_order_totals
+SCHEDULE REFRESH EVERY 1 HOUR
+AS
+SELECT order_date, SUM(amount) AS total_amount, COUNT(*) AS order_count
+FROM glue_catalog.sales.orders
+WHERE status = 'complete'
+GROUP BY order_date;</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: 各ステージを SQL の宣言のみで定義でき、依存関係の管理とリフレッシュを AWS Glue Data Catalog に任せられる。注文の追加分のみがマージされるため、データ量が増えてもリフレッシュコストは変更量に応じて推移する。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🏢 ユースケース 2: Lake Formation で保護されたデータからの部門別データマート</h4>
+      <p><span class="label">シナリオ</span>: 売上テーブルに Lake Formation の行フィルタ (リージョン単位) と列マスク (顧客の個人情報) が設定されている。各リージョンの分析チーム向けに、許可された範囲のみを含む集計テーブルを提供したい。</p>
+      <div class="chip-row">
+        <span class="chip info">FGAC クラスター</span>
+        <span class="chip info">一貫したプリンシパルで実行</span>
+        <span class="chip warn">Iceberg フォーマットバージョン 2 で作成</span>
+        <span class="chip ok">SUM / COUNT は増分対象</span>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-sql">-- 細粒度アクセス制御を適用するクラスターで、一貫したプリンシパルとして実行
+-- FGAC クラスターでは Iceberg フォーマットバージョン 2 で作成する
+CREATE MATERIALIZED VIEW glue_catalog.mart.regional_sales_summary
+AS
+SELECT product_id, SUM(amount) AS total_amount, COUNT(*) AS order_count
+FROM glue_catalog.sales.orders
+GROUP BY product_id;</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">MV に SELECT 権限を付与</span>
+        </div>
+        <pre><code class="language-bash"># マテリアライズドビューに対して分析チームのロールへ SELECT 権限を付与
+aws lakeformation grant-permissions \
+    --principal DataLakePrincipalIdentifier=arn:aws:iam::111122223333:role/RegionalAnalystRole \
+    --permissions SELECT \
+    --resource '{"Table": {"DatabaseName": "mart", "Name": "regional_sales_summary"}}'</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: マテリアライズドビューには作成者が参照可能な行と列のみが含まれるため、ガバナンスを維持したまま事前集計済みのデータマートを提供できる。単一の Iceberg ソーステーブルに対する <code class="inline">SUM</code> / <code class="inline">COUNT</code> 集約であれば、細粒度アクセス制御環境でも増分リフレッシュの対象になる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>📜 ユースケース 3: 既存の Spark Declarative Pipelines の増分化</h4>
+      <p><span class="label">シナリオ</span>: AWS Glue 6.0 で SDP を使用して日次の売上集計パイプラインを運用しているが、マテリアライズドビューが実行のたびに全体を再計算するため、データ量の増加に伴ってジョブ時間とコストが増えている。</p>
+      <div class="flow-diagram">
+        <div class="flow-step red">🐢 Glue 6.0 + SDP<small>毎回全体を再計算</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">⬆️ Glue 6.1 へ移行<small>変換コードは変更なし</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">⚙️ 設定を 2 行追加<small>configuration ブロック</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">⚡ 増分リフレッシュ<small>変更なしはスキップ</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">YAML</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-yaml"># spark-pipeline.yml の configuration ブロックに追加
+configuration:
+  spark.sql.optimizer.incrementalMVRefresh.enabled: "true"
+  spark.sql.pipelines.materializedView.implWithGlueIcebergMVMode: "GLUE_ICEBERG_MV_PREFERRED"</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: ジョブを AWS Glue 6.1 に移行し、パイプライン仕様に設定を追加するだけで、変換コードを変更せずに増分リフレッシュを利用できる。ソースに新しいスナップショットがない場合はリフレッシュがスキップされ、変更がある場合は対象条件を満たせば差分のみがマージされる。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>What's New の発表には、本アップデートに伴う料金体系の変更は記載されていません。AWS Glue の料金ページによると、AWS Glue Data Catalog のマテリアライズドビューで自動リフレッシュを設定した場合、リフレッシュに使用されたマネージド Spark コンピュートの DPU 数に基づいて課金されます (1 DPU = 4 vCPU、16 GB メモリ)。</p>
+    <div class="price-banner">
+      <div class="pb-icon">🧮</div>
+      <div>
+        <span class="pb-main">$0.44/DPU 時間</span>
+        マテリアライズドビューの自動リフレッシュ (1 秒単位課金、1 回あたり最低 1 分)。ストレージには標準の Amazon S3 料金が適用され、Data Catalog に追加のストレージ料金はかかりません。
+      </div>
+    </div>
+    <div class="info-box">
+      AWS Glue ジョブや Amazon EMR クラスター上でマテリアライズドビューを作成・手動リフレッシュする場合は、それぞれの実行環境の料金が適用されます。リージョンごとの最新価格は <a href="https://aws.amazon.com/glue/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Glue の料金ページ</a> を確認してください。
+    </div>
+
+    <h3>📊 料金例 (試算)</h3>
+    <p class="small-text">自動リフレッシュの単価 ($0.44/DPU 時間) を基にした試算です。1 回あたりの実行時間は説明のための仮定値です。条件: 10 DPU、1 時間ごとに実行 (720 回/月)。</p>
+    <div class="cost-bars">
+      <div class="cb-row">
+        <div class="cb-label">1 回 6 分のリフレッシュ<small>720 DPU 時間/月</small></div>
+        <div class="cb-track"><div class="cb-bar before" style="width: 78%;"></div><span class="cb-value">約 $316.80</span></div>
+      </div>
+      <div class="cb-row">
+        <div class="cb-label">増分リフレッシュで 1 回 2 分に短縮<small>240 DPU 時間/月</small></div>
+        <div class="cb-track"><div class="cb-bar after" style="width: 26%;"></div><span class="cb-value">約 $105.60</span></div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th>月額料金 (概算)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>10 DPU で 1 回 6 分のリフレッシュを 1 時間ごとに実行 (720 回/月、720 DPU 時間)</td><td>約 $316.80</td></tr>
+          <tr class="focus"><td>同条件で増分リフレッシュにより 1 回 2 分に短縮した場合 (240 DPU 時間)</td><td>約 $105.60</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="price-banner" style="background: linear-gradient(135deg, rgba(0, 161, 201, 0.16), rgba(255, 153, 0, 0.1)); border-color: rgba(0, 161, 201, 0.5);">
+      <div class="pb-icon">🗺️</div>
+      <div>
+        <span class="pb-main">AWS Glue 6.1 / Amazon EMR 8.2 がサポートされているすべてのリージョン</span>
+        Iceberg マテリアライズドビューの新機能は、AWS Glue 6.1 および Amazon EMR 8.2 がサポートされているすべてのリージョンで利用可能です。
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>📚 AWS Glue Data Catalog</strong>マテリアライズドビューの定義とメタデータを保存し、ソースの変更検知、リフレッシュのスケジュール実行、増分とフルの判定を担う</div>
+      <div class="related-card"><strong>🔐 AWS Lake Formation</strong>ソーステーブルの行フィルタと列マスクをマテリアライズドビューの作成・リフレッシュ時にも適用し、マテリアライズドビュー自体へのアクセス権限も管理する</div>
+      <div class="related-card"><strong>🪣 Amazon S3 Tables</strong>マテリアライズドビューの保存先として利用できるマネージド Iceberg ストレージ (S3 汎用バケットも利用可能)</div>
+      <div class="related-card"><strong>🔍 Amazon Athena / Amazon Redshift</strong>Glue Data Catalog 経由でマテリアライズドビューの事前計算データを参照できる</div>
+      <div class="related-card"><strong>📜 Spark Declarative Pipelines</strong>データセットを宣言的に定義するパイプラインフレームワーク。Glue 6.1 / EMR 8.2.0 以降では、マテリアライズドビューを Glue Iceberg マテリアライズドビューで実装して増分リフレッシュできる</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Apache Iceberg マテリアライズドビューは、増分リフレッシュの対象が射影、フィルタ、内部結合に拡張されたことで、集計だけでなく<span class="highlight">クレンジングや整形を含むデータレイクパイプライン全体を SQL で宣言的に構築</span>できるようになりました。Lake Formation の細粒度アクセス制御への対応、<code class="inline">CREATE OR REPLACE MATERIALIZED VIEW</code> による無停止の定義変更、SDP との統合により、ガバナンスと運用性を両立したパイプラインを実現できます。オーケストレーションコードやテーブル全体の再構築でパイプラインを運用している場合は、AWS Glue 6.1 または Amazon EMR 8.2 で検証環境を用意し、ソーステーブルの Iceberg フォーマットバージョン 3 への移行計画とあわせて導入を検討することを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🧪 検証環境を用意</strong>
+        AWS Glue 6.1 または Amazon EMR 8.2 で、代表的なクエリの高速化と増分リフレッシュの効果を検証する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🧊 フォーマットバージョン 3 への移行計画</strong>
+        非集約 MV の増分リフレッシュに向けて、ソーステーブルの Iceberg フォーマットバージョン 3 への移行を計画する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🔀 ステージを MV に置き換え</strong>
+        SQL パターンの対象条件と多段構成の可否を確認し、オーケストレーションで連結していたステージを順に MV や SDP に置き換える
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表とブログ</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/iceberg-materialized-views-for-data-pipelines/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/blogs/big-data/introducing-apache-iceberg-materialized-views-in-aws-glue-data-catalog/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Introducing Apache Iceberg materialized views in AWS Glue Data Catalog</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/glue/latest/dg/materialized-views.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Using materialized views with AWS Glue</a></li>
+      <li><a href="https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark-materialized-views.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Using materialized views with Amazon EMR</a></li>
+      <li><a href="https://docs.aws.amazon.com/glue/latest/dg/sdp-iceberg-materialized-views.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Spark Declarative Pipelines with Iceberg materialized views</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/glue/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: AWS Glue の料金</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

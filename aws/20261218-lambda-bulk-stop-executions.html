@@ -1,0 +1,1871 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Lambda - durable functions の実行の一括停止サポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+.small-text { font-size: 14px; }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 停止方法の比較 */
+.compare-flow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.cf-card {
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.cf-card.old { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.3); }
+.cf-card.new { background: rgba(29, 129, 2, 0.1); border: 2px solid #4CAF50; }
+.cf-card h4 { margin: 0 0 10px 0; color: var(--aws-white); font-size: 15px; }
+
+.cf-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.cf-step {
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 13px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.cf-step.app { background: rgba(0, 161, 201, 0.15); border: 1px solid var(--aws-teal); }
+.cf-step.api { background: rgba(255, 153, 0, 0.12); border: 1px solid var(--aws-orange); }
+.cf-step.job { background: rgba(140, 79, 255, 0.15); border: 1px solid var(--aws-purple); }
+.cf-step.multi {
+  background: rgba(255, 153, 0, 0.12);
+  border: 1px solid var(--aws-orange);
+  box-shadow: 4px 4px 0 rgba(255, 153, 0, 0.35), 8px 8px 0 rgba(255, 153, 0, 0.18);
+  margin-right: 8px;
+}
+.cf-step small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.cf-arrow { color: var(--aws-orange); text-align: center; font-size: 16px; line-height: 1; }
+.cf-foot { margin-top: 10px; font-size: 13px; }
+.cf-foot.ng { color: #FFB3A3; }
+.cf-foot.ok { color: #A5E3A7; }
+
+/* 絞り込みファネル */
+.funnel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 16px 0;
+}
+
+.funnel-level {
+  border-radius: 8px;
+  padding: 10px 16px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.funnel-level small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; }
+.funnel-level .fl-key { font-family: 'Courier New', monospace; font-weight: 700; color: var(--aws-smile-orange); }
+.funnel-level.l0 { width: 100%; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.3); }
+.funnel-level.l1 { width: 88%; background: rgba(0, 161, 201, 0.12); border: 1px solid var(--aws-teal); }
+.funnel-level.l2 { width: 76%; background: rgba(0, 161, 201, 0.12); border: 1px solid var(--aws-teal); }
+.funnel-level.l3 { width: 64%; background: rgba(140, 79, 255, 0.14); border: 1px solid var(--aws-purple); }
+.funnel-level.l4 { width: 52%; background: rgba(209, 50, 18, 0.15); border: 2px solid #FF6B4A; }
+.funnel-arrow { color: var(--aws-orange); font-size: 16px; line-height: 1; }
+
+/* ステータス対象マップ */
+.status-map {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 14px;
+  align-items: center;
+  margin: 16px 0;
+}
+
+.status-group {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.status-group h4 { margin: 0 0 8px 0; font-size: 14px; color: var(--aws-white); }
+.status-group.target { background: rgba(29, 129, 2, 0.1); border: 1px solid rgba(76, 175, 80, 0.6); }
+.status-group.nontarget { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.3); }
+.status-group.result { background: rgba(209, 50, 18, 0.12); border: 2px solid #FF6B4A; text-align: center; }
+
+.status-arrow { color: var(--aws-orange); font-size: 28px; font-weight: 700; text-align: center; }
+
+/* ジョブの処理フェーズ */
+.phase-lanes {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.phase-lane {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 12px;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.phase-lane .pl-name { font-weight: 700; color: var(--aws-white); font-size: 14px; }
+.phase-lane .pl-name small { display: block; font-weight: 400; color: var(--aws-light-gray); font-size: 11px; }
+
+.phase-steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.phase-step {
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  color: var(--aws-white);
+  border: 1px solid var(--aws-orange);
+  background: rgba(255, 153, 0, 0.1);
+}
+
+.phase-step.skip { border-style: dashed; border-color: rgba(255, 255, 255, 0.35); background: transparent; color: rgba(213, 219, 219, 0.6); text-decoration: line-through; }
+.phase-step.done { border-color: #4CAF50; background: rgba(29, 129, 2, 0.15); }
+.phase-step small { display: block; font-size: 10px; color: var(--aws-light-gray); }
+.phase-arrow { color: var(--aws-orange); font-weight: 700; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 173, 51, 0.8); color: #FFD08A; background: rgba(255, 173, 51, 0.1); }
+
+/* 監査の流れ */
+.audit-map {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.audit-box {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.audit-box h4 { margin: 0 0 8px 0; font-size: 14px; color: var(--aws-white); }
+.audit-box.mgmt { background: rgba(0, 161, 201, 0.1); border: 1px solid rgba(0, 161, 201, 0.55); }
+.audit-box.data { background: rgba(140, 79, 255, 0.1); border: 1px solid rgba(140, 79, 255, 0.55); }
+.audit-box.exec { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.45); grid-column: 1 / -1; }
+
+.kv {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  background: #1a1a2e;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-top: 6px;
+  color: var(--aws-white);
+  word-break: break-word;
+}
+
+.kv .k { color: #E5C07B; }
+.kv .v { color: #98C379; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+.st {
+  display: inline-block;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  color: var(--aws-white);
+}
+
+.st.run { background: rgba(0, 161, 201, 0.35); border: 1px solid var(--aws-teal); }
+.st.cancelling { background: rgba(255, 173, 51, 0.25); border: 1px solid var(--aws-smile-orange); }
+.st.ok { background: rgba(29, 129, 2, 0.35); border: 1px solid #4CAF50; }
+.st.ng { background: rgba(209, 50, 18, 0.35); border: 1px solid #FF6B4A; }
+.st.gray { background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.4); }
+
+/* 上限の可視化 */
+.limit-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.limit-card {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.limit-card .lc-value { font-size: 22px; font-weight: 700; color: var(--aws-white); line-height: 1.3; }
+.limit-card .lc-value small { font-size: 14px; font-weight: 600; }
+.limit-card .lc-icon { font-size: 22px; }
+
+.slots {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin: 6px 0;
+}
+
+.slot {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: rgba(255, 153, 0, 0.3);
+  border: 1px solid var(--aws-orange);
+  font-size: 11px;
+  line-height: 20px;
+  color: var(--aws-white);
+}
+
+.concurrency {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.cc-card {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.cc-card h4 { margin: 0 0 8px 0; font-size: 14px; color: var(--aws-white); }
+.cc-card.ok { background: rgba(29, 129, 2, 0.1); border: 1px solid rgba(76, 175, 80, 0.6); }
+.cc-card.ng { background: rgba(209, 50, 18, 0.1); border: 1px solid rgba(255, 107, 74, 0.6); }
+.cc-card.warn { background: rgba(255, 173, 51, 0.08); border: 1px solid rgba(255, 173, 51, 0.6); }
+
+.cc-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+
+.ver {
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ver.job { border-color: var(--aws-purple); background: rgba(140, 79, 255, 0.2); }
+.ver.blocked { border-color: #FF6B4A; background: rgba(209, 50, 18, 0.2); text-decoration: line-through; }
+
+/* エラーコード */
+.err-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.err-card {
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.err-card code {
+  display: block;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--aws-white);
+  margin-bottom: 6px;
+  word-break: break-all;
+}
+
+.err-card.red { border-color: rgba(255, 107, 74, 0.6); background: rgba(209, 50, 18, 0.08); }
+.err-card.orange { border-color: rgba(255, 173, 51, 0.7); background: rgba(255, 173, 51, 0.08); }
+.err-card.purple { border-color: rgba(140, 79, 255, 0.6); background: rgba(140, 79, 255, 0.08); }
+
+/* IAM の評価タイミング */
+.iam-eval {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin: 14px 0;
+}
+
+.iam-box {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.iam-box h4 { margin: 0 0 6px 0; font-size: 14px; color: var(--aws-white); }
+.iam-box .iam-action { font-family: 'Courier New', monospace; font-weight: 700; color: var(--aws-smile-orange); display: block; margin: 4px 0; word-break: break-all; }
+.iam-box.start { background: rgba(0, 161, 201, 0.1); border: 1px solid rgba(0, 161, 201, 0.55); }
+.iam-box.each { background: rgba(140, 79, 255, 0.1); border: 1px solid rgba(140, 79, 255, 0.55); }
+.iam-mid { display: flex; align-items: center; color: var(--aws-orange); font-size: 26px; font-weight: 700; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 110px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.loop { border-style: dashed; border-color: var(--aws-teal); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 120px;
+  max-width: 230px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 11px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.red { border-color: #FF6B4A; }
+.flow-step.purple { border-color: var(--aws-purple); }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* 料金とリージョン */
+.price-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.18), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.price-banner .pb-icon { font-size: 40px; flex-shrink: 0; }
+.price-banner .pb-main { font-size: 22px; font-weight: 700; color: var(--aws-white); display: block; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .compare-flow, .limit-cards, .audit-map, .concurrency { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .status-map, .iam-eval { grid-template-columns: 1fr; }
+  .status-arrow, .iam-mid { transform: rotate(90deg); justify-content: center; }
+  .phase-lane { grid-template-columns: 1fr; }
+  .funnel-level { width: 100% !important; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .price-banner { flex-direction: column; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS Lambda</span>
+      <span class="service-badge outline">durable functions</span>
+      <span class="service-badge outline">StopDurableExecutionsByFunction</span>
+      <span class="service-badge outline">durable execution job</span>
+      <span class="service-badge ok">追加料金なし</span>
+    </div>
+    <h1>🛑 AWS Lambda - durable functions の実行の一括停止サポート</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 18 日</span> | AWS Lambda | durable functions における durable execution の一括停止 (<code class="inline">StopDurableExecutionsByFunction</code>) と durable execution job
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS Lambda durable functions で、複数の durable execution (実行) を <span class="highlight">1 回の API リクエストで一括停止</span>できるようになりました。バグや運用上のインシデントにより多数の実行を止める必要が生じた場合でも、新しい <code class="inline">StopDurableExecutionsByFunction</code> API を呼び出すだけで、指定した関数の実行をまとめて停止できます。本番環境で大規模に durable functions を運用するお客様の運用負荷を軽減するアップデートです。
+    </p>
+    <p>
+      Lambda durable functions は、組み込みのチェックポイントと自動リトライにより、最長 1 年間実行できる耐障害性の高いマルチステップアプリケーションや AI ワークフローを構築できる機能です。今回の API は、バックグラウンドで動作する<strong>「durable execution job (ジョブ)」</strong>を開始し、関数のすべての実行、またはフィルターで指定した実行を停止します。フィルターには関数バージョン、開始時刻 (<code class="inline">StartedBefore</code>)、停止対象のステータス (<code class="inline">RUNNING</code> または <code class="inline">PAUSED</code>) を指定できます。実際に停止する前に、<span class="highlight">ドライランモード</span>で対象件数をプレビューすることも可能です。
+    </p>
+    <p>
+      開始したジョブは <code class="inline">GetDurableExecutionJob</code> と <code class="inline">ListDurableExecutionJobs</code> で追跡でき、<code class="inline">CancelDurableExecutionJob</code> でキャンセルできます。新しい API は、Lambda durable functions が利用可能なすべての商用 AWS リージョンで<span class="highlight">追加料金なし</span>で利用できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">📨</div>
+        <div class="stat-value">1 <small>リクエスト</small></div>
+        <div class="stat-label">関数名とフィルターを指定して<br>実行をまとめて停止</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔍</div>
+        <div class="stat-value">ドライラン</div>
+        <div class="stat-label">停止せずに対象件数を<br>事前にプレビュー</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">12 <small>時間</small></div>
+        <div class="stat-label">ジョブの最大実行時間<br>(超過すると TIMED_OUT)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧮</div>
+        <div class="stat-value">5 <small>件</small></div>
+        <div class="stat-label">アカウントあたり各リージョンの<br>アクティブな停止ジョブ数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🗂️</div>
+        <div class="stat-value">90 <small>日間</small></div>
+        <div class="stat-label">ジョブ終了後の保持期間<br>(少なくとも)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">追加料金なし</div>
+        <div class="stat-label">durable functions が利用可能な<br>すべての商用リージョン</div>
+      </div>
+    </div>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>実行を停止する <code class="inline">StopDurableExecution</code> は実行 ARN を指定して 1 件ずつ呼び出す必要があり、多数の実行を止めるには対象を列挙して個別にリクエストを発行する仕組みを自前で用意する必要があった</li>
+          <li>上流サービスの障害や不具合のあるデプロイの後に、問題のある実行を素早くまとめて停止する手段がなかった</li>
+          <li>古いバージョンのコードで動き続けている実行や、テストや一度限りのバックフィルで残った実行を整理する作業に手間がかかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>関数名とフィルター条件を指定するだけで、実行 ARN を把握していなくても対象の実行を一括停止できるようになった</li>
+          <li>ドライランで停止対象の件数を事前に確認してから、安全に停止を実行できるようになった</li>
+          <li>ジョブの進捗 (対象件数と停止済み件数) の追跡、キャンセル、AWS CloudTrail による監査が可能になった</li>
+          <li>ジョブによる停止は Lambda が管理するレートで行われ、<code class="inline">StopDurableExecution</code> のリクエストクォータを消費しなくなった</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">👀 多数の実行を停止する方法の違い</p>
+    <div class="compare-flow">
+      <div class="cf-card old">
+        <h4>📦 従来: 自前の仕組みで 1 件ずつ停止</h4>
+        <div class="cf-lane">
+          <div class="cf-step app">🧑‍💻 自前のスクリプト<small>停止対象の実行を列挙</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step app">📋 実行 ARN の一覧<small>対象を特定して保持</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step multi">🔁 StopDurableExecution × N 件<small>実行 ARN ごとに個別にリクエスト</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step app">🧾 結果の集計<small>進捗や停止漏れも自前で管理</small></div>
+        </div>
+        <div class="cf-foot ng">✗ 仕組みの構築と保守が必要で、障害時に素早く対応しにくい</div>
+      </div>
+      <div class="cf-card new">
+        <h4>🆕 新規: 停止ジョブでまとめて停止</h4>
+        <div class="cf-lane">
+          <div class="cf-step app">👤 運用担当者<small>関数名とフィルター条件を指定</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step api">🔌 StopDurableExecutionsByFunction<small>1 回のリクエストでジョブ ID を取得</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step job">⚙️ durable execution job<small>対象をカウントし、Lambda が管理するレートで停止</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step api">📊 GetDurableExecutionJob<small>対象件数と停止済み件数を追跡</small></div>
+        </div>
+        <div class="cf-foot ok">✓ 実行 ARN の列挙が不要で、StopDurableExecution のクォータも消費しない</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">🔁 ドライランから停止ジョブの完了までの流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant Op as 👤 運用担当者
+    participant API as 🔌 Lambda API
+    participant Job as ⚙️ 停止ジョブ
+    participant Ex as ⚡ durable executions
+
+    Op->>API: StopDurableExecutionsByFunction DryRun
+    API-->>Op: JobId
+    Job->>Ex: フィルターに一致する実行をカウント
+    Op->>API: GetDurableExecutionJob
+    API-->>Op: ApproximateExecutionsToStopCount
+    Op->>API: StopDurableExecutionsByFunction
+    API-->>Op: JobId と IN_PROGRESS
+    loop 一致する実行ごと
+        Job->>Ex: 開始者の権限で StopDurableExecution
+        Ex-->>Job: STOPPED
+    end
+    Op->>API: GetDurableExecutionJob
+    API-->>Op: COMPLETED と StoppedExecutionCount
+      </pre>
+    </div>
+    <div class="diagram-note">
+      運用担当者がドライランで対象件数を確認した後に停止ジョブを開始し、ジョブがバックグラウンドで各実行に対して <code class="inline">StopDurableExecution</code> を呼び出す流れを示しています。ジョブは<strong>開始したプリンシパルとして各実行を停止する</strong>ため、そのプリンシパルの権限で停止処理が行われます。
+    </div>
+
+    <p class="diagram-caption">🚦 ジョブのステータス遷移</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+stateDiagram-v2
+    [*] --> IN_PROGRESS: ジョブ開始
+    IN_PROGRESS --> COMPLETED: すべての対象を処理
+    IN_PROGRESS --> FAILED: 停止リクエストが失敗
+    IN_PROGRESS --> TIMED_OUT: 12 時間経過
+    IN_PROGRESS --> CANCELLING: CancelDurableExecutionJob
+    CANCELLING --> CANCELLED: キャンセル完了
+    CANCELLING --> COMPLETED: キャンセル処理前に完了
+    COMPLETED --> [*]
+    FAILED --> [*]
+    TIMED_OUT --> [*]
+    CANCELLED --> [*]
+      </pre>
+    </div>
+    <div class="diagram-note">
+      ジョブのステータス遷移を示しています。<span class="st run">IN_PROGRESS</span> と <span class="st cancelling">CANCELLING</span> がアクティブなジョブとして扱われます。<code class="inline">CANCELLING</code> 中にジョブが完了、失敗、タイムアウトした場合は、そのステータスで終了します。<strong>いずれの最終ステータスでも、すでに停止された実行は停止されたまま</strong>です。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+
+    <p class="diagram-caption" style="margin-top: 0;">🎯 停止対象の絞り込み</p>
+    <div class="funnel">
+      <div class="funnel-level l0">📦 関数のすべての durable executions<small>関数名 (<span class="fl-key">--function-name</span>) で対象の関数を指定</small></div>
+      <div class="funnel-arrow">▼</div>
+      <div class="funnel-level l1"><span class="fl-key">Qualifier</span>: 関数バージョン<small>省略した場合はすべてのバージョンが対象。エイリアスは指定不可</small></div>
+      <div class="funnel-arrow">▼</div>
+      <div class="funnel-level l2"><span class="fl-key">StartedBefore</span>: 開始時刻<small>デフォルトはリクエスト受信時刻。API 呼び出し後に開始された実行は停止されない</small></div>
+      <div class="funnel-arrow">▼</div>
+      <div class="funnel-level l3"><span class="fl-key">ExecutionStatuses</span>: 停止対象のステータス (必須)<small>RUNNING、PAUSED、または両方</small></div>
+      <div class="funnel-arrow">▼</div>
+      <div class="funnel-level l4">🛑 停止対象の実行<small>STOPPED に変わり、再開不可</small></div>
+    </div>
+
+    <p class="diagram-caption">🚥 停止対象になるステータス</p>
+    <div class="status-map">
+      <div class="status-group target">
+        <h4>✅ 停止対象として指定可能</h4>
+        <div class="chip-row">
+          <span class="chip ok">RUNNING</span>
+          <span class="chip ok">PAUSED</span>
+        </div>
+        1 つまたは両方を指定 (必須)
+      </div>
+      <div class="status-arrow">→</div>
+      <div class="status-group result">
+        <h4>🛑 STOPPED</h4>
+        再開不可。<br>完了済みステップの処理は取り消されない
+      </div>
+    </div>
+    <div class="status-group nontarget" style="margin-top: -4px;">
+      <h4>⛔ 停止対象外</h4>
+      <div class="chip-row">
+        <span class="chip ng">PAUSING</span>
+        <span class="chip ng">上記以外のステータス</span>
+      </div>
+      PAUSING を含む、RUNNING と PAUSED 以外のステータスの実行は停止されません。
+    </div>
+
+    <p class="diagram-caption">🧭 ジョブの処理フェーズ</p>
+    <div class="phase-lanes">
+      <div class="phase-lane">
+        <div class="pl-name">🛑 通常のジョブ<small>停止まで実行</small></div>
+        <div class="phase-steps">
+          <span class="phase-step">ジョブ開始<small>ジョブ ID がすぐに返される</small></span>
+          <span class="phase-arrow">→</span>
+          <span class="phase-step">カウント<small>ApproximateExecutionsToStopCount</small></span>
+          <span class="phase-arrow">→</span>
+          <span class="phase-step">停止<small>StoppedExecutionCount</small></span>
+          <span class="phase-arrow">→</span>
+          <span class="phase-step done">終了<small>COMPLETED など</small></span>
+        </div>
+      </div>
+      <div class="phase-lane">
+        <div class="pl-name">🔍 ドライラン<small>DryRun を指定</small></div>
+        <div class="phase-steps">
+          <span class="phase-step">ジョブ開始<small>ジョブ ID がすぐに返される</small></span>
+          <span class="phase-arrow">→</span>
+          <span class="phase-step">カウント<small>ApproximateExecutionsToStopCount</small></span>
+          <span class="phase-arrow">→</span>
+          <span class="phase-step skip">停止<small>実行しない</small></span>
+          <span class="phase-arrow">→</span>
+          <span class="phase-step done">終了<small>COMPLETED</small></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>実行の一括停止<span class="card-en">StopDurableExecutionsByFunction</span></h4>
+        <ul>
+          <li>関数名と停止対象のステータス (<code class="inline">RUNNING</code>、<code class="inline">PAUSED</code>、または両方) を指定してジョブを開始し、すぐにジョブ ID が返される</li>
+          <li><code class="inline">Qualifier</code> で関数バージョンを指定できる。省略した場合はすべてのバージョンの実行が対象になる</li>
+          <li><code class="inline">StartedBefore</code> で指定時刻より前に開始された実行のみを対象にできる。デフォルトはリクエスト受信時刻のため、API 呼び出し後に開始された実行は停止されない</li>
+          <li><code class="inline">StopReason</code> に停止理由を記録できる (最大 1,024 文字)</li>
+          <li>ジョブはまず対象の実行をカウントし、その後に停止処理を行う</li>
+        </ul>
+      </div>
+
+      <div class="card teal">
+        <h4><span class="card-num">2</span>ドライランによるプレビュー<span class="card-en">Dry run</span></h4>
+        <ul>
+          <li><code class="inline">DryRun</code> を指定すると、対象の実行をカウントするだけで停止せずにジョブが完了する</li>
+          <li>カウント結果は <code class="inline">GetDurableExecutionJob</code> のレスポンスの <code class="inline">ApproximateExecutionsToStopCount</code> で確認できる</li>
+          <li>ドライランのジョブも、通常のジョブと同じジョブ数の上限にカウントされる</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip info">停止せずに件数だけ確認</span>
+          <span class="chip warn">上限 5 件にカウントされる</span>
+        </div>
+      </div>
+
+      <div class="card purple">
+        <h4><span class="card-num">3</span>ジョブの追跡とキャンセル<span class="card-en">Track and cancel jobs</span></h4>
+        <ul>
+          <li><code class="inline">GetDurableExecutionJob</code> でジョブのステータス、開始時刻と終了時刻、フィルター条件、進捗 (<code class="inline">ApproximateExecutionsToStopCount</code>、<code class="inline">StoppedExecutionCount</code>) を取得できる</li>
+          <li><code class="inline">ListDurableExecutionJobs</code> で関数のジョブを新しい順に一覧表示でき、バージョン、ジョブステータス、ジョブタイプ、ドライランかどうかでフィルタリングできる</li>
+          <li><code class="inline">CancelDurableExecutionJob</code> で進行中のジョブをキャンセルできる。ステータスは <code class="inline">CANCELLING</code> を経て <code class="inline">CANCELLED</code> に変わる</li>
+        </ul>
+      </div>
+
+      <div class="card green">
+        <h4><span class="card-num">4</span>停止理由の追跡と監査<span class="card-en">Stop reason tracking and auditing</span></h4>
+        <ul>
+          <li>ジョブによって停止された実行を <code class="inline">GetDurableExecution</code> で確認すると、エラータイプ <code class="inline">StoppedByDurableExecutionJob</code> とメッセージ <code class="inline">Stopped by Job: &lt;ジョブ ID&gt;</code> が記録されている</li>
+          <li>CloudTrail では、ジョブ操作が管理イベントとして記録され、ジョブが停止した各実行は <code class="inline">StopDurableExecution</code> のデータイベントとして記録される</li>
+          <li>データイベントの <code class="inline">additionalEventData</code> に含まれる <code class="inline">jobId</code> と <code class="inline">parentRequestId</code> で、どのジョブのどのリクエストによる停止かを特定できる</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🕵️ 停止の追跡と監査で記録される情報</p>
+    <div class="audit-map">
+      <div class="audit-box mgmt">
+        <h4>📘 CloudTrail 管理イベント</h4>
+        ジョブ操作を記録
+        <div class="chip-row">
+          <span class="chip code">StopDurableExecutionsByFunction</span>
+          <span class="chip code">GetDurableExecutionJob</span>
+          <span class="chip code">ListDurableExecutionJobs</span>
+          <span class="chip code">CancelDurableExecutionJob</span>
+        </div>
+      </div>
+      <div class="audit-box data">
+        <h4>📗 CloudTrail データイベント</h4>
+        ジョブが停止した各実行を <code class="inline">StopDurableExecution</code> として記録
+        <div class="kv"><span class="k">additionalEventData</span>:<br>&nbsp;&nbsp;<span class="k">jobId</span> → <span class="v">どのジョブか</span><br>&nbsp;&nbsp;<span class="k">parentRequestId</span> → <span class="v">どのリクエストか</span></div>
+      </div>
+      <div class="audit-box exec">
+        <h4>⚡ 停止された実行 (GetDurableExecution)</h4>
+        <div class="kv"><span class="k">エラータイプ</span>: <span class="v">StoppedByDurableExecutionJob</span><br><span class="k">メッセージ</span>: <span class="v">Stopped by Job: &lt;ジョブ ID&gt;</span></div>
+        <p class="small-text" style="margin: 8px 0 0 0;"><code class="inline">StopReason</code> はジョブにのみ記録されるため、実行側からはジョブ ID をたどって <code class="inline">GetDurableExecutionJob</code> で理由を確認します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🛠️ 停止ジョブの仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>ジョブタイプ</td><td><code class="inline">StopDurableExecutionsByFunction</code></td></tr>
+          <tr class="focus"><td>停止対象のステータス</td><td><code class="inline">RUNNING</code>、<code class="inline">PAUSED</code> (1 つまたは両方を指定、必須)</td></tr>
+          <tr><td>停止対象外のステータス</td><td><code class="inline">PAUSING</code> を含む上記以外のステータス</td></tr>
+          <tr><td>バージョン指定</td><td>バージョン番号または <code class="inline">$LATEST</code>。Lambda Managed Instances を使用する関数では <code class="inline">$LATEST.PUBLISHED</code> も指定可能。エイリアスは指定不可</td></tr>
+          <tr><td>開始時刻フィルター</td><td><code class="inline">StartedBefore</code> (Unix タイムスタンプ)。時刻のずれを考慮し、現在時刻より最大 15 分後まで指定可能</td></tr>
+          <tr><td>停止後の状態</td><td><code class="inline">STOPPED</code> (再開不可)。完了済みステップの処理は取り消されない</td></tr>
+          <tr class="focus"><td>停止レート</td><td>Lambda が管理。<code class="inline">StopDurableExecution</code> のクォータを消費しない</td></tr>
+          <tr><td>最大実行時間</td><td>12 時間 (超過すると <code class="inline">TIMED_OUT</code>)</td></tr>
+          <tr><td>アクティブな停止ジョブ数</td><td>アカウントあたり各 AWS リージョンで 5 件 (ドライランを含む、引き上げ不可)</td></tr>
+          <tr><td>関数バージョンごとのアクティブなジョブ数</td><td>1 件</td></tr>
+          <tr><td>ジョブの保持期間</td><td>終了後少なくとも 90 日間 (関数を削除すると参照不可)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="diagram-caption">📏 ジョブの上限</p>
+    <div class="limit-cards">
+      <div class="limit-card">
+        <div class="lc-icon">🧮</div>
+        <div class="lc-value">5 <small>件</small></div>
+        <div class="slots"><span class="slot">1</span><span class="slot">2</span><span class="slot">3</span><span class="slot">4</span><span class="slot">5</span></div>
+        アカウントあたり各リージョンの<br>アクティブな停止ジョブ数 (ドライランを含む)
+      </div>
+      <div class="limit-card">
+        <div class="lc-icon">⏱️</div>
+        <div class="lc-value">12 <small>時間</small></div>
+        ジョブの最大実行時間<br>超過すると TIMED_OUT
+      </div>
+      <div class="limit-card">
+        <div class="lc-icon">🗂️</div>
+        <div class="lc-value">90 <small>日間以上</small></div>
+        ジョブ終了後の保持期間<br>(関数を削除すると参照不可)
+      </div>
+      <div class="limit-card">
+        <div class="lc-icon">🔖</div>
+        <div class="lc-value">1 <small>件</small></div>
+        関数バージョンごとの<br>アクティブなジョブ数
+      </div>
+      <div class="limit-card">
+        <div class="lc-icon">✍️</div>
+        <div class="lc-value">1,024 <small>文字</small></div>
+        <code class="inline">StopReason</code> の最大長
+      </div>
+      <div class="limit-card">
+        <div class="lc-icon">🕒</div>
+        <div class="lc-value">+15 <small>分</small></div>
+<code class="inline">StartedBefore</code> は現在時刻より<br>最大 15 分後まで指定可能 (時刻のずれを考慮)
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔀 ジョブの同時実行のルール</p>
+    <div class="concurrency">
+      <div class="cc-card ok">
+        <h4>✅ 異なるバージョンは並行して実行可能</h4>
+        <div class="cc-row"><span class="ver job">v2 ⚙️ ジョブ</span><span class="ver job">v3 ⚙️ ジョブ</span></div>
+        バージョンを指定したジョブは、ほかのバージョンのジョブと同時に実行できる
+      </div>
+      <div class="cc-card ng">
+        <h4>❌ 同じバージョンは 1 件まで</h4>
+        <div class="cc-row"><span class="ver job">v3 ⚙️ ジョブ</span><span class="ver blocked">v3 ジョブ</span></div>
+        同じ関数バージョンでアクティブなジョブと競合すると <code class="inline">ResourceConflictException</code>
+      </div>
+      <div class="cc-card warn">
+        <h4>⚠️ バージョン指定なしは全体をブロック</h4>
+        <div class="cc-row"><span class="ver job">全バージョン ⚙️ ジョブ</span></div>
+        <div class="cc-row"><span class="ver blocked">v2</span><span class="ver blocked">v3</span><span class="ver blocked">v4</span></div>
+        その関数の同じタイプのほかのジョブをすべてブロックする
+      </div>
+    </div>
+
+    <h3>🚦 ジョブのステータス</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ステータス</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><span class="st run">IN_PROGRESS</span></td><td>ジョブが実行中 (アクティブ)</td></tr>
+          <tr><td><span class="st cancelling">CANCELLING</span></td><td><code class="inline">CancelDurableExecutionJob</code> によりキャンセル処理中 (アクティブ)</td></tr>
+          <tr><td><span class="st gray">CANCELLED</span></td><td>キャンセル済み</td></tr>
+          <tr><td><span class="st ok">COMPLETED</span></td><td>見つかったすべての対象の実行を処理済み</td></tr>
+          <tr><td><span class="st ng">FAILED</span></td><td>ジョブが失敗。理由は <code class="inline">FailureReason</code> で確認</td></tr>
+          <tr><td><span class="st ng">TIMED_OUT</span></td><td>12 時間以内に終了しなかった</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧯 主なエラー</h3>
+    <div class="err-grid">
+      <div class="err-card orange"><code>ResourceConflictException</code>同じ関数バージョンでアクティブなジョブと競合する場合</div>
+      <div class="err-card red"><code>TooManyRequestsException</code>アカウントのアクティブな停止ジョブが 5 件に達している場合<br>(理由は <code class="inline">ConcurrentJobLimitExceeded</code>)</div>
+      <div class="err-card purple"><code>InvalidParameterValueException</code>エイリアスなど無効な修飾子を指定した場合</div>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>2026/12/16</td>
+            <td><a href="https://awsapichanges.com/archive/changes/b4d0d2-lambda.html" target="_blank" rel="noopener noreferrer" class="aws-link">lambda</a></td>
+            <td>4 new 1 updated api methods - <code class="inline">StopDurableExecutionsByFunction</code>、<code class="inline">GetDurableExecutionJob</code>、<code class="inline">ListDurableExecutionJobs</code>、<code class="inline">CancelDurableExecutionJob</code> を追加。<code class="inline">CheckpointDurableExecution</code> の <code class="inline">ChainedInvokeOptions</code> に <code class="inline">ClientContext</code> を追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="chip-row">
+      <span class="chip ok">🆕 StopDurableExecutionsByFunction</span>
+      <span class="chip ok">🆕 GetDurableExecutionJob</span>
+      <span class="chip ok">🆕 ListDurableExecutionJobs</span>
+      <span class="chip ok">🆕 CancelDurableExecutionJob</span>
+      <span class="chip info">🔄 CheckpointDurableExecution</span>
+    </div>
+
+    <h3>🔐 IAM ポリシー</h3>
+    <p class="small-text">停止ジョブを開始するプリンシパルには、関数に対する <code class="inline">lambda:StopDurableExecutionsByFunction</code> と、関数の durable execution に対する <code class="inline">lambda:StopDurableExecution</code> の<strong>両方</strong>が必要です。以下は公式ドキュメントに掲載されているポリシー例です。</p>
+
+    <div class="iam-eval">
+      <div class="iam-box start">
+        <h4>🚀 ジョブ開始時に 1 回だけ評価</h4>
+        <span class="iam-action">lambda:StopDurableExecutionsByFunction</span>
+        対象: 関数 (関数 ARN とバージョン付き ARN)
+      </div>
+      <div class="iam-mid">→</div>
+      <div class="iam-box each">
+        <h4>🔁 ジョブによる停止のたびに評価</h4>
+        <span class="iam-action">lambda:StopDurableExecution</span>
+        対象: 関数の durable execution。ジョブは開始したプリンシパルとして各実行を停止する
+      </div>
+    </div>
+
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">停止ジョブの管理と各実行の停止を許可するポリシー例</span>
+      </div>
+      <pre><code class="language-json">{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "ManageBulkStopJobs",
+            "Effect": "Allow",
+            "Action": [
+                "lambda:StopDurableExecutionsByFunction",
+                "lambda:ListDurableExecutionJobs",
+                "lambda:GetDurableExecutionJob",
+                "lambda:CancelDurableExecutionJob"
+            ],
+            "Resource": [
+                "arn:aws:lambda:us-east-1:123456789012:function:myDurableFunction",
+                "arn:aws:lambda:us-east-1:123456789012:function:myDurableFunction:*"
+            ]
+        },
+        {
+            "Sid": "StopEachExecution",
+            "Effect": "Allow",
+            "Action": "lambda:StopDurableExecution",
+            "Resource": "arn:aws:lambda:us-east-1:123456789012:function:myDurableFunction:*"
+        }
+    ]
+}</code></pre>
+    </div>
+    <div class="info-box">
+      <code class="inline">lambda:StopDurableExecutionsByFunction</code> は<strong>ジョブ開始時にのみ</strong>評価され、<code class="inline">lambda:StopDurableExecution</code> は<strong>ジョブによる停止のたびに</strong>評価されます。また、<code class="inline">lambda:ExecutionStatuses</code> 条件キーを使用すると、一括停止できる実行のステータスをプリンシパルごとに制限できます。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📌 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Lambda durable functions を使用する関数がデプロイされていること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>AWS CLI または AWS SDK が新しい API に対応したバージョンであること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>操作するプリンシパルに、上記の IAM ポリシーに示した権限が付与されていること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">🔍 ドライラン<small>--dry-run で件数を数える</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📊 結果を確認<small>ApproximateExecutionsToStopCount</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🛑 停止ジョブ開始<small>--stop-reason を記録</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📈 進捗を追跡<small>list / get / cancel</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip loop">🔁 停止漏れの確認<small>同じ StartedBefore で再実行</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>ドライランで停止対象の件数を確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">RUNNING の実行をカウントするドライランジョブ</span>
+          </div>
+          <pre><code class="language-bash">aws lambda stop-durable-executions-by-function \
+  --function-name arn:aws:lambda:us-east-1:123456789012:function:myDurableFunction \
+  --execution-statuses RUNNING \
+  --dry-run</code></pre>
+        </div>
+        <p>このコマンドは、関数のすべてのバージョンで <code class="inline">RUNNING</code> 状態の実行をカウントするドライランジョブを開始します。実行は停止されず、レスポンスとしてジョブ ID が返されます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>ドライランの結果を確認</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">ジョブの詳細を取得</span>
+          </div>
+          <pre><code class="language-bash">aws lambda get-durable-execution-job \
+  --function-name arn:aws:lambda:us-east-1:123456789012:function:myDurableFunction \
+  --job-id 0k3m9x2q7vh1z5r8c4EXAMPLE</code></pre>
+        </div>
+        <p>このコマンドは、ステップ 1 で返されたジョブ ID のジョブ詳細を取得します。<code class="inline">StopDurableExecutionsByFunctionDetails</code> の <code class="inline">ApproximateExecutionsToStopCount</code> で、停止対象となる実行のおおよその件数を確認できます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>停止ジョブを開始</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">バージョン 3 の RUNNING と PAUSED を停止</span>
+          </div>
+          <pre><code class="language-bash">aws lambda stop-durable-executions-by-function \
+  --function-name arn:aws:lambda:us-east-1:123456789012:function:myDurableFunction \
+  --qualifier 3 \
+  --execution-statuses RUNNING PAUSED \
+  --stop-reason "Order service outage"</code></pre>
+        </div>
+        <p>このコマンドは、バージョン 3 の <code class="inline">RUNNING</code> と <code class="inline">PAUSED</code> の実行を停止するジョブを開始します。<code class="inline">--stop-reason</code> に指定した理由は <code class="inline">GetDurableExecutionJob</code> で参照できます。IAM ポリシーでバージョン ARN のみを許可している場合は、<code class="inline">--qualifier</code> の代わりに関数名にバージョンを含めて指定します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>ジョブの進捗を追跡</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">実行中またはキャンセル処理中のジョブを一覧表示</span>
+          </div>
+          <pre><code class="language-bash">aws lambda list-durable-execution-jobs \
+  --function-name arn:aws:lambda:us-east-1:123456789012:function:myDurableFunction \
+  --qualifier 3 \
+  --job-statuses IN_PROGRESS CANCELLING</code></pre>
+        </div>
+        <p>このコマンドは、バージョン 3 で実行中またはキャンセル処理中のジョブを一覧表示します。個別のジョブの進捗は <code class="inline">get-durable-execution-job</code> で確認し、途中で止める場合は <code class="inline">cancel-durable-execution-job</code> を使用します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>停止漏れの確認と再実行</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">残っている実行の確認と再停止</span>
+          </div>
+          <pre><code class="language-bash"># ジョブ終了後に残っている実行を確認
+aws lambda list-durable-executions-by-function \
+  --function-name arn:aws:lambda:us-east-1:123456789012:function:myDurableFunction \
+  --qualifier 3 \
+  --statuses RUNNING
+
+# 残りの実行を停止 (最初のジョブの StartedBefore の値を指定)
+aws lambda stop-durable-executions-by-function \
+  --function-name arn:aws:lambda:us-east-1:123456789012:function:myDurableFunction \
+  --qualifier 3 \
+  --execution-statuses RUNNING PAUSED \
+  --started-before 2026-07-14T08:30:00Z</code></pre>
+        </div>
+        <p>ジョブは結果整合性のある <code class="inline">ListDurableExecutionsByFunction</code> と同じ方法で実行を検出するため、一部の実行を見逃す場合があります。1 つ目のコマンドで残っている実行を確認し、2 つ目のコマンドで同じバージョンとステータス、および最初のジョブの <code class="inline">StartedBefore</code> の値を指定して再度ジョブを開始します。</p>
+        <div class="flow-diagram">
+          <div class="flow-step green">✅ 1 回目のジョブが終了<small>StartedBefore の値を控える</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step teal">🔍 残りを確認<small>list-durable-executions-by-function</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🛑 2 回目のジョブ<small>同じバージョン、ステータス、StartedBefore</small></div>
+        </div>
+        <div class="warn-box">
+          <strong>⚠️ 注意</strong>: <code class="inline">--started-before</code> を省略すると、最初のジョブ以降に開始された実行も停止対象になる点に注意が必要です。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>🚨 インシデント対応の迅速化</strong>上流サービスの障害や不具合のあるデプロイの影響を受けた実行を 1 回のリクエストで停止でき、影響の拡大を抑えられる</div>
+        <div class="merit-item"><strong>🧰 運用コストの削減</strong>一括停止のためのスクリプトや仕組みを自前で構築、保守する必要がなくなる</div>
+        <div class="merit-item"><strong>💰 追加料金なし</strong>新しい API は追加料金なしで利用できる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>🔍 安全な事前確認</strong>ドライランと <code class="inline">StartedBefore</code> のデフォルト値により、意図しない実行の停止を防ぎやすい</div>
+        <div class="merit-item"><strong>📶 クォータへの影響がない</strong>ジョブによる停止は Lambda が管理するレートで行われ、<code class="inline">StopDurableExecution</code> のクォータを消費しないため、ジョブ実行中も個別の停止リクエストを発行できる</div>
+        <div class="merit-item"><strong>🕵️ 追跡可能性と監査</strong>ジョブ ID、停止理由、CloudTrail の <code class="inline">jobId</code> と <code class="inline">parentRequestId</code> により、誰がどのジョブでどの実行を停止したかを追跡できる</div>
+        <div class="merit-item"><strong>🔐 きめ細かなアクセス制御</strong><code class="inline">lambda:ExecutionStatuses</code> 条件キーで、<code class="inline">PAUSED</code> の実行のみ一括停止を許可するといった制御ができる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">PAUSING</code> 状態の実行は停止されない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>実行の検出は結果整合性のため、ジョブ開始直前に開始された実行や、ジョブ実行中にステータスが変わった実行を見逃す場合がある</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>停止された実行は <code class="inline">STOPPED</code> となり再開できない。完了済みのステップが行った処理も取り消されない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>アクティブな停止ジョブはアカウントあたり各リージョンで 5 件まで、最大実行時間は 12 時間で、いずれも引き上げできない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>関数バージョンごとにアクティブなジョブは 1 件まで。バージョンを指定しないジョブは、その関数の同じタイプのほかのジョブをすべてブロックする</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">Qualifier</code> にエイリアスは指定できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>関数を所有していないアカウントからのジョブ操作は、関数のリソースベースポリシーで許可されていても拒否される</span></div>
+    </div>
+
+    <h3>💡 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card wide">
+        <h4>🚪 新しい実行の開始は止まらない</h4>
+        <p>ジョブは新しい実行の開始を妨げないため、<strong>根本原因の修正や新しい実行の開始元への対応は別途検討が必要</strong>です。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🏷️ StopReason の記録先</h4>
+        <p><code class="inline">StopReason</code> はジョブにのみ記録され、停止された実行には付与されない。実行側からはエラータイプ <code class="inline">StoppedByDurableExecutionJob</code> とジョブ ID をたどって理由を確認する</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔑 ジョブ途中の権限変更</h4>
+        <p>ジョブの途中で <code class="inline">lambda:StopDurableExecution</code> の権限が削除または拒否されると、次の停止リクエストでジョブは <code class="inline">FAILED</code> になる。権限の変更は結果整合性のため、反映されるまで停止が続く場合がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔢 件数は概算値</h4>
+        <p><code class="inline">ApproximateExecutionsToStopCount</code> と <code class="inline">StoppedExecutionCount</code> はいずれも概算値であり、<code class="inline">StoppedExecutionCount</code> にはジョブが到達した時点ですでに終了していた実行も含まれる</p>
+      </div>
+      <div class="consider-card">
+        <h4>📗 CloudTrail データイベントの設定</h4>
+        <p>ジョブが停止した各実行の CloudTrail データイベントを記録するには、Lambda のデータイベントを記録するよう証跡を設定する必要がある</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🚨 ユースケース 1: 上流サービスの障害後に滞留した実行を停止</h4>
+      <p><span class="label">シナリオ</span>: 注文処理を行う durable function が、依存する注文サービスの障害により多数の実行で異常な状態になった。障害発生前から動いている実行をまとめて終了し、クリーンな状態から処理をやり直したい。</p>
+      <div class="flow-diagram">
+        <div class="flow-step red">💥 注文サービスの障害<small>多数の実行が異常な状態</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step teal">🔍 ドライラン<small>対象件数を確認</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">🛑 停止ジョブ<small>RUNNING と PAUSED を停止</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">🔄 やり直し<small>クリーンな状態から再開始</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-bash"># 対象件数をドライランで確認
+aws lambda stop-durable-executions-by-function \
+  --function-name myOrderWorkflow \
+  --execution-statuses RUNNING PAUSED \
+  --dry-run
+
+# 件数を確認後、停止ジョブを開始
+aws lambda stop-durable-executions-by-function \
+  --function-name myOrderWorkflow \
+  --execution-statuses RUNNING PAUSED \
+  --stop-reason "Order service outage"</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: 実行 ARN を列挙することなく、障害の影響を受けた実行を 1 回のリクエストで停止できます。<code class="inline">StartedBefore</code> のデフォルト値により、ジョブ開始後に新たに開始された実行は停止対象から除外されます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🐞 ユースケース 2: 不具合のあるバージョンで動作中の実行を停止</h4>
+      <p><span class="label">シナリオ</span>: バージョン 3 にバグがあることが判明し、修正版をバージョン 4 としてデプロイした。バージョン 3 で動き続けている実行のみを停止したい。</p>
+      <div class="flow-diagram">
+        <div class="flow-step red">🐞 バージョン 3<small>バグあり、実行が残存</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">🛑 --qualifier 3<small>バージョン 3 の実行のみ停止</small></div>
+        <span class="flow-arrow">↔</span>
+        <div class="flow-step green">✅ バージョン 4<small>修正版の実行は影響なし</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-bash">aws lambda stop-durable-executions-by-function \
+  --function-name arn:aws:lambda:us-east-1:123456789012:function:myDurableFunction \
+  --qualifier 3 \
+  --execution-statuses RUNNING PAUSED \
+  --stop-reason "Bug in version 3"</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: バージョン 4 の実行に影響を与えずに、古いバージョンの実行だけを停止できます。異なるバージョンのジョブは同時に実行できるため、複数の古いバージョンを並行して整理することも可能です。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🧹 ユースケース 3: 一時停止した実行やテストの残りを整理</h4>
+      <p><span class="label">シナリオ</span>: テストや一度限りのバックフィルで残った実行や、不要になった <code class="inline">PAUSED</code> の実行を定期的に整理したい。整理を担当するチームには、<code class="inline">RUNNING</code> の実行を誤って停止できないよう権限を制限したい。</p>
+      <div class="chip-row">
+        <span class="chip ok">✓ PAUSED の一括停止を許可</span>
+        <span class="chip ng">✗ RUNNING の一括停止は不可</span>
+        <span class="chip code">lambda:ExecutionStatuses</span>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">実装例 (PAUSED のみ一括停止を許可)</span>
+        </div>
+        <pre><code class="language-json">{
+    "Effect": "Allow",
+    "Action": "lambda:StopDurableExecutionsByFunction",
+    "Resource": [
+        "arn:aws:lambda:us-east-1:123456789012:function:myDurableFunction",
+        "arn:aws:lambda:us-east-1:123456789012:function:myDurableFunction:*"
+    ],
+    "Condition": {
+        "ForAllValues:StringEquals": {
+            "lambda:ExecutionStatuses": ["PAUSED"]
+        }
+    }
+}</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: <code class="inline">lambda:ExecutionStatuses</code> 条件キーにより、整理担当のプリンシパルは <code class="inline">PAUSED</code> の実行のみを一括停止できるようになり、稼働中の実行を誤って停止するリスクを抑えられます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-banner">
+      <div class="pb-icon">🆓</div>
+      <div>
+        <span class="pb-main">一括停止の新しい API は追加料金なし</span>
+        <code class="inline">StopDurableExecutionsByFunction</code>、<code class="inline">GetDurableExecutionJob</code>、<code class="inline">ListDurableExecutionJobs</code>、<code class="inline">CancelDurableExecutionJob</code> の利用に追加料金は発生しません。Lambda durable functions 自体の料金については、<a href="https://aws.amazon.com/lambda/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Lambda の料金ページ</a>を参照してください。
+      </div>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="price-banner" style="background: linear-gradient(135deg, rgba(0, 161, 201, 0.16), rgba(255, 153, 0, 0.1)); border-color: rgba(0, 161, 201, 0.5);">
+      <div class="pb-icon">🗺️</div>
+      <div>
+        <span class="pb-main">Lambda durable functions が利用可能なすべての商用 AWS リージョン</span>
+        一括停止の新しい API は、Lambda durable functions が利用可能なすべての商用 AWS リージョンで追加料金なしで利用できます。
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>⏸️ Lambda durable functions の一時停止・再開</strong><code class="inline">PauseDurableExecution</code> で一時停止した <code class="inline">PAUSED</code> の実行は、今回の一括停止の対象として指定できる (<a href="https://takech9203.github.io/news-summary/aws/20261117-lambda-durable-pause-delete.html" target="_blank" rel="noopener noreferrer" class="aws-link">インフォグラフィック</a>)</div>
+      <div class="related-card"><strong>🛑 StopDurableExecution</strong>実行を 1 件ずつ停止する既存 API。一括停止ジョブは内部でこの API を開始したプリンシパルとして呼び出す</div>
+      <div class="related-card"><strong>📘 AWS CloudTrail</strong>ジョブ操作を管理イベントとして、ジョブによる各実行の停止をデータイベントとして記録する</div>
+      <div class="related-card"><strong>🔐 AWS Identity and Access Management (IAM)</strong><code class="inline">lambda:ExecutionStatuses</code> 条件キーにより、一括停止できる実行のステータスを制御できる</div>
+      <div class="related-card"><strong>🖥️ Lambda Managed Instances</strong>Lambda Managed Instances を使用する関数では、バージョンとして <code class="inline">$LATEST.PUBLISHED</code> を指定できる</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、Lambda durable functions の実行を<span class="highlight">フィルター条件に基づいて一括停止</span>できるようになり、障害対応や不具合のあるデプロイ後の後始末、不要な実行の整理が大幅に簡素化されました。本番環境で durable functions を運用しているお客様は、インシデント対応手順 (ランブック) にドライランから停止ジョブの開始、停止漏れの確認までの流れを組み込み、<code class="inline">lambda:ExecutionStatuses</code> 条件キーを活用した権限設計を検討することを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>📖 ランブックに組み込む</strong>
+        ドライラン、停止ジョブの開始、進捗の追跡、停止漏れの確認までの流れをインシデント対応手順に追加する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🔐 権限を設計する</strong>
+        <code class="inline">lambda:StopDurableExecutionsByFunction</code> と <code class="inline">lambda:StopDurableExecution</code> を付与し、<code class="inline">lambda:ExecutionStatuses</code> で停止できるステータスを制限する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>📗 監査の準備をする</strong>
+        CloudTrail の証跡で Lambda のデータイベントを記録し、<code class="inline">jobId</code> と <code class="inline">parentRequestId</code> で停止を追跡できるようにする
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/lambda-bulk-stop-executions/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/durable-execution-jobs.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Durable execution jobs</a></li>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/durable-execution-jobs-stop.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Stopping executions in bulk</a></li>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/durable-security.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: durable functions のセキュリティと権限</a></li>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Lambda durable functions</a></li>
+    </ul>
+    <h4>API リファレンス</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/api/API_StopDurableExecutionsByFunction.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: StopDurableExecutionsByFunction</a></li>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/api/API_GetDurableExecutionJob.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: GetDurableExecutionJob</a></li>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/api/API_ListDurableExecutionJobs.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: ListDurableExecutionJobs</a></li>
+      <li><a href="https://docs.aws.amazon.com/lambda/latest/api/API_CancelDurableExecutionJob.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: CancelDurableExecutionJob</a></li>
+    </ul>
+    <h4>料金、API 変更</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/lambda/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b4d0d2-lambda.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: lambda (2026/12/16)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

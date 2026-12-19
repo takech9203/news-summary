@@ -1,0 +1,2043 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS WAF - 匿名化ソース向けの詳細な IP カテゴリラベル</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --mono: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline { background: transparent; color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.service-badge.ok { background: rgba(29, 129, 2, 0.25); color: #A5E3A7; border: 1px solid #4CAF50; }
+.service-badge.info { background: rgba(0, 161, 201, 0.2); color: #9EE3F5; border: 1px solid var(--aws-teal); }
+.service-badge.sec { background: rgba(140, 79, 255, 0.2); color: #D6C2FF; border: 1px solid var(--aws-purple); }
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle { font-size: 16px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.w { color: var(--aws-white); }
+
+code.inline {
+  font-family: var(--mono);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+code.inline.new {
+  color: #A5E3A7;
+  background: rgba(29, 129, 2, 0.22);
+  border: 1px solid rgba(76, 175, 80, 0.6);
+}
+
+code.inline.danger {
+  color: #FFB3A3;
+  background: rgba(209, 50, 18, 0.2);
+  border: 1px solid rgba(255, 107, 74, 0.6);
+}
+
+.ui {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  color: #D6C2FF;
+  background: rgba(140, 79, 255, 0.14);
+  border: 1px solid rgba(140, 79, 255, 0.5);
+  border-radius: 4px;
+  padding: 0 5px;
+  overflow-wrap: anywhere;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-row > * { min-width: 0; }
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card.green { background: linear-gradient(135deg, rgba(29, 129, 2, 0.3), rgba(0, 161, 201, 0.12)); border-color: rgba(76, 175, 80, 0.7); }
+.stat-card.teal { background: linear-gradient(135deg, rgba(0, 161, 201, 0.25), rgba(140, 79, 255, 0.12)); border-color: rgba(0, 161, 201, 0.7); }
+.stat-card.purple { background: linear-gradient(135deg, rgba(140, 79, 255, 0.25), rgba(0, 161, 201, 0.1)); border-color: rgba(140, 79, 255, 0.7); }
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value { font-size: 24px; font-weight: 700; color: var(--aws-white); margin-top: 4px; line-height: 1.3; overflow-wrap: anywhere; }
+.stat-card .stat-value small { font-size: 14px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* フロー */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 120px;
+  max-width: 220px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.purple { border-color: var(--aws-purple); }
+.flow-step.warn { border-color: #FF9800; }
+.flow-step.red { border-color: #FF6B4A; }
+.flow-step.dashed { border-style: dashed; }
+
+.flow-arrow { color: var(--aws-orange); font-size: 22px; font-weight: bold; }
+
+.flow-diagram.compact { gap: 6px; }
+.flow-diagram.compact .flow-step { min-width: 0; padding: 8px 10px; font-size: 13px; }
+.flow-diagram.compact .flow-step small { font-size: 11px; }
+.flow-diagram.compact .flow-arrow { font-size: 18px; }
+
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+.ba-visual {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin: 18px 0 8px 0;
+}
+
+.ba-visual > * { min-width: 0; }
+
+.ba-panel {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.ba-panel.before { background: rgba(209, 50, 18, 0.08); border: 2px dashed rgba(255, 107, 74, 0.6); }
+.ba-panel.after { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.7); }
+.ba-panel .ba-title { display: block; font-weight: 700; font-size: 14px; margin-bottom: 10px; }
+.ba-panel.before .ba-title { color: #FF6B4A; }
+.ba-panel.after .ba-title { color: #A5E3A7; }
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.ba-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.ba-node .n-title { display: block; font-weight: 700; font-size: 13px; }
+.ba-node.bad { background: rgba(209, 50, 18, 0.14); border-color: rgba(255, 107, 74, 0.6); }
+.ba-node.good { background: rgba(29, 129, 2, 0.2); border-color: rgba(76, 175, 80, 0.8); }
+
+.ba-down { text-align: center; color: var(--aws-orange); font-weight: 700; font-size: 13px; margin: 5px 0; }
+
+/* 保護の例 */
+.protect-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.protect {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.protect .pr-icon { font-size: 28px; display: block; }
+.protect .pr-action { display: block; font-weight: 700; font-size: 16px; color: var(--aws-white); margin: 2px 0 6px 0; }
+.protect .pr-target { display: block; margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.22); }
+.protect.rate { background: rgba(255, 152, 0, 0.1); border: 2px solid rgba(255, 152, 0, 0.75); }
+.protect.rate .pr-action { color: #FFCC80; }
+.protect.challenge { background: rgba(140, 79, 255, 0.1); border: 2px solid rgba(140, 79, 255, 0.75); }
+.protect.challenge .pr-action { color: #D6C2FF; }
+.protect.block { background: rgba(209, 50, 18, 0.12); border: 2px solid rgba(255, 107, 74, 0.75); }
+.protect.block .pr-action { color: #FFB3A3; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.span-2 { grid-column: span 2; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .grid-3 > *, .before-after > *, .action-grid > *, .related-grid > *, .protect-grid > *, .cat-grid > *, .timing > *, .agg-grid > *, .misread-grid > * { min-width: 0; }
+
+/* カテゴリタイル */
+.cat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.cat {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+}
+
+.cat .c-icon { font-size: 26px; display: block; }
+.cat .c-value { display: block; font-family: var(--mono); font-weight: 700; font-size: 17px; color: var(--aws-white); margin: 2px 0 2px 0; overflow-wrap: anywhere; }
+.cat .c-full { display: block; font-family: var(--mono); font-size: 11px; color: #AAB7B8; margin-bottom: 8px; overflow-wrap: anywhere; }
+.cat .c-use { display: block; margin-top: 8px; padding: 5px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.22); font-size: 12px; }
+.cat .c-use strong { color: var(--aws-white); }
+.cat.proxy { border-color: rgba(255, 153, 0, 0.8); background: rgba(255, 153, 0, 0.08); border-style: dashed; }
+.cat.res { border-color: rgba(0, 161, 201, 0.8); background: rgba(0, 161, 201, 0.08); }
+.cat.dc { border-color: rgba(140, 79, 255, 0.8); background: rgba(140, 79, 255, 0.08); }
+.cat.mobile { border-color: rgba(76, 175, 80, 0.85); background: rgba(29, 129, 2, 0.1); }
+.cat.vpn { border-color: rgba(100, 181, 246, 0.85); background: rgba(33, 150, 243, 0.08); }
+.cat.dark { border-color: rgba(255, 107, 74, 0.85); background: rgba(209, 50, 18, 0.1); }
+
+.provider-strip {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: rgba(29, 129, 2, 0.1);
+  border: 2px solid rgba(76, 175, 80, 0.7);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+  margin: 12px 0;
+}
+
+.provider-strip .ps-icon { font-size: 30px; flex-shrink: 0; }
+.provider-strip strong { display: block; color: var(--aws-white); font-size: 15px; }
+
+/* 付与のタイミング */
+.timing {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.tm-panel {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.tm-panel .tm-title { display: block; font-weight: 700; font-size: 15px; margin-bottom: 10px; }
+.tm-panel.old { background: rgba(255, 255, 255, 0.03); border: 2px dashed rgba(255, 255, 255, 0.3); }
+.tm-panel.old .tm-title { color: #AAB7B8; }
+.tm-panel.new { background: rgba(0, 161, 201, 0.08); border: 2px solid rgba(0, 161, 201, 0.75); }
+.tm-panel.new .tm-title { color: #9EE3F5; }
+
+.tm-rule {
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 6px 0;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: var(--aws-white);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tm-rule .tm-tag { font-size: 12px; font-weight: 700; }
+.tm-rule.label { background: rgba(0, 161, 201, 0.2); border-color: rgba(0, 161, 201, 0.8); }
+.tm-rule.ok .tm-tag { color: #A5E3A7; }
+.tm-rule.ng .tm-tag { color: #FFB3A3; }
+.tm-rule.src .tm-tag { color: #FFCC80; }
+.tm-note { display: block; margin-top: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.22); }
+
+/* 複数ラベル */
+.multi {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 10px;
+  padding: 14px;
+  margin: 14px 0;
+  font-size: 14px;
+}
+
+.multi .m-src { font-weight: 700; color: var(--aws-white); }
+
+/* 集約キー */
+.agg-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.agg {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.agg .ag-title { display: block; font-weight: 700; font-size: 15px; color: var(--aws-white); margin-bottom: 4px; }
+.agg .ag-key { display: block; font-family: var(--mono); font-size: 11px; color: #AAB7B8; margin-bottom: 8px; overflow-wrap: anywhere; }
+.agg .ag-ips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.agg .ag-ip { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); color: var(--aws-white); }
+.agg .ag-down { text-align: center; font-weight: 700; color: var(--aws-orange); margin: 2px 0; }
+.agg .ag-counter { display: block; text-align: center; padding: 6px 8px; border-radius: 6px; font-weight: 700; color: var(--aws-white); background: rgba(0, 0, 0, 0.25); }
+.agg.cat-key { background: rgba(0, 161, 201, 0.08); border: 2px solid rgba(0, 161, 201, 0.75); }
+.agg.prov-key { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.8); }
+.agg.ip-key { background: rgba(255, 152, 0, 0.08); border: 2px solid rgba(255, 152, 0, 0.75); }
+
+/* スコープ */
+.scope-table td:first-child { white-space: nowrap; }
+
+/* 誤解しやすいポイント */
+.misread-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.misread {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+  background: rgba(255, 152, 0, 0.08);
+  border: 2px dashed rgba(255, 152, 0, 0.75);
+}
+
+.misread .mr-eq { display: block; font-weight: 700; font-size: 16px; color: var(--aws-white); margin-bottom: 8px; }
+.misread .mr-eq .neq { color: #FF6B4A; margin: 0 6px; }
+
+.nat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 4px 0;
+  font-size: 12px;
+}
+
+.nat .nat-users { font-size: 18px; letter-spacing: 2px; }
+.nat .nat-box { padding: 4px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(255, 255, 255, 0.05); color: var(--aws-white); text-align: center; }
+.nat .nat-arrow { color: var(--aws-orange); font-weight: 700; }
+
+/* ヘッダーのイメージ */
+.header-mock {
+  background: #F7F9FA;
+  color: #232F3E;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 153, 0, 0.5);
+  font-size: 13px;
+  margin: 12px 0 4px 0;
+}
+
+.header-mock .hm-bar { background: #E3E8EC; padding: 6px 12px; font-size: 12px; font-weight: 700; color: #545B64; }
+.header-mock .hm-row { display: grid; grid-template-columns: 220px 1fr; gap: 10px; padding: 7px 12px; border-bottom: 1px solid #D5DBDB; font-family: var(--mono); }
+.header-mock .hm-row > * { min-width: 0; overflow-wrap: anywhere; }
+.header-mock .hm-row:last-child { border-bottom: none; }
+.header-mock .hm-name { color: #0972D3; font-weight: 700; }
+.header-mock .hm-val { color: #16191F; }
+.mock-caption { font-size: 12px; color: #AAB7B8; text-align: right; margin: 4px 0 0 0; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  align-items: center;
+}
+
+.chip-label { font-size: 13px; font-weight: 700; color: var(--aws-white); margin-right: 4px; }
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+  overflow-wrap: anywhere;
+}
+
+.chip.code { font-family: var(--mono); color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+.chip.sec { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+
+/* 注記ボックス */
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.12);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+td.nowrap, th.nowrap { white-space: nowrap; }
+td.num { text-align: center; white-space: nowrap; font-weight: 700; color: var(--aws-white); }
+td.good { color: #A5E3A7; }
+th.new-col { background: rgba(0, 161, 201, 0.2); color: #9EE3F5; }
+
+/* WCU 比較 */
+.wcu-compare {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin: 16px 0;
+}
+
+.wcu-compare > * { min-width: 0; }
+
+.wcu-box {
+  border-radius: 10px;
+  padding: 14px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.wcu-box .wc-name { display: block; font-weight: 700; color: var(--aws-white); font-size: 14px; }
+.wcu-box .wc-value { display: block; font-size: 34px; font-weight: 700; line-height: 1.2; margin: 6px 0; }
+.wcu-box .wc-value small { font-size: 15px; }
+.wcu-box.old { background: rgba(209, 50, 18, 0.1); border: 2px dashed rgba(255, 107, 74, 0.6); }
+.wcu-box.old .wc-value { color: #FFB3A3; }
+.wcu-box.new { background: rgba(29, 129, 2, 0.12); border: 2px solid rgba(76, 175, 80, 0.8); }
+.wcu-box.new .wc-value { color: #A5E3A7; }
+.wcu-vs { display: flex; align-items: center; justify-content: center; color: var(--aws-orange); font-weight: 700; font-size: 20px; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid { display: flex; justify-content: center; }
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: #FFCC80; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 130px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.teal { border-color: var(--aws-teal); }
+.step-chip.green { border-color: #4CAF50; }
+.step-chip.purple { border-color: var(--aws-purple); }
+.step-chip.dashed { border-style: dashed; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step { display: flex; gap: 14px; margin: 24px 0; align-items: flex-start; }
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+
+.optional-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #D6C2FF;
+  border: 1px solid var(--aws-purple);
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* 料金・リージョン */
+.price-tag, .region-box {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.1);
+  border: 2px solid rgba(0, 161, 201, 0.6);
+  margin: 12px 0;
+}
+
+.price-tag .p-value, .region-box .r-value { font-size: 20px; font-weight: 700; color: #9EE3F5; display: block; margin-bottom: 4px; }
+.price-tag small { font-size: 13px; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer .footer-title { color: var(--aws-white); font-size: 14px; font-weight: 600; margin: 0 0 6px 0; }
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .action-grid, .related-grid, .protect-grid, .cat-grid, .timing, .agg-grid, .misread-grid { grid-template-columns: 1fr; }
+  .card.span-2 { grid-column: auto; }
+  .ba-visual, .wcu-compare { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 19px; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .flow-step { max-width: none; }
+  .header-mock .hm-row { grid-template-columns: 1fr; gap: 2px; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS WAF</span>
+      <span class="service-badge info">🏷️ IP カテゴリラベル</span>
+      <span class="service-badge ok">💰 ラベル生成は追加料金なし</span>
+      <span class="service-badge sec">⚡ WCU 消費なし</span>
+      <span class="service-badge outline">🌏 中東 (バーレーン) 以外の対応リージョン</span>
+    </div>
+    <h1>🛡️ AWS WAF - 匿名化ソース向けの詳細な IP カテゴリラベル</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 18 日</span> | AWS WAF | IP category labels (IP カテゴリラベル)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS WAF は、匿名化ソースからのリクエストに、<span class="highlight">詳細な IP カテゴリのラベルを自動で付与</span>するようになりました。発表では、住宅用プロキシ (residential proxy)、オープンプロキシ、VPN、Tor ネットワークノードがカテゴリの例として挙げられています。匿名化ソースの提供元を特定できた場合は、<strong class="w">プロバイダー名のラベル</strong>も付与されます。ラベルは保護パック (Web ACL) ごとに自動で付与されるため、お客様がラベル生成を設定したり、AWS マネージドルールグループを追加したりする必要はありません。
+    </p>
+    <p>
+      発表によると、IP カテゴリラベルは Anonymous IP list マネージドルールグループ (<code class="inline">AWSManagedRulesAnonymousIpList</code>) と比べて<strong class="w">分類が細かく、より広い範囲の IP アドレスをカバー</strong>します。ラベル自体はリクエストの処理を変更しないため、お客様はカスタムルールでラベルを参照し、アプリケーションに合わせた保護を構成します。
+    </p>
+    <p>
+      ラベル生成に<strong class="w">追加料金はかからず</strong>、保護パック (Web ACL) のキャパシティ (WCU) も<strong class="w">消費しません</strong>。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🏷️</div>
+        <div class="stat-value">6 <small>種類</small></div>
+        <div class="stat-label">定義されている<br>カテゴリ値</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-icon">⚡</div>
+        <div class="stat-value">0 <small>WCU</small></div>
+        <div class="stat-label">ラベル生成で<br>消費する WCU</div>
+      </div>
+      <div class="stat-card teal">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value" style="font-size: 20px;">追加料金なし</div>
+        <div class="stat-label">ラベル生成の<br>料金</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-icon">⚙️</div>
+        <div class="stat-value" style="font-size: 20px;">設定不要</div>
+        <div class="stat-label">保護パック (Web ACL) ごとに<br>自動で付与</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value" style="font-size: 20px;">ルール評価の前</div>
+        <div class="stat-label">ラベルが付与される<br>タイミング</div>
+      </div>
+      <div class="stat-card teal">
+        <div class="stat-icon">🔢</div>
+        <div class="stat-value">1 <small>WCU</small></div>
+        <div class="stat-label">ラベルマッチ<br>ステートメントの WCU</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-icon">🏢</div>
+        <div class="stat-value" style="font-size: 20px;">プロバイダー名</div>
+        <div class="stat-label">提供元を特定できた<br>場合に付与</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-icon">🌏</div>
+        <div class="stat-value" style="font-size: 20px;">バーレーン以外</div>
+        <div class="stat-label">中東 (バーレーン) を除く<br>AWS WAF 対応リージョン</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🎯 ラベルを参照して構成できる保護の例</p>
+    <div class="protect-grid">
+      <div class="protect rate">
+        <span class="pr-icon">⏱️</span>
+        <span class="pr-action">レート制限</span>
+        住宅用プロキシからのトラフィック
+        <span class="pr-target">📍 サインインやチェックアウトのパス</span>
+      </div>
+      <div class="protect challenge">
+        <span class="pr-icon">🧩</span>
+        <span class="pr-action">Challenge</span>
+        VPN からのトラフィック
+        <span class="pr-target">📍 正当な VPN 利用者は一律にブロックしない</span>
+      </div>
+      <div class="protect block">
+        <span class="pr-icon">🚫</span>
+        <span class="pr-action">Block</span>
+        匿名化ネットワークからのトラフィック
+        <span class="pr-target">📍 機密性の高いエンドポイント</span>
+      </div>
+    </div>
+
+    <div class="chip-row">
+      <span class="chip-label">🛡️ 対策したい攻撃:</span>
+      <span class="chip ng">🔓 アカウント乗っ取り</span>
+      <span class="chip ng">👥 不正なアカウント作成</span>
+      <span class="chip ng">🕷️ スクレイピング</span>
+    </div>
+    <div class="info-box">
+      💡 匿名化ソースを悪用する攻撃への対策を、<strong>正当なユーザーへの影響を抑えながら細かく調整したい</strong>お客様に適したアップデートです。
+    </div>
+
+    <p class="diagram-caption">🔁 Before / After のイメージ</p>
+    <div class="ba-visual">
+      <div class="ba-panel before">
+        <span class="ba-title">⚠️ これまで: マネージドルールグループで判定</span>
+        <div class="ba-node"><span class="n-title">📦 Anonymous IP list を追加</span>保護パック (Web ACL) で 50 WCU を消費</div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node bad"><span class="n-title">🧱 2 つのルール単位の判定</span>AnonymousIPList / HostingProviderIPList</div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node bad"><span class="n-title">❓ 種類や提供元の区別が難しい</span>提供元の識別には独自の IP リストや外部の脅威インテリジェンスが必要</div>
+      </div>
+      <div class="ba-arrow">→</div>
+      <div class="ba-panel after">
+        <span class="ba-title">✅ これから: AWS WAF が自動でラベルを付与</span>
+        <div class="ba-node"><span class="n-title">🏷️ ルール評価の前に自動付与</span>ラベル生成は 0 WCU、マネージドルールグループは不要</div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node good"><span class="n-title">🗂️ 6 つのカテゴリ値 + プロバイダー名</span>residential_proxy、vpn、darknet など</div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node good"><span class="n-title">🎛️ カテゴリごとにアクションを使い分け</span>レート制限、Challenge、CAPTCHA、Block、ヘッダー転送</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>匿名化ソースの判定には Anonymous IP list マネージドルールグループを保護パック (Web ACL) に追加する必要があり、<strong class="w">50 WCU を消費</strong>していた</li>
+          <li>Anonymous IP list のルールは <code class="inline">AnonymousIPList</code> と <code class="inline">HostingProviderIPList</code> の 2 つで、住宅用プロキシ、VPN、Tor などの種類を区別した制御は難しかった</li>
+          <li>匿名化ソースの提供元 (プロキシサービスや VPN サービス) を識別するには、独自の IP リストや外部の脅威インテリジェンスを用意する必要があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>AWS WAF がルール評価の前に IP カテゴリラベルを自動付与するため、<strong class="w">マネージドルールグループを追加しなくても</strong>分類結果を利用できるようになった</li>
+          <li><code class="inline">residential_proxy</code>、<code class="inline">datacenter_proxy</code>、<code class="inline">mobile_proxy</code>、<code class="inline">vpn</code>、<code class="inline">darknet</code> などのカテゴリごとに、レート制限、Challenge、CAPTCHA、Block を使い分けられるようになった</li>
+          <li>プロバイダーラベルにより、特定のプロキシサービスや VPN サービスからのリクエストをカウントしたり、制御したりできるようになった</li>
+          <li>動的ラベル補間と組み合わせて、カテゴリとプロバイダーの値をカスタムリクエストヘッダーでアプリケーションに渡せるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <h3 style="margin-top: 0;">🔄 IP カテゴリラベルを使ったリクエスト処理の流れ</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Client(["👤 クライアント<br/>住宅用プロキシ / VPN / Tor など"])
+
+    subgraph WAF["🛡️ AWS WAF 保護パック / Web ACL"]
+        Label["🏷️ IP カテゴリラベルの自動付与<br/>ルール評価の前に実行<br/>WCU の消費なし"]
+        subgraph Rules["📋 お客様が作成するカスタムルール"]
+            direction LR
+            R1["⏱️ レートベースルール<br/>residential_proxy かつ<br/>ログインパス"]
+            R2["🧩 Challenge / CAPTCHA<br/>vpn"]
+            R3["🚫 Block<br/>darknet かつ<br/>管理エンドポイント"]
+            R4["📨 ヘッダー転送<br/>動的ラベル補間"]
+            R1 ~~~ R2 ~~~ R3 ~~~ R4
+        end
+        Label --> Rules
+    end
+
+    Logs[("📊 AWS WAF ログ<br/>サンプルリクエスト<br/>ラベルメトリクス")]
+    App["⚙️ オリジン / アプリケーション<br/>分類値をヘッダーで受信"]
+
+    Client -->|HTTP リクエスト| Label
+    Rules -->|許可されたリクエスト| App
+    WAF -.->|ラベルを記録| Logs
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef rule fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef warn fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef block fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+
+    class WAF container
+    class Rules layer
+    class Client user
+    class Label internal
+    class R1,R2 warn
+    class R3 block
+    class R4 rule
+    class Logs storage
+    class App process
+      </pre>
+    </div>
+    <div class="diagram-note">
+      AWS WAF は、<strong>ルールを評価する前に</strong>クライアント IP アドレスの分類に基づいて IP カテゴリラベルを付与します。ラベル自体はリクエストの処理を変更しないため、お客様がカスタムルールでラベルを参照し、カテゴリやパスに応じてレート制限、Challenge、Block、ヘッダー転送などを構成します。
+    </div>
+
+    <p class="diagram-caption">⏱️ ラベルが付与されるタイミングの違い</p>
+    <div class="timing">
+      <div class="tm-panel old">
+        <span class="tm-title">📌 多くの AWS WAF ラベル</span>
+        <div class="tm-rule ng"><span>優先度 1 より前</span><span class="tm-tag">✗ まだラベルなし</span></div>
+        <div class="tm-rule src"><span>ルール A が一致</span><span class="tm-tag">🏷️ ここでラベルを付与</span></div>
+        <div class="tm-rule ok"><span>ルール A より後のルール</span><span class="tm-tag">✓ 参照可能</span></div>
+        <span class="tm-note">ラベルを付与するルールを<strong class="w">前段に置く必要</strong>がある。Anonymous IP list のラベルも、ルールグループより後に評価されるルールからのみ参照できる</span>
+      </div>
+      <div class="tm-panel new">
+        <span class="tm-title">🏷️ IP カテゴリラベル</span>
+        <div class="tm-rule label"><span>ルール評価の前</span><span class="tm-tag" style="color: #9EE3F5;">🏷️ どのルールとも独立して付与</span></div>
+        <div class="tm-rule ok"><span>優先度 1 のルール</span><span class="tm-tag">✓ 参照可能</span></div>
+        <div class="tm-rule ok"><span>優先度 2 以降のすべてのルール</span><span class="tm-tag">✓ 参照可能</span></div>
+        <span class="tm-note">保護パック (Web ACL) 内の<strong class="w">どの優先度のルールからでも</strong>参照でき、前段に別のルールを置く必要がない</span>
+      </div>
+    </div>
+
+    <h3>🗂️ ラベルの名前空間の構成</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart LR
+    Root["awswaf:clientip:network:"]
+
+    subgraph Category["🏷️ category: カテゴリラベル"]
+        direction TB
+        C1["proxy"]
+        C2["residential_proxy"]
+        C3["datacenter_proxy"]
+        C4["mobile_proxy"]
+        C5["vpn"]
+        C6["darknet"]
+    end
+
+    subgraph Provider["🏢 provider: プロバイダーラベル"]
+        P1["provider-name<br/>提供元を特定できた場合のみ"]
+    end
+
+    Root --> Category
+    Root --> Provider
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef root fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef label fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef provider fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class Category,Provider container
+    class Root root
+    class C1,C2,C3,C4,C5,C6 label
+    class P1 provider
+      </pre>
+    </div>
+    <div class="diagram-note">
+      IP カテゴリラベルは <code class="inline">awswaf:clientip:network:</code> の下に、カテゴリを表す <code class="inline">category:</code> とプロバイダーを表す <code class="inline">provider:</code> の <strong>2 つの名前空間</strong>を持ちます。1 つのリクエストに複数のカテゴリラベルが付与される場合があります。
+    </div>
+
+    <p class="diagram-caption">🧷 1 つのリクエストに複数のラベルが付与される例</p>
+    <div class="multi">
+      <span class="m-src">🏠🔒 VPN サービスも提供する住宅用プロキシからのリクエスト</span>
+      <div class="chip-row">
+        <span class="chip-label">付与されるラベル:</span>
+        <span class="chip code">category:proxy</span>
+        <span class="chip code">category:residential_proxy</span>
+        <span class="chip code">category:vpn</span>
+      </div>
+      <div class="chip-row">
+        <span class="chip-label">+ 提供元を特定できた場合:</span>
+        <span class="chip ok">provider:&lt;provider-name&gt;</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <span class="card-icon">🏷️</span>
+        <h4><span class="card-num">1</span>IP カテゴリラベルの自動付与</h4>
+        <ul>
+          <li>サポートされているリージョンでは、AWS WAF が<strong class="w">すべての保護パック (Web ACL)</strong> で、一致するリクエストに IP カテゴリラベルを自動で付与する</li>
+          <li>クライアント IP アドレスが、既知のプロキシ、VPN、匿名化ネットワークに分類されている場合に一致する</li>
+          <li>ラベル生成の設定や、AWS マネージドルールグループの追加は不要</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">⏱️</span>
+        <h4><span class="card-num">2</span>ルール評価前のラベル付与</h4>
+        <ul>
+          <li>ドキュメントによると、多くの AWS WAF ラベルはルールが一致した後にそのルールが付与するが、IP カテゴリラベルは<strong class="w">ルール評価の前に、どのルールとも関係なく</strong>付与される</li>
+          <li>そのため、保護パック (Web ACL) 内のどの優先度のルールからでもラベルを参照でき、前段に別のルールを置く必要がない</li>
+          <li>ラベル生成は WCU を消費せず、リクエストの処理方法も変更しない。ラベルを参照するカスタムルールは、そのルールステートメントの WCU を消費する</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <span class="card-icon">🗂️</span>
+        <h4><span class="card-num">3</span>詳細なカテゴリ分類</h4>
+        <ul>
+          <li><code class="inline">proxy</code>、<code class="inline">residential_proxy</code>、<code class="inline">datacenter_proxy</code>、<code class="inline">mobile_proxy</code>、<code class="inline">vpn</code>、<code class="inline">darknet</code> の <strong class="w">6 つのカテゴリ値</strong>が定義されている</li>
+          <li>1 つのリクエストに複数のカテゴリラベルが付与される場合がある。例えば、VPN サービスも提供する住宅用プロキシからのリクエストには、<code class="inline">proxy</code>、<code class="inline">residential_proxy</code>、<code class="inline">vpn</code> の 3 つのラベルが付与される</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <span class="card-icon">🏢</span>
+        <h4><span class="card-num">4</span>プロバイダーラベル</h4>
+        <ul>
+          <li>クライアント IP アドレスに関連するプロキシサービスや VPN サービスを特定できた場合、<code class="inline">awswaf:clientip:network:provider:&lt;provider-name&gt;</code> 形式のプロバイダーラベルが付与される</li>
+          <li>プロバイダーを特定できない場合、プロバイダーラベルは付与されない</li>
+        </ul>
+      </div>
+      <div class="card span-2">
+        <span class="card-icon">🔄</span>
+        <h4><span class="card-num">5</span>Anonymous IP list の体験の進化</h4>
+        <ul>
+          <li>ドキュメントでは、本機能はネットワーク分類のシグナルをマネージドルールグループなしで利用できるようにし、<strong class="w">Anonymous IP list の体験を進化させるもの</strong>と説明されている</li>
+          <li>Anonymous IP list は引き続き AWS が管理するブロックルールを提供し、自動ラベルはカスタムの処理やアプリケーションへの分類の受け渡しに使用する</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip info">📦 Anonymous IP list: AWS が管理するブロックルール</span>
+          <span class="chip ok">🏷️ 自動ラベル: カスタムの処理、アプリケーションへの受け渡し</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🏷️ カテゴリラベルの一覧</h3>
+    <p style="font-size: 14px;">カテゴリラベルは名前空間 <code class="inline">awswaf:clientip:network:category:</code> を使用します。</p>
+    <div class="cat-grid">
+      <div class="cat proxy">
+        <span class="c-icon">🧭</span>
+        <span class="c-value">proxy</span>
+        <span class="c-full">awswaf:clientip:network:category:proxy</span>
+        広い意味でのプロキシの分類。より具体的なプロキシのカテゴリラベルが同時に付与される場合がある
+      </div>
+      <div class="cat res">
+        <span class="c-icon">🏠</span>
+        <span class="c-value">residential_proxy</span>
+        <span class="c-full">awswaf:clientip:network:category:residential_proxy</span>
+        住宅用 ISP のアドレス空間を使用するプロキシ
+        <span class="c-use">例: <strong>ログインパスでレート制限</strong></span>
+      </div>
+      <div class="cat dc">
+        <span class="c-icon">🏢</span>
+        <span class="c-value">datacenter_proxy</span>
+        <span class="c-full">awswaf:clientip:network:category:datacenter_proxy</span>
+        データセンターやクラウドホスティングのアドレス空間を使用するプロキシ
+      </div>
+      <div class="cat mobile">
+        <span class="c-icon">📱</span>
+        <span class="c-value">mobile_proxy</span>
+        <span class="c-full">awswaf:clientip:network:category:mobile_proxy</span>
+        モバイル通信事業者のアドレス空間を使用するプロキシ
+      </div>
+      <div class="cat vpn">
+        <span class="c-icon">🔒</span>
+        <span class="c-value">vpn</span>
+        <span class="c-full">awswaf:clientip:network:category:vpn</span>
+        既知の VPN の出口ノード
+        <span class="c-use">例: <strong>Challenge を適用</strong></span>
+      </div>
+      <div class="cat dark">
+        <span class="c-icon">🧅</span>
+        <span class="c-value">darknet</span>
+        <span class="c-full">awswaf:clientip:network:category:darknet</span>
+        Tor やその他の匿名化ネットワークの出口
+        <span class="c-use">例: <strong>管理エンドポイントで Block</strong></span>
+      </div>
+    </div>
+    <div class="provider-strip">
+      <span class="ps-icon">🏢</span>
+      <div><strong>プロバイダーラベル: <code class="inline">awswaf:clientip:network:provider:&lt;provider-name&gt;</code></strong>プロキシサービスや VPN サービスを特定できた場合にのみ付与される</div>
+    </div>
+
+    <h3>📐 機能の仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th class="nowrap">項目</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr><td class="nowrap">カテゴリラベルの名前空間</td><td><code class="inline">awswaf:clientip:network:category:</code></td></tr>
+          <tr><td class="nowrap">プロバイダーラベルの名前空間</td><td><code class="inline">awswaf:clientip:network:provider:</code></td></tr>
+          <tr><td class="nowrap">付与のタイミング</td><td>ルール評価の前 (どのルールとも独立して付与)</td></tr>
+          <tr><td class="nowrap">付与の対象</td><td>対応リージョンのすべての保護パック (Web ACL) で、クライアント IP アドレスが既知のプロキシ、VPN、匿名化ネットワークに分類されるリクエスト</td></tr>
+          <tr><td class="nowrap">設定</td><td class="good">不要 (自動付与)</td></tr>
+          <tr><td class="nowrap">無効化</td><td>不可</td></tr>
+          <tr><td class="nowrap">バージョン管理</td><td>なし (IP アドレスの分類は自動で更新され、時間の経過とともに変わる場合がある)</td></tr>
+          <tr><td class="nowrap">ラベル生成の WCU</td><td class="good">消費なし</td></tr>
+          <tr><td class="nowrap">リクエスト処理への影響</td><td>なし (この名前空間を参照するルールを構成しない限り、既存のルールに影響しない)</td></tr>
+          <tr><td class="nowrap">ログへの記録</td><td>一致したリクエストのログに、カテゴリラベルとプロバイダーラベルが記録される</td></tr>
+          <tr><td class="nowrap">ラベル生成の料金</td><td class="good">追加料金なし</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>⚖️ Anonymous IP list マネージドルールグループとの比較</h3>
+    <div class="wcu-compare">
+      <div class="wcu-box old">
+        <span class="wc-name">📦 Anonymous IP list</span>
+        <span class="wc-value">50 <small>WCU</small></span>
+        ルールグループの追加が必要
+      </div>
+      <div class="wcu-vs">VS</div>
+      <div class="wcu-box new">
+        <span class="wc-name">🏷️ IP カテゴリラベル</span>
+        <span class="wc-value">0 <small>WCU</small></span>
+        ラベル生成は無料。参照するカスタムルールの WCU のみ (ラベルマッチは 1 WCU)
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th class="nowrap">項目</th><th>Anonymous IP list マネージドルールグループ</th><th class="new-col">IP カテゴリラベル</th></tr></thead>
+        <tbody>
+          <tr><td class="nowrap">提供形態</td><td>マネージドルールグループ (<code class="inline">AWSManagedRulesAnonymousIpList</code>)</td><td>AWS WAF による自動付与</td></tr>
+          <tr><td class="nowrap">導入作業</td><td>保護パック (Web ACL) へのルールグループの追加が必要</td><td class="good">不要</td></tr>
+          <tr><td class="nowrap">WCU</td><td>50</td><td class="good">ラベル生成は 0 (参照するカスタムルールの WCU のみ)</td></tr>
+          <tr><td class="nowrap">デフォルトの動作</td><td><code class="inline">AnonymousIPList</code> と <code class="inline">HostingProviderIPList</code> が Block</td><td>リクエストの処理を変更しない</td></tr>
+          <tr><td class="nowrap">分類の粒度</td><td>2 つのルール単位</td><td class="good">6 つのカテゴリ値とプロバイダー名</td></tr>
+          <tr><td class="nowrap">ラベル</td><td><code class="inline">awswaf:managed:aws:anonymous-ip-list:</code> 配下</td><td><code class="inline">awswaf:clientip:network:category:</code> と <code class="inline">awswaf:clientip:network:provider:</code> 配下</td></tr>
+          <tr><td class="nowrap">ラベルを参照できるルール</td><td>ルールグループより後に評価されるルール</td><td class="good">保護パック (Web ACL) 内のすべてのルール</td></tr>
+          <tr><td class="nowrap">カバー範囲</td><td>-</td><td class="good">発表によると、Anonymous IP list より広い範囲の IP アドレスをカバー</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔢 カスタムルールで使用するステートメントの WCU</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th class="nowrap">ステートメント</th><th>WCU</th></tr></thead>
+        <tbody>
+          <tr><td class="nowrap">ラベルマッチステートメント (<code class="inline">LabelMatchStatement</code>)</td><td>1</td></tr>
+          <tr><td class="nowrap">レートベースステートメント (<code class="inline">RateBasedStatement</code>)</td><td>基本 2。カスタム集約キー 1 つごとに 30 を加算し、スコープダウンステートメントを使用する場合はその WCU も加算</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 API 変更履歴</h3>
+    <div class="info-box">
+      📭 本アップデートは<strong>既存のラベルの仕組みと API を使用する機能</strong>であり、AWS API Changes では本アップデートに関連する AWS WAF の API 変更は確認されていません。
+    </div>
+
+    <h3>🔍 ラベルマッチステートメントの例</h3>
+    <p style="font-size: 14px;">特定のカテゴリに一致させる場合は、<code class="inline">Scope</code> を <code class="inline">LABEL</code> に設定し、完全なラベル名を <code class="inline">Key</code> に指定します。以下は住宅用プロキシの IP アドレスからのリクエストに一致するステートメントです。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">住宅用プロキシに一致するラベルマッチステートメント</span>
+      </div>
+      <pre><code class="language-json">{
+  "LabelMatchStatement": {
+    "Scope": "LABEL",
+    "Key": "awswaf:clientip:network:category:residential_proxy"
+  }
+}</code></pre>
+    </div>
+    <div class="table-wrap">
+      <table class="scope-table">
+        <thead><tr><th class="nowrap">一致させたい対象</th><th class="nowrap">Scope</th><th>Key</th></tr></thead>
+        <tbody>
+          <tr><td>🎯 特定のカテゴリ</td><td class="nowrap"><code class="inline">LABEL</code></td><td>完全なラベル名 (例: <code class="inline">awswaf:clientip:network:category:residential_proxy</code>)</td></tr>
+          <tr><td>🗂️ すべての IP カテゴリ</td><td class="nowrap"><code class="inline">NAMESPACE</code></td><td><code class="inline">awswaf:clientip:network:category:</code></td></tr>
+          <tr><td>🏢 すべてのプロバイダー</td><td class="nowrap"><code class="inline">NAMESPACE</code></td><td><code class="inline">awswaf:clientip:network:provider:</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>⏱️ IP カテゴリ単位のレート制限ルールの例 (ドキュメント掲載)</h3>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">カテゴリラベルの名前空間をカスタム集約キーに使用</span>
+      </div>
+      <pre><code class="language-json">{
+  "Name": "RateLimitRequestsByIpCategory",
+  "Priority": 7,
+  "Action": {
+    "Block": {}
+  },
+  "VisibilityConfig": {
+    "SampledRequestsEnabled": true,
+    "CloudWatchMetricsEnabled": true,
+    "MetricName": "RateLimitRequestsByIpCategory"
+  },
+  "Statement": {
+    "RateBasedStatement": {
+      "Limit": 100,
+      "AggregateKeyType": "CUSTOM_KEYS",
+      "EvaluationWindowSec": 300,
+      "CustomKeys": [
+        {
+          "LabelNamespace": {
+            "Namespace": "awswaf:clientip:network:category:"
+          }
+        }
+      ]
+    }
+  }
+}</code></pre>
+    </div>
+    <p style="font-size: 14px;">IP カテゴリラベルの名前空間をカスタム集約キーとして使用するレートベースルールです。ラベルを持つクライアント IP アドレスごとではなく、<strong class="w">カテゴリラベルごとに 5 分間で 100 リクエストまで</strong>を許可します。IP カテゴリラベルはルール評価の前に付与されるため、前段のルールなしでレートベースルールから参照できます。プロキシサービスや VPN サービス単位で集約する場合は、名前空間に <code class="inline">awswaf:clientip:network:provider:</code> を指定します。</p>
+
+    <p class="diagram-caption">🧮 集約キーによるカウンターの違い</p>
+    <div class="agg-grid">
+      <div class="agg cat-key">
+        <span class="ag-title">🗂️ カテゴリ単位</span>
+        <span class="ag-key">LabelNamespace: awswaf:clientip:network:category:</span>
+        <div class="ag-ips"><span class="ag-ip">IP 1</span><span class="ag-ip">IP 2</span><span class="ag-ip">IP 3</span><span class="ag-ip">…</span></div>
+        <div class="ag-down">↓ 同じカテゴリはまとめて集計</div>
+        <span class="ag-counter">カテゴリラベルごとに 1 つのカウンター</span>
+      </div>
+      <div class="agg prov-key">
+        <span class="ag-title">🏢 プロバイダー単位</span>
+        <span class="ag-key">LabelNamespace: awswaf:clientip:network:provider:</span>
+        <div class="ag-ips"><span class="ag-ip">IP 1</span><span class="ag-ip">IP 2</span><span class="ag-ip">IP 3</span><span class="ag-ip">…</span></div>
+        <div class="ag-down">↓ 同じサービスはまとめて集計</div>
+        <span class="ag-counter">プロキシサービスや VPN サービスごとに集計</span>
+      </div>
+      <div class="agg ip-key">
+        <span class="ag-title">🌐 IP 単位 + スコープダウン</span>
+        <span class="ag-key">AggregateKeyType: IP (ユースケース 1)</span>
+        <div class="ag-ips"><span class="ag-ip">IP 1</span><span class="ag-ip">IP 2</span><span class="ag-ip">IP 3</span><span class="ag-ip">…</span></div>
+        <div class="ag-down">↓ ラベルとパスで対象を絞り込み</div>
+        <span class="ag-counter">送信元 IP アドレスごとにカウンター</span>
+      </div>
+    </div>
+    <div class="warn-box">
+      ⚠️ ドキュメントの例はカテゴリラベル単位で集約するため、<strong>同じカテゴリのすべての IP アドレスからのリクエストが 1 つのカウンターを共有</strong>します。しきい値は、アプリケーションの通常のトラフィック量に合わせて調整してください。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>AWS WAF の保護パック (Web ACL) が作成され、Amazon CloudFront、Application Load Balancer (ALB)、Amazon API Gateway などの保護対象リソースに関連付けられていること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>保護パック (Web ACL) が中東 (バーレーン) リージョン以外の AWS WAF 対応リージョンにあること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>保護パック (Web ACL) を参照、更新できる IAM 権限があること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>ラベルの付与状況を確認するために、AWS WAF のログ記録 (Amazon CloudWatch Logs など) またはサンプルリクエストが有効になっていること</span></div>
+
+    <h3>🪜 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip teal">📊 STEP 1<small>ログで付与状況を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔢 STEP 2<small>Count アクションでルールを追加</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip purple">📈 STEP 3<small>影響を評価して段階的に強化</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip green dashed">📨 STEP 4<small>アプリケーションに転送 (任意)</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>ログで IP カテゴリラベルの付与状況を確認</h4>
+        <p>ラベルは自動で付与されるため、まずは既存のトラフィックにどのカテゴリが付与されているかを確認します。AWS WAF のログを CloudWatch Logs に送信している場合は、CloudWatch Logs Insights で以下のようなクエリを実行します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">CloudWatch Logs Insights</span>
+            <span class="code-title">IP カテゴリラベルが付与されたリクエストを表示</span>
+          </div>
+          <pre><code class="language-plaintext">fields @timestamp, httpRequest.clientIp, httpRequest.uri
+| filter @message like /awswaf:clientip:network:category:/
+| sort @timestamp desc
+| limit 100</code></pre>
+        </div>
+        <p>IP カテゴリラベルが付与されたリクエストを新しい順に 100 件表示し、送信元 IP アドレスとリクエストパスを確認するクエリです。ログの <code class="inline">labels</code> フィールドに、付与されたカテゴリラベルとプロバイダーラベルが記録されます。</p>
+        <div class="chip-row">
+          <span class="chip-label">🔍 確認できる場所:</span>
+          <span class="chip info">📄 AWS WAF ログ</span>
+          <span class="chip info">🧪 サンプルリクエスト</span>
+          <span class="chip info">📈 ラベルメトリクス</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>Count アクションでカスタムルールを追加</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">保護パック (Web ACL) の定義と LockToken を取得</span>
+          </div>
+          <pre><code class="language-bash">aws wafv2 get-web-acl \
+  --name my-web-acl \
+  --scope REGIONAL \
+  --id &lt;web-acl-id&gt; \
+  --region ap-northeast-1</code></pre>
+        </div>
+        <p>対象の保護パック (Web ACL) の現在の定義と <code class="inline">LockToken</code> を取得します。CloudFront に関連付けた保護パック (Web ACL) の場合は、<code class="inline">--scope CLOUDFRONT --region us-east-1</code> を指定します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">JSON</span>
+            <span class="code-title">住宅用プロキシを Count アクションで計測するルール</span>
+          </div>
+          <pre><code class="language-json">{
+  "Name": "CountResidentialProxy",
+  "Priority": 10,
+  "Action": {
+    "Count": {}
+  },
+  "Statement": {
+    "LabelMatchStatement": {
+      "Scope": "LABEL",
+      "Key": "awswaf:clientip:network:category:residential_proxy"
+    }
+  },
+  "VisibilityConfig": {
+    "SampledRequestsEnabled": true,
+    "CloudWatchMetricsEnabled": true,
+    "MetricName": "CountResidentialProxy"
+  }
+}</code></pre>
+        </div>
+        <p>住宅用プロキシからのリクエストを Count アクションで計測するルールの例です。ドキュメントでは、<strong class="w">まず Count アクションから始め</strong>、ログ、サンプルリクエスト、ラベルメトリクスで影響を確認することが推奨されています。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">ルールを加えて保護パック (Web ACL) を更新</span>
+          </div>
+          <pre><code class="language-bash">aws wafv2 update-web-acl \
+  --name my-web-acl \
+  --scope REGIONAL \
+  --id &lt;web-acl-id&gt; \
+  --lock-token &lt;取得した LockToken&gt; \
+  --default-action Allow={} \
+  --rules file://rules.json \
+  --visibility-config SampledRequestsEnabled=true,CloudWatchMetricsEnabled=true,MetricName=my-web-acl \
+  --region ap-northeast-1</code></pre>
+        </div>
+        <p>既存のルール一覧に上記のルールを加えた <code class="inline">rules.json</code> で、保護パック (Web ACL) を更新します。</p>
+        <div class="danger-box">
+          🚨 <code class="inline">update-web-acl</code> は保護パック (Web ACL) の<strong>定義全体を置き換える</strong>ため、既存のルールやその他の設定も含めた完全な定義を指定する必要があります。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>影響の評価とアクションの段階的な強化</h4>
+        <p>Count アクションの結果をもとに、影響を受けるパスや既知の正当なトラフィックを確認し、認証済みのユーザーやセッションの識別情報、リクエストレート、その他のセキュリティシグナルと照らし合わせます。住宅用プロキシや VPN のアドレス空間には正当なユーザーも含まれるため、ドキュメントでは <strong class="w">Block の前に、レート制限、Challenge、CAPTCHA を検討する</strong>ことが推奨されています。</p>
+        <div class="flow-diagram compact">
+          <div class="flow-step teal">🔢 Count<small>影響を計測</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step purple">🔍 影響を評価<small>パス、正当なトラフィック、他のシグナルと照合</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step warn">⏱️ レート制限<small>重要なパスに絞って</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step purple">🧩 Challenge / CAPTCHA<small>自動化されたアクセスを抑止</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step red dashed">🚫 Block<small>必要な場合に限定</small></div>
+        </div>
+        <div class="chip-row">
+          <span class="chip-label">🧩 照らし合わせるシグナル:</span>
+          <span class="chip sec">👤 認証済みのユーザーやセッションの識別情報</span>
+          <span class="chip sec">📈 リクエストレート</span>
+          <span class="chip sec">🛡️ その他のセキュリティシグナル</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>分類結果をアプリケーションに転送<span class="optional-tag">任意</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">JSON</span>
+            <span class="code-title">動的ラベル補間で IP カテゴリとプロバイダーをヘッダーに挿入</span>
+          </div>
+          <pre><code class="language-json">{
+  "Name": "ForwardIpCategory",
+  "Priority": 20,
+  "Action": {
+    "Count": {
+      "CustomRequestHandling": {
+        "InsertHeaders": [
+          {
+            "Name": "ip-category",
+            "Value": "${awswaf:clientip:network:category:}"
+          },
+          {
+            "Name": "ip-provider",
+            "Value": "${awswaf:clientip:network:provider:}"
+          }
+        ]
+      }
+    }
+  },
+  "Statement": {
+    "LabelMatchStatement": {
+      "Scope": "NAMESPACE",
+      "Key": "awswaf:clientip:network:category:"
+    }
+  },
+  "VisibilityConfig": {
+    "SampledRequestsEnabled": true,
+    "CloudWatchMetricsEnabled": true,
+    "MetricName": "ForwardIpCategory"
+  }
+}</code></pre>
+        </div>
+        <p>動的ラベル補間を使って、IP カテゴリとプロバイダーの値をカスタムリクエストヘッダーでオリジンに転送するルールの例です。複数のラベルが一致した場合は、名前空間を除いた値が<strong class="w">カンマ区切り</strong>で挿入され (例: <code class="inline">proxy,residential_proxy,vpn</code>)、一致するラベルがない場合は<strong class="w">空文字列</strong>になります。</p>
+        <div class="header-mock">
+          <div class="hm-bar">⚙️ オリジンが受け取るリクエストヘッダー</div>
+          <div class="hm-row"><span class="hm-name">x-amzn-waf-ip-category</span><span class="hm-val">proxy,residential_proxy,vpn</span></div>
+          <div class="hm-row"><span class="hm-name">x-amzn-waf-ip-provider</span><span class="hm-val">&lt;provider-name&gt; (特定できない場合は空文字列)</span></div>
+        </div>
+        <p class="mock-caption">※ 値はイメージです。</p>
+        <div class="info-box">
+          🏷️ AWS WAF はカスタムリクエストヘッダーの名前に <code class="inline">x-amzn-waf-</code> を付与するため、オリジンでは <code class="inline">x-amzn-waf-ip-category</code> と <code class="inline">x-amzn-waf-ip-provider</code> として受け取ります。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🚀 メリット</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>💼 ビジネス面</h4>
+        <ul>
+          <li><strong class="w">正当なユーザーへの影響の抑制</strong>: カテゴリごとにレート制限、Challenge、CAPTCHA、Block を使い分けられるため、匿名化ソースを一律にブロックする場合と比べて、VPN を利用する正当なユーザーなどへの影響を抑えられる</li>
+          <li><strong class="w">不正対策の強化</strong>: サインイン、サインアップ、チェックアウトなど、不正の対象になりやすいパスに絞って住宅用プロキシなどからのトラフィックを制御できる</li>
+          <li><strong class="w">追加コストなしでの導入</strong>: ラベル生成に追加料金はかからず、マネージドルールグループの追加も不要なため、既存の保護パック (Web ACL) ですぐに分類結果を利用できる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <ul>
+          <li><strong class="w">WCU の節約</strong>: ラベル生成は WCU を消費しないため、Anonymous IP list (50 WCU) を追加せずに匿名化ソースのシグナルを利用できる。ラベルマッチステートメントは 1 WCU で参照できる</li>
+          <li><strong class="w">ルール順序の制約がない</strong>: ラベルはルール評価の前に付与されるため、保護パック (Web ACL) 内のどの優先度のルールからでも参照できる</li>
+          <li><strong class="w">アプリケーションとの連携</strong>: 動的ラベル補間でカテゴリとプロバイダーの値をヘッダーとして転送し、アプリケーション側のリスクスコアリングや追加認証の判定に活用できる</li>
+          <li><strong class="w">既存ルールへの影響なし</strong>: ラベルは専用の名前空間を使用し、リクエストの処理を変更しないため、この名前空間を参照するルールを追加しない限り既存の動作は変わらない</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span><strong class="w">中東 (バーレーン) リージョン</strong>では利用できない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>IP カテゴリラベルの自動生成は<strong class="w">無効化できない</strong></span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>ラベルは<strong class="w">バージョン管理されておらず</strong>、AWS WAF が IP アドレスの分類を自動で更新するため、同じ IP アドレスに付与されるラベルが時間の経過とともに変わる場合がある</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>プロバイダーラベルは、AWS WAF がプロキシサービスや VPN サービスを特定できた場合にのみ付与される</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>ラベルはリクエストの処理を変更しないため、<strong class="w">保護を有効にするにはお客様がカスタムルールを作成する必要</strong>がある。ラベルを参照するカスタムルールは、そのルールステートメントの WCU を消費する</span></div>
+
+    <div class="chip-row">
+      <span class="chip ng">🌏 中東 (バーレーン) は対象外</span>
+      <span class="chip ng">🔒 無効化できない</span>
+      <span class="chip ng">🔄 分類は変わる場合がある</span>
+      <span class="chip ng">🏢 プロバイダーは特定できた場合のみ</span>
+      <span class="chip ng">🛠️ 保護にはカスタムルールが必要</span>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <p class="diagram-caption" style="margin-top: 0;">⚠️ 誤解しやすい 2 つのポイント</p>
+    <div class="misread-grid">
+      <div class="misread">
+        <span class="mr-eq">🏠 residential_proxy ラベル<span class="neq">≠</span>悪意のあるリクエスト</span>
+        <div class="nat">
+          <span class="nat-users">👤👤👤👤</span>
+          <span class="nat-arrow">→</span>
+          <span class="nat-box">NAT / キャリアグレード NAT<br>共有ネットワーク</span>
+          <span class="nat-arrow">→</span>
+          <span class="nat-box">🌐 1 つの IP アドレス</span>
+        </div>
+        IP カテゴリラベルは個々のリクエスト、セッション、ユーザーではなく、<strong class="w">クライアント IP アドレスを分類</strong>します。多数のユーザーのトラフィックが混在するため、その IP アドレスからのすべてのリクエストがプロキシ経由であることや、現在のリクエストが悪意のあるものであることを意味しません。
+      </div>
+      <div class="misread">
+        <span class="mr-eq">🈳 ラベルなし<span class="neq">≠</span>安全な IP アドレス</span>
+        <div class="nat">
+          <span class="nat-box">🏷️ ラベルなし</span>
+          <span class="nat-arrow">→</span>
+          <span class="nat-box">❔ カテゴリ不明として扱う</span>
+        </div>
+        ラベルが付与されていないリクエストは、カテゴリが不明なものとして扱います。ラベルがないことは、クライアント IP アドレスが<strong class="w">安全であることやプロキシでないことを保証しません</strong>。
+      </div>
+    </div>
+
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">1 つのシグナルとして利用</strong>: ブロックを判断する前に、認証済みのユーザーやセッションの識別情報、URI パス、リクエストレート、その他の AWS WAF ラベルと組み合わせて、1 つのシグナルとして利用することがドキュメントで推奨されています</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">ログ料金の増加</strong>: 一致したリクエストのログにはカテゴリラベルとプロバイダーラベルが記録されるため、ログレコードのサイズが増え、ログの送信先の料金が増える可能性があります</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">カウンターの共有</strong>: ドキュメントのレート制限の例はカテゴリラベル単位で集約するため、同じカテゴリのすべての IP アドレスからのリクエストが 1 つのカウンターを共有します。しきい値は、アプリケーションの通常のトラフィック量に合わせて調整する必要があります</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">ホスティングプロバイダーのカテゴリ</strong>: ドキュメントのカテゴリ一覧には、Web ホスティングやクラウドプロバイダー全般を示すカテゴリはありません (<code class="inline">datacenter_proxy</code> はデータセンターのアドレス空間を使用するプロキシの分類)。Anonymous IP list の <code class="inline">HostingProviderIPList</code> と同じ用途で利用できるかどうかは確認が必要です</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">手前のプロキシや CDN</strong>: 保護対象リソースの手前に別のプロキシや CDN がある場合に、どの IP アドレスが分類に使用されるか (転送 IP の設定との関係) はドキュメントに記載がないため、確認が必要です</span></div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 1</span>🛒 ログインやチェックアウトでの住宅用プロキシのレート制限</h4>
+      <p><span class="uc-label">シナリオ</span>: EC サイトで、住宅用プロキシを経由した大量のログイン試行 (クレデンシャルスタッフィング) やチェックアウトの不正利用が観測されている。住宅用プロキシは正当なユーザーの回線と区別しにくく、IP アドレス単位のブロックでは対応しきれない。</p>
+      <div class="flow-diagram compact">
+        <div class="flow-step teal">🏠 residential_proxy<small>ラベルあり</small></div>
+        <span class="flow-arrow">+</span>
+        <div class="flow-step purple">📍 /login で始まるパス<small>ByteMatchStatement</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step warn">⏱️ IP ごとに 5 分間 100 件<small>超過したら Block</small></div>
+      </div>
+      <p><span class="uc-label">実装例</span>:</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">住宅用プロキシかつ /login へのリクエストをレート制限</span>
+        </div>
+        <pre><code class="language-json">{
+  "Name": "RateLimitResidentialProxyOnLogin",
+  "Priority": 10,
+  "Action": {
+    "Block": {}
+  },
+  "Statement": {
+    "RateBasedStatement": {
+      "Limit": 100,
+      "EvaluationWindowSec": 300,
+      "AggregateKeyType": "IP",
+      "ScopeDownStatement": {
+        "AndStatement": {
+          "Statements": [
+            {
+              "LabelMatchStatement": {
+                "Scope": "LABEL",
+                "Key": "awswaf:clientip:network:category:residential_proxy"
+              }
+            },
+            {
+              "ByteMatchStatement": {
+                "SearchString": "/login",
+                "FieldToMatch": { "UriPath": {} },
+                "PositionalConstraint": "STARTS_WITH",
+                "TextTransformations": [ { "Priority": 0, "Type": "NONE" } ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "VisibilityConfig": {
+    "SampledRequestsEnabled": true,
+    "CloudWatchMetricsEnabled": true,
+    "MetricName": "RateLimitResidentialProxyOnLogin"
+  }
+}</code></pre>
+      </div>
+      <p>スコープダウンステートメントで、住宅用プロキシのラベルを持ち、かつ <code class="inline">/login</code> で始まるパスへのリクエストに対象を絞り、送信元 IP アドレスごとに 5 分間で 100 リクエストを超えた場合にブロックします。導入時は <code class="inline">Action</code> を Count にして影響を確認し、しきい値を調整します。</p>
+      <div class="uc-effect"><strong>効果</strong>: ログインパスに限定して住宅用プロキシからの大量リクエストを抑制し、その他のパスや通常の利用者への影響を抑えられます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 2</span>🧩 VPN への Challenge と管理エンドポイントでの匿名化ネットワークのブロック</h4>
+      <p><span class="uc-label">シナリオ</span>: VPN を利用する正当なユーザーは許可したいが、自動化されたツールからのアクセスは抑止したい。一方、管理画面や内部向け API など、匿名のトラフィックを受け付ける必要がないエンドポイントでは、Tor などの匿名化ネットワークからのアクセスを拒否したい。</p>
+      <div class="grid-2">
+        <div class="protect challenge">
+          <span class="pr-icon">🔒 → 🧩</span>
+          <span class="pr-action">ChallengeVpnTraffic</span>
+          <code class="inline">category:vpn</code> に一致したら Challenge
+          <span class="pr-target">優先度 11</span>
+        </div>
+        <div class="protect block">
+          <span class="pr-icon">🧅 → 🚫</span>
+          <span class="pr-action">BlockDarknetOnAdmin</span>
+          <code class="inline">category:darknet</code> かつ <code class="inline">/admin</code> で始まるパスなら Block
+          <span class="pr-target">優先度 12</span>
+        </div>
+      </div>
+      <p><span class="uc-label">実装例</span>:</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">VPN への Challenge と /admin での darknet のブロック</span>
+        </div>
+        <pre><code class="language-json">[
+  {
+    "Name": "ChallengeVpnTraffic",
+    "Priority": 11,
+    "Action": { "Challenge": {} },
+    "Statement": {
+      "LabelMatchStatement": {
+        "Scope": "LABEL",
+        "Key": "awswaf:clientip:network:category:vpn"
+      }
+    },
+    "VisibilityConfig": {
+      "SampledRequestsEnabled": true,
+      "CloudWatchMetricsEnabled": true,
+      "MetricName": "ChallengeVpnTraffic"
+    }
+  },
+  {
+    "Name": "BlockDarknetOnAdmin",
+    "Priority": 12,
+    "Action": { "Block": {} },
+    "Statement": {
+      "AndStatement": {
+        "Statements": [
+          {
+            "LabelMatchStatement": {
+              "Scope": "LABEL",
+              "Key": "awswaf:clientip:network:category:darknet"
+            }
+          },
+          {
+            "ByteMatchStatement": {
+              "SearchString": "/admin",
+              "FieldToMatch": { "UriPath": {} },
+              "PositionalConstraint": "STARTS_WITH",
+              "TextTransformations": [ { "Priority": 0, "Type": "NONE" } ]
+            }
+          }
+        ]
+      }
+    },
+    "VisibilityConfig": {
+      "SampledRequestsEnabled": true,
+      "CloudWatchMetricsEnabled": true,
+      "MetricName": "BlockDarknetOnAdmin"
+    }
+  }
+]</code></pre>
+      </div>
+      <p>1 つ目のルールで VPN からのリクエストに Challenge を適用し、2 つ目のルールで <code class="inline">/admin</code> で始まるパスへの匿名化ネットワークからのリクエストをブロックします。</p>
+      <div class="uc-effect"><strong>効果</strong>: VPN の利用者を一律にブロックせずに自動化されたアクセスを抑止しつつ、匿名アクセスが不要なエンドポイントは確実に保護できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 3</span>📨 アプリケーション側でのリスク判定への活用</h4>
+      <p><span class="uc-label">シナリオ</span>: AWS WAF ではブロックせず、アプリケーション側でユーザーの認証状態や取引金額と組み合わせて、追加認証 (多要素認証) の要否を判定したい。また、特定のプロキシサービスからのトラフィック量を把握したい。</p>
+      <p><span class="uc-label">実装例</span>:</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Steps</span>
+          <span class="code-title">ヘッダー転送とプロバイダー単位の計測</span>
+        </div>
+        <pre><code class="language-plaintext">1. 設定方法のステップ 4 のルールで、IP カテゴリとプロバイダーの値を
+   x-amzn-waf-ip-category / x-amzn-waf-ip-provider ヘッダーとしてオリジンに転送
+2. アプリケーションでヘッダーの値を読み取り、ログインや決済のリスクスコアに反映
+3. 必要に応じて、特定のプロバイダーラベル
+   (awswaf:clientip:network:provider:&lt;provider-name&gt;) に一致する Count ルールを追加し、
+   ラベルメトリクスでトラフィック量を計測</code></pre>
+      </div>
+      <div class="flow-diagram compact">
+        <div class="flow-step">🛡️ AWS WAF<small>ヘッダーを挿入 (Count)</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step teal">⚙️ アプリケーション<small>x-amzn-waf-ip-category / x-amzn-waf-ip-provider を読み取り</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step purple">🎯 リスクスコア<small>認証状態や取引金額と組み合わせ</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">🔐 追加認証の要否<small>多要素認証を判定</small></div>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: AWS WAF で一律に判断するのではなく、アプリケーションが持つユーザーやセッションの情報と組み合わせて、きめ細かなリスク判定を行えます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-tag">
+      <span class="p-value">🏷️ IP カテゴリラベルの生成: 追加料金なし</span>
+      <small>ラベルを参照するカスタムルールには、AWS WAF の通常の料金が適用されます</small>
+    </div>
+    <p>AWS WAF の料金体系は <strong class="w">2027 年 2 月 1 日以降の利用分から変更</strong>されます (<a href="https://takech9203.github.io/news-summary/aws/20261123-aws-waf-introduces-simplified-pricing.html" target="_blank" rel="noopener noreferrer" class="aws-link">関連インフォグラフィック: AWS WAF のシンプルな料金体系</a>)。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th class="nowrap">項目</th><th>現行の料金 (2027 年 1 月 31 日まで)</th><th class="new-col">新しい料金 (2027 年 2 月 1 日以降)</th></tr></thead>
+        <tbody>
+          <tr><td class="nowrap">IP カテゴリラベルの生成</td><td class="good">追加料金なし</td><td class="good">追加料金なし</td></tr>
+          <tr><td class="nowrap">カスタムルール</td><td>1 ルールあたり月額 $1.00 (時間単位で按分)</td><td class="good">料金なし</td></tr>
+          <tr><td class="nowrap">Challenge</td><td>100 万レスポンスあたり $0.40</td><td>基本料金に含まれる</td></tr>
+          <tr><td class="nowrap">CAPTCHA</td><td>1,000 回の試行あたり $0.40</td><td>基本料金に含まれる</td></tr>
+          <tr><td class="nowrap">リクエスト</td><td>100 万リクエストあたり $0.60</td><td>100 万リクエストあたり $0.60 (基本リクエスト)</td></tr>
+          <tr><td class="nowrap">保護対象リソース</td><td>-</td><td>1 時間あたり $0.01 (月額約 $7.30)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">
+      📄 ログにカテゴリラベルとプロバイダーラベルが追加されるため、<strong>ログの送信先 (CloudWatch Logs、Amazon S3、Amazon Data Firehose など) の料金が増える可能性</strong>があります。
+    </div>
+
+    <h3>🧮 料金例</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>使用量</th><th>月額料金 (概算)</th></tr></thead>
+        <tbody>
+          <tr><td>既存の保護パック (Web ACL) で、ログによるラベルの確認のみを行う</td><td>AWS WAF の追加料金なし (ログの送信先の料金は増える可能性あり)</td></tr>
+          <tr><td>現行の料金で、IP カテゴリラベルを参照するカスタムルールを 3 つ追加</td><td>ルール料金の増分 $3.00 (Challenge や CAPTCHA を使用する場合は別途その料金)</td></tr>
+          <tr><td>新しい料金で、IP カテゴリラベルを参照するカスタムルールを 3 つ追加</td><td class="good">ルール料金の増分なし</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size: 14px;">最新の料金は <a href="https://aws.amazon.com/waf/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS WAF 料金ページ</a> を参照してください。</p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-box">
+      <span class="r-value">🌐 AWS WAF が利用可能なすべての AWS リージョン</span>
+    </div>
+    <div class="chip-row" style="justify-content: center;">
+      <span class="chip ng">✗ 中東 (バーレーン) リージョンは対象外</span>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <h4>📦 Anonymous IP list マネージドルールグループ</h4>
+        VPN、プロキシ、Tor ノード、Web ホスティングプロバイダーからのリクエストをブロックする AWS マネージドルールグループで、引き続き AWS が管理するブロックルールを提供する。IP カテゴリラベルはこの体験を進化させ、マネージドルールグループなしで分類シグナルを利用できるようにする
+      </div>
+      <div class="related">
+        <h4>🧬 動的ラベル補間</h4>
+        <code class="inline">${namespace:}</code> 構文でラベルの値をカスタムリクエストヘッダー、カスタムレスポンスヘッダー、カスタムレスポンスボディに埋め込む機能で、IP カテゴリとプロバイダーの値をアプリケーションに渡すために使用できる (<a href="https://takech9203.github.io/news-summary/aws/20260511-aws-waf-dynamic-label-interpolation.html" target="_blank" rel="noopener noreferrer" class="aws-link">インフォグラフィック</a>)
+      </div>
+      <div class="related">
+        <h4>⏱️ レートベースルール</h4>
+        IP カテゴリラベルをスコープダウンステートメントやカスタム集約キー (ラベル名前空間) で参照し、カテゴリやプロバイダー単位でレート制限を構成できる
+      </div>
+      <div class="related">
+        <h4>🚩 Amazon IP reputation list マネージドルールグループ</h4>
+        2026 年 12 月 17 日に Agentic Offensive Frameworks 関連の IP アドレスが追加され、送信元を切り替える攻撃への対策として Anonymous IP list などとの併用が推奨されている (<a href="https://takech9203.github.io/news-summary/aws/20261217-aws-waf-detects-agentic-frameworks.html" target="_blank" rel="noopener noreferrer" class="aws-link">インフォグラフィック</a>)
+      </div>
+      <div class="related">
+        <h4>🤖 AWS WAF Bot Control</h4>
+        ボットのカテゴリや名前をラベルで付与するマネージドルールグループで、IP カテゴリラベルと組み合わせて多面的に判定できる
+      </div>
+      <div class="related">
+        <h4>📈 Amazon CloudWatch</h4>
+        AWS WAF のログ、ラベルメトリクスを通じて、IP カテゴリラベルの付与状況やカスタムルールの一致状況を確認できる
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、AWS WAF はプロキシ、VPN、匿名化ネットワークに分類される IP アドレスからのリクエストに、詳細なカテゴリラベルとプロバイダーラベルを<strong class="w">追加料金や WCU の消費なしで自動付与</strong>するようになりました。ラベルはリクエストの処理を変更しないため、まずはログやサンプルリクエストで既存トラフィックへの付与状況を確認し、Count アクションのカスタムルールで影響を評価することを推奨します。そのうえで、ログインやチェックアウトなど重要なパスに絞ったレート制限や Challenge、CAPTCHA から段階的に導入し、<strong class="w">ラベルを単独の判定材料とせず</strong>、ユーザーやセッションの情報と組み合わせて活用してください。
+    </p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">POINT 1</span>
+        <strong>📊 付与状況を確認する</strong>
+        ログ、サンプルリクエスト、ラベルメトリクスで、既存トラフィックにどのカテゴリが付与されているかを把握する
+      </div>
+      <div class="action">
+        <span class="a-num">POINT 2</span>
+        <strong>🔢 Count で影響を評価する</strong>
+        ラベルを参照するカスタムルールを Count アクションで追加し、影響を受けるパスや正当なトラフィックを確認する
+      </div>
+      <div class="action">
+        <span class="a-num">POINT 3</span>
+        <strong>📈 重要なパスから段階的に導入する</strong>
+        ログインやチェックアウトに絞ったレート制限、Challenge、CAPTCHA から始め、Block は必要な場合に限定する
+      </div>
+      <div class="action">
+        <span class="a-num">POINT 4</span>
+        <strong>🧩 他のシグナルと組み合わせる</strong>
+        ラベルを単独の判定材料とせず、ユーザーやセッションの情報、リクエストレート、その他のラベルと組み合わせる
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p class="footer-title">📎 出典・参考リンク</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/aws-waf-ip-category-labels/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/waf/latest/developerguide/waf-ip-category-labels.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: IP category labels in AWS WAF</a></li>
+      <li><a href="https://docs.aws.amazon.com/waf/latest/developerguide/waf-ip-category-labels-example-rate-limit-by-category.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Rate limiting requests by IP category</a></li>
+      <li><a href="https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-ip-rep.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: IP reputation rule groups (Anonymous IP list)</a></li>
+      <li><a href="https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-label-match.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Label match rule statement</a></li>
+      <li><a href="https://docs.aws.amazon.com/waf/latest/developerguide/waf-dynamic-label-interpolation.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Dynamic label interpolation</a></li>
+      <li><a href="https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Using rate-based rule statements in AWS WAF</a></li>
+      <li><a href="https://docs.aws.amazon.com/waf/latest/developerguide/waf-labels.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Web request labeling</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/waf/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS WAF 料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

@@ -1,0 +1,1750 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon VPC IPAM - IPAM ポリシーが Network Load Balancer に対応</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --mono: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline { background: transparent; color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.service-badge.ok { background: rgba(29, 129, 2, 0.25); color: #A5E3A7; border: 1px solid #4CAF50; }
+.service-badge.info { background: rgba(0, 161, 201, 0.2); color: #9EE3F5; border: 1px solid var(--aws-teal); }
+.service-badge.sec { background: rgba(140, 79, 255, 0.2); color: #D6C2FF; border: 1px solid var(--aws-purple); }
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle { font-size: 16px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+.feature-line { font-size: 14px; color: #AAB7B8; margin-top: 4px; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+.w { color: var(--aws-white); }
+
+code.inline {
+  font-family: var(--mono);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.ui {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  color: #D6C2FF;
+  background: rgba(140, 79, 255, 0.14);
+  border: 1px solid rgba(140, 79, 255, 0.5);
+  border-radius: 4px;
+  padding: 0 5px;
+  overflow-wrap: anywhere;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-row > * { min-width: 0; }
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card.green { background: linear-gradient(135deg, rgba(29, 129, 2, 0.3), rgba(0, 161, 201, 0.12)); border-color: rgba(76, 175, 80, 0.7); }
+.stat-card.teal { background: linear-gradient(135deg, rgba(0, 161, 201, 0.25), rgba(140, 79, 255, 0.12)); border-color: rgba(0, 161, 201, 0.7); }
+.stat-card.purple { background: linear-gradient(135deg, rgba(140, 79, 255, 0.25), rgba(0, 161, 201, 0.1)); border-color: rgba(140, 79, 255, 0.7); }
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value { font-size: 24px; font-weight: 700; color: var(--aws-white); margin-top: 4px; line-height: 1.3; overflow-wrap: anywhere; }
+.stat-card .stat-value.text { font-size: 19px; }
+.stat-card .stat-value small { font-size: 14px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* フロー */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 120px;
+  max-width: 230px;
+  font-size: 14px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.purple { border-color: var(--aws-purple); }
+.flow-step.warn { border-color: #FF9800; }
+.flow-step.red { border-color: #FF6B4A; }
+.flow-step.dashed { border-style: dashed; }
+
+.flow-arrow { color: var(--aws-orange); font-size: 22px; font-weight: bold; }
+
+.flow-diagram.compact { gap: 6px; }
+.flow-diagram.compact .flow-step { min-width: 0; padding: 8px 10px; font-size: 13px; }
+.flow-diagram.compact .flow-step small { font-size: 11px; }
+.flow-diagram.compact .flow-arrow { font-size: 18px; }
+
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+.ba-visual {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin: 18px 0 8px 0;
+}
+
+.ba-visual > * { min-width: 0; }
+
+.ba-panel {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.ba-panel.before { background: rgba(209, 50, 18, 0.08); border: 2px dashed rgba(255, 107, 74, 0.6); }
+.ba-panel.after { background: rgba(29, 129, 2, 0.1); border: 2px solid rgba(76, 175, 80, 0.7); }
+.ba-panel .ba-title { display: block; font-weight: 700; font-size: 14px; margin-bottom: 10px; }
+.ba-panel.before .ba-title { color: #FF6B4A; }
+.ba-panel.after .ba-title { color: #A5E3A7; }
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.ba-node {
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.ba-node .n-title { display: block; font-weight: 700; font-size: 13px; }
+.ba-node.bad { background: rgba(209, 50, 18, 0.14); border-color: rgba(255, 107, 74, 0.6); }
+.ba-node.good { background: rgba(29, 129, 2, 0.2); border-color: rgba(76, 175, 80, 0.8); }
+
+.ba-down { text-align: center; color: var(--aws-orange); font-weight: 700; font-size: 13px; margin: 5px 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.grid-2 > *, .grid-3 > *, .before-after > *, .action-grid > *, .related-grid > *, .merge-grid > *, .tier-grid > * { min-width: 0; }
+
+/* NLB の AZ ごとの IP のイメージ */
+.az-visual {
+  background: rgba(0, 161, 201, 0.06);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 10px;
+  padding: 14px;
+  margin: 14px 0;
+  font-size: 13px;
+}
+
+.az-visual .pool-bar {
+  text-align: center;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: rgba(63, 81, 181, 0.2);
+  border: 2px solid rgba(159, 168, 218, 0.8);
+  color: var(--aws-white);
+  font-weight: 700;
+}
+
+.az-visual .pool-bar small { display: block; font-weight: 400; color: var(--aws-light-gray); font-family: var(--mono); }
+
+.az-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.az-row > * { min-width: 0; }
+
+.az-col { text-align: center; }
+.az-col .az-down { color: var(--aws-orange); font-weight: 700; }
+.az-col .az-node {
+  border-radius: 8px;
+  padding: 8px;
+  background: rgba(255, 152, 0, 0.12);
+  border: 2px solid rgba(255, 204, 128, 0.85);
+  color: var(--aws-white);
+}
+
+.az-col .az-node .az-name { display: block; font-weight: 700; font-size: 13px; }
+.az-col .az-node .az-ip { display: block; font-family: var(--mono); color: #FFCC80; font-size: 12px; }
+.az-caption { font-size: 12px; color: #AAB7B8; text-align: right; margin: 6px 0 0 0; }
+
+/* ポリシー選択の優先順位 */
+.ladder { margin: 14px 0; }
+
+.ladder-item {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 8px 0;
+  font-size: 14px;
+  background: rgba(140, 79, 255, 0.08);
+  border: 1px solid rgba(140, 79, 255, 0.45);
+}
+
+.ladder-item .l-rank {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: #D6C2FF;
+}
+
+.ladder-item .l-body { flex: 1; min-width: 0; }
+.ladder-item .l-body strong { color: var(--aws-white); }
+.ladder-item .l-tag { flex-shrink: 0; font-size: 12px; font-weight: 700; color: #D6C2FF; }
+.ladder-item.top { background: rgba(140, 79, 255, 0.2); border-color: rgba(140, 79, 255, 0.85); }
+.ladder-item.top .l-rank { background: var(--aws-orange); }
+.ladder-item.r2 { margin-left: 18px; }
+.ladder-item.r3 { margin-left: 36px; }
+.ladder-item.r4 { margin-left: 54px; }
+
+/* マージされない例 */
+.merge-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto 1fr;
+  gap: 10px;
+  align-items: stretch;
+  margin: 14px 0;
+}
+
+.mg-panel {
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.mg-panel .mg-title { display: block; font-weight: 700; font-size: 14px; color: var(--aws-white); margin-bottom: 8px; }
+.mg-panel.root { background: rgba(255, 255, 255, 0.03); border: 2px dashed rgba(255, 255, 255, 0.3); }
+.mg-panel.ou { background: rgba(140, 79, 255, 0.1); border: 2px solid rgba(140, 79, 255, 0.8); }
+.mg-panel.result { background: rgba(255, 152, 0, 0.1); border: 2px solid rgba(255, 152, 0, 0.8); }
+
+.mg-rule {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  margin: 5px 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: var(--aws-white);
+}
+
+.mg-rule .tag { font-size: 12px; font-weight: 700; }
+.mg-rule.ok .tag { color: #A5E3A7; }
+.mg-rule.ng { border-style: dashed; color: #AAB7B8; }
+.mg-rule.ng .tag { color: #FFB3A3; }
+.mg-rule.nlb { background: rgba(255, 152, 0, 0.18); border-color: rgba(255, 204, 128, 0.8); }
+.mg-note { display: block; margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.22); }
+
+.mg-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 26px;
+  font-weight: 700;
+}
+
+/* ティア */
+.tier-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.tier {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.tier .t-name { display: block; font-weight: 700; font-size: 16px; color: var(--aws-white); margin-bottom: 6px; }
+.tier.free { background: rgba(0, 161, 201, 0.08); border: 2px solid rgba(0, 161, 201, 0.7); }
+.tier.adv { background: rgba(255, 153, 0, 0.08); border: 2px solid rgba(255, 153, 0, 0.75); }
+.tier ul { margin: 6px 0 0 0; padding-left: 20px; }
+.tier li { margin: 4px 0; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  align-items: center;
+}
+
+.chip-label { font-size: 13px; font-weight: 700; color: var(--aws-white); margin-right: 4px; }
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+  overflow-wrap: anywhere;
+}
+
+.chip.code { font-family: var(--mono); color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 152, 0, 0.7); color: #FFCC80; background: rgba(255, 152, 0, 0.12); }
+.chip.sec { border-color: rgba(140, 79, 255, 0.7); color: #D6C2FF; background: rgba(140, 79, 255, 0.12); }
+.chip.new { border-color: var(--aws-orange); color: var(--aws-squid-ink); background: var(--aws-orange); font-weight: 700; }
+
+/* 注記ボックス */
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.12);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+td.nowrap, th.nowrap { white-space: nowrap; }
+td.good { color: #A5E3A7; }
+tr.new-row td { background: rgba(255, 153, 0, 0.1); }
+tr.new-row td:first-child { color: var(--aws-orange); font-weight: 700; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid { display: flex; justify-content: center; }
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+.warn-icon { color: #FFCC80; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 120px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.teal { border-color: var(--aws-teal); }
+.step-chip.green { border-color: #4CAF50; }
+.step-chip.purple { border-color: var(--aws-purple); }
+.step-chip.dashed { border-style: dashed; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step { display: flex; gap: 14px; margin: 24px 0; align-items: flex-start; }
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+
+.optional-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #D6C2FF;
+  border: 1px solid var(--aws-purple);
+  border-radius: 8px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.07);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usecase .uc-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .uc-label { color: var(--aws-smile-orange); font-weight: 700; }
+
+.uc-steps {
+  counter-reset: ucstep;
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 6px;
+}
+
+.uc-steps li {
+  counter-increment: ucstep;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 14px;
+  padding: 7px 12px;
+  border-radius: 6px;
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.uc-steps li::before {
+  content: counter(ucstep);
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 153, 0, 0.25);
+  border: 1px solid var(--aws-orange);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.uc-effect {
+  background: rgba(29, 129, 2, 0.14);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+.uc-effect strong { color: #A5E3A7; }
+
+/* タイムライン */
+.timeline {
+  position: relative;
+  margin: 16px 0;
+  padding-left: 26px;
+}
+
+.timeline::before {
+  content: '';
+  position: absolute;
+  left: 9px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: rgba(255, 153, 0, 0.5);
+}
+
+.tl-item { position: relative; margin: 0 0 14px 0; }
+
+.tl-item::before {
+  content: '';
+  position: absolute;
+  left: -23px;
+  top: 6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+}
+
+.tl-item.now::before { background: var(--aws-orange); box-shadow: 0 0 0 4px rgba(255, 153, 0, 0.25); }
+.tl-item .tl-date { display: inline-block; font-weight: 700; color: var(--aws-smile-orange); font-size: 14px; margin-right: 8px; }
+.tl-item .tl-body { font-size: 14px; }
+.tl-item.now .tl-body { color: var(--aws-white); font-weight: 700; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.related {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related h4 { margin: 0 0 6px 0; color: var(--aws-white); font-size: 15px; }
+
+/* 料金・リージョン */
+.price-tag, .region-box {
+  text-align: center;
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(0, 161, 201, 0.1);
+  border: 2px solid rgba(0, 161, 201, 0.6);
+  margin: 12px 0;
+}
+
+.price-tag .p-value, .region-box .r-value { font-size: 20px; font-weight: 700; color: #9EE3F5; display: block; margin-bottom: 4px; }
+.price-tag small, .region-box small { font-size: 13px; }
+
+/* まとめ */
+.summary {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 16px 0 4px 0;
+}
+
+.action {
+  background: rgba(26, 36, 47, 0.75);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.action .a-num {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aws-squid-ink);
+  background: var(--aws-orange);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.action strong { display: block; color: var(--aws-white); margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer .footer-title { color: var(--aws-white); font-size: 14px; font-weight: 600; margin: 0 0 6px 0; }
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .action-grid, .related-grid, .tier-grid { grid-template-columns: 1fr; }
+  .ba-visual, .merge-grid { grid-template-columns: 1fr; }
+  .ba-arrow, .mg-arrow { transform: rotate(90deg); }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .stat-card .stat-value { font-size: 19px; }
+  .stat-card .stat-value.text { font-size: 16px; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .flow-step { max-width: none; }
+  .ladder-item.r2, .ladder-item.r3, .ladder-item.r4 { margin-left: 0; }
+  .az-row { grid-template-columns: 1fr; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon VPC IPAM</span>
+      <span class="service-badge info">⚖️ Network Load Balancer</span>
+      <span class="service-badge sec">📜 IPAM ポリシー</span>
+      <span class="service-badge ok">🏷️ Free Tier / Advanced Tier</span>
+      <span class="service-badge outline">🌏 全商用リージョン + GovCloud (US)</span>
+    </div>
+    <h1>🌐 Amazon VPC IPAM - IPAM ポリシーが Network Load Balancer に対応</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 18 日</span> | Amazon VPC IP Address Manager (IPAM) / Elastic Load Balancing
+    </div>
+    <div class="feature-line">IPAM ポリシーによるインターネット向け Network Load Balancer (NLB) へのパブリック IPv4 割り当て制御</div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon VPC IP Address Manager (IPAM) のポリシー機能が <strong class="w">Network Load Balancer (NLB) に対応</strong>しました。IPAM ポリシーで、<span class="highlight">インターネット向け NLB に割り当てるパブリック IPv4 アドレス</span>を決められるようになりました。管理者は、AWS アカウントと AWS リージョンをまたいで NLB の IP 割り当て戦略を一元的に設定し、強制できます。
+    </p>
+    <p>
+      IPAM ポリシーは、ロードバランサー、データベース、NAT ゲートウェイ、Elastic IP アドレスなど、パブリック IPv4 を使用するリソースの割り当てルールを、ネットワークチームが一元的に設定するための機能です。今回のアップデートにより、NLB のパブリックアドレスは、<strong class="w">BYOIP (Bring Your Own IP) レンジや Amazon 提供の連続した IPv4 ブロック</strong>など、指定した IPAM プールから割り当てられることが保証されます。プールのアドレスが枯渇した場合、NLB は Amazon 提供のアドレスにフォールバックします。
+    </p>
+
+    <div class="chip-row">
+      <span class="chip-label">👥 主な対象ユーザー:</span>
+      <span class="chip info">🧑‍💼 マルチアカウント環境で NLB を運用するネットワーク管理者</span>
+      <span class="chip sec">🛡️ ACL やファイアウォールの許可リストで AWS 側の IP アドレスを管理するセキュリティチーム</span>
+      <span class="chip ok">🏢 BYOIP アドレスを NLB に適用したい組織</span>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">⚖️</div>
+        <div class="stat-value text">インターネット向け NLB</div>
+        <div class="stat-label">今回追加された<br>割り当てルールの対象</div>
+      </div>
+      <div class="stat-card teal">
+        <div class="stat-icon">🧩</div>
+        <div class="stat-value">6 <small>+ NLB</small></div>
+        <div class="stat-label">既存の対象リソースに<br>NLB が加わった</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-icon">🏷️</div>
+        <div class="stat-value">2 <small>ティア</small></div>
+        <div class="stat-label">IPAM の Free Tier と<br>Advanced Tier の両方で対応</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-icon">🌏</div>
+        <div class="stat-value text">全商用 + GovCloud</div>
+        <div class="stat-label">すべての AWS 商用リージョンと<br>AWS GovCloud (US) リージョン</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-icon">🔢</div>
+        <div class="stat-value">4 <small>段階</small></div>
+        <div class="stat-label">1 つのポリシーを選択する<br>優先順位</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📍</div>
+        <div class="stat-value">1 <small>IP / AZ</small></div>
+        <div class="stat-label">NLB は有効な AZ ごとに<br>1 つの IP アドレスを持つ</div>
+      </div>
+      <div class="stat-card teal">
+        <div class="stat-icon">☁️</div>
+        <div class="stat-value text">フォールバック</div>
+        <div class="stat-label">プール枯渇時は<br>Amazon 提供アドレス</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-icon">🗂️</div>
+        <div class="stat-value text">EIP 管理が不要</div>
+        <div class="stat-label">サブネットごとの<br>Elastic IP の割り当てとマッピング</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔁 Before / After のイメージ</p>
+    <div class="ba-visual">
+      <div class="ba-panel before">
+        <span class="ba-title">⚠️ これまで: アプリケーションチームごとの運用</span>
+        <div class="ba-node"><span class="n-title">👩‍💻 各アプリケーションチーム</span>サブネットごとに Elastic IP を割り当ててマッピング</div>
+        <div class="ba-down">↓ または Elastic IP を指定しない</div>
+        <div class="ba-node bad"><span class="n-title">☁️ Amazon のパブリック IPv4 プールから割り当て</span>サブネットを削除して再追加すると別のアドレスになる</div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node bad"><span class="n-title">❓ 許可リストのアドレス範囲を事前に決められない</span>IPAM ポリシーの割り当てルールも NLB は対象外</div>
+      </div>
+      <div class="ba-arrow">→</div>
+      <div class="ba-panel after">
+        <span class="ba-title">✅ これから: IPAM ポリシーで一元管理</span>
+        <div class="ba-node"><span class="n-title">📜 ネットワークチームが IPAM ポリシーを設定</span>NLB 向けの割り当てルールを組織 / OU / アカウントで有効化</div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node good"><span class="n-title">🪣 指定した IPAM プールから割り当て</span>BYOIP レンジや Amazon 提供の連続 IPv4 ブロック</div>
+        <div class="ba-down">↓</div>
+        <div class="ba-node good"><span class="n-title">🛡️ 承認済みレンジで IP ベースのフィルタを構築</span>ACL、ルートテーブル、セキュリティグループ、ファイアウォール</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>⚠️ アップデート前の課題</h3>
+        <ul>
+          <li>NLB が承認済みのアドレスを使い続けるには、各アプリケーションチームが<strong class="w">サブネットごとに Elastic IP アドレスを割り当て、マッピング</strong>する必要があった</li>
+          <li>Elastic IP アドレスを指定しない場合、Elastic Load Balancing が Amazon のパブリック IPv4 プールからアドレスを割り当てる。サブネットを削除して再追加すると別のアドレスになるため、許可リストに登録するアドレス範囲を事前に決めておけなかった</li>
+          <li>IPAM ポリシーの割り当てルールは、Elastic IP アドレス、Application Load Balancer (ALB)、Amazon RDS、NAT ゲートウェイ (リージョン可用性モード)、Lambda Network Connector、自動インターネットファイアウォールを対象としており、<strong class="w">NLB は対象外</strong>だった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>IPAM ポリシーの割り当てルールで、インターネット向け NLB のパブリック IPv4 アドレスを<strong class="w">指定した IPAM プールから割り当て</strong>られるようになった</li>
+          <li>アプリケーションチームがサブネットごとに Elastic IP アドレスを管理しなくても、NLB が承認済みのアドレス範囲を使うようになった</li>
+          <li>NLB のトラフィックについて、ACL、ルートテーブル、セキュリティグループ、ファイアウォールで IP ベースのフィルタを構築しやすくなった</li>
+          <li>BYOIP レンジや Amazon 提供の連続 IPv4 ブロックを NLB に適用できるようになった。プールが枯渇した場合は Amazon 提供アドレスにフォールバックする</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <h3 style="margin-top: 0;">🗺️ 全体構成</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Admin["🏢 委任管理者アカウント"]
+        direction LR
+        Policy["📜 IPAM ポリシー<br/>NLB 向け割り当てルール"]
+        Pool[("🪣 パブリック IPAM プール<br/>BYOIP / Amazon 提供の連続 IPv4")]
+        Policy ~~~ Pool
+    end
+
+    RAM["🔗 AWS RAM<br/>プールを共有"]
+
+    subgraph Workload["⚙️ ワークロードアカウント 複数アカウント / リージョン"]
+        direction LR
+        NLB1["⚖️ インターネット向け NLB<br/>AZ-a のノード"]
+        NLB2["⚖️ インターネット向け NLB<br/>AZ-b のノード"]
+        NLB1 ~~~ NLB2
+    end
+
+    Partner{{"🌐 外部パートナー / オンプレミス<br/>ACL / ファイアウォール許可リスト"}}
+    Fallback["☁️ Amazon 提供アドレス<br/>プール枯渇時のフォールバック"]
+
+    Policy -->|組織 / OU / アカウントで有効化| Workload
+    Pool --> RAM
+    RAM -->|パブリック IPv4 を割り当て| NLB1
+    RAM -->|パブリック IPv4 を割り当て| NLB2
+    Pool -.->|承認済みレンジを登録| Partner
+    Pool -.->|枯渇時| Fallback
+
+    classDef boundary fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef policy fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef pool fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef resource fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef external fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class Admin,Workload boundary
+    class Policy policy
+    class Pool pool
+    class RAM internal
+    class NLB1,NLB2 resource
+    class Partner external
+    class Fallback warning
+      </pre>
+    </div>
+    <div class="diagram-note">
+      委任管理者アカウントで定義した IPAM ポリシーに基づき、AWS RAM で共有したプールから、各ワークロードアカウントのインターネット向け NLB にパブリック IPv4 アドレスが割り当てられます。<strong>プールのアドレス範囲を外部の許可リストに登録しておけば、NLB を追加しても許可リストを更新する必要はありません</strong>。
+    </div>
+
+    <h3>🔀 NLB 作成時のアドレス決定フロー</h3>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Start(["👤 インターネット向け NLB を作成"])
+    Explicit{"EIP 割り当て ID や<br/>IPAM プールを明示指定"}
+    Rule{"適用されるポリシーに<br/>NLB の割り当てルールがある"}
+    Access{"対象アカウントが<br/>プールにアクセスできる"}
+    Space{"プールに<br/>空きがある"}
+    UseExplicit["📌 明示指定した設定を使用"]
+    UsePool["✅ IPAM プールから割り当て"]
+    Amazon["☁️ Amazon 提供アドレスを割り当て"]
+
+    Start --> Explicit
+    Explicit -->|はい| UseExplicit
+    Explicit -->|いいえ| Rule
+    Rule -->|いいえ| Amazon
+    Rule -->|はい| Access
+    Access -->|いいえ| Amazon
+    Access -->|はい| Space
+    Space -->|はい| UsePool
+    Space -->|いいえ| Amazon
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef success fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+
+    class Start user
+    class Explicit,Rule,Access,Space decision
+    class UseExplicit process
+    class UsePool success
+    class Amazon warning
+      </pre>
+    </div>
+    <div class="diagram-note">
+      IPAM ドキュメントに記載されている割り当てルールの一般的な動作を、NLB に当てはめたフローです。リソース作成時に <strong>Elastic IP 割り当て ID や IPAM プールを明示的に指定すると、その指定が IPAM ポリシーより優先</strong>されます。
+    </div>
+
+    <div class="chip-row">
+      <span class="chip-label">🎯 割り当て結果の 3 パターン:</span>
+      <span class="chip">📌 明示指定した設定</span>
+      <span class="chip ok">✅ IPAM プールから割り当て</span>
+      <span class="chip warn">☁️ Amazon 提供アドレス (ルールなし / アクセス不可 / 枯渇時)</span>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="grid-3">
+      <div class="card">
+        <span class="card-icon">⚖️</span>
+        <h4><span class="card-num">1</span>インターネット向け NLB へのパブリック IPv4 割り当てルール</h4>
+        <ul>
+          <li>IPAM ポリシーの割り当てルールで、インターネット向け NLB が受け取るパブリック IPv4 アドレスを決められる</li>
+          <li>割り当て元として、<strong class="w">BYOIP レンジや Amazon 提供の連続 IPv4 ブロック</strong>を含む IPAM プールを指定できる</li>
+          <li>NLB は有効な Availability Zone (AZ) ごとに 1 つの IP アドレスを持つ (NLB ドキュメントに記載)。従来、このアドレスを承認済みのものにするには、サブネットごとに Elastic IP アドレスを指定する必要があった</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <span class="card-icon">🏢</span>
+        <h4><span class="card-num">2</span>アカウントとリージョンをまたぐ一元管理</h4>
+        <ul>
+          <li>1 つのポリシーに<strong class="w">複数の割り当てルール</strong>を定義し、複数のリージョンに適用できる</li>
+          <li>委任管理者アカウントの IPAM が Advanced Tier の場合、組織ルート、組織単位 (OU)、メンバーアカウントのいずれかをターゲットにしてポリシーを有効化できる</li>
+          <li>一元設定したポリシーにより、各アプリケーションチームの Elastic IP 管理に頼らずに、組織全体で一貫した割り当てを実現できる</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <span class="card-icon">☁️</span>
+        <h4><span class="card-num">3</span>フォールバックによる継続性の確保</h4>
+        <ul>
+          <li>IPAM プールのアドレスが枯渇した場合、NLB は <strong class="w">Amazon 提供のアドレスにフォールバック</strong>する</li>
+          <li>ドキュメントによると、対象アカウントがプールにアクセスできない場合もリクエストは成功し、Amazon 提供の IP アドレスが割り当てられる</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">📍 NLB の AZ ごとのアドレスが IPAM プールから割り当てられるイメージ</p>
+    <div class="az-visual">
+      <div class="pool-bar">🪣 パブリック IPAM プール (BYOIP / Amazon 提供の連続 IPv4)<small>203.0.113.0/28</small></div>
+      <div class="az-row">
+        <div class="az-col">
+          <div class="az-down">↓</div>
+          <div class="az-node"><span class="az-name">⚖️ NLB ノード AZ-a</span><span class="az-ip">203.0.113.1</span></div>
+        </div>
+        <div class="az-col">
+          <div class="az-down">↓</div>
+          <div class="az-node"><span class="az-name">⚖️ NLB ノード AZ-b</span><span class="az-ip">203.0.113.2</span></div>
+        </div>
+        <div class="az-col">
+          <div class="az-down">↓</div>
+          <div class="az-node"><span class="az-name">⚖️ NLB ノード AZ-c</span><span class="az-ip">203.0.113.3</span></div>
+        </div>
+      </div>
+      <p class="az-caption">※ アドレスはイメージです。有効な AZ ごとに 1 つの IP アドレスが、指定したプールのレンジから割り当てられます。</p>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📐 IPAM ポリシーの割り当てルール</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th class="nowrap">項目</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr class="new-row"><td class="nowrap">今回追加された対象</td><td>インターネット向け Network Load Balancer</td></tr>
+          <tr><td class="nowrap">既存の対象リソース</td><td>Elastic IP アドレス、ALB、Amazon RDS、NAT ゲートウェイ (リージョン可用性モード)、Lambda Network Connector、自動インターネットファイアウォール</td></tr>
+          <tr><td class="nowrap">割り当てるアドレス</td><td>パブリック IPv4 アドレス</td></tr>
+          <tr><td class="nowrap">使用できるプール</td><td>BYOIP レンジや Amazon 提供の連続 IPv4 ブロックを含むパブリック IPAM プール</td></tr>
+          <tr><td class="nowrap">ルールの評価</td><td>ポリシーのルールを順に評価し、リソースタイプが一致した場合は指定プールから割り当てる。一致するルールがない場合はデフォルトの動作になる</td></tr>
+          <tr><td class="nowrap">プール枯渇時</td><td>Amazon 提供のアドレスにフォールバックする</td></tr>
+          <tr><td class="nowrap">ポリシーより優先される設定</td><td>リソース作成時に特定の IPAM プールや Elastic IP 割り当て ID を明示的に指定した場合</td></tr>
+          <tr><td class="nowrap">適用リージョン</td><td>IPAM の運用リージョンのみ</td></tr>
+          <tr><td class="nowrap">対応ティア</td><td class="good">IPAM の Free Tier と Advanced Tier</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="chip-row">
+      <span class="chip-label">🧩 割り当てルールの対象リソース:</span>
+      <span class="chip">🌐 Elastic IP</span>
+      <span class="chip">⚖️ ALB</span>
+      <span class="chip">🗄️ Amazon RDS</span>
+      <span class="chip">🔀 NAT ゲートウェイ (リージョン可用性モード)</span>
+      <span class="chip">⚡ Lambda Network Connector</span>
+      <span class="chip">🧱 自動インターネットファイアウォール</span>
+      <span class="chip new">⚖️ NLB (今回追加)</span>
+    </div>
+
+    <p class="diagram-caption">🔁 ルールの評価の流れ</p>
+    <div class="flow-diagram compact">
+      <div class="flow-step purple">📜 ポリシーのルール<small>順に評価</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step teal">🔍 リソースタイプ<small>一致するか</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">✅ 一致した場合<small>指定プールから割り当て</small></div>
+      <div class="flow-step warn dashed">↪ 一致しない場合<small>デフォルトの動作</small></div>
+    </div>
+
+    <h3>🎯 ポリシーの適用範囲</h3>
+    <p style="font-size: 14px;">ポリシーが適用されるアカウントは、IPAM を所有するアカウントとティアによって以下のように決まります。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th class="nowrap">IPAM 所有者</th><th class="nowrap">ティア</th><th>ポリシーが適用されるアカウント</th></tr></thead>
+        <tbody>
+          <tr><td class="nowrap">委任管理者アカウント</td><td class="nowrap">Advanced Tier</td><td class="good">選択したターゲット (組織ルート、OU、メンバーアカウント)</td></tr>
+          <tr><td class="nowrap">委任管理者アカウント</td><td class="nowrap">Free Tier</td><td>委任管理者アカウントのみ</td></tr>
+          <tr><td class="nowrap">その他のアカウント</td><td class="nowrap">Free Tier または Advanced Tier</td><td>IPAM を所有するアカウントのみ</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="diagram-caption">🪜 1 つのアカウントに複数のポリシーが該当する場合の優先順位</p>
+    <div class="ladder">
+      <div class="ladder-item top"><span class="l-rank">1</span><span class="l-body"><strong>メンバーアカウントを直接ターゲットにしたポリシー</strong></span><span class="l-tag">優先度: 高</span></div>
+      <div class="ladder-item r2"><span class="l-rank">2</span><span class="l-body"><strong>アカウントを含む OU をターゲットにしたポリシー</strong> (複数ある場合はアカウントに最も近い OU)</span></div>
+      <div class="ladder-item r3"><span class="l-rank">3</span><span class="l-body"><strong>組織ルートをターゲットにしたポリシー</strong></span></div>
+      <div class="ladder-item r4"><span class="l-rank">4</span><span class="l-body"><strong>アカウント自身が自分の IPAM で有効化したポリシー</strong></span><span class="l-tag">優先度: 低</span></div>
+    </div>
+    <div class="warn-box">
+      ⚠️ IPAM は上記の優先順位で <strong>1 つのポリシーを選択</strong>します。評価されるのは選択された 1 つのポリシーのルールだけで、<strong>優先順位の低いポリシーのルールはマージされません</strong>。
+    </div>
+
+    <p class="diagram-caption">🧪 ルールがマージされない例</p>
+    <div class="merge-grid">
+      <div class="mg-panel root">
+        <span class="mg-title">🌳 組織ルートのポリシー</span>
+        <div class="mg-rule"><span>Elastic IP</span><span class="tag">ルールあり</span></div>
+        <div class="mg-rule"><span>ALB</span><span class="tag">ルールあり</span></div>
+        <div class="mg-rule nlb"><span>NLB</span><span class="tag">今回追加</span></div>
+        <span class="mg-note">優先順位 3: OU のポリシーがある場合は評価されない</span>
+      </div>
+      <div class="mg-panel ou">
+        <span class="mg-title">📁 OU のポリシー</span>
+        <div class="mg-rule"><span>Elastic IP</span><span class="tag">ルールあり</span></div>
+        <div class="mg-rule"><span>ALB</span><span class="tag">ルールあり</span></div>
+        <div class="mg-rule ng"><span>NLB</span><span class="tag">✗ ルールなし</span></div>
+        <span class="mg-note">優先順位 2: OU 配下のアカウントではこのポリシーが選択される</span>
+      </div>
+      <div class="mg-arrow">→</div>
+      <div class="mg-panel result">
+        <span class="mg-title">⚙️ OU 配下のアカウントの NLB</span>
+        <div class="mg-rule ng"><span>組織ルートの NLB ルール</span><span class="tag">✗ 適用されない</span></div>
+        <div class="mg-rule"><span>割り当て結果</span><span class="tag" style="color: #FFCC80;">☁️ デフォルトの動作</span></div>
+        <span class="mg-note">OU 側のポリシーにも NLB のルールを追加する必要がある</span>
+      </div>
+    </div>
+
+    <h3>🗂️ NLB の IP アドレス管理に関する既存の仕様</h3>
+    <p style="font-size: 14px;">NLB ドキュメントには、インターネット向け NLB の IP アドレスについて以下のように記載されています。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th class="nowrap">項目</th><th>内容</th></tr></thead>
+        <tbody>
+          <tr><td class="nowrap">Elastic IP の指定</td><td>サブネットごとに Elastic IP アドレスを指定できる。指定した Elastic IP はアカウントに残り、ユーザーが管理する</td></tr>
+          <tr><td class="nowrap">指定しない場合</td><td>Elastic Load Balancing が Amazon のパブリック IPv4 プールからアドレスを割り当てる</td></tr>
+          <tr><td class="nowrap">アカウント上の表示</td><td>Elastic Load Balancing が割り当てたアドレスは <code class="inline">describe-addresses</code> や Elastic IP のコンソール画面に表示され、<code class="inline">ServiceManaged</code> の値は <code class="inline">nlb</code> になる</td></tr>
+          <tr><td class="nowrap">管理の制約</td><td>Elastic Load Balancing が管理するため、変更、関連付けの解除、解放はできない</td></tr>
+          <tr><td class="nowrap">クォータ</td><td class="good">Elastic Load Balancing が NLB 用に割り当てたアドレスは、Elastic IP アドレスのクォータにカウントされない</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 API 変更履歴</h3>
+    <div class="info-box">
+      📭 本レポート作成時点 (2026 年 12 月 19 日) で、AWS API Changes のフィードに、本アップデートに対応する <strong>Amazon EC2 または Elastic Load Balancing の API 変更は見つかりませんでした</strong>。
+    </div>
+    <p style="font-size: 14px;">AWS CLI リファレンスの <code class="inline">modify-ipam-policy-allocation-rules</code> では、<code class="inline">--resource-type</code> の値として以下が記載されています。NLB に対応する値は、本レポート作成時点ではまだ記載されていません。</p>
+    <div class="chip-row">
+      <span class="chip-label">📘 記載済みの --resource-type:</span>
+      <span class="chip code">alb</span>
+      <span class="chip code">eip</span>
+      <span class="chip code">rds</span>
+      <span class="chip code">rnat</span>
+      <span class="chip code">lambda-network-connector</span>
+      <span class="chip code">igw-firewall</span>
+      <span class="chip warn">❔ NLB 用の値は未記載</span>
+    </div>
+
+    <h3>🧷 割り当てルールの指定形式</h3>
+    <p style="font-size: 14px;"><code class="inline">modify-ipam-policy-allocation-rules</code> の <code class="inline">--allocation-rules</code> では、割り当て元のプールを <code class="inline">SourceIpamPoolId</code> で指定します。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">--allocation-rules の指定形式</span>
+      </div>
+      <pre><code class="language-json">[
+  {
+    "SourceIpamPoolId": "ipam-pool-0123456789abcdef0"
+  }
+]</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>IPAM を作成済みであること。組織全体にポリシーを適用する場合は、IPAM が<strong class="w">委任管理者アカウント</strong>にあり、<strong class="w">Advanced Tier</strong> を使用していること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>IPv4 アドレスを持つパブリック IPAM プール (BYOIP または Amazon 提供の連続 IPv4 ブロック) を作成済みであること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>プール所有者以外のアカウントでポリシーを有効化する場合、AWS Resource Access Manager (AWS RAM) でプールをそれらのアカウントと共有すること</span></div>
+    <div class="check-item"><span class="prereq-num">4</span><span>IPAM ポリシーの操作と、対象リソースを作成する操作に必要な IAM 権限があること</span></div>
+
+    <h3>🪜 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip purple">📜 STEP 1<small>IPAM ポリシーの作成</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">⚖️ STEP 2<small>NLB 向け割り当てルールの追加</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip teal dashed">🔗 STEP 3<small>IPAM プールの共有</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip purple">🏢 STEP 4<small>ポリシーの有効化</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip green">🔍 STEP 5<small>動作確認とモニタリング</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>IPAM ポリシーの作成<span class="optional-tag">既存のポリシーを使う場合は不要</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">IPAM ポリシーを作成</span>
+          </div>
+          <pre><code class="language-bash">aws ec2 create-ipam-policy \
+  --ipam-id ipam-0123456789abcdef0</code></pre>
+        </div>
+        <p>指定した IPAM に関連付けた IPAM ポリシーを作成します。コンソールでは、IPAM の <span class="ui">[Policies]</span> から <span class="ui">[Create policy]</span> を選択して作成します。既存のポリシーを使う場合、このステップは不要です。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>NLB 向け割り当てルールの追加</h4>
+        <p>コンソールでは、<span class="ui">[Policies]</span> から対象のポリシーを選び、<span class="ui">[Allocation rules]</span> タブで <span class="ui">[Create allocation rules]</span> を選択します。Locale (リージョンまたは Local Zone) とリソースタイプを選択し、IP アドレスを提供する IPAM プールを指定します。</p>
+        <div class="flow-diagram compact">
+          <div class="flow-step purple">📍 Locale<small>リージョンまたは Local Zone</small></div>
+          <span class="flow-arrow">+</span>
+          <div class="flow-step">⚖️ リソースタイプ<small>NLB</small></div>
+          <span class="flow-arrow">+</span>
+          <div class="flow-step teal">🪣 IPAM プール<small>IP アドレスの提供元</small></div>
+        </div>
+        <p>AWS CLI では <code class="inline">modify-ipam-policy-allocation-rules</code> コマンドを使用します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">NLB 向けの割り当てルールを設定</span>
+          </div>
+          <pre><code class="language-bash"># NLB に対応する --resource-type の値は、最新の AWS CLI リファレンスで確認してください
+aws ec2 modify-ipam-policy-allocation-rules \
+  --ipam-policy-id ipam-policy-0123456789abcdef0 \
+  --locale ap-northeast-1 \
+  --resource-type &lt;NLB-resource-type&gt; \
+  --allocation-rules SourceIpamPoolId=ipam-pool-0123456789abcdef0</code></pre>
+        </div>
+        <p>指定したリージョンで作成される NLB に、指定した IPAM プールからパブリック IPv4 アドレスを割り当てるルールを設定します。</p>
+        <div class="warn-box">
+          ⚠️ 本レポート作成時点では、CLI リファレンスに NLB 用の <code class="inline">--resource-type</code> の値が記載されていないため、<strong>プレースホルダー</strong>にしています。設定前に最新の AWS CLI リファレンスで値を確認してください。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>IPAM プールの共有<span class="optional-tag">プール所有アカウントだけで有効化する場合は不要</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS RAM で IPAM プールを組織と共有</span>
+          </div>
+          <pre><code class="language-bash">aws ram create-resource-share \
+  --name ipam-pool-share-for-nlb \
+  --resource-arns arn:aws:ec2::111122223333:ipam-pool/ipam-pool-0123456789abcdef0 \
+  --principals arn:aws:organizations::111122223333:organization/o-exampleorgid</code></pre>
+        </div>
+        <p>AWS RAM を使って、割り当てルールで指定した IPAM プールを組織と共有します。ポリシーをプール所有アカウントだけで有効化する場合、このステップは不要です。</p>
+        <div class="info-box">
+          ⏳ ドキュメントによると、<strong>共有が有効になるまで数分かかり</strong>、その間に作成したリソースには Amazon 提供のアドレスが割り当てられる場合があります。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>ポリシーの有効化</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">OU をターゲットにしてポリシーを有効化</span>
+          </div>
+          <pre><code class="language-bash">aws ec2 enable-ipam-policy \
+  --ipam-policy-id ipam-policy-0123456789abcdef0 \
+  --organization-target-id ou-abcd-12345678</code></pre>
+        </div>
+        <p>委任管理者アカウントから、OU をターゲットにしてポリシーを有効化します。<code class="inline">--organization-target-id</code> にはアカウント ID も指定できます。単一アカウントで使用する場合は、<code class="inline">--organization-target-id</code> を省略します。</p>
+        <div class="danger-box">
+          🚨 同じターゲットでポリシーを有効化すると、<strong>既に有効なポリシーが置き換えられます</strong>。そのため、既存の Elastic IP や ALB などのルールも同じポリシーに含めておく必要があります。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>動作確認とモニタリング</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">NLB を作成して割り当てられたアドレスを確認</span>
+          </div>
+          <pre><code class="language-bash"># Elastic IP を指定せずにインターネット向け NLB を作成
+aws elbv2 create-load-balancer \
+  --name my-nlb \
+  --type network \
+  --scheme internet-facing \
+  --subnets subnet-1234567890abcdef0 subnet-0abcdef1234567890
+
+# Elastic Load Balancing が NLB 用に割り当てたアドレスを確認
+aws ec2 describe-addresses \
+  --query "Addresses[?ServiceManaged=='nlb'].[PublicIp,NetworkBorderGroup]"
+
+# IPAM プールからの割り当て状況を確認
+aws ec2 get-ipam-pool-allocations \
+  --ipam-pool-id ipam-pool-0123456789abcdef0</code></pre>
+        </div>
+        <p>ターゲットアカウントで、Elastic IP を指定せずに (<code class="inline">--subnet-mappings</code> で <code class="inline">AllocationId</code> を指定せずに) インターネット向け NLB を作成します。その後、割り当てられたアドレスが IPAM プールのレンジに含まれているかを確認します。</p>
+        <div class="flow-diagram compact">
+          <div class="flow-step">⚖️ create-load-balancer<small>--subnets で作成</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step teal">🔍 describe-addresses<small>ServiceManaged = nlb</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step green">🪣 get-ipam-pool-allocations<small>プールのレンジに含まれるか</small></div>
+        </div>
+        <div class="info-box">
+          💡 Elastic IP 割り当て ID を明示的に指定するとポリシーより優先されるため、テストでは <code class="inline">--subnets</code> を使用しています。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🚀 メリット</h2>
+    <div class="grid-2">
+      <div class="card green">
+        <h4>💼 ビジネス面</h4>
+        <ul>
+          <li><strong class="w">許可リスト運用の安定化</strong>: NLB のパブリックアドレスが承認済みのレンジから割り当てられるため、取引先や顧客の許可リストを NLB ごとに更新する手間を減らせる</li>
+          <li><strong class="w">ガバナンスの強化</strong>: IP アドレスの管理をアプリケーションチームの運用に任せず、組織全体で一貫したポリシーを適用できる</li>
+          <li><strong class="w">パブリック IPv4 コストの最適化</strong>: ドキュメントによると、BYOIP アドレスを使用すると AWS のパブリック IPv4 コストを削減しやすくなる</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4>🔧 技術面</h4>
+        <ul>
+          <li><strong class="w">サブネットごとの Elastic IP 管理が不要</strong>: NLB を作成するたびに、サブネットごとに Elastic IP を割り当ててマッピングする作業が不要になる</li>
+          <li><strong class="w">IP ベースのフィルタリングを前提にした設計</strong>: NLB のアドレスが指定プールから割り当てられるため、ACL、ルートテーブル、セキュリティグループ、ファイアウォールで IP ベースのフィルタを構築しやすい</li>
+          <li><strong class="w">フォールバックによる継続性</strong>: プールが枯渇しても Amazon 提供アドレスにフォールバックするため、NLB の作成が止まらない</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="check-item"><span class="cross-icon">✗</span><span>What's New で対象とされているのは、<strong class="w">インターネット向け NLB のパブリック IPv4 アドレス</strong>である</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>リソース作成時に特定の IPAM プールや Elastic IP 割り当て ID を明示的に指定した場合は、IPAM ポリシーより優先される</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>対象アカウントがプールにアクセスできない場合、リソースの作成は成功するが、Amazon 提供のアドレスが割り当てられる</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>ポリシーは <strong class="w">IPAM の運用リージョンでのみ</strong>適用される。また、委任管理者の組織外のアカウントや、OU 除外の対象となるアカウントには適用されない</span></div>
+    <div class="check-item"><span class="cross-icon">✗</span><span>組織内の複数アカウントに適用するには、IPAM が委任管理者アカウントにあり、<strong class="w">Advanced Tier</strong> を使用している必要がある</span></div>
+
+    <div class="chip-row">
+      <span class="chip ng">🌐 インターネット向け NLB のパブリック IPv4 が対象</span>
+      <span class="chip ng">📌 明示指定が優先</span>
+      <span class="chip ng">🔒 アクセス不可なら Amazon 提供アドレス</span>
+      <span class="chip ng">📍 IPAM の運用リージョンのみ</span>
+      <span class="chip ng">🏢 複数アカウントには Advanced Tier</span>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">プール残量の監視</strong>: フォールバック時には承認済みレンジ外のアドレスが使われるため、プールの残量を監視することが重要になる。AWS Blog では、IPAM プールの <code class="inline">PercentAssigned</code> メトリクスに Amazon CloudWatch アラームを設定する方法が紹介されている</span></div>
+    <div class="flow-diagram compact">
+      <div class="flow-step teal">🪣 IPAM プール<small>PercentAssigned メトリクス</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step warn">🔔 CloudWatch アラーム<small>残量の低下を検知</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">➕ 枯渇前に CIDR を追加<small>フォールバックを回避</small></div>
+    </div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">ルールはマージされない</strong>: 優先順位の高いポリシーだけが評価され、ルールはマージされない。OU やアカウント単位のポリシーを使用している場合は、それぞれに NLB のルールを追加する必要がある</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">既存の NLB の扱い</strong>: IPAM ポリシーは、ターゲットアカウントでリソースが作成されるときに適用されるルールとして説明されている。既存の NLB のアドレスの扱いは What's New に記載がないため、事前に確認することを推奨する</span></div>
+    <div class="check-item"><span class="warn-icon">⚠</span><span><strong class="w">ドキュメントの反映状況</strong>: 本レポート作成時点では、IPAM ドキュメントのサポート対象リソース一覧と AWS CLI リファレンスに NLB がまだ記載されていない。設定前に最新のドキュメントを確認する必要がある</span></div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 1</span>🤝 取引先の許可リストに登録する TCP / TLS エンドポイント</h4>
+      <p><span class="uc-label">シナリオ</span>: 決済事業者や取引先システムと NLB 経由で TCP / TLS 通信を行っている。取引先のファイアウォールでは、接続先 IP アドレスを事前に許可リストへ登録する必要がある。</p>
+      <p><span class="uc-label">実装例</span>:</p>
+      <ol class="uc-steps">
+        <li>Amazon 提供の連続 IPv4 ブロック、または BYOIP レンジをパブリック IPAM プールに用意</li>
+        <li>IPAM ポリシーに NLB 向けの割り当てルールを追加</li>
+        <li>ワークロードの OU をターゲットにしてポリシーを有効化</li>
+        <li>プールの CIDR を取引先の許可リストに登録</li>
+      </ol>
+      <div class="flow-diagram compact">
+        <div class="flow-step teal">🪣 プールの CIDR<small>許可リストに 1 回登録</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">⚖️ NLB を追加 / 再作成<small>登録済みのレンジから割り当て</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">🤝 取引先<small>登録申請のやり直しが減る</small></div>
+      </div>
+      <div class="uc-effect"><strong>効果</strong>: NLB を追加または再作成しても、アドレスが登録済みのレンジから割り当てられるため、取引先への登録申請を NLB ごとにやり直す必要が減ります。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 2</span>🏗️ プラットフォームチームによるマルチアカウント統制</h4>
+      <p><span class="uc-label">シナリオ</span>: プラットフォームチームが数十のワークロードアカウントに NLB のテンプレートを提供している。現在は、各チームがサブネットごとに Elastic IP を確保し、<code class="inline">SubnetMappings</code> に指定する運用になっている。</p>
+      <p><span class="uc-label">実装例</span>:</p>
+      <ol class="uc-steps">
+        <li>委任管理者アカウントの IPAM を Advanced Tier で運用</li>
+        <li>既存の Elastic IP や ALB のルールを含むポリシーに、NLB のルールを追加</li>
+        <li>組織ルートをターゲットにしてポリシーを有効化し、AWS RAM でプールを共有</li>
+        <li>IaC テンプレートから Elastic IP の確保とマッピングの処理を削除</li>
+      </ol>
+      <div class="uc-effect"><strong>効果</strong>: アプリケーションチームの手順が簡素化され、承認済みレンジ以外の Elastic IP が使われるリスクを減らせます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4><span class="uc-num">USE CASE 3</span>🏢 BYOIP レンジの NLB への適用</h4>
+      <p><span class="uc-label">シナリオ</span>: 自社で保有する IPv4 レンジを BYOIP として AWS に持ち込んでいる。顧客側のファイアウォールに登録済みのレンジを、NLB で公開するサービスでも使いたい。</p>
+      <p><span class="uc-label">実装例</span>:</p>
+      <ol class="uc-steps">
+        <li>BYOIP レンジを IPAM のパブリックプールにプロビジョニング</li>
+        <li>NLB 向け割り当てルールで BYOIP プールを指定</li>
+        <li>CloudWatch でプールの使用率を監視し、枯渇前に CIDR を追加</li>
+      </ol>
+      <div class="uc-effect"><strong>効果</strong>: 顧客側に登録済みのレンジのまま NLB でサービスを公開できます。BYOIP アドレスを使用することで、パブリック IPv4 コストの削減にもつながります。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-tag">
+      <span class="p-value">🏷️ IPAM ポリシー: Free Tier と Advanced Tier の両方で利用可能</span>
+      <small>IPAM の料金は、Amazon VPC 料金ページの IPAM タブで確認してください</small>
+    </div>
+    <div class="tier-grid">
+      <div class="tier free">
+        <span class="t-name">🆓 Free Tier</span>
+        <ul>
+          <li>IPAM ポリシーを利用できる</li>
+          <li>ポリシーが適用されるのは IPAM を所有するアカウントのみ (委任管理者アカウントの場合も委任管理者アカウントのみ)</li>
+        </ul>
+      </div>
+      <div class="tier adv">
+        <span class="t-name">⭐ Advanced Tier</span>
+        <ul>
+          <li>委任管理者アカウントの IPAM の場合、組織ルート、OU、メンバーアカウントをターゲットにしてポリシーを適用できる</li>
+          <li><strong class="w">組織内の複数アカウントにポリシーを適用するには Advanced Tier が必要</strong></li>
+        </ul>
+      </div>
+    </div>
+    <div class="warn-box">
+      💡 組織内の複数アカウントにポリシーを適用するには、委任管理者アカウントの IPAM を Advanced Tier で運用する必要があります。そのため、<strong>ティアごとの料金を事前に確認する</strong>ことを推奨します。
+    </div>
+    <p style="font-size: 14px;">最新の料金は <a href="https://aws.amazon.com/vpc/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon VPC 料金ページ (IPAM タブ)</a> を参照してください。</p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-box">
+      <span class="r-value">🌐 すべての AWS 商用リージョン + AWS GovCloud (US) リージョン</span>
+      <small>ポリシーは IPAM の運用リージョンで適用されます</small>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related">
+        <h4>⚖️ Elastic Load Balancing (Network Load Balancer)</h4>
+        今回、インターネット向け NLB のパブリック IPv4 アドレスが IPAM ポリシーの割り当て対象になりました
+      </div>
+      <div class="related">
+        <h4>🪣 IPAM プール / BYOIP</h4>
+        NLB に割り当てるアドレスの提供元です。BYOIP レンジや Amazon 提供の連続 IPv4 ブロックを利用できます
+      </div>
+      <div class="related">
+        <h4>🔗 AWS Resource Access Manager (AWS RAM)</h4>
+        IPAM プールを組織内の他のアカウントと共有するために使用します
+      </div>
+      <div class="related">
+        <h4>🏢 AWS Organizations</h4>
+        組織ルート、OU、メンバーアカウント単位でポリシーを有効化するために使用します
+      </div>
+      <div class="related" style="grid-column: 1 / -1;">
+        <h4>📋 IPAM とプレフィックスリストの統合</h4>
+        AWS Blog によると、IPAM プールから割り当てた連続ブロックをマネージドプレフィックスリストに自動で反映し、AWS RAM でパートナーと共有できます
+      </div>
+    </div>
+
+    <h3>📈 IPAM ポリシーの対象リソースの拡大</h3>
+    <p style="font-size: 14px;">IPAM ポリシーの対象リソースは、以下のように段階的に拡大しています。</p>
+    <div class="timeline">
+      <div class="tl-item">
+        <span class="tl-date">2025 年 11 月</span>
+        <span class="tl-body">提供開始時の対象: Elastic IP アドレス、NAT ゲートウェイ (リージョン可用性モード)</span>
+      </div>
+      <div class="tl-item">
+        <span class="tl-date">2026 年 1 月</span>
+        <span class="tl-body">Amazon RDS、ALB (<a href="https://aws.amazon.com/about-aws/whats-new/2026/01/amazon-vpc-ipam-policies-rds-alb/" target="_blank" rel="noopener noreferrer" class="aws-link">What's New</a>)</span>
+      </div>
+      <div class="tl-item">
+        <span class="tl-date">2026 年 11 月</span>
+        <span class="tl-body">自動インターネットファイアウォール、Lambda Web Functions / MicroVMs (<a href="https://takech9203.github.io/news-summary/aws/20261120-vpc-ipam-policies-firewall-lambda.html" target="_blank" rel="noopener noreferrer" class="aws-link">関連インフォグラフィック</a>)</span>
+      </div>
+      <div class="tl-item now">
+        <span class="tl-date">2026 年 12 月</span>
+        <span class="tl-body">⚖️ Network Load Balancer (今回)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section summary">
+    <h2>📝 まとめ</h2>
+    <p>
+      IPAM ポリシーが Network Load Balancer に対応し、<strong class="w">インターネット向け NLB のパブリック IPv4 アドレスを組織全体で統制</strong>できるようになりました。NLB を許可リスト運用や BYOIP と組み合わせて使っている場合は、既存の IPAM ポリシーに NLB の割り当てルールを追加し、OU 単位のポリシーにもルールが含まれているかを確認することを推奨します。設定時には、本レポート作成時点で未反映だった NLB 用のリソースタイプ値を、最新のドキュメントで確認してください。
+    </p>
+    <div class="action-grid">
+      <div class="action">
+        <span class="a-num">POINT 1</span>
+        <strong>⚖️ 既存のポリシーに NLB のルールを追加する</strong>
+        既存の Elastic IP や ALB などのルールを含むポリシーに、NLB の割り当てルールを追加する
+      </div>
+      <div class="action">
+        <span class="a-num">POINT 2</span>
+        <strong>📁 OU / アカウント単位のポリシーも確認する</strong>
+        ルールはマージされないため、優先順位の高いポリシーにも NLB のルールが含まれているかを確認する
+      </div>
+      <div class="action">
+        <span class="a-num">POINT 3</span>
+        <strong>📘 リソースタイプの値を確認する</strong>
+        NLB 用の <code class="inline">--resource-type</code> の値を、最新の AWS CLI リファレンスとドキュメントで確認する
+      </div>
+      <div class="action">
+        <span class="a-num">POINT 4</span>
+        <strong>🔔 プールの残量を監視する</strong>
+        <code class="inline">PercentAssigned</code> メトリクスに CloudWatch アラームを設定し、枯渇前に CIDR を追加する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p class="footer-title">📎 出典・参考リンク</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/vpc-ipam-policies-support-nlb/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>AWS Blog</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/blogs/networking-and-content-delivery/build-scalable-ipv4-addressing-with-aws-nat-gateway-in-regional-availability-mode-amazon-vpc-ipam-policies-and-prefix-lists/" target="_blank" rel="noopener noreferrer" class="aws-link">Build scalable IPv4 addressing with AWS NAT gateway in regional availability mode, Amazon VPC IPAM policies and Prefix Lists</a> (IPAM ポリシーの基本的な仕組みの解説)</li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/vpc/latest/ipam/define-public-ipv4-allocation-strategy-with-ipam-policies.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: IPAM ポリシーによるパブリック IPv4 割り当て戦略の定義</a></li>
+      <li><a href="https://docs.aws.amazon.com/vpc/latest/ipam/ipam-policies.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: IPAM ポリシーについて</a></li>
+      <li><a href="https://docs.aws.amazon.com/vpc/latest/ipam/managing-ipam-policies.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: IPAM ポリシーの管理</a></li>
+      <li><a href="https://docs.aws.amazon.com/elasticloadbalancing/latest/network/network-load-balancers.html#ip-address-management" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Network Load Balancer の IP アドレス管理</a></li>
+      <li><a href="https://docs.aws.amazon.com/vpc/latest/ipam/what-it-is-ipam.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: IPAM とは</a></li>
+      <li><a href="https://docs.aws.amazon.com/cli/latest/reference/ec2/modify-ipam-policy-allocation-rules.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS CLI リファレンス: modify-ipam-policy-allocation-rules</a></li>
+    </ul>
+    <h4>関連する過去の発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/01/amazon-vpc-ipam-policies-rds-alb/" target="_blank" rel="noopener noreferrer" class="aws-link">IPAM ポリシーが RDS と ALB に対応 (2026 年 1 月)</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/vpc-ipam-policies-firewall-lambda/" target="_blank" rel="noopener noreferrer" class="aws-link">IPAM ポリシーが自動インターネットファイアウォールと Lambda に対応 (2026 年 11 月)</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/vpc/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ (Amazon VPC 料金の IPAM タブ)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

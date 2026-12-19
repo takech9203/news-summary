@@ -1,0 +1,1745 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Aurora DSQL - PostgreSQL トリガーのサポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+.small-text { font-size: 14px; }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 処理の比較 (アプリ側 vs トリガー) */
+.compare-flow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.cf-card {
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.cf-card.old { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.3); }
+.cf-card.new { background: rgba(29, 129, 2, 0.1); border: 2px solid #4CAF50; }
+.cf-card h4 { margin: 0 0 10px 0; color: var(--aws-white); font-size: 15px; }
+
+.cf-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.cf-step {
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 13px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.cf-step.app { background: rgba(0, 161, 201, 0.15); border: 1px solid var(--aws-teal); }
+.cf-step.db { background: rgba(255, 153, 0, 0.12); border: 1px solid var(--aws-orange); }
+.cf-step.trg { background: rgba(140, 79, 255, 0.15); border: 1px solid var(--aws-purple); }
+.cf-step small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.cf-arrow { color: var(--aws-orange); text-align: center; font-size: 16px; line-height: 1; }
+.cf-foot { margin-top: 10px; font-size: 13px; }
+.cf-foot.ng { color: #FFB3A3; }
+.cf-foot.ok { color: #A5E3A7; }
+
+/* トリガー構文の解剖図 */
+.anatomy {
+  background: #1a1a2e;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 16px 0;
+}
+
+.anatomy-row {
+  display: grid;
+  grid-template-columns: minmax(260px, 1.2fr) 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.12);
+}
+
+.anatomy-row:last-child { border-bottom: none; }
+
+.anatomy-code {
+  font-family: 'Courier New', monospace;
+  font-size: 14px;
+  color: var(--aws-white);
+  word-break: break-word;
+}
+
+.anatomy-code .kw { color: #C678DD; font-weight: 700; }
+.anatomy-code .id { color: #E5C07B; }
+.anatomy-code .fn { color: #61AFEF; }
+
+.anatomy-label {
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.anatomy-label .tag {
+  display: inline-block;
+  min-width: 72px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 1px 8px;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  flex-shrink: 0;
+}
+
+.anatomy-label .tag.teal { background: var(--aws-teal); color: var(--aws-white); }
+.anatomy-label .tag.purple { background: var(--aws-purple); color: var(--aws-white); }
+.anatomy-label .tag.green { background: #4CAF50; color: var(--aws-white); }
+
+/* トリガーの種類マップ */
+.type-map {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.type-card {
+  border-radius: 8px;
+  padding: 14px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.type-card .tc-name {
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--aws-white);
+  display: block;
+}
+
+.type-card .tc-target { display: block; font-size: 12px; margin: 4px 0 8px 0; }
+.type-card.before { background: rgba(0, 161, 201, 0.12); border: 2px solid var(--aws-teal); }
+.type-card.after { background: rgba(255, 153, 0, 0.1); border: 2px solid var(--aws-orange); }
+.type-card.instead { background: rgba(140, 79, 255, 0.12); border: 2px solid var(--aws-purple); }
+
+.grain-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.grain-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.grain-card strong { color: var(--aws-white); display: block; font-size: 14px; margin-bottom: 4px; }
+
+.grain-visual {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin: 8px 0 4px 0;
+  flex-wrap: wrap;
+}
+
+.grain-visual .gv-row {
+  display: inline-block;
+  width: 26px;
+  height: 14px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.grain-visual .gv-fire { font-size: 13px; color: var(--aws-smile-orange); }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 173, 51, 0.8); color: #FFD08A; background: rgba(255, 173, 51, 0.1); }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box {
+  background: rgba(209, 50, 18, 0.1);
+  border-left: 3px solid #FF6B4A;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.danger-box ul, .warn-box ul { margin: 6px 0 0 0; padding-left: 20px; }
+.danger-box li, .warn-box li { margin: 5px 0; }
+
+.warn-box strong, .info-box strong, .diagram-note strong, .danger-box strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+th.ng-col { background: rgba(209, 50, 18, 0.2); color: #FFB3A3; }
+td .mark-ok { color: #4CAF50; font-weight: 700; }
+td .mark-ng { color: #FF6B4A; font-weight: 700; }
+
+/* 上限カード */
+.limit-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.limit-card {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.limit-card .lc-value { font-size: 22px; font-weight: 700; color: var(--aws-white); line-height: 1.3; }
+.limit-card .lc-value small { font-size: 14px; font-weight: 600; }
+.limit-card .lc-icon { font-size: 22px; }
+
+/* エラーコード */
+.err-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.err-card {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.err-card code {
+  display: block;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--aws-white);
+}
+
+.err-card.red { border-color: rgba(255, 107, 74, 0.6); background: rgba(209, 50, 18, 0.08); }
+.err-card.orange { border-color: rgba(255, 173, 51, 0.7); background: rgba(255, 173, 51, 0.08); }
+.err-card.purple { border-color: rgba(140, 79, 255, 0.6); background: rgba(140, 79, 255, 0.08); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 110px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 120px;
+  max-width: 230px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 11px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.red { border-color: #FF6B4A; }
+.flow-step.purple { border-color: var(--aws-purple); }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* 料金とリージョン */
+.price-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.18), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.price-banner .pb-icon { font-size: 40px; flex-shrink: 0; }
+.price-banner .pb-main { font-size: 22px; font-weight: 700; color: var(--aws-white); display: block; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .compare-flow, .type-map, .grain-row, .limit-cards { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .anatomy-row { grid-template-columns: 1fr; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .price-banner { flex-direction: column; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon Aurora DSQL</span>
+      <span class="service-badge outline">PostgreSQL 互換</span>
+      <span class="service-badge outline">CREATE TRIGGER</span>
+      <span class="service-badge outline">CREATE CONSTRAINT TRIGGER</span>
+      <span class="service-badge ok">追加料金なし</span>
+    </div>
+    <h1>⚡ Amazon Aurora DSQL - PostgreSQL トリガーのサポート</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 18 日</span> | Amazon Aurora DSQL | PostgreSQL triggers (<code class="inline">CREATE TRIGGER</code>、<code class="inline">CREATE CONSTRAINT TRIGGER</code> など)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon Aurora DSQL が <span class="highlight">PostgreSQL のトリガー</span>をサポートしました。トリガーは、テーブルまたはビューに対して <code class="inline">INSERT</code>、<code class="inline">UPDATE</code>、<code class="inline">DELETE</code> による変更が行われたときに、指定した関数をデータベースが自動的に実行する仕組みです。トリガーは操作の前 (<code class="inline">BEFORE</code>) または後 (<code class="inline">AFTER</code>) に実行でき、変更された行ごと、またはステートメントごとに 1 回実行するように定義できます。ビューに対しては <code class="inline">INSTEAD OF</code> トリガーを使用できます。
+    </p>
+    <p>
+      <code class="inline">WHEN</code> 条件、<code class="inline">UPDATE OF</code> による列リストの指定、遷移テーブル (<code class="inline">REFERENCING OLD TABLE</code> と <code class="inline">NEW TABLE</code>) もサポートされています。また、<strong>制約トリガー</strong>を使用すると、トリガーの実行をトランザクションの終了時まで遅延できます。トリガー関数は <strong>PL/pgSQL</strong> で記述します。公式発表では、<code class="inline">orders</code> テーブルのステータス変更をすべて監査テーブルに記録する例が紹介されています。
+    </p>
+    <p>
+      この機能は Aurora DSQL が利用可能なすべての AWS リージョンで、<span class="highlight">追加料金なし</span>で利用できます。ドキュメントによると、トリガーを使用する既存の PostgreSQL アプリケーションを<strong>最小限の変更で</strong> Aurora DSQL 上で実行できます。監査テーブル、派生列、検証ルールをデータベース内で維持したい開発者や、PostgreSQL からの移行を検討しているユーザーにとって有用なアップデートです。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">3 <small>タイミング</small></div>
+        <div class="stat-label"><code class="inline">BEFORE</code>、<code class="inline">AFTER</code>、<br><code class="inline">INSTEAD OF</code> (ビュー)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">✏️</div>
+        <div class="stat-value">3 <small>イベント</small></div>
+        <div class="stat-label"><code class="inline">INSERT</code>、<code class="inline">UPDATE</code>、<br><code class="inline">DELETE</code></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧱</div>
+        <div class="stat-value">2 <small>粒度</small></div>
+        <div class="stat-label">行レベルと<br>ステートメントレベル</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏳</div>
+        <div class="stat-value">遅延実行</div>
+        <div class="stat-label">制約トリガーで<br>トランザクションの終了時に実行</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🐘</div>
+        <div class="stat-value">PL/pgSQL</div>
+        <div class="stat-label">トリガー関数の言語<br>(PostgreSQL と同じ構文)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">追加料金なし</div>
+        <div class="stat-label">Aurora DSQL が利用可能な<br>すべての AWS リージョン</div>
+      </div>
+    </div>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>Aurora DSQL ではトリガーを使用できず、トリガーに依存する既存の PostgreSQL アプリケーションを移行する際には、同等の処理をアプリケーション側で実装し直す必要があった</li>
+          <li>変更履歴の記録や派生列の更新といった処理をアプリケーションから個別の SQL として実行する必要があり、データベースとの往復が増えていた</li>
+          <li>書き込み経路ごとに同じ処理を実装する必要があり、監査や検証のルールをデータベース側で一元的に適用することが難しかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li><code class="inline">BEFORE</code>、<code class="inline">AFTER</code>、<code class="inline">INSTEAD OF</code> トリガー、行レベルとステートメントレベルのトリガーを PostgreSQL と同じ構文で定義できるようになった</li>
+          <li>トリガー関数はトリガーを発火させたステートメントの一部として実行されるため、追加の往復なしで監査テーブルや派生列を更新できるようになった</li>
+          <li>制約トリガーにより、トランザクション内の複数の変更をまとめて、トランザクションの終了時に検証できるようになった</li>
+          <li>トリガーを使用する既存の PostgreSQL アプリケーションを、最小限の変更で Aurora DSQL 上で実行できるようになった</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">👀 監査ログの記録方法の違い</p>
+    <div class="compare-flow">
+      <div class="cf-card old">
+        <h4>📦 従来: アプリケーションで個別に記録</h4>
+        <div class="cf-lane">
+          <div class="cf-step app">👤 アプリケーション<small>UPDATE orders を送信</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step db">🗄️ orders を更新</div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step app">👤 アプリケーション<small>INSERT orders_audit を別途送信</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step db">📋 orders_audit に記録</div>
+        </div>
+        <div class="cf-foot ng">✗ 往復が増え、書き込み経路ごとに同じ処理を実装する必要がある</div>
+      </div>
+      <div class="cf-card new">
+        <h4>🆕 新規: トリガーで自動的に記録</h4>
+        <div class="cf-lane">
+          <div class="cf-step app">👤 アプリケーション<small>UPDATE orders を送信するだけ</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step db">🗄️ orders を更新</div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step trg">⚡ トリガー関数が自動実行<small>同じステートメントの一部として実行</small></div>
+          <div class="cf-arrow">↓</div>
+          <div class="cf-step db">📋 orders_audit に記録</div>
+        </div>
+        <div class="cf-foot ok">✓ 追加の往復なし、どの経路で更新しても同じルールで記録</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">📝 トリガーを使用した監査ログの記録</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant App as 👤 アプリケーション
+    participant DSQL as 🗄️ Aurora DSQL orders テーブル
+    participant Fn as ⚡ トリガー関数 log_status_change
+    participant Audit as 📋 orders_audit テーブル
+
+    App->>DSQL: UPDATE orders SET status = 'shipped'
+    Note over DSQL: WHEN 条件で status の変化を判定
+    DSQL->>Fn: AFTER UPDATE OF status の行レベルトリガーが発火
+    Fn->>Audit: INSERT 変更前後の status
+    Fn-->>DSQL: RETURN NEW
+    DSQL-->>App: UPDATE の結果を返す
+    Note over App,Audit: 同じステートメント内で処理され追加の往復は不要
+      </pre>
+    </div>
+    <div class="diagram-note">
+      アプリケーションは <code class="inline">orders</code> テーブルを更新するだけで、トリガー関数が変更前後のステータスを <code class="inline">orders_audit</code> テーブルに自動的に記録します。トリガー関数はトリガーを発火させたステートメントの一部として実行されるため、<strong>アプリケーションから監査テーブルへの書き込みを別途実行する必要はありません</strong>。
+    </div>
+
+    <p class="diagram-caption">🔀 ステートメント内の処理順序と制約の検査</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Start(["👤 INSERT / UPDATE / DELETE の実行"])
+    Before["⏮️ BEFORE トリガー<br/>行の値の設定や検証"]
+    Modify["✏️ 行の変更"]
+    After["⏭️ 行レベル AFTER トリガー<br/>監査テーブルへの書き込みなど"]
+    TrgErr{"トリガー関数で<br/>エラーが発生したか"}
+    Check{"制約の検査<br/>主キーと一意制約はステートメント終了時<br/>外部キー制約は AFTER トリガー実行後"}
+    FailTrg["❌ ステートメントが失敗<br/>トリガー関数のエラーを報告<br/>何も書き込まれない"]
+    FailCon["❌ ステートメントが失敗<br/>SQLSTATE 23505 または 23503<br/>何も書き込まれない"]
+    Deferred["⏳ COMMIT 時の処理<br/>遅延された制約トリガーと<br/>遅延された外部キー制約の検査"]
+    Done(["✅ コミット完了"])
+
+    Start --> Before
+    Before --> Modify
+    Modify --> After
+    After --> TrgErr
+    TrgErr -->|はい| FailTrg
+    TrgErr -->|いいえ| Check
+    Check -->|違反あり| FailCon
+    Check -->|違反なし| Deferred
+    Deferred --> Done
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class Start user
+    class Before,Modify,After process
+    class Deferred internal
+    class TrgErr,Check decision
+    class FailTrg,FailCon error
+    class Done input
+      </pre>
+    </div>
+    <div class="diagram-note">
+      Aurora DSQL では、<strong>主キーと一意制約はステートメントの終了時</strong>に、<strong>外部キー制約はステートメントの <code class="inline">AFTER</code> トリガーの実行後</strong> (遅延された制約はコミット時) に検査されます。そのため、行レベルの <code class="inline">AFTER</code> トリガーはこれらの検査より前に実行され、後で制約違反として拒否される行に対してもトリガー関数が実行される場合があります。いずれの場合もステートメントは失敗し、何も書き込まれません。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+
+    <p class="diagram-caption" style="margin-top: 0;">🔍 <code class="inline">CREATE TRIGGER</code> 文の構成要素</p>
+    <div class="anatomy">
+      <div class="anatomy-row">
+        <div class="anatomy-code"><span class="kw">CREATE TRIGGER</span> <span class="id">orders_status_audit</span></div>
+        <div class="anatomy-label"><span class="tag">名前</span>トリガー名を定義 (<code class="inline">CREATE OR REPLACE</code> で置き換えも可能)</div>
+      </div>
+      <div class="anatomy-row">
+        <div class="anatomy-code"><span class="kw">AFTER</span></div>
+        <div class="anatomy-label"><span class="tag teal">タイミング</span><code class="inline">BEFORE</code>、<code class="inline">AFTER</code>、<code class="inline">INSTEAD OF</code></div>
+      </div>
+      <div class="anatomy-row">
+        <div class="anatomy-code"><span class="kw">UPDATE OF</span> <span class="id">status</span></div>
+        <div class="anatomy-label"><span class="tag teal">イベント</span><code class="inline">INSERT</code>、<code class="inline">UPDATE</code>、<code class="inline">DELETE</code> と列リスト</div>
+      </div>
+      <div class="anatomy-row">
+        <div class="anatomy-code"><span class="kw">ON</span> <span class="id">orders</span></div>
+        <div class="anatomy-label"><span class="tag">対象</span>テーブルまたはビュー</div>
+      </div>
+      <div class="anatomy-row">
+        <div class="anatomy-code"><span class="kw">FOR EACH ROW</span></div>
+        <div class="anatomy-label"><span class="tag purple">粒度</span>行レベル、またはステートメントレベル</div>
+      </div>
+      <div class="anatomy-row">
+        <div class="anatomy-code"><span class="kw">WHEN</span> (OLD.status <span class="kw">IS DISTINCT FROM</span> NEW.status)</div>
+        <div class="anatomy-label"><span class="tag purple">条件</span>条件を満たす場合のみ関数を実行</div>
+      </div>
+      <div class="anatomy-row">
+        <div class="anatomy-code"><span class="kw">EXECUTE FUNCTION</span> <span class="fn">log_status_change</span>();</div>
+        <div class="anatomy-label"><span class="tag green">関数</span>PL/pgSQL で記述したトリガー関数</div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">⏱️ 実行タイミングと粒度</p>
+    <div class="type-map">
+      <div class="type-card before">
+        <span class="tc-name">⏮️ BEFORE</span>
+        <span class="tc-target">操作の前</span>
+        変更の前に実行。書き込み前の行 (<code class="inline">NEW</code>) の値の設定や検証に使う
+      </div>
+      <div class="type-card after">
+        <span class="tc-name">⏭️ AFTER</span>
+        <span class="tc-target">操作の後</span>
+        変更の後に実行。監査テーブルへの書き込みなどに使う。制約トリガーは <code class="inline">AFTER</code> トリガーとして作成される
+      </div>
+      <div class="type-card instead">
+        <span class="tc-name">🔁 INSTEAD OF</span>
+        <span class="tc-target">ビューに対して使用</span>
+        ビューに対する <code class="inline">INSERT</code>、<code class="inline">UPDATE</code>、<code class="inline">DELETE</code> の代わりに実行
+      </div>
+    </div>
+    <div class="grain-row">
+      <div class="grain-card">
+        <strong>🧱 行レベルトリガー</strong>
+        変更された行ごとに実行する
+        <div class="grain-visual">
+          <span class="gv-row"></span><span class="gv-fire">⚡</span>
+          <span class="gv-row"></span><span class="gv-fire">⚡</span>
+          <span class="gv-row"></span><span class="gv-fire">⚡</span>
+        </div>
+        <small>3 行を変更すると 3 回実行</small>
+      </div>
+      <div class="grain-card">
+        <strong>📄 ステートメントレベルトリガー</strong>
+        SQL ステートメントごとに 1 回実行する
+        <div class="grain-visual">
+          <span class="gv-row"></span>
+          <span class="gv-row"></span>
+          <span class="gv-row"></span><span class="gv-fire">⚡</span>
+        </div>
+        <small>3 行を変更しても 1 回実行 (遷移テーブルで変更された行の集合を参照可能)</small>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card teal">
+        <h4><span class="card-num">1</span>BEFORE、AFTER、INSTEAD OF トリガー<span class="card-en">Trigger timing</span></h4>
+        <ul>
+          <li><code class="inline">INSERT</code>、<code class="inline">UPDATE</code>、<code class="inline">DELETE</code> の前 (<code class="inline">BEFORE</code>) または後 (<code class="inline">AFTER</code>) にトリガー関数を実行できる</li>
+          <li>ビューに対しては <code class="inline">INSTEAD OF</code> トリガーを定義できる</li>
+          <li><code class="inline">CREATE OR REPLACE TRIGGER</code> で、同じ名前の既存のトリガーを置き換えられる</li>
+        </ul>
+      </div>
+
+      <div class="card purple">
+        <h4><span class="card-num">2</span>行レベルとステートメントレベルのトリガー<span class="card-en">Row-level and statement-level triggers</span></h4>
+        <ul>
+          <li>変更された行ごとに実行する行レベルトリガーと、SQL ステートメントごとに 1 回実行するステートメントレベルトリガーを定義できる</li>
+          <li><code class="inline">WHEN</code> 条件により、条件を満たす場合のみトリガー関数を実行できる</li>
+          <li><code class="inline">UPDATE OF</code> の列リストにより、特定の列が更新された場合のみトリガーを発火できる</li>
+          <li>遷移テーブル (<code class="inline">REFERENCING OLD TABLE</code> と <code class="inline">NEW TABLE</code>) により、ステートメントで変更された行の集合を参照できる</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h4><span class="card-num">3</span>制約トリガー<span class="card-en">Constraint triggers</span></h4>
+        <ul>
+          <li><code class="inline">CREATE CONSTRAINT TRIGGER</code> で、<code class="inline">DEFERRABLE INITIALLY DEFERRED</code> を指定すると、トリガーの実行をトランザクションの終了時まで遅延できる</li>
+          <li><code class="inline">SET CONSTRAINTS</code> で、トランザクション内で遅延可能な制約トリガーの実行タイミングを変更できる</li>
+          <li>制約トリガーは <code class="inline">AFTER</code> トリガーとして作成される</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip warn">DEFERRED: COMMIT 時に実行</span>
+          <span class="chip info">IMMEDIATE: その場で実行</span>
+        </div>
+      </div>
+
+      <div class="card green">
+        <h4><span class="card-num">4</span>トリガーの管理<span class="card-en">Trigger management</span></h4>
+        <ul>
+          <li><code class="inline">ALTER TRIGGER</code> でトリガーの名前を変更できる</li>
+          <li><code class="inline">ALTER TABLE ... ENABLE | DISABLE TRIGGER</code> で、特定のトリガー、すべてのトリガー、またはすべてのユーザー定義トリガーを有効化・無効化できる</li>
+          <li><code class="inline">DROP TRIGGER</code> でトリガーを削除し、<code class="inline">COMMENT ON TRIGGER</code> でトリガーにコメントを設定できる</li>
+          <li><code class="inline">information_schema.triggers</code> または <code class="inline">pg_trigger</code> でトリガーの一覧を取得し、<code class="inline">pg_get_triggerdef</code> でトリガーの定義を取得できる</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">✅ サポートされるトリガー機能</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>サポート内容</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>タイミング</td><td><code class="inline">BEFORE</code>、<code class="inline">AFTER</code>、<code class="inline">INSTEAD OF</code> (ビュー)</td></tr>
+          <tr><td>イベント</td><td><code class="inline">INSERT</code>、<code class="inline">UPDATE</code>、<code class="inline">DELETE</code></td></tr>
+          <tr><td>粒度</td><td>行レベル、ステートメントレベル</td></tr>
+          <tr><td>条件指定</td><td><code class="inline">WHEN</code> 条件</td></tr>
+          <tr><td>列の指定</td><td><code class="inline">UPDATE OF</code> 列リスト</td></tr>
+          <tr><td>遷移テーブル</td><td><code class="inline">REFERENCING OLD TABLE</code>、<code class="inline">NEW TABLE</code></td></tr>
+          <tr class="focus"><td>制約トリガー</td><td><code class="inline">CREATE CONSTRAINT TRIGGER</code> (<code class="inline">DEFERRABLE INITIALLY DEFERRED</code> による遅延が可能)</td></tr>
+          <tr><td>トリガー関数の言語</td><td>PL/pgSQL</td></tr>
+          <tr class="focus"><td>料金</td><td>追加料金なし</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 サポートされるステートメント</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ステートメント</th><th>用途</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">CREATE TRIGGER</code></td><td>テーブルまたはビューにトリガーを作成する。<code class="inline">CREATE OR REPLACE TRIGGER</code> は同じ名前の既存のトリガーを置き換える</td></tr>
+          <tr><td><code class="inline">CREATE CONSTRAINT TRIGGER</code></td><td><code class="inline">DEFERRABLE INITIALLY DEFERRED</code> により、トランザクションの終了時まで実行を遅延できる <code class="inline">AFTER</code> トリガーを作成する</td></tr>
+          <tr><td><code class="inline">ALTER TRIGGER</code></td><td>トリガーの名前を変更する</td></tr>
+          <tr><td><code class="inline">ALTER TABLE ... ENABLE | DISABLE TRIGGER</code></td><td>1 つのトリガー、すべてのトリガー、またはすべてのユーザー定義トリガーを有効化・無効化する</td></tr>
+          <tr><td><code class="inline">DROP TRIGGER</code></td><td>トリガーを削除する</td></tr>
+          <tr><td><code class="inline">COMMENT ON TRIGGER</code></td><td>トリガーにコメントを設定する</td></tr>
+          <tr><td><code class="inline">SET CONSTRAINTS</code></td><td>トランザクション内で遅延可能な制約トリガーの実行タイミングを変更する</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚫 サポートされない機能</h3>
+    <p class="small-text">サポートされない機能を使用すると、SQLSTATE <code class="inline">0A000</code> (<code class="inline">FEATURE_NOT_SUPPORTED</code>) のエラーが返されます。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th class="ng-col">機能</th><th class="ng-col">状況と代替手段</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><span class="mark-ng">✗</span> C 言語で記述したトリガー関数</td><td>サポートされない。トリガー関数は PL/pgSQL で記述する</td></tr>
+          <tr><td><span class="mark-ng">✗</span> <code class="inline">ON TRUNCATE</code> トリガー</td><td>Aurora DSQL は <code class="inline">TRUNCATE</code> をサポートしていないため、<code class="inline">ON TRUNCATE</code> トリガーもサポートされない。<code class="inline">DELETE</code> トリガーを使用する</td></tr>
+          <tr><td><span class="mark-ng">✗</span> イベントトリガー (<code class="inline">CREATE EVENT TRIGGER</code>)</td><td>DDL イベントに対するトリガーはサポートされない。トリガーは <code class="inline">INSERT</code>、<code class="inline">UPDATE</code>、<code class="inline">DELETE</code> で発火する</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔢 制約の検査とトリガーの実行順序</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>動作</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>主キー制約と一意制約</td><td>ステートメントの終了時に検査される</td></tr>
+          <tr><td>外部キー制約</td><td>ステートメントの <code class="inline">AFTER</code> トリガーの実行後に検査される。遅延された制約はコミット時に検査される</td></tr>
+          <tr class="focus"><td>行レベル <code class="inline">AFTER</code> トリガー</td><td>上記の検査より前に実行されるため、後で制約違反として拒否される行に対してもトリガー関数が実行される場合がある</td></tr>
+          <tr><td>トリガー関数がエラーを発生させた場合</td><td>ステートメントはそのエラーで失敗する。制約の検査には到達しないため、制約違反 (SQLSTATE <code class="inline">23505</code> または <code class="inline">23503</code>) は報告されない</td></tr>
+          <tr><td>失敗前の副作用</td><td>失敗前にトリガー関数が送信した <code class="inline">RAISE NOTICE</code> メッセージはクライアントに届く。<code class="inline">nextval()</code> で消費したシーケンス値は消費済みのまま残る</td></tr>
+          <tr><td>トリガー関数内のステートメントによる一意制約違反</td><td>PL/pgSQL の <code class="inline">CONTEXT</code> 行なしで報告される。<code class="inline">SECURITY DEFINER</code> 関数の場合、<code class="inline">DETAIL</code> 行は外側のステートメントを実行したユーザーの権限に応じて表示される</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">
+      <strong>⚠️ トリガー関数の設計指針</strong>: いずれの場合もステートメントは失敗し、何も書き込まれません。ドキュメントでは、<strong>制約によって行が先に拒否されることを前提としないトリガー関数</strong>を記述することが推奨されています。たとえば、参照元テーブルの <code class="inline">AFTER INSERT</code> トリガーは、参照先のキーが存在しない行に対しても実行される場合があります。SQLSTATE <code class="inline">23505</code> や <code class="inline">23503</code> を処理するアプリケーションは、トリガー関数が発生させるエラーも処理する必要があります。
+    </div>
+
+    <p class="diagram-caption">🏷️ 関連する SQLSTATE とエラーコード</p>
+    <div class="err-grid">
+      <div class="err-card red"><code>0A000</code>FEATURE_NOT_SUPPORTED<br>サポートされない機能を使用</div>
+      <div class="err-card orange"><code>23505</code>一意制約違反<br>トリガー関数のエラー時は報告されない</div>
+      <div class="err-card orange"><code>23503</code>外部キー制約違反<br>トリガー関数のエラー時は報告されない</div>
+      <div class="err-card purple"><code>P0001</code>RAISE EXCEPTION の<br>標準的なユーザー定義エラーコード</div>
+      <div class="err-card"><code>XX000</code>システム予約のエラーコード<br>RAISE では使用不可</div>
+    </div>
+
+    <h3>🐘 トリガー関数に適用される PL/pgSQL の考慮事項</h3>
+    <p class="small-text">トリガー関数は PL/pgSQL で記述するため、Aurora DSQL における PL/pgSQL の以下の考慮事項が適用されます。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>機能</th><th>Aurora DSQL での扱い</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">BEGIN...EXCEPTION...END</code> ブロック</td><td><span class="mark-ng">✗</span> サポートされない。エラーはアプリケーション側で処理する</td></tr>
+          <tr><td>明示的なカーソル操作</td><td><span class="mark-ng">✗</span> <code class="inline">CURSOR</code>、<code class="inline">REFCURSOR</code> の宣言、<code class="inline">OPEN</code>、<code class="inline">FETCH</code>、<code class="inline">MOVE</code>、<code class="inline">CLOSE</code>、<code class="inline">FOR...IN</code> カーソルループはサポートされない。<span class="mark-ok">→</span> 結果セットの反復処理には <code class="inline">FOR...IN</code> クエリループを使用する</td></tr>
+          <tr><td>診断メッセージ</td><td><span class="mark-ok">✓</span> <code class="inline">RAISE NOTICE</code> または <code class="inline">RAISE WARNING</code> を使用する。<span class="mark-ng">✗</span> <code class="inline">RAISE LOG</code> と <code class="inline">RAISE DEBUG</code> はサポートされない</td></tr>
+          <tr><td><code class="inline">RAISE</code> のエラーコード</td><td><span class="mark-ok">✓</span> <code class="inline">RAISE EXCEPTION</code> では <code class="inline">P0001</code> などの標準的なユーザー定義エラーコードを使用する。<span class="mark-ng">✗</span> システム予約のエラーコード (<code class="inline">XX000</code> など) はサポートされない</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📏 関連するトランザクションの制約と上限</h3>
+    <div class="limit-cards">
+      <div class="limit-card"><div class="lc-icon">🧮</div><div class="lc-value">3,000 <small>行</small></div>1 トランザクションで変更できる行数<br>(すべての DML ステートメントに適用)</div>
+      <div class="limit-card"><div class="lc-icon">💾</div><div class="lc-value">10 <small>MiB</small></div>書き込みトランザクションで<br>変更できるデータの合計サイズ</div>
+      <div class="limit-card"><div class="lc-icon">⏱️</div><div class="lc-value">5 <small>分</small></div>トランザクションの最大時間</div>
+      <div class="limit-card"><div class="lc-icon">🧱</div><div class="lc-value">1 <small>DDL</small></div>1 トランザクションあたりの<br>DDL ステートメント</div>
+      <div class="limit-card"><div class="lc-icon">↔️</div><div class="lc-value">DDL / DML <small>分離</small></div>DDL と DML は<br>別々のトランザクションで実行</div>
+      <div class="limit-card"><div class="lc-icon">🔒</div><div class="lc-value">Repeatable Read</div>トランザクション分離レベル<br>(PostgreSQL の Repeatable Read に固定)</div>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="info-box">
+      本アップデートは <strong>SQL 機能のサポート追加</strong>であり、AWS API Changes のフィードではトリガーに関連する Aurora DSQL (dsql) の API 変更は確認されていません。なお、2026/12/17 に掲載された <a href="https://awsapichanges.com/archive/changes/776fae-dsql.html" target="_blank" rel="noopener noreferrer" class="aws-link">dsql の API 変更</a> (3 updated api methods) は 3 リージョン構成のマルチリージョンクラスターに関するものであり、本アップデートとは別の変更です (<a href="https://takech9203.github.io/news-summary/aws/20261218-aurora-dsql-three-active-multi-region-cluster-peering.html" target="_blank" rel="noopener noreferrer" class="aws-link">関連インフォグラフィック</a>)。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📌 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Aurora DSQL クラスターが作成済みであること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>クラスターに接続できる PostgreSQL クライアント (<code class="inline">psql</code> など) があること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>テーブル、関数、トリガーを作成できるデータベースロールで接続していること (Aurora DSQL では、管理者ユーザーは <code class="inline">public</code> スキーマのオブジェクトを管理し、管理者以外のユーザーはユーザーが作成したスキーマにオブジェクトを作成します)</span></div>
+
+    <div class="warn-box">
+      <strong>⚠️ DDL は 1 つずつ個別に実行</strong>: Aurora DSQL では DDL と DML を別々のトランザクションで実行する必要があり、1 つのトランザクションに含められる DDL ステートメントは 1 つです。以下の各 DDL ステートメントは、明示的なトランザクションブロックにまとめずに個別に実行してください。
+    </div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">🗄️ テーブル作成<small>orders と orders_audit</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🐘 トリガー関数<small>log_status_change</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">⚡ トリガー作成<small>AFTER UPDATE OF status</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔍 動作確認<small>監査テーブルと定義</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔧 管理<small>名前変更・無効化・削除</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>テーブルを作成する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">orders と orders_audit を作成</span>
+          </div>
+          <pre><code class="language-sql">CREATE TABLE orders (
+  order_id integer PRIMARY KEY,
+  status text
+);
+
+CREATE TABLE orders_audit (
+  audit_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id integer,
+  old_status text,
+  new_status text,
+  changed_at timestamptz DEFAULT now()
+);</code></pre>
+        </div>
+        <p>注文を管理する <code class="inline">orders</code> テーブルと、ステータスの変更履歴を記録する <code class="inline">orders_audit</code> テーブルを作成します。<code class="inline">orders_audit</code> の主キーには <code class="inline">gen_random_uuid()</code> で生成した UUID を使用します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>トリガー関数を作成する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">PL/pgSQL のトリガー関数</span>
+          </div>
+          <pre><code class="language-sql">CREATE FUNCTION log_status_change() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO orders_audit (order_id, old_status, new_status)
+  VALUES (NEW.order_id, OLD.status, NEW.status);
+  RETURN NEW;
+END;
+$$;</code></pre>
+        </div>
+        <p>PL/pgSQL で、変更前 (<code class="inline">OLD</code>) と変更後 (<code class="inline">NEW</code>) のステータスを <code class="inline">orders_audit</code> テーブルに挿入するトリガー関数を作成します。トリガー関数の戻り値の型は <code class="inline">trigger</code> です。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>トリガーを作成する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">status 列の更新後に行ごとに実行</span>
+          </div>
+          <pre><code class="language-sql">CREATE TRIGGER orders_status_audit
+AFTER UPDATE OF status ON orders
+FOR EACH ROW
+WHEN (OLD.status IS DISTINCT FROM NEW.status)
+EXECUTE FUNCTION log_status_change();</code></pre>
+        </div>
+        <p><code class="inline">orders</code> テーブルの <code class="inline">status</code> 列が更新された後に、行ごとに <code class="inline">log_status_change()</code> を実行するトリガーを作成します。<code class="inline">WHEN</code> 条件により、<strong>ステータスが実際に変化した行に対してのみ</strong>トリガー関数が実行されます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>動作を確認する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">監査テーブルとトリガー定義を確認</span>
+          </div>
+          <pre><code class="language-sql">INSERT INTO orders VALUES (1, 'pending');
+UPDATE orders SET status = 'shipped' WHERE order_id = 1;
+SELECT order_id, old_status, new_status, changed_at FROM orders_audit;
+
+-- トリガーの一覧と定義を確認する
+SELECT trigger_name, event_manipulation, action_timing
+  FROM information_schema.triggers
+ WHERE event_object_table = 'orders';
+SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'orders_status_audit';</code></pre>
+        </div>
+        <p>注文を登録してステータスを更新し、<code class="inline">orders_audit</code> テーブルに変更履歴 (<code class="inline">pending</code> から <code class="inline">shipped</code>) が記録されていることを確認します。続いて、<code class="inline">information_schema.triggers</code> でトリガーの一覧を、<code class="inline">pg_get_triggerdef</code> でトリガーの定義を確認します。</p>
+        <div class="flow-diagram">
+          <div class="flow-step teal">📝 INSERT<small>(1, 'pending')</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">✏️ UPDATE<small>status = 'shipped'</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step purple">⚡ トリガー発火<small>WHEN 条件を満たす</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step green">📋 orders_audit<small>pending → shipped を記録</small></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>トリガーを管理する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">名前変更、無効化と有効化、コメント、削除</span>
+          </div>
+          <pre><code class="language-sql">-- トリガーの名前を変更する
+ALTER TRIGGER orders_status_audit ON orders RENAME TO orders_status_history;
+
+-- トリガーを一時的に無効化し、すべてのトリガーを再度有効化する
+ALTER TABLE orders DISABLE TRIGGER orders_status_history;
+ALTER TABLE orders ENABLE TRIGGER ALL;
+
+-- トリガーにコメントを設定する
+COMMENT ON TRIGGER orders_status_history ON orders IS 'Keeps orders_audit current';
+
+-- 不要になったトリガーを削除する
+DROP TRIGGER orders_status_history ON orders;</code></pre>
+        </div>
+        <p><code class="inline">ALTER TRIGGER</code> で名前を変更し、<code class="inline">ALTER TABLE ... DISABLE TRIGGER</code> と <code class="inline">ENABLE TRIGGER ALL</code> でトリガーの無効化と有効化を切り替えます。<code class="inline">COMMENT ON TRIGGER</code> でトリガーの用途を記録し、不要になったトリガーは <code class="inline">DROP TRIGGER</code> で削除します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>🚚 PostgreSQL アプリケーションの移行の容易化</strong>トリガーを使用する既存の PostgreSQL アプリケーションを、最小限の変更で Aurora DSQL 上で実行できる</div>
+        <div class="merit-item"><strong>💰 追加料金なし</strong>Aurora DSQL が利用可能なすべての AWS リージョンで、追加料金なしで利用できる</div>
+        <div class="merit-item"><strong>🛡️ 監査やルールの一元管理</strong>監査テーブル、派生列、検証ルールをデータベース内で維持でき、書き込み経路に関係なく同じルールを適用できる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>🔁 往復の削減</strong>トリガー関数はトリガーを発火させたステートメントの一部として実行されるため、関連する処理のためにアプリケーションとデータベースの間で追加の往復が発生しない</div>
+        <div class="merit-item"><strong>🐘 PostgreSQL と同じ構文</strong><code class="inline">BEFORE</code>、<code class="inline">AFTER</code>、<code class="inline">INSTEAD OF</code>、行レベルとステートメントレベル、<code class="inline">WHEN</code> 条件、<code class="inline">UPDATE OF</code> 列リスト、遷移テーブルなど、PostgreSQL のトリガー機能を同じ構文で利用できる</div>
+        <div class="merit-item"><strong>⏳ トランザクション単位の検証</strong>制約トリガーを遅延させることで、トランザクション内の複数の変更が揃った時点でまとめて検証できる</div>
+        <div class="merit-item"><strong>🔍 標準的な管理方法</strong><code class="inline">information_schema.triggers</code>、<code class="inline">pg_trigger</code>、<code class="inline">pg_get_triggerdef</code> など、PostgreSQL と同じ方法でトリガーを確認できる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>トリガー関数は PL/pgSQL で記述する必要があり、C 言語で記述したトリガー関数はサポートされない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">TRUNCATE</code> がサポートされていないため、<code class="inline">ON TRUNCATE</code> トリガーもサポートされない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>DDL イベントに対するイベントトリガー (<code class="inline">CREATE EVENT TRIGGER</code>) はサポートされない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>トリガー関数内で <code class="inline">BEGIN...EXCEPTION...END</code> ブロック、明示的なカーソル操作、<code class="inline">RAISE LOG</code>、<code class="inline">RAISE DEBUG</code> は使用できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>サポートされない機能を使用すると、SQLSTATE <code class="inline">0A000</code> (<code class="inline">FEATURE_NOT_SUPPORTED</code>) のエラーが返される</span></div>
+    </div>
+
+    <h3>💡 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card wide">
+        <h4>🔢 行レベル AFTER トリガーは制約の検査より先に実行</h4>
+        <p>行レベルの <code class="inline">AFTER</code> トリガーは主キー、一意制約、外部キー制約の検査より前に実行されるため、後で拒否される行に対してもトリガー関数が実行される場合がある。トリガー関数は、<strong>制約によって行が先に拒否されることを前提としない設計</strong>にする必要がある。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🧯 エラーコードの処理</h4>
+        <p>トリガー関数がエラーを発生させると、制約違反 (SQLSTATE <code class="inline">23505</code> または <code class="inline">23503</code>) は報告されない。これらのエラーコードを処理するアプリケーションは、トリガー関数が発生させるエラーも処理する必要がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>📣 失敗前の副作用</h4>
+        <p>ステートメントが失敗しても、失敗前に送信された <code class="inline">RAISE NOTICE</code> メッセージはクライアントに届き、<code class="inline">nextval()</code> で消費したシーケンス値は消費済みのまま残る</p>
+      </div>
+      <div class="consider-card">
+        <h4>📏 トランザクションの上限</h4>
+        <p>ドキュメントによると、トリガー関数はトリガーを発火させたステートメントの一部として実行され、3,000 行の上限はすべての DML ステートメントに適用される。<strong>トリガー関数による書き込みも含めて</strong>、トランザクションの行数 (3,000 行) やデータサイズ (10 MiB) の上限を考慮した設計を推奨する</p>
+      </div>
+      <div class="consider-card">
+        <h4>⚔️ 楽観的同時実行制御 (OCC) と競合</h4>
+        <p>Aurora DSQL は OCC を使用し、競合をコミット時に検出する。集計用の同じ行を更新するようなトリガーは、同時に実行されるトランザクション間で競合が発生しやすくなる可能性があるため、ドキュメントのガイダンスに従い、キーの範囲全体に更新を分散する設計 (監査テーブルの主キーに UUID を使用するなど) を検討する</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>📝 ユースケース 1: ステータス変更の監査ログ</h4>
+      <p><span class="label">シナリオ</span>: 注文のステータスが変化するたびに、変更前後の値と変更日時を監査テーブルに記録したい。アプリケーションの書き込み経路が複数あっても、記録漏れを防ぎたい。</p>
+      <div class="chip-row">
+        <span class="chip info">AFTER</span>
+        <span class="chip info">UPDATE OF status</span>
+        <span class="chip info">FOR EACH ROW</span>
+        <span class="chip info">WHEN 条件</span>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">実装例</span>
+        </div>
+        <pre><code class="language-sql">CREATE TRIGGER orders_status_audit
+AFTER UPDATE OF status ON orders
+FOR EACH ROW
+WHEN (OLD.status IS DISTINCT FROM NEW.status)
+EXECUTE FUNCTION log_status_change();</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: <code class="inline">orders</code> テーブルの <code class="inline">status</code> 列が実際に変化した行についてのみ、トリガー関数が <code class="inline">orders_audit</code> テーブルに変更履歴を記録します。アプリケーションから監査テーブルへの書き込みを別途実行する必要がなく、どの経路で更新しても同じルールで記録されます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🕒 ユースケース 2: 派生列の自動設定</h4>
+      <p><span class="label">シナリオ</span>: 行が挿入または更新されるたびに、最終更新日時の列を自動的に設定したい。各アプリケーションで値を設定する処理を実装する手間を省きたい。</p>
+      <div class="chip-row">
+        <span class="chip info">BEFORE</span>
+        <span class="chip info">INSERT OR UPDATE</span>
+        <span class="chip info">FOR EACH ROW</span>
+        <span class="chip info">NEW の書き換え</span>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">実装例 (各 DDL は個別のトランザクションで実行)</span>
+        </div>
+        <pre><code class="language-sql">CREATE TABLE products (
+  product_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text,
+  price numeric,
+  updated_at timestamptz
+);
+
+CREATE FUNCTION set_updated_at() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER products_set_updated_at
+BEFORE INSERT OR UPDATE ON products
+FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: <code class="inline">BEFORE</code> トリガーで書き込み前の行 (<code class="inline">NEW</code>) の <code class="inline">updated_at</code> 列を設定するため、アプリケーションが値を指定しなくても最終更新日時が自動的に記録されます。上記の DDL ステートメントは、それぞれ個別のトランザクションで実行します。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>✅ ユースケース 3: 制約トリガーによるトランザクション終了時の検証</h4>
+      <p><span class="label">シナリオ</span>: 1 つのトランザクションで注文明細を複数行追加・更新した後、明細の合計金額が注文の合計金額と一致することを検証したい。明細を 1 行追加するたびに検証すると、途中の状態で不一致となってしまう。</p>
+      <div class="flow-diagram">
+        <div class="flow-step teal">🟢 BEGIN</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">➕ 明細 1 行目<small>途中の状態は不一致</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">➕ 明細 2 行目以降<small>検証はまだ実行しない</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step purple">⏳ COMMIT<small>遅延された制約トリガーで合計を検証</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">実装例 (説明用)</span>
+        </div>
+        <pre><code class="language-sql">-- 検証用のトリガー関数 (説明用の実装例)
+CREATE FUNCTION verify_order_total() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  items_total numeric;
+  expected_total numeric;
+BEGIN
+  SELECT COALESCE(SUM(amount), 0) INTO items_total
+    FROM order_items WHERE order_id = NEW.order_id;
+  SELECT total_amount INTO expected_total
+    FROM order_totals WHERE order_id = NEW.order_id;
+  IF items_total &lt;&gt; expected_total THEN
+    RAISE EXCEPTION 'order % total mismatch', NEW.order_id;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+-- トランザクションの終了時まで実行を遅延する制約トリガー
+CREATE CONSTRAINT TRIGGER check_order_total
+AFTER INSERT OR UPDATE ON order_items
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW
+EXECUTE FUNCTION verify_order_total();</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: <code class="inline">DEFERRABLE INITIALLY DEFERRED</code> を指定した制約トリガーは、トランザクションの終了時にまとめて実行されるため、途中の状態ではなく最終的な状態を検証できます。トランザクション内で早めに検証したい場合は、<code class="inline">SET CONSTRAINTS check_order_total IMMEDIATE</code> で実行タイミングを変更できます。不一致の場合は <code class="inline">RAISE EXCEPTION</code> (既定のエラーコードは <code class="inline">P0001</code>) によりエラーとなります。なお、トリガー関数内では <code class="inline">EXCEPTION</code> ブロックを使用できないため、エラーはアプリケーション側で処理します。</div>
+    </div>
+  </div>
+
+  <!-- 料金とリージョン -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-banner">
+      <div class="pb-icon">🆓</div>
+      <div>
+        <span class="pb-main">トリガーは追加料金なし</span>
+        Aurora DSQL の通常の料金が適用されます。最新の料金は <a href="https://aws.amazon.com/rds/aurora/dsql/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Aurora DSQL 料金ページ</a> を参照してください。
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="price-banner" style="background: linear-gradient(135deg, rgba(0, 161, 201, 0.16), rgba(255, 153, 0, 0.1)); border-color: rgba(0, 161, 201, 0.5);">
+      <div class="pb-icon">🗺️</div>
+      <div>
+        <span class="pb-main">Aurora DSQL が利用可能なすべての AWS リージョン</span>
+        リージョンの一覧は <a href="https://aws.amazon.com/about-aws/global-infrastructure/regional-product-services/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS リージョン別のサービス</a> を参照してください。
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🐘 PL/pgSQL in Aurora DSQL</strong>トリガー関数は PL/pgSQL で記述する。<code class="inline">EXCEPTION</code> ブロックや明示的なカーソル操作が使用できないなど、Aurora DSQL における PL/pgSQL の考慮事項がトリガー関数にも適用される</div>
+      <div class="related-card"><strong>⏳ SET CONSTRAINTS</strong>外部キー制約と遅延可能な制約トリガーについて、トランザクション内で検査や実行のタイミングを <code class="inline">DEFERRED</code> または <code class="inline">IMMEDIATE</code> に切り替えられる</div>
+      <div class="related-card"><strong>🔗 Aurora DSQL の外部キー制約</strong>外部キー制約はステートメントの <code class="inline">AFTER</code> トリガーの実行後に検査されるため、トリガーと組み合わせる場合は実行順序を考慮した設計が必要になる (<a href="https://takech9203.github.io/news-summary/aws/20260827-aurora-dsql-foreign-key-constraints.html" target="_blank" rel="noopener noreferrer" class="aws-link">インフォグラフィック</a>)</div>
+      <div class="related-card"><strong>⚔️ Aurora DSQL の同時実行制御</strong>楽観的同時実行制御 (OCC) によりコミット時に競合を検出する。トリガー関数による書き込みも含めて、競合を抑えるスキーマ設計と再試行ロジックが必要になる</div>
+      <div class="related-card"><strong>🔢 Aurora DSQL のシーケンスと ID 列</strong>ステートメントが失敗しても、トリガー関数を含めて <code class="inline">nextval()</code> で消費したシーケンス値は消費済みのまま残る (<a href="https://takech9203.github.io/news-summary/aws/20260213-amazon-aurora-dsql-adds-identity-columns-sequence.html" target="_blank" rel="noopener noreferrer" class="aws-link">インフォグラフィック</a>)</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Aurora DSQL が PostgreSQL のトリガーをサポートし、<span class="highlight">監査テーブル、派生列、検証ルールをデータベース内で維持</span>できるようになりました。トリガーを使用する既存の PostgreSQL アプリケーションを最小限の変更で移行できる点は、Aurora DSQL の採用を検討するうえで大きな利点です。一方で、行レベルの <code class="inline">AFTER</code> トリガーが制約の検査より前に実行されることや、トリガー関数が PL/pgSQL の考慮事項の対象となることなど Aurora DSQL 固有の動作があるため、ドキュメントの考慮事項を確認したうえで、まずは監査ログなどのシンプルな用途から導入することを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>📚 考慮事項を確認</strong>
+        制約の検査順序、PL/pgSQL の制限、トランザクションの上限 (3,000 行、10 MiB) をドキュメントで確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>📝 監査ログから導入</strong>
+        <code class="inline">AFTER UPDATE OF</code> と <code class="inline">WHEN</code> 条件を使ったシンプルな監査トリガーから始める
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🧯 エラー処理と競合対策</strong>
+        トリガー関数のエラーと OCC の競合に備え、アプリケーション側のエラー処理と再試行ロジックを整備する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/aurora-dsql-triggers/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-triggers.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Triggers in Aurora DSQL</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-plpgsql.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: PL/pgSQL in Aurora DSQL</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/set-constraints-syntax-support.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: SET CONSTRAINTS</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-migration-guide.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Aurora DSQL considerations for PostgreSQL compatibility</a></li>
+      <li><a href="https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Cluster quotas and database limits in Amazon Aurora DSQL</a></li>
+      <li><a href="https://www.postgresql.org/docs/current/triggers.html" target="_blank" rel="noopener noreferrer" class="aws-link">PostgreSQL ドキュメント: Triggers</a></li>
+    </ul>
+    <h4>料金、リージョン、API</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/rds/aurora/dsql/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/global-infrastructure/regional-product-services/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS リージョン別のサービス</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/776fae-dsql.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: dsql (2026/12/17、本アップデートとは別の変更)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

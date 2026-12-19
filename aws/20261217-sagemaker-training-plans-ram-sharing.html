@@ -1,0 +1,1977 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon SageMaker AI - Flexible Training Plans の AWS RAM によるクロスアカウント共有</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ai {
+  background: rgba(140, 79, 255, 0.2);
+  color: #CDB6FF;
+  border: 1px solid var(--aws-purple);
+}
+
+.service-badge.teal {
+  background: rgba(0, 161, 201, 0.18);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+.small-text { font-size: 14px; }
+
+/* ヒーロー: 共有の全体像 */
+.share-hero {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.12), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 18px 0;
+}
+
+.share-hero .sh-title {
+  color: var(--aws-white);
+  font-weight: 600;
+  font-size: 15px;
+  text-align: center;
+  margin-bottom: 14px;
+}
+
+.sh-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1.4fr;
+  gap: 10px;
+  align-items: center;
+}
+
+.sh-node {
+  background: rgba(26, 36, 47, 0.9);
+  border-radius: 10px;
+  padding: 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-light-gray);
+}
+
+.sh-node .sh-icon { font-size: 28px; line-height: 1.2; display: block; }
+.sh-node strong { display: block; color: var(--aws-white); font-size: 15px; margin: 2px 0; }
+
+.sh-node.owner { border: 2px solid var(--aws-orange); }
+.sh-node.ram { border: 2px solid var(--aws-teal); }
+.sh-node.consumers { border: 2px dashed #4CAF50; }
+
+.sh-arrow {
+  color: var(--aws-orange);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.sh-arrow .ar { font-size: 26px; display: block; }
+
+.team-row {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.team-chip {
+  background: rgba(29, 129, 2, 0.18);
+  border: 1px solid #4CAF50;
+  color: var(--aws-white);
+  font-size: 12px;
+  border-radius: 12px;
+  padding: 1px 10px;
+}
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 10px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 24px; }
+.stat-card .stat-value {
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 14px; font-weight: 600; }
+.stat-card .stat-label { font-size: 12px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 容量プールの概念図 */
+.pool-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.pool-card {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.pool-card.ng { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 107, 74, 0.7); }
+.pool-card.ok { background: rgba(29, 129, 2, 0.1); border: 2px solid #4CAF50; }
+.pool-card h4 { margin: 0 0 10px 0; color: var(--aws-white); font-size: 15px; }
+
+.acct-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+
+.acct-label {
+  min-width: 98px;
+  font-size: 12px;
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.gpu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 22px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--aws-white);
+  background: rgba(140, 79, 255, 0.35);
+  border: 1px solid var(--aws-purple);
+}
+
+.gpu.idle { background: transparent; border: 1px dashed rgba(255, 255, 255, 0.4); color: rgba(255, 255, 255, 0.5); }
+.gpu.a { background: rgba(0, 161, 201, 0.45); border-color: var(--aws-teal); }
+.gpu.b { background: rgba(255, 153, 0, 0.45); border-color: var(--aws-orange); }
+.gpu.c { background: rgba(76, 175, 80, 0.45); border-color: #4CAF50; }
+
+.central-pool {
+  background: rgba(26, 36, 47, 0.85);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px;
+  margin: 6px 0 10px 0;
+}
+
+.central-pool .cp-title { font-size: 12px; color: var(--aws-smile-orange); font-weight: 700; margin-bottom: 6px; }
+.central-pool .gpu-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.pool-foot {
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.pool-card.ng .pool-foot { background: rgba(209, 50, 18, 0.14); color: #FFB3A3; }
+.pool-card.ok .pool-foot { background: rgba(29, 129, 2, 0.2); color: #A5E3A7; }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  margin-top: 6px;
+  align-items: center;
+}
+
+.legend span { display: inline-flex; align-items: center; gap: 4px; }
+.legend .gpu { width: 18px; height: 14px; font-size: 0; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card.wide { grid-column: 1 / -1; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* ARN の構造 */
+.arn-box {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 14px 0;
+}
+
+.arn-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 2px;
+  font-family: 'Courier New', monospace;
+  font-size: 15px;
+  color: var(--aws-white);
+}
+
+.arn-seg {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.arn-seg .seg-text {
+  padding: 3px 4px;
+  border-radius: 4px;
+  font-weight: 700;
+  word-break: break-all;
+}
+
+.arn-seg .seg-label {
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  font-size: 11px;
+  color: var(--aws-light-gray);
+  margin-top: 4px;
+  max-width: 150px;
+  line-height: 1.35;
+}
+
+.arn-seg.region .seg-text { background: rgba(0, 161, 201, 0.25); border: 1px solid var(--aws-teal); }
+.arn-seg.account .seg-text { background: rgba(255, 153, 0, 0.25); border: 1px solid var(--aws-orange); }
+.arn-seg.name .seg-text { background: rgba(140, 79, 255, 0.25); border: 1px solid var(--aws-purple); }
+.arn-seg.plain .seg-text { color: var(--aws-light-gray); }
+
+.arn-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.arn-case {
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.arn-case.ok { background: rgba(29, 129, 2, 0.14); border: 1px solid rgba(76, 175, 80, 0.7); }
+.arn-case.ng { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(255, 107, 74, 0.6); }
+.arn-case strong { color: var(--aws-white); display: block; margin-bottom: 2px; }
+
+/* 共有先の可否 */
+.scope-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.scope-col {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.scope-col.ok { background: rgba(29, 129, 2, 0.1); border: 2px solid #4CAF50; }
+.scope-col.ng { background: rgba(209, 50, 18, 0.08); border: 2px solid rgba(255, 107, 74, 0.7); }
+.scope-col h4 { margin: 0 0 8px 0; font-size: 15px; color: var(--aws-white); }
+
+.scope-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  margin: 6px 0;
+  color: var(--aws-white);
+}
+
+.scope-item .si-icon { font-size: 18px; flex-shrink: 0; }
+.scope-item small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+
+/* 役割マトリクス */
+.role-table td.yes { color: #A5E3A7; font-weight: 700; text-align: center; }
+.role-table td.no { color: #FFB3A3; font-weight: 700; text-align: center; }
+.role-table th.center { text-align: center; }
+
+/* 共有解除後の状態 */
+.unshare-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.unshare-card {
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.unshare-card .uc-icon { font-size: 26px; line-height: 1.1; }
+.unshare-card strong { color: var(--aws-white); font-size: 14px; }
+.unshare-card.ng { background: rgba(209, 50, 18, 0.1); border: 2px solid rgba(255, 107, 74, 0.7); }
+.unshare-card.ok { background: rgba(29, 129, 2, 0.12); border: 2px solid #4CAF50; }
+.unshare-card.back { background: rgba(255, 153, 0, 0.1); border: 2px solid var(--aws-orange); }
+
+.verdict {
+  display: inline-block;
+  align-self: center;
+  border-radius: 10px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.verdict.ng { background: #FF6B4A; color: var(--aws-white); }
+.verdict.ok { background: #4CAF50; color: var(--aws-white); }
+.verdict.back { background: var(--aws-orange); color: var(--aws-squid-ink); }
+
+/* 課金フロー */
+.billing-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.bill-card {
+  border-radius: 8px;
+  padding: 14px 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.bill-card .bc-icon { font-size: 28px; line-height: 1.2; }
+.bill-card .bc-who { color: var(--aws-white); font-weight: 700; font-size: 14px; margin: 4px 0; }
+.bill-card .bc-amount { font-size: 18px; font-weight: 700; margin: 4px 0; }
+.bill-card.owner { background: rgba(255, 153, 0, 0.1); border: 2px solid var(--aws-orange); }
+.bill-card.owner .bc-amount { color: var(--aws-smile-orange); }
+.bill-card.free { background: rgba(29, 129, 2, 0.12); border: 2px solid #4CAF50; }
+.bill-card.free .bc-amount { color: #A5E3A7; }
+.bill-card.normal { background: rgba(0, 161, 201, 0.08); border: 2px solid var(--aws-teal); }
+.bill-card.normal .bc-amount { color: #9EE3F5; }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 173, 51, 0.8); color: #FFD08A; background: rgba(255, 173, 51, 0.1); }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+.tag-yes, .tag-no {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 4px;
+}
+
+.tag-yes { background: rgba(29, 129, 2, 0.3); color: #A5E3A7; border: 1px solid #4CAF50; }
+.tag-no { background: rgba(209, 50, 18, 0.25); color: #FFB3A3; border: 1px solid #FF6B4A; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 120px;
+}
+
+.step-chip.consumer { border-color: #4CAF50; }
+.step-chip.optional { border-style: dashed; }
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step-legend {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  margin-top: -6px;
+}
+
+.step-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.step-legend .lg-owner::before { border: 2px solid var(--aws-orange); }
+.step-legend .lg-consumer::before { border: 2px solid #4CAF50; }
+.step-legend .lg-optional::before { border: 2px dashed var(--aws-light-gray); }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-num.consumer { background: #4CAF50; color: var(--aws-white); }
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+.who-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.who-tag.owner { background: rgba(255, 153, 0, 0.25); color: var(--aws-smile-orange); border: 1px solid var(--aws-orange); }
+.who-tag.consumer { background: rgba(29, 129, 2, 0.25); color: #A5E3A7; border: 1px solid #4CAF50; }
+.who-tag.mgmt { background: rgba(140, 79, 255, 0.2); color: #CDB6FF; border: 1px solid var(--aws-purple); }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.mini-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.mini-node {
+  background: rgba(26, 36, 47, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.mini-node small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.mini-node.owner { border-color: var(--aws-orange); }
+.mini-node.consumer { border-color: #4CAF50; }
+.mini-node.end { border-color: var(--aws-teal); }
+.mini-arrow { color: var(--aws-orange); font-weight: 700; }
+
+/* 料金とリージョン */
+.price-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.18), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.price-banner .pb-icon { font-size: 40px; flex-shrink: 0; }
+.price-banner .pb-main { font-size: 22px; font-weight: 700; color: var(--aws-white); display: block; }
+
+.region-banner {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.region-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(0, 161, 201, 0.45);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.region-card strong { display: block; color: var(--aws-white); font-size: 15px; margin-bottom: 4px; }
+.region-card.focus { border: 2px solid var(--aws-orange); background: rgba(255, 153, 0, 0.1); }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 860px) {
+  .stat-row, .unshare-grid, .billing-grid { grid-template-columns: 1fr 1fr; }
+  .sh-row { grid-template-columns: 1fr; }
+  .sh-arrow .ar { transform: rotate(90deg); }
+}
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .pool-compare, .scope-grid, .arn-compare, .region-banner { grid-template-columns: 1fr; }
+  .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .price-banner { flex-direction: column; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon SageMaker AI</span>
+      <span class="service-badge teal">AWS Resource Access Manager (AWS RAM)</span>
+      <span class="service-badge ai">Flexible Training Plans</span>
+      <span class="service-badge outline">クロスアカウント共有</span>
+      <span class="service-badge ok">共有の追加料金なし</span>
+    </div>
+    <h1>🔗 Amazon SageMaker AI - Flexible Training Plans の AWS RAM によるクロスアカウント共有</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 17 日</span> | Amazon SageMaker AI、AWS RAM | SageMaker AI Flexible Training Plans のクロスアカウント共有 (AWS RAM 統合)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon SageMaker AI Flexible Training Plans (以下、トレーニングプラン) が <span class="highlight">AWS Resource Access Manager (AWS RAM) と統合</span>されました。お客様は、所有するトレーニングプランを AWS Organizations の組織内にある他の AWS アカウントと共有できます。共有先のアカウントのチームは、<strong>自前で容量を購入しなくても、プランで予約された GPU 容量でワークロードを実行</strong>できます。
+    </p>
+    <p>
+      トレーニングプランは、SageMaker トレーニングジョブ、SageMaker HyperPod クラスター、SageMaker Inference エンドポイント、SageMaker Studio アプリ向けに GPU や AWS Trainium の容量を予約する機能です。多くの組織は、チーム、プロジェクト、環境ごとに AWS アカウントを分けて機械学習を運用しています。今回のアップデートにより、<strong>中央のチームがトレーニングプランを一括で購入し、必要なチームへ配布</strong>できるようになりました。発表では、各チームのワークロードを自チームのアカウントに置いたまま、予約容量の使用率を高められる点が挙げられています。
+    </p>
+    <p>
+      共有するには、トレーニングプランを AWS RAM のリソース共有に追加し、共有先として特定の AWS アカウント、組織単位 (OU)、または組織全体を指定します。操作には AWS RAM コンソールまたは AWS Command Line Interface (AWS CLI) を使用します。主な対象ユーザーは、マルチアカウント環境で ML 基盤を運用するプラットフォームチームと、GPU 容量の調達や配分を担当するクラウド管理者です。
+    </p>
+
+    <div class="share-hero">
+      <div class="sh-title">🔗 共有のしくみ (ひと目でわかる全体像)</div>
+      <div class="sh-row">
+        <div class="sh-node owner">
+          <span class="sh-icon">🏛️</span>
+          <strong>中央アカウント</strong>
+          トレーニングプランを購入<br>(予約済み GPU 容量)
+        </div>
+        <div class="sh-arrow"><span class="ar">➡️</span>リソースとして追加</div>
+        <div class="sh-node ram">
+          <span class="sh-icon">🔗</span>
+          <strong>AWS RAM</strong>
+          リソース共有<br><code class="inline">sagemaker:TrainingPlan</code>
+        </div>
+        <div class="sh-arrow"><span class="ar">➡️</span>同一リージョン内で共有</div>
+        <div class="sh-node consumers">
+          <span class="sh-icon">👥</span>
+          <strong>組織内の共有先</strong>
+          アカウント / OU / 組織全体
+          <div class="team-row">
+            <span class="team-chip">チーム A</span>
+            <span class="team-chip">チーム B</span>
+            <span class="team-chip">チーム C</span>
+          </div>
+          <div style="margin-top: 6px;">プランの ARN を指定して<br>予約容量でワークロードを実行</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🎯</div>
+        <div class="stat-value">3 <small>種類</small></div>
+        <div class="stat-label">共有先の指定方法<br>アカウント、OU、組織全体</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧩</div>
+        <div class="stat-value">4 <small>リソースタイプ</small></div>
+        <div class="stat-label">トレーニングジョブ、HyperPod、<br>Inference、Studio</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🆓</div>
+        <div class="stat-value">$0</div>
+        <div class="stat-label">共有先の容量料金と<br>コンピューティング時間料金</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔗</div>
+        <div class="stat-value">$0</div>
+        <div class="stat-label">AWS RAM の使用と<br>リソース共有の追加料金</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📍</div>
+        <div class="stat-value">1 <small>リージョン</small></div>
+        <div class="stat-label">プランを作成した<br>リージョン内で共有</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🏢</div>
+        <div class="stat-value">組織内のみ</div>
+        <div class="stat-label">組織外のアカウントとは<br>共有不可</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🚫</div>
+        <div class="stat-value">再共有不可</div>
+        <div class="stat-label">共有されたプランは<br>他のアカウントへ共有できない</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">▶️</div>
+        <div class="stat-value">継続</div>
+        <div class="stat-label">共有解除後も<br>実行中のワークロードは継続</div>
+      </div>
+    </div>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>トレーニングプランを AWS RAM で共有できず、予約した容量を他のアカウントのワークロードから使用できなかった</li>
+          <li>複数のアカウントで予約容量を使う場合、各アカウントが自分で容量を購入する必要があった</li>
+          <li>アカウントごとに容量を確保するため、あるチームの予約容量が空いていても他のチームがその容量を活用できず、使用率を高めにくかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>中央のチームがトレーニングプランを一括で購入し、組織内のアカウント、OU、組織全体と共有できるようになった</li>
+          <li>共有先のアカウントは容量を購入せずに、共有されたプランの予約容量でワークロードを実行できるようになった</li>
+          <li>共有先のアカウントには、共有されたプランの容量やその容量上でのコンピューティング時間に対する料金が発生しない</li>
+          <li>所有者はいつでも共有を解除できる。解除しても、共有先で実行中のワークロードはキャンセルされない</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🧮 予約容量の持ち方の変化 (概念図)</p>
+    <div class="pool-compare">
+      <div class="pool-card ng">
+        <h4>従来: アカウントごとに個別購入</h4>
+        <div class="acct-row"><span class="acct-label">👥 チーム A</span><span class="gpu a">GPU</span><span class="gpu a">GPU</span><span class="gpu idle">空き</span><span class="gpu idle">空き</span></div>
+        <div class="acct-row"><span class="acct-label">👥 チーム B</span><span class="gpu b">GPU</span><span class="gpu b">GPU</span><span class="gpu b">GPU</span><span class="gpu idle">空き</span></div>
+        <div class="acct-row"><span class="acct-label">👥 チーム C</span><span class="gpu c">GPU</span><span class="gpu idle">空き</span><span class="gpu idle">空き</span><span class="gpu idle">空き</span></div>
+        <div class="pool-foot">✗ 各アカウントが自分で容量を購入。空いている予約容量を他のチームは活用できない</div>
+      </div>
+      <div class="pool-card ok">
+        <h4>新規: 中央で購入して組織内で共有</h4>
+        <div class="central-pool">
+          <div class="cp-title">🏛️ 中央アカウントのトレーニングプラン (予約済み GPU 容量)</div>
+          <div class="gpu-grid">
+            <span class="gpu a">GPU</span><span class="gpu a">GPU</span><span class="gpu b">GPU</span><span class="gpu b">GPU</span>
+            <span class="gpu b">GPU</span><span class="gpu c">GPU</span><span class="gpu c">GPU</span><span class="gpu a">GPU</span>
+          </div>
+        </div>
+        <div class="acct-row"><span class="acct-label">🔗 AWS RAM</span><span class="team-chip">チーム A</span><span class="team-chip">チーム B</span><span class="team-chip">チーム C</span></div>
+        <div class="pool-foot">✓ 共有先は容量を購入せずに予約容量でワークロードを実行。組織全体で予約容量を活用できる</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><span class="gpu a"></span>チーム A</span>
+      <span><span class="gpu b"></span>チーム B</span>
+      <span><span class="gpu c"></span>チーム C</span>
+      <span><span class="gpu idle"></span>使われていない予約容量</span>
+      <span>※ GPU の数は説明用のイメージです</span>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption" style="margin-top: 0;">🧭 共有の構成</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Org["🏢 AWS Organizations の組織"]
+        subgraph Central["🏛️ 中央アカウント: プラン所有者"]
+            direction LR
+            Admin(["🧑‍💼 ML プラットフォームチーム"])
+            Plan[("📅 トレーニングプラン<br/>予約済み GPU 容量")]
+            Share["🔗 AWS RAM<br/>リソース共有"]
+            Admin ~~~ Plan ~~~ Share
+        end
+        subgraph OU["📁 共有先 OU"]
+            direction LR
+            A["👥 チーム A アカウント<br/>SageMaker AI ワークロード"]
+            B["👥 チーム B アカウント<br/>SageMaker AI ワークロード"]
+            C["👥 チーム C アカウント<br/>SageMaker AI ワークロード"]
+            A ~~~ B ~~~ C
+        end
+    end
+
+    Admin -->|プランを購入| Plan
+    Plan -->|リソースとして追加| Share
+    Share -.->|同一リージョン内で共有| OU
+    A -->|プランの ARN を指定| Plan
+    B -->|プランの ARN を指定| Plan
+    C -->|プランの ARN を指定| Plan
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+
+    class Org cloud
+    class Central,OU layer
+    class Admin user
+    class Plan storage
+    class Share internal
+    class A,B,C process
+      </pre>
+    </div>
+    <div class="diagram-note">
+      中央アカウントが購入したトレーニングプランを <strong>AWS RAM のリソース共有に追加</strong>し、組織内の OU と共有する構成です。共有先の各アカウントは、ワークロードの作成時に<strong>プランの完全な ARN を指定</strong>して予約容量を使用します。
+    </div>
+
+    <p class="diagram-caption">🔁 共有と共有解除の流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant Owner as 🏛️ 所有者アカウント
+    participant RAM as 🔗 AWS RAM
+    participant Consumer as 👥 共有先アカウント
+    participant SM as 🧠 SageMaker AI
+
+    Owner->>RAM: リソース共有を作成
+    RAM-->>Consumer: プランへのアクセスを付与
+    Consumer->>SM: プランの ARN を指定してワークロードを作成
+    SM-->>Consumer: 予約容量でワークロードを実行
+    Owner->>RAM: リソース共有からプランを削除
+    Note over Consumer,SM: 実行中のワークロードは継続
+    Consumer->>SM: インスタンス数の増加をリクエスト
+    SM-->>Consumer: リクエストを拒否
+    Consumer->>SM: インスタンス数の削減またはワークロードの停止
+    SM-->>Owner: 容量が所有者に戻る
+      </pre>
+    </div>
+    <div class="diagram-note">
+      共有を解除すると、共有先は新しいワークロードでプランを使用できなくなります。一方で、<strong>実行中のワークロードは完了するか、プランの期間が終わるか、共有先が停止するまで継続</strong>します。
+    </div>
+
+    <p class="diagram-caption">✂️ 共有解除後に共有先ができること、できないこと</p>
+    <div class="unshare-grid">
+      <div class="unshare-card ng">
+        <span class="uc-icon">🆕</span>
+        <strong>新しいワークロードでの使用</strong>
+        共有を解除されたプランは、新しいワークロードで使用できない
+        <span class="verdict ng">✗ 不可</span>
+      </div>
+      <div class="unshare-card ng">
+        <span class="uc-icon">📈</span>
+        <strong>インスタンス数の増加</strong>
+        実行中のワークロードのインスタンス数は増やせない
+        <span class="verdict ng">✗ 不可</span>
+      </div>
+      <div class="unshare-card ok">
+        <span class="uc-icon">▶️</span>
+        <strong>実行中のワークロード</strong>
+        キャンセルされず、完了、プランの期間終了、共有先による停止まで継続
+        <span class="verdict ok">✓ 継続</span>
+      </div>
+      <div class="unshare-card back">
+        <span class="uc-icon">↩️</span>
+        <strong>インスタンス数の削減、停止</strong>
+        共有先は削減または停止が可能。これにより容量は所有者に戻る
+        <span class="verdict back">↩ 所有者へ返却</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>AWS RAM によるトレーニングプランの共有<span class="card-en">Share training plans with AWS RAM</span></h4>
+        <ul>
+          <li>AWS RAM のリソースタイプ「SageMaker Training Plans」(リソースタイプコード <code class="inline">sagemaker:TrainingPlan</code>) として、リソース共有に追加できる</li>
+          <li>共有先には、組織内の AWS アカウント、OU、組織全体を指定できる</li>
+          <li>既定のマネージド許可は <code class="inline">AWSRAMDefaultPermissionTrainingPlan</code></li>
+          <li>トレーニングプランは作成したリージョンで共有されるため、コンソールや AWS CLI の <code class="inline">--region</code> は作成したリージョンに合わせる</li>
+        </ul>
+      </div>
+
+      <div class="card teal">
+        <h4><span class="card-num">2</span>共有されたプランの確認と利用<span class="card-en">View and use shared plans</span></h4>
+        <ul>
+          <li>SageMaker AI コンソールの [Training Plans] では、自アカウントが所有するプランと共有されたプランの両方が一覧表示される</li>
+          <li><code class="inline">list-training-plans</code> コマンドも両方を返す。<code class="inline">TrainingPlanArn</code> に含まれるアカウント ID が所有者のアカウント ID</li>
+          <li>共有されたプランを参照または使用するときは、完全な ARN を指定する。プラン名だけを指定した場合は、自アカウントのプランとして扱われる</li>
+          <li>AWS RAM コンソールでも、共有されたリソースと所有者のアカウントを確認できる</li>
+        </ul>
+      </div>
+
+      <div class="card purple">
+        <h4><span class="card-num">3</span>共有の解除<span class="card-en">Stop sharing</span></h4>
+        <ul>
+          <li>所有者は、リソース共有からプランを削除することで、いつでも共有を解除できる</li>
+          <li>共有を解除しても、共有先で実行中のワークロードはキャンセルされない</li>
+          <li>共有を解除された共有先は、新しいワークロードでプランを使用できず、実行中のワークロードのインスタンス数も増やせない</li>
+          <li>共有先は、実行中のワークロードのインスタンス数を減らすか、ワークロードを停止できる。これにより容量は所有者に戻る</li>
+        </ul>
+      </div>
+
+      <div class="card green">
+        <h4><span class="card-num">4</span>課金モデル<span class="card-en">Billing model</span></h4>
+        <ul>
+          <li>予約容量の料金は、プランの購入時に所有者が支払う。共有してもこの点は変わらない</li>
+          <li>共有先には、共有されたプランの容量に対する料金や、その容量上で実行したワークロードのコンピューティング時間に対する料金が別途発生しない</li>
+          <li>ストレージなどのその他のリソースには、各アカウントで通常の料金が適用される</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">🔍 共有されたプランは「完全な ARN」で指定する</p>
+    <div class="arn-box">
+      <div class="arn-line">
+        <span class="arn-seg plain"><span class="seg-text">arn:aws:sagemaker:</span></span>
+        <span class="arn-seg region"><span class="seg-text">us-west-2</span><span class="seg-label">📍 リージョン<br>プランを作成したリージョン</span></span>
+        <span class="arn-seg plain"><span class="seg-text">:</span></span>
+        <span class="arn-seg account"><span class="seg-text">111122223333</span><span class="seg-label">🏛️ アカウント ID<br>所有者のアカウント ID</span></span>
+        <span class="arn-seg plain"><span class="seg-text">:training-plan/</span></span>
+        <span class="arn-seg name"><span class="seg-text">my-training-plan</span><span class="seg-label">📅 プラン名</span></span>
+      </div>
+      <div class="arn-compare">
+        <div class="arn-case ok">
+          <strong>✓ 完全な ARN を指定</strong>
+          共有されたプランを参照、使用できる。<code class="inline">TrainingPlanArn</code> のアカウント ID から所有者を確認できる
+        </div>
+        <div class="arn-case ng">
+          <strong>✗ プラン名だけを指定</strong>
+          自アカウントのプランとして扱われるため、共有されたプランを指定できない
+        </div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">👥 所有者と共有先の役割</p>
+    <div class="table-wrap">
+      <table class="role-table">
+        <thead>
+          <tr><th>操作</th><th class="center">🏛️ 所有者</th><th class="center">👥 共有先</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>プランの購入と予約容量の料金の支払い</td><td class="yes">✓</td><td class="no">✗ 料金なし</td></tr>
+          <tr><td>リソース共有へのプランの追加 (共有できるのは自アカウントが所有するプランのみ)</td><td class="yes">✓</td><td class="no">✗ 再共有不可</td></tr>
+          <tr><td>リソース共有からのプランの削除 (共有の解除)</td><td class="yes">✓</td><td class="no">✗</td></tr>
+          <tr><td>プランに関連付けるリソースタイプの変更 (<code class="inline">UpdateTrainingPlan</code>)</td><td class="yes">✓</td><td class="no">✗</td></tr>
+          <tr><td>プランの一覧表示 (<code class="inline">list-training-plans</code>)</td><td class="yes">✓</td><td class="yes">✓ 共有されたプランも表示</td></tr>
+          <tr class="focus"><td>予約容量でのワークロードの実行</td><td class="yes">✓</td><td class="yes">✓ 完全な ARN を指定</td></tr>
+          <tr><td>実行中のワークロードのインスタンス数の削減、停止</td><td class="yes">✓</td><td class="yes">✓ 容量は所有者に戻る</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🔗 AWS RAM での共有仕様</h3>
+    <p class="small-text">AWS RAM User Guide の共有可能なリソース一覧に記載されている、トレーニングプランの仕様は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>リソースタイプ</td><td>SageMaker AI Training Plans</td></tr>
+          <tr class="focus"><td>リソースタイプコード</td><td><code class="inline">sagemaker:TrainingPlan</code></td></tr>
+          <tr class="focus"><td>既定のマネージド許可</td><td><code class="inline">AWSRAMDefaultPermissionTrainingPlan</code></td></tr>
+          <tr><td>共有先として指定できるプリンシパル</td><td><span class="tag-yes">可</span>組織内の AWS アカウント、OU、組織全体</td></tr>
+          <tr><td>IAM ユーザーや IAM ロールとの共有</td><td><span class="tag-no">不可</span></td></tr>
+          <tr><td>組織外のアカウントとの共有</td><td><span class="tag-no">不可</span>組織内のアカウントのみ</td></tr>
+          <tr><td>カスタマーマネージド許可の使用</td><td><span class="tag-yes">可</span></td></tr>
+          <tr><td>サービスプリンシパルとの共有</td><td><span class="tag-no">不可</span></td></tr>
+          <tr><td>共有の範囲</td><td>プランを作成したリージョン内</td></tr>
+          <tr><td>再共有</td><td><span class="tag-no">不可</span>共有されたプランは共有できない</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="diagram-caption">🎯 共有先として指定できるもの、できないもの</p>
+    <div class="scope-grid">
+      <div class="scope-col ok">
+        <h4>✅ 指定できる (組織内)</h4>
+        <div class="scope-item"><span class="si-icon">👤</span><span>組織内の AWS アカウント<small>例: <code class="inline">444455556666</code></small></span></div>
+        <div class="scope-item"><span class="si-icon">📁</span><span>組織単位 (OU)<small>OU の ARN を指定。子 OU のアカウントもアクセス可</small></span></div>
+        <div class="scope-item"><span class="si-icon">🏢</span><span>組織全体<small>組織の ARN を指定</small></span></div>
+      </div>
+      <div class="scope-col ng">
+        <h4>🚫 指定できない</h4>
+        <div class="scope-item"><span class="si-icon">🌐</span><span>組織外の AWS アカウント</span></div>
+        <div class="scope-item"><span class="si-icon">🪪</span><span>IAM ユーザー、IAM ロール</span></div>
+        <div class="scope-item"><span class="si-icon">⚙️</span><span>サービスプリンシパル</span></div>
+        <div class="scope-item"><span class="si-icon">🔁</span><span>共有されたプランの再共有<small>共有できるのは自アカウントが所有するプランのみ</small></span></div>
+      </div>
+    </div>
+
+    <h3>📌 共有の前提条件</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>プランの所有</td><td>共有するプランを自アカウントで所有していること</td></tr>
+          <tr><td>AWS Organizations との共有</td><td>組織や OU と共有する場合は、AWS RAM で AWS Organizations との共有を有効にしていること</td></tr>
+          <tr><td>有効化の実行者</td><td>AWS Organizations との共有の有効化は、組織の管理アカウントのプリンシパルが実行する。組織ではすべての機能を有効にしておく必要がある</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <p class="small-text">
+      awsapichanges.com の RSS フィード (2026 年 10 月 19 日から 12 月 17 日までのエントリ) を確認しましたが、トレーニングプランの AWS RAM 共有に直接対応する API 変更は確認できませんでした。共有には、既存の AWS RAM API (<code class="inline">CreateResourceShare</code>、<code class="inline">DisassociateResourceShare</code> など) を使用します。
+    </p>
+    <p class="small-text">
+      なお、トレーニングプランに関連する API 変更として以下が確認されています。これは同日に発表された、1 つのプランを複数のリソースタイプで使用する機能に関するものです。ドキュメントによると、<strong>プランに関連付けたリソースタイプは、所有者のアカウントと共有先のすべてのアカウントに適用</strong>されます。
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>2026/12/07</td><td><a href="https://awsapichanges.com/archive/changes/b9e156-api.sagemaker.html" target="_blank" rel="noopener noreferrer" class="aws-link">api.sagemaker</a></td><td>1 new 3 updated api methods - <code class="inline">UpdateTrainingPlan</code> を追加し、トレーニングプランを複数の SageMaker AI リソースタイプで使用可能に。<code class="inline">UpdateTrainingPlan</code> を実行できるのはプランを所有するアカウントのみ</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔐 共有先アカウントで必要な IAM 権限</h3>
+    <p class="small-text">
+      共有先アカウントのプリンシパルには、呼び出す各アクションについて、<strong>共有されたプランの ARN に対する IAM 権限</strong>が必要です。すべてのリソース (<code class="inline">"*"</code>) を許可するポリシーであれば、追加の設定は不要です。一方、自アカウントのリソースに限定したポリシーの場合は、プランの ARN を追加します。以下は、共有されたプランを使用するトレーニングジョブの作成を許可するポリシーの例です (ドキュメントの例より)。
+    </p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">共有先アカウント 444455556666 の IAM ポリシー例</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "sagemaker:CreateTrainingJob",
+      "Resource": [
+        "arn:aws:sagemaker:us-west-2:444455556666:training-job/*",
+        "arn:aws:sagemaker:us-west-2:111122223333:training-plan/my-training-plan"
+      ]
+    }
+  ]
+}</code></pre>
+    </div>
+    <div class="chip-row">
+      <span class="chip info">👥 自アカウントのトレーニングジョブ: 444455556666</span>
+      <span class="chip warn">🏛️ 所有者のトレーニングプラン: 111122223333</span>
+    </div>
+    <div class="check-item"><span class="check-icon">✓</span><span>SageMaker Studio アプリで使用する場合は、スペースの実行ロールにも、プランの ARN に対する <code class="inline">sagemaker:DescribeTrainingPlan</code> 権限が必要です</span></div>
+    <div class="check-item"><span class="check-icon">✓</span><span>所有者側の予約容量 (<code class="inline">reserved-capacity</code>) の ARN に対する権限は不要です</span></div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📌 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>共有するトレーニングプランを、所有者の AWS アカウントで購入済みであること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>組織や OU と共有する場合は、AWS Organizations の組織ですべての機能が有効になっており、AWS RAM で AWS Organizations との共有が有効になっていること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>共有先アカウントのプリンシパルに、共有されたプランの ARN を対象とする IAM 権限が付与されていること</span></div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip optional">🏢 1. 組織との共有を有効化<small>管理アカウント / 組織や OU と共有する場合</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔗 2. リソース共有に追加<small>所有者アカウント</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip consumer optional">📨 3. 招待を承諾<small>共有先 / 招待を受け取った場合</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip consumer">🔍 4. プランを確認<small>共有先アカウント</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip consumer">🚀 5. ワークロードを実行<small>共有先アカウント</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip optional">✂️ 6. 共有を解除<small>所有者アカウント / 必要に応じて</small></div>
+    </div>
+    <div class="step-legend">
+      <span class="lg-owner">所有者側 (管理アカウントを含む)</span>
+      <span class="lg-consumer">共有先側</span>
+      <span class="lg-optional">条件付き、必要に応じて実施</span>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>AWS Organizations との共有を有効化する (組織や OU と共有する場合)<span class="who-tag mgmt">管理アカウント</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS RAM で AWS Organizations との共有を有効化</span>
+          </div>
+          <pre><code class="language-bash"># 組織の管理アカウントで実行する
+aws ram enable-sharing-with-aws-organization</code></pre>
+        </div>
+        <p>このコマンドは、AWS RAM で AWS Organizations との共有を有効にします。ドキュメントによると、このコマンドは<strong>どのリージョンからでも実行でき、AWS RAM がサポートされるすべてのリージョンで有効</strong>になります。特定の AWS アカウントのみと共有する場合、この有効化は前提条件として記載されていません。ただし、共有先は組織内のアカウントに限られます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>トレーニングプランをリソース共有に追加する<span class="who-tag owner">所有者アカウント</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">プランを作成したリージョンを指定してリソース共有を作成</span>
+          </div>
+          <pre><code class="language-bash"># プランの所有者アカウントで、プランを作成したリージョンを指定して実行する
+aws ram create-resource-share \
+  --name my-training-plan-share \
+  --resource-arns arn:aws:sagemaker:us-west-2:111122223333:training-plan/my-training-plan \
+  --principals 444455556666 \
+  --region us-west-2</code></pre>
+        </div>
+        <p>このコマンドは、トレーニングプランを含むリソース共有を作成し、組織内の AWS アカウント <code class="inline">444455556666</code> と共有します。<code class="inline">--principals</code> には、AWS アカウント ID のほか、OU や組織の ARN も指定できます。</p>
+        <div class="info-box">
+          <strong>🖱️ コンソールを使用する場合</strong>: AWS RAM コンソールで [Create a resource share] を選択し、[Resource type] で [SageMaker Training Plans] を選択して共有するプランを選びます。マネージド許可は既定の <code class="inline">AWSRAMDefaultPermissionTrainingPlan</code> のまま進め、共有先を指定してリソース共有を作成します。作成が完了するまで数分かかる場合があります。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num consumer">3</div>
+      <div class="step-body">
+        <h4>共有先アカウントで招待を承諾する (招待を受け取った場合)<span class="who-tag consumer">共有先アカウント</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">招待の確認と承諾</span>
+          </div>
+          <pre><code class="language-bash"># 共有先アカウントで、受け取った招待を確認する
+aws ram get-resource-share-invitations --region us-west-2
+
+# 招待の ARN を指定して承諾する
+aws ram accept-resource-share-invitation \
+  --resource-share-invitation-arn &lt;招待の ARN&gt; \
+  --region us-west-2</code></pre>
+        </div>
+        <p>共有方法によっては、共有先のアカウントに招待が届きます。招待を受け取ったアカウントは、<strong>承諾するまでプランを使用できません</strong>。AWS RAM のドキュメントによると、AWS Organizations との共有を有効にした状態で組織内に共有した場合、AWS RAM は招待を送信せず、共有先はそのままアクセスできます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num consumer">4</div>
+      <div class="step-body">
+        <h4>共有先アカウントで共有されたプランを確認する<span class="who-tag consumer">共有先アカウント</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">プランの一覧と詳細の確認</span>
+          </div>
+          <pre><code class="language-bash"># 所有するプランと共有されたプランの両方を一覧表示する
+aws sagemaker list-training-plans --region us-west-2
+
+# 共有されたプランは完全な ARN で指定する
+aws sagemaker describe-training-plan \
+  --training-plan-name arn:aws:sagemaker:us-west-2:111122223333:training-plan/my-training-plan</code></pre>
+        </div>
+        <p><code class="inline">list-training-plans</code> は、自アカウントが所有するプランと共有されたプランの両方を返します。<code class="inline">TrainingPlanArn</code> に含まれるアカウント ID から、プランの所有者を確認できます。<code class="inline">describe-training-plan</code> では、共有されたプランを完全な ARN で指定します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num consumer">5</div>
+      <div class="step-body">
+        <h4>共有されたプランでワークロードを実行する<span class="who-tag consumer">共有先アカウント</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">ResourceConfig の TrainingPlanArn に共有されたプランを指定</span>
+          </div>
+          <pre><code class="language-bash"># 共有されたプランの ARN を ResourceConfig の TrainingPlanArn に指定する
+aws sagemaker create-training-job \
+  --training-job-name my-shared-plan-job \
+  --role-arn arn:aws:iam::444455556666:role/DataAndAPIAccessRole \
+  --algorithm-specification '{"TrainingInputMode": "File", "TrainingImage": "&lt;トレーニングイメージの URI&gt;"}' \
+  --input-data-config '[{"ChannelName":"training","DataSource":{"S3DataSource":{"S3DataType":"S3Prefix","S3Uri":"s3://amzn-s3-demo-bucket/input"}}}]' \
+  --output-data-config '{"S3OutputPath": "s3://amzn-s3-demo-bucket/output"}' \
+  --resource-config '{"InstanceType":"ml.p5.48xlarge","InstanceCount":4,"VolumeSizeInGB":10,"TrainingPlanArn":"arn:aws:sagemaker:us-west-2:111122223333:training-plan/my-training-plan"}' \
+  --stopping-condition '{"MaxRuntimeInSeconds": 1800}' \
+  --region us-west-2</code></pre>
+        </div>
+        <p>このコマンドは、共有先アカウント (<code class="inline">444455556666</code>) で、共有されたプランの予約容量を使用するトレーニングジョブを作成します。</p>
+        <div class="chip-row">
+          <span class="chip warn">📌 1 つのジョブで使用できるプランは 1 つ</span>
+          <span class="chip warn">🖥️ <code class="inline">InstanceType</code> はプランのインスタンスタイプと一致させる</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">6</div>
+      <div class="step-body">
+        <h4>共有を解除する (必要に応じて)<span class="who-tag owner">所有者アカウント</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">リソース共有からプランを削除</span>
+          </div>
+          <pre><code class="language-bash"># プランの所有者アカウントで、リソース共有からプランを削除する
+aws ram disassociate-resource-share \
+  --resource-share-arn arn:aws:ram:us-west-2:111122223333:resource-share/my-training-plan-share \
+  --resource-arns arn:aws:sagemaker:us-west-2:111122223333:training-plan/my-training-plan \
+  --region us-west-2</code></pre>
+        </div>
+        <p>このコマンドは、リソース共有からトレーニングプランを削除し、共有を解除します。<strong>共有先で実行中のワークロードはキャンセルされず</strong>、完了するか、プランの期間が終わるか、共有先が停止するまで継続します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>📈 予約容量の使用率向上</strong>中央で購入したプランを複数のチームで使用できるため、特定のチームだけでは使い切れない予約容量も組織全体で活用できる</div>
+        <div class="merit-item"><strong>🏛️ GPU 容量調達の一元化</strong>中央のチームがプランを一括で購入して配布できるため、各チームが個別に容量を購入する必要がなくなる</div>
+        <div class="merit-item"><strong>🆓 共有のための追加コストなし</strong>AWS RAM のドキュメントによると、AWS RAM の使用やリソース共有の作成に追加料金は発生しない。共有先には、共有されたプランの容量に対する料金が発生しない</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>🧱 アカウント分離の維持</strong>各チームのワークロードは自チームのアカウントで実行されるため、マルチアカウント構成によるリソース、権限、環境の分離を維持できる</div>
+        <div class="merit-item"><strong>🏢 AWS Organizations と連携した共有</strong>OU や組織全体を共有先に指定できるため、アカウントを個別に列挙する必要がない</div>
+        <div class="merit-item"><strong>🎛️ 柔軟な共有の制御</strong>所有者はいつでも共有を解除でき、解除後も実行中のワークロードは継続するため、ワークロードを中断せずに共有範囲を見直せる</div>
+        <div class="merit-item"><strong>🧰 使い慣れたツールでの操作</strong>AWS RAM コンソールと AWS CLI という既存の共有の仕組みをそのまま使用できる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>共有できるのは、自アカウントが所有するプランのみ。共有されたプランを他のアカウントへ再共有することはできない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>共有先は、AWS Organizations の組織内のアカウント、OU、組織全体に限られる。組織外のアカウント、IAM ユーザーや IAM ロール、サービスプリンシパルとは共有できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>プランは作成したリージョンで共有される。他のリージョンのアカウントやワークロードから使用することはできない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>共有先は、共有されたプランのリソースタイプを変更できない。リソースタイプの関連付けを変更できるのは所有者のみ</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>共有を解除された共有先は、新しいワークロードでプランを使用できず、実行中のワークロードのインスタンス数も増やせない</span></div>
+    </div>
+
+    <h3>💡 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🔐 IAM ポリシーの見直し</h4>
+        <p>共有先アカウントの IAM ポリシーが自アカウントのリソースに限定されている場合は、共有されたプランの ARN を <code class="inline">Resource</code> に追加する必要があります。Studio アプリでは、スペースの実行ロールに <code class="inline">sagemaker:DescribeTrainingPlan</code> 権限も必要です。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔍 完全な ARN の使用</h4>
+        <p>共有されたプランを指定するときは、完全な ARN を使用します。プラン名だけを指定すると、自アカウントのプランとして扱われます。</p>
+      </div>
+      <div class="consider-card">
+        <h4>💵 コスト配分のルール</h4>
+        <p>予約容量の料金は所有者が支払い、共有先には容量の料金が発生しません。チームごとにコストを配分する必要がある場合は、組織内で配分方法を別途決めておく必要があります。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🗓️ 容量の割り当てルール</h4>
+        <p>確認したドキュメントには、複数の共有先アカウント間で予約容量をどのように割り当てるかについての記載は見つかりませんでした。複数のチームと共有する場合は、<strong>利用時間帯やインスタンス数などの運用ルールを事前に決めておく</strong>ことを推奨します。</p>
+      </div>
+      <div class="consider-card wide">
+        <h4>📊 サービスクォータの確認</h4>
+        <p>ドキュメントでは、トレーニングジョブや HyperPod のサービスクォータが、プランで予約したインスタンス数を上回るようにしておくよう案内されています。共有先アカウントでワークロードを実行する前に、各アカウントのクォータも確認しておくと安全です。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🏛️ ユースケース 1: 中央の ML プラットフォームチームによる GPU 容量の一括調達</h4>
+      <p><span class="label">シナリオ</span>: ML プラットフォームチームが中央アカウントでトレーニングプランを購入し、OU 配下にある複数の研究チームのアカウントと共有します。各チームは自チームのアカウントでトレーニングジョブを実行します。</p>
+      <div class="mini-flow">
+        <div class="mini-node owner">🏛️ 中央アカウント<small>プランを購入</small></div>
+        <span class="mini-arrow">→</span>
+        <div class="mini-node">🔗 AWS RAM<small>OU を共有先に指定</small></div>
+        <span class="mini-arrow">→</span>
+        <div class="mini-node consumer">📁 研究チームの OU<small>子 OU のアカウントも対象</small></div>
+        <span class="mini-arrow">→</span>
+        <div class="mini-node end">🧪 各チームのトレーニングジョブ<small>自チームのアカウントで実行</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例: OU を共有先としてリソース共有を作成</span>
+        </div>
+        <pre><code class="language-bash"># 中央アカウントで、OU を共有先としてリソース共有を作成する
+aws ram create-resource-share \
+  --name ml-research-training-plans \
+  --resource-arns arn:aws:sagemaker:us-west-2:111122223333:training-plan/research-p5-plan \
+  --principals arn:aws:organizations::999988887777:ou/o-exampleorgid/ou-exampleroot-exampleou \
+  --region us-west-2</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: 容量の調達を中央に集約しながら、各チームのワークロードを自チームのアカウントに分離して実行できます。AWS RAM のドキュメントによると、OU を指定するとその OU と子 OU のすべてのアカウントがアクセスできるため、アカウントを個別に指定する必要がありません。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🔀 ユースケース 2: 開発用と本番用のアカウント間での予約容量の活用</h4>
+      <p><span class="label">シナリオ</span>: 開発用アカウントでモデルを学習し、本番用アカウントで推論エンドポイントを運用している組織が、1 つのトレーニングプランを両方のアカウントで使用します。同日に発表された機能により、1 つのプランを複数のリソースタイプ (トレーニングジョブと推論エンドポイントなど) に関連付けることもできます。ドキュメントによると、関連付けたリソースタイプは共有先のすべてのアカウントに適用されます。</p>
+      <div class="mini-flow">
+        <div class="mini-node owner">📅 1 つのトレーニングプラン<small>training-job + endpoint</small></div>
+        <span class="mini-arrow">→</span>
+        <div class="mini-node consumer">🧪 開発用アカウント<small>モデルの学習</small></div>
+        <span class="mini-arrow">+</span>
+        <div class="mini-node consumer">🚀 本番用アカウント<small>推論エンドポイント</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例: リソースタイプの関連付けと共有</span>
+        </div>
+        <pre><code class="language-bash"># 所有者アカウントで、プランにエンドポイントのリソースタイプを関連付ける
+aws sagemaker update-training-plan \
+  --training-plan-arn arn:aws:sagemaker:us-west-2:111122223333:training-plan/my-training-plan \
+  --target-resources training-job endpoint
+
+# 本番用アカウントとプランを共有する
+aws ram create-resource-share \
+  --name prod-inference-plan-share \
+  --resource-arns arn:aws:sagemaker:us-west-2:111122223333:training-plan/my-training-plan \
+  --principals 444455556666 \
+  --region us-west-2</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: 開発用と本番用のアカウントを分離したまま、1 つの予約容量を両方の環境で活用できます。環境ごとに別々の容量を購入する必要がなくなります。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>⏳ ユースケース 3: プロジェクト期間に合わせた一時的な容量の提供</h4>
+      <p><span class="label">シナリオ</span>: 特定のプロジェクトチームに、一定期間だけ予約容量を提供します。プロジェクト終了後は共有を解除し、容量を別のチームへ割り当て直します。</p>
+      <div class="mini-flow">
+        <div class="mini-node consumer">👥 プロジェクト X と共有<small>プロジェクト期間中</small></div>
+        <span class="mini-arrow">→</span>
+        <div class="mini-node owner">✂️ 共有を解除<small>プロジェクト終了後</small></div>
+        <span class="mini-arrow">→</span>
+        <div class="mini-node">▶️ 実行中ワークロードは継続<small>停止や削減で容量が戻る</small></div>
+        <span class="mini-arrow">→</span>
+        <div class="mini-node end">🔁 別のチームと共有<small>割り当て直し</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例: プロジェクト終了後に共有を解除</span>
+        </div>
+        <pre><code class="language-bash"># プロジェクト終了後、所有者アカウントでリソース共有からプランを削除する
+aws ram disassociate-resource-share \
+  --resource-share-arn arn:aws:ram:us-west-2:111122223333:resource-share/project-x-share \
+  --resource-arns arn:aws:sagemaker:us-west-2:111122223333:training-plan/my-training-plan \
+  --region us-west-2</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: 共有を解除しても、実行中のワークロードはキャンセルされずに継続します。共有先がワークロードを停止またはインスタンス数を削減すると、容量は所有者に戻るため、別のチームとの共有に切り替えられます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-banner">
+      <div class="pb-icon">🆓</div>
+      <div>
+        <span class="pb-main">共有先の容量料金と AWS RAM の追加料金はなし</span>
+        トレーニングプランの料金体系は、今回のアップデートで変更されていません。予約容量の料金は所有者がプランの購入時に支払います。トレーニングプランの料金は、SageMaker AI の料金ページにある「Amazon SageMaker HyperPod flexible training plans」セクションで確認できます。
+      </div>
+    </div>
+
+    <div class="billing-grid">
+      <div class="bill-card owner">
+        <div class="bc-icon">🏛️</div>
+        <div class="bc-who">プランの所有者</div>
+        <div class="bc-amount">💳 購入時に支払い</div>
+        予約容量の料金を支払う。共有してもこの点は変わらない
+      </div>
+      <div class="bill-card free">
+        <div class="bc-icon">👥</div>
+        <div class="bc-who">共有先アカウント</div>
+        <div class="bc-amount">$0</div>
+        容量に対する料金も、容量上のコンピューティング時間に対する料金も別途発生しない
+      </div>
+      <div class="bill-card normal">
+        <div class="bc-icon">🗄️</div>
+        <div class="bc-who">各アカウント共通</div>
+        <div class="bc-amount">通常料金</div>
+        ストレージなどのその他のリソースには通常の料金が適用される
+      </div>
+      <div class="bill-card free">
+        <div class="bc-icon">🔗</div>
+        <div class="bc-who">AWS RAM</div>
+        <div class="bc-amount">$0</div>
+        使用、リソース共有の作成、アカウント間でのリソース共有に追加料金なし
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>対象</th><th>課金内容</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>プランの所有者</td><td>プランの購入時に予約容量の料金を支払う。共有してもこの点は変わらない</td></tr>
+          <tr class="focus"><td>共有先アカウント</td><td>共有されたプランの容量に対する料金は発生しない。容量上で実行したワークロードのコンピューティング時間に対する料金も別途発生しない</td></tr>
+          <tr><td>各アカウント共通</td><td>ストレージなどのその他のリソースには通常の料金が適用される</td></tr>
+          <tr><td>AWS RAM</td><td>AWS RAM の使用、リソース共有の作成、アカウント間でのリソース共有に追加料金は発生しない</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small-text">最新の料金は <a href="https://aws.amazon.com/sagemaker/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon SageMaker AI の料金ページ</a> を参照してください。</p>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <div class="region-banner">
+      <div class="region-card focus">
+        <strong>🌐 SageMaker Flexible Training Plans が利用可能なすべての AWS リージョン</strong>
+        今回の共有機能は、トレーニングプランが利用可能なすべてのリージョンで利用できます。
+      </div>
+      <div class="region-card">
+        <strong>📍 共有は作成したリージョン内</strong>
+        トレーニングプランは、作成したリージョン内で共有されます。他のリージョンのアカウントやワークロードからは使用できません。
+      </div>
+    </div>
+    <p class="small-text">リージョンごとに利用可能なインスタンスタイプは、<a href="https://aws.amazon.com/sagemaker/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">SageMaker AI の料金ページ</a>で確認できます。</p>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🔗 AWS Resource Access Manager (AWS RAM)</strong>トレーニングプランをリソース共有に追加し、共有先と許可を管理するサービス</div>
+      <div class="related-card"><strong>🏢 AWS Organizations</strong>トレーニングプランの共有先となる組織、OU、アカウントを管理する。組織や OU と共有するには、AWS RAM で AWS Organizations との共有を有効にする必要がある</div>
+      <div class="related-card"><strong>🧠 SageMaker トレーニングジョブ、HyperPod、Inference、Studio</strong>トレーニングプランの予約容量を使用できるリソースタイプ</div>
+      <div class="related-card"><strong>🧩 複数のリソースタイプへのプランの関連付け</strong>同日に発表された「<a href="https://aws.amazon.com/about-aws/whats-new/2026/12/sagemaker-training-plans-fungibility/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon SageMaker Flexible Training Plans now support training and inference on same capacity</a>」により、1 つのプランで学習と推論の両方のワークロードを実行できる。関連付けたリソースタイプは共有先のアカウントにも適用される</div>
+      <div class="related-card"><strong>🔐 AWS Identity and Access Management (IAM)</strong>共有先アカウントのプリンシパルに、共有されたプランの ARN に対する権限を付与する</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、SageMaker AI Flexible Training Plans を <span class="highlight">AWS RAM で組織内の他のアカウントと共有</span>できるようになりました。中央で購入した GPU 容量を、各チームのアカウント分離を維持したまま複数のアカウントで活用できます。マルチアカウント環境で ML 基盤を運用している場合は、まず AWS Organizations との共有の有効化と、共有先アカウントの IAM ポリシーを確認し、容量の割り当てやコスト配分の運用ルールとあわせて共有を設計することを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🏢 組織との共有を有効化</strong>
+        組織や OU と共有する場合は、管理アカウントで AWS RAM の AWS Organizations との共有を有効にする
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🔐 IAM ポリシーを確認</strong>
+        共有先アカウントのポリシーに、共有されたプランの ARN を追加する。Studio では <code class="inline">sagemaker:DescribeTrainingPlan</code> も付与する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>📋 運用ルールを決める</strong>
+        容量の割り当て (利用時間帯、インスタンス数) とコスト配分の方法を組織内で決めておく
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 4</span>
+        <strong>🔗 共有して完全な ARN で利用</strong>
+        プランを作成したリージョンでリソース共有を作成し、共有先は完全な ARN を指定してワークロードを実行する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表、Blog</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/sagemaker-training-plans-ram-sharing/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/sagemaker-training-plans-fungibility/" target="_blank" rel="noopener noreferrer" class="aws-link">関連発表 (What's New): Amazon SageMaker Flexible Training Plans now support training and inference on same capacity</a></li>
+      <li><a href="https://aws.amazon.com/blogs/machine-learning/amazon-sagemaker-ai-in-2025-a-year-in-review-part-1-flexible-training-plans-and-improvements-to-price-performance-for-inference-workloads/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Amazon SageMaker AI in 2025, a year in review part 1: Flexible Training Plans and improvements to price performance for inference workloads</a> (トレーニングプランの背景情報)</li>
+      <li><a href="https://aws.amazon.com/blogs/aws/meet-your-training-timelines-and-budgets-with-new-amazon-sagemaker-hyperpod-flexible-training-plans/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Blog: Meet your training timelines and budgets with new Amazon SageMaker HyperPod flexible training plans</a> (トレーニングプラン発表時の記事)</li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/sagemaker/latest/dg/training-plan-resource-sharing-ram.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Setting up cross-account sharing for SageMaker training plans</a></li>
+      <li><a href="https://docs.aws.amazon.com/sagemaker/latest/dg/reserve-capacity-with-training-plans.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Reserve Flexible Training Plans for ML workloads</a></li>
+      <li><a href="https://docs.aws.amazon.com/sagemaker/latest/dg/training-plan-iam-permissions.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: IAM for SageMaker training plans</a></li>
+      <li><a href="https://docs.aws.amazon.com/sagemaker/latest/dg/training-plan-associate-resource-types.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Using a training plan with more than one resource type</a></li>
+      <li><a href="https://docs.aws.amazon.com/ram/latest/userguide/shareable.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Shareable AWS resources (AWS RAM User Guide)</a></li>
+      <li><a href="https://docs.aws.amazon.com/ram/latest/userguide/getting-started-sharing.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Getting started with sharing (AWS RAM User Guide)</a></li>
+    </ul>
+    <h4>料金、API</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/sagemaker/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon SageMaker AI の料金</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b9e156-api.sagemaker.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: api.sagemaker (2026/12/07)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
