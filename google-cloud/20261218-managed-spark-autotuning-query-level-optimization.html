@@ -1,0 +1,2075 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Managed Service for Apache Spark: 自動チューニングがクエリレベルのインフライト最適化に対応</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+
+      --gc-purple: #A142F4;
+      --gc-purple-dark: #7627BB;
+      --gc-teal: #00BCD4;
+      --gc-teal-dark: #00838F;
+      --gc-orange: #FF6D00;
+      --gc-orange-dark: #C25E00;
+      --gc-green-dark: #137333;
+      --gc-red-dark: #C5221F;
+      --gc-yellow-dark: #B06000;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ===== Header ===== */
+    .header {
+      margin-bottom: 32px;
+      padding-bottom: 16px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .header-title { flex: 1 1 560px; }
+    .eyebrow {
+      display: inline-block;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--gc-blue-900);
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-100);
+      padding: 2px 12px;
+      border-radius: 16px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-size: 36px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 0 0 8px 0;
+      line-height: 1.35;
+    }
+    .subtitle {
+      font-size: 16px;
+      color: var(--gc-outline);
+      margin: 0;
+    }
+    .release-date {
+      flex: 0 0 auto;
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-100);
+      border-radius: 12px;
+      padding: 12px 20px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--gc-blue-900);
+    }
+    .release-date strong {
+      display: block;
+      font-size: 22px;
+      color: var(--gc-blue-800);
+      margin: 2px 0;
+    }
+    .release-date small { color: var(--gc-orange-dark); font-size: 12px; font-weight: 700; }
+    .meta-row { margin-top: 14px; }
+
+    /* ===== Section ===== */
+    h2 {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 16px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 12px 0;
+    }
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+    .section p { margin: 0 0 12px 0; }
+    .caption {
+      text-align: center;
+      font-size: 13px;
+      color: var(--gc-outline);
+      margin-top: 8px !important;
+    }
+    .small-text { font-size: 14px; }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    .gc-link {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+    .gc-link:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    /* ===== Badges ===== */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+    .badge { background: var(--gc-blue-600); }
+    .badge-ga { background: var(--gc-green); color: #FFFFFF; }
+    .badge-preview { background: var(--gc-orange); color: #FFFFFF; }
+    .badge-deprecated { background: var(--gc-red); color: #FFFFFF; }
+    .badge-purple { background: var(--gc-purple); }
+    .badge-teal { background: var(--gc-teal-dark); }
+    .badge-dark { background: #3C4043; }
+    .badge-green { background: var(--gc-green-dark); }
+
+    /* ===== Stats ===== */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: #FFFFFF;
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.2);
+    }
+    .stat-card.purple { background: linear-gradient(135deg, #A142F4, #7627BB); }
+    .stat-card.green { background: linear-gradient(135deg, #34A853, #137333); }
+    .stat-card.teal { background: linear-gradient(135deg, #00ACC1, #00838F); }
+    .stat-card.orange { background: linear-gradient(135deg, #F57C00, #C25E00); }
+    .stat-card.dark { background: linear-gradient(135deg, #5F6368, #3C4043); }
+    .stat-value {
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1.25;
+      margin-bottom: 6px;
+    }
+    .stat-value.small { font-size: 24px; padding: 4px 0; }
+    .stat-unit { font-size: 16px; font-weight: 500; opacity: 0.9; }
+    .stat-label { font-size: 13px; opacity: 0.95; line-height: 1.5; }
+    .stat-card code:not(pre code) {
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      color: #FFFFFF;
+    }
+
+    /* ===== Audience ===== */
+    .audience-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 12px 0 8px 0;
+    }
+    .audience {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 14px 12px;
+      font-size: 13px;
+      text-align: center;
+    }
+    .audience .a-icon { font-size: 28px; display: block; }
+    .audience strong { color: var(--gc-on-surface); display: block; margin: 4px 0 2px 0; font-size: 14px; }
+
+    /* ===== Batch-level vs Query-level visual ===== */
+    .level-compare {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0 8px 0;
+    }
+    .lc-panel {
+      background: var(--gc-surface);
+      border-radius: 14px;
+      padding: 16px;
+      font-size: 13px;
+    }
+    .lc-panel.before { border: 2px dashed #F6AEA9; }
+    .lc-panel.after { border: 2px solid #A8DAB5; }
+    .lc-head {
+      font-weight: 700;
+      font-size: 15px;
+      margin-bottom: 10px;
+      text-align: center;
+    }
+    .lc-panel.before .lc-head { color: var(--gc-red-dark); }
+    .lc-panel.after .lc-head { color: var(--gc-green-dark); }
+    .lc-batch {
+      background: var(--gc-blue-50);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 10px;
+      padding: 8px 10px;
+      text-align: center;
+      color: var(--gc-on-surface);
+      font-weight: 600;
+    }
+    .lc-batch small { display: block; font-weight: 400; color: var(--gc-on-surface-variant); font-size: 12px; }
+    .lc-down { text-align: center; color: var(--gc-blue-700); font-size: 13px; font-weight: 700; line-height: 1.4; margin: 6px 0; }
+    .lc-down::before { content: "▼ "; color: var(--gc-blue-600); }
+    .q-rows { display: flex; flex-direction: column; gap: 8px; }
+    .q-row {
+      display: grid;
+      grid-template-columns: 52px 1fr;
+      gap: 10px;
+      align-items: center;
+      border-radius: 10px;
+      padding: 8px 10px;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface-container-lowest);
+    }
+    .q-row.tuned { background: var(--gc-green-tint); border-color: #A8DAB5; }
+    .q-row.same { background: var(--gc-red-tint); border-color: #F6AEA9; }
+    .q-name {
+      font-family: 'Roboto Mono', 'Courier New', monospace;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      text-align: center;
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 8px;
+      padding: 2px 0;
+    }
+    .q-cfg { font-size: 12.5px; line-height: 1.5; }
+    .pill {
+      display: inline-block;
+      border-radius: 8px;
+      padding: 0 8px;
+      font-weight: 600;
+      font-size: 11.5px;
+      margin: 1px 2px 1px 0;
+      white-space: nowrap;
+    }
+    .pill.join { background: #E8EAF6; color: #283593; border: 1px solid #9FA8DA; }
+    .pill.shuffle { background: #FFF3E0; color: #8D4A00; border: 1px solid #FFCC80; }
+    .pill.scale { background: var(--gc-teal-tint); color: var(--gc-teal-dark); border: 1px solid #80DEEA; }
+    .pill.common { background: var(--gc-surface-container); color: var(--gc-on-surface-variant); border: 1px solid var(--gc-outline-variant); }
+    .pill.off { background: var(--gc-red-tint); color: var(--gc-red-dark); border: 1px solid #F6AEA9; text-decoration: line-through; }
+
+    /* ===== Before / After ===== */
+    .before-after {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 16px;
+      align-items: stretch;
+      margin-top: 20px;
+    }
+    .ba-box {
+      border-radius: 12px;
+      padding: 18px 20px;
+      font-size: 14px;
+    }
+    .ba-box.before {
+      background: var(--gc-red-tint);
+      border: 2px solid #F6AEA9;
+    }
+    .ba-box.after {
+      background: var(--gc-green-tint);
+      border: 2px solid #A8DAB5;
+    }
+    .ba-title {
+      font-weight: 700;
+      font-size: 16px;
+      margin-bottom: 8px;
+    }
+    .ba-box.before .ba-title { color: var(--gc-red-dark); }
+    .ba-box.after .ba-title { color: var(--gc-green-dark); }
+    .ba-box ul { margin: 0; padding-left: 20px; }
+    .ba-box li { margin: 6px 0; }
+    .ba-arrow {
+      display: flex;
+      align-items: center;
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+    }
+
+    /* ===== Mermaid ===== */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      background: #FFFFFF;
+      margin: 0;
+    }
+
+    /* ===== Feature cards ===== */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+    .card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+      font-size: 14px;
+    }
+    .card.purple { border-left-color: var(--gc-purple); }
+    .card.green { border-left-color: var(--gc-green); }
+    .card.teal { border-left-color: var(--gc-teal); }
+    .card.orange { border-left-color: var(--gc-orange); }
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .card-icon {
+      font-size: 26px;
+      width: 46px;
+      height: 46px;
+      flex: 0 0 46px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--gc-blue-50);
+      border-radius: 12px;
+    }
+    .card.purple .card-icon { background: var(--gc-purple-tint); }
+    .card.green .card-icon { background: var(--gc-green-tint); }
+    .card.teal .card-icon { background: var(--gc-teal-tint); }
+    .card.orange .card-icon { background: var(--gc-yellow-tint); }
+    .card-num {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--gc-outline);
+      letter-spacing: 1px;
+    }
+    .card-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      line-height: 1.4;
+    }
+    .arrow-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    .arrow-list li {
+      position: relative;
+      padding-left: 22px;
+      margin: 6px 0;
+    }
+    .arrow-list li::before {
+      content: "→";
+      position: absolute;
+      left: 0;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+    }
+
+    /* Feature 1: scenario chips */
+    .scenario-chips {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .sc-chip {
+      border-radius: 10px;
+      padding: 10px;
+      text-align: center;
+      font-size: 12.5px;
+    }
+    .sc-chip b { display: block; font-size: 13.5px; }
+    .sc-chip.join { background: #E8EAF6; border: 1px solid #9FA8DA; color: #283593; }
+    .sc-chip.shuffle { background: #FFF3E0; border: 1px solid #FFCC80; color: #8D4A00; }
+
+    /* Feature 2: match keys */
+    .match-keys {
+      background: var(--gc-surface-container-lowest);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 12px;
+      margin-top: 12px;
+    }
+    .mk-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .mk-key {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 10px;
+      padding: 4px 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      text-align: center;
+      line-height: 1.35;
+    }
+    .mk-key small { display: block; font-weight: 400; font-size: 11px; color: var(--gc-outline); }
+    .mk-plus { font-weight: 700; color: var(--gc-blue-600); }
+    .mk-result {
+      text-align: center;
+      margin-top: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--gc-green-dark);
+    }
+    .mk-ng {
+      margin-top: 6px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--gc-red-dark);
+      background: var(--gc-red-tint);
+      border-radius: 8px;
+      padding: 4px 8px;
+    }
+
+    /* Feature 3: guardrail */
+    .guardrail {
+      background: var(--gc-surface-container-lowest);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 12px;
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .gr-row {
+      display: grid;
+      grid-template-columns: 52px 1fr;
+      gap: 10px;
+      align-items: center;
+      font-size: 12.5px;
+    }
+    .gr-alert {
+      font-size: 12px;
+      color: var(--gc-red-dark);
+      font-weight: 700;
+    }
+
+    /* Feature 4: console labels */
+    .console-labels {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .cl-box {
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 12.5px;
+      text-align: center;
+      background: var(--gc-surface-container-lowest);
+      border: 1px solid var(--gc-outline-variant);
+    }
+    .cl-box .cl-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 8px;
+      padding: 0 8px;
+      margin-bottom: 4px;
+    }
+    .cl-box.batch .cl-tag { background: var(--gc-teal-tint); color: var(--gc-teal-dark); }
+    .cl-box.query .cl-tag { background: var(--gc-green-tint); color: var(--gc-green-dark); }
+    .cl-box b { display: block; color: var(--gc-on-surface); font-size: 14px; }
+
+    /* ===== Cohort branch ===== */
+    .branch-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 12px 0;
+    }
+    .branch {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px;
+      font-size: 13.5px;
+    }
+    .branch.omit { border: 2px solid var(--gc-green); }
+    .branch.set { border: 2px solid var(--gc-blue-600); }
+    .branch-head {
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--gc-on-surface);
+      margin-bottom: 6px;
+    }
+    .branch-head code:not(pre code) { font-size: 12.5px; }
+    .branch ul { margin: 0; padding-left: 18px; }
+    .branch li { margin: 4px 0; }
+    .branch-root {
+      text-align: center;
+      margin: 0 auto 4px auto;
+      max-width: 420px;
+      background: var(--gc-blue-50);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 8px 12px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      font-size: 14px;
+    }
+    .branch-arrows {
+      display: flex;
+      justify-content: space-around;
+      color: var(--gc-blue-600);
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    /* ===== Scenario detail ===== */
+    .scenario-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 12px 0;
+    }
+    .scenario {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 16px;
+      font-size: 13.5px;
+    }
+    .scenario.join { border-top: 4px solid #3949AB; }
+    .scenario.shuffle { border-top: 4px solid #EF6C00; }
+    .scenario-title { font-weight: 700; color: var(--gc-on-surface); font-size: 15px; margin-bottom: 8px; }
+    .join-visual {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 8px;
+      align-items: center;
+      margin: 10px 0;
+    }
+    .jv-box {
+      border-radius: 10px;
+      padding: 8px;
+      text-align: center;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+    .jv-box b { display: block; font-size: 13px; }
+    .jv-box.from { background: var(--gc-surface-container-low); border: 1px dashed var(--gc-outline); }
+    .jv-box.to { background: #E8EAF6; border: 2px solid #3949AB; color: #283593; }
+    .jv-arrow { font-size: 22px; color: var(--gc-blue-600); font-weight: 700; }
+    .partition-bar {
+      display: grid;
+      grid-template-columns: 1fr 1.2fr 1fr;
+      border-radius: 10px;
+      overflow: hidden;
+      margin: 10px 0 4px 0;
+      font-size: 12px;
+      text-align: center;
+      line-height: 1.45;
+    }
+    .pb-seg { padding: 8px 6px; }
+    .pb-seg b { display: block; font-size: 12.5px; }
+    .pb-seg.low { background: var(--gc-red-tint); color: var(--gc-red-dark); }
+    .pb-seg.ok { background: var(--gc-green-tint); color: var(--gc-green-dark); border-left: 2px solid #A8DAB5; border-right: 2px solid #A8DAB5; }
+    .pb-seg.high { background: var(--gc-red-tint); color: var(--gc-red-dark); }
+    .pb-axis {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--gc-outline);
+      font-weight: 600;
+    }
+
+    /* ===== Value change ===== */
+    .value-change {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 12px 0;
+    }
+    .vc-row {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr auto 1fr;
+      gap: 10px;
+      align-items: center;
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+    .vc-prop code:not(pre code) { word-break: break-all; font-size: 11.5px; }
+    .vc-prop .pill { margin-top: 4px; }
+    .vc-old, .vc-new {
+      border-radius: 8px;
+      padding: 6px 8px;
+      text-align: center;
+      line-height: 1.4;
+    }
+    .vc-old { background: var(--gc-surface-container-low); border: 1px dashed var(--gc-outline); }
+    .vc-new { background: var(--gc-green-tint); border: 1px solid #A8DAB5; color: var(--gc-green-dark); font-weight: 700; }
+    .vc-old small, .vc-new small { display: block; font-size: 10.5px; font-weight: 600; color: var(--gc-outline); }
+    .vc-arrow { font-size: 20px; color: var(--gc-blue-600); font-weight: 700; }
+
+    /* ===== Tables ===== */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 16px 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 12px 16px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+      white-space: nowrap;
+    }
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      vertical-align: top;
+    }
+    td.key { font-weight: 600; color: var(--gc-on-surface); white-space: nowrap; }
+    td.num { text-align: right; white-space: nowrap; font-family: 'Roboto Mono', 'Courier New', monospace; }
+    tr:nth-child(even) { background: var(--gc-surface-container-lowest); }
+    tr:hover { background: var(--gc-blue-50); }
+    td code:not(pre code) { word-break: break-all; }
+    th.query-col { background: var(--gc-green-tint); color: var(--gc-green-dark); border-bottom-color: #A8DAB5; }
+    td.query-col { background: rgba(230, 244, 234, 0.45); }
+
+    /* ===== Code blocks ===== */
+    .code-block {
+      background: #1E1E1E;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 16px 0;
+    }
+    .code-header {
+      background: #2D2D2D;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .code-lang {
+      color: #9CDCFE;
+      font-weight: bold;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', 'Noto Sans JP', monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .code-title { color: #AAAAAA; text-align: right; }
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      border-radius: 8px;
+      padding: 16px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', 'Noto Sans JP', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      overflow-x: auto;
+      color: #E8E8E8;
+      margin: 16px 0;
+    }
+    .code-block pre:not(.mermaid) {
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+      overflow-x: auto;
+    }
+    .code-block code {
+      display: block;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', 'Noto Sans JP', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 16px !important;
+      background: #1E1E1E !important;
+      color: #E8E8E8;
+    }
+    pre code {
+      background: none;
+      border: none;
+      font-size: inherit;
+    }
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', 'Noto Sans JP', monospace;
+      font-size: 0.88em;
+      color: var(--gc-blue-900);
+    }
+
+    /* ===== Info boxes ===== */
+    .note-box,
+    .warning-box,
+    .error-box,
+    .success-box {
+      padding: 14px 18px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+      font-size: 14px;
+    }
+    .note-box { background: var(--gc-blue-tint); border-left: 4px solid var(--gc-blue-600); }
+    .warning-box { background: var(--gc-yellow-tint); border-left: 4px solid var(--gc-yellow); }
+    .error-box { background: var(--gc-red-tint); border-left: 4px solid var(--gc-red); }
+    .success-box { background: var(--gc-green-tint); border-left: 4px solid var(--gc-green); }
+
+    /* ===== Setup ===== */
+    .prereq-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 8px 0 4px 0;
+    }
+    .prereq {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 14px;
+      font-size: 14px;
+    }
+    .prereq .p-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
+    .step {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 16px 0;
+    }
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+    }
+    .step-num {
+      flex: 0 0 auto;
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      border-radius: 16px;
+      padding: 3px 12px;
+      letter-spacing: 0.5px;
+    }
+    .step-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+    }
+    .step p { font-size: 14px; }
+    .scenario-values {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 10px 0;
+    }
+    .sv {
+      background: var(--gc-surface-container-lowest);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      text-align: center;
+    }
+    .sv.rec { border: 2px solid var(--gc-green); background: var(--gc-green-tint); }
+    .sv b { display: block; color: var(--gc-on-surface); font-size: 12px; }
+
+    /* Breadcrumb (console path) */
+    .breadcrumb {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      background: var(--gc-surface-container-lowest);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin: 10px 0;
+      font-size: 12.5px;
+    }
+    .bc-label {
+      font-weight: 700;
+      color: var(--gc-blue-900);
+      margin-right: 4px;
+      white-space: nowrap;
+    }
+    .bc-item {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-blue-100);
+      color: var(--gc-on-surface);
+      border-radius: 8px;
+      padding: 2px 8px;
+      white-space: nowrap;
+    }
+    .bc-item.end { background: var(--gc-green-tint); border-color: #A8DAB5; color: var(--gc-green-dark); font-weight: 700; }
+    .bc-sep { color: var(--gc-blue-600); font-weight: 700; }
+
+    /* ===== Merits / limits ===== */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .panel {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+    .panel h3 { margin-top: 0; display: flex; align-items: center; gap: 8px; }
+    .panel.biz { border-top: 4px solid var(--gc-green); }
+    .panel.tech { border-top: 4px solid var(--gc-blue-600); }
+    .panel.limit { border-top: 4px solid var(--gc-red); }
+    .panel.consider { border-top: 4px solid var(--gc-yellow); }
+    .merit-item {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      margin: 12px 0;
+    }
+    .merit-item .m-icon {
+      flex: 0 0 36px;
+      height: 36px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      background: var(--gc-green-tint);
+    }
+    .panel.tech .merit-item .m-icon { background: var(--gc-blue-50); }
+    .merit-item strong { color: var(--gc-on-surface); display: block; }
+    .limit-list,
+    .consider-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .limit-list li,
+    .consider-list li {
+      position: relative;
+      padding-left: 26px;
+      margin: 10px 0;
+    }
+    .limit-list li::before {
+      content: "⛔";
+      position: absolute;
+      left: 0;
+      font-size: 14px;
+    }
+    .consider-list li::before {
+      content: "⚠️";
+      position: absolute;
+      left: 0;
+      font-size: 14px;
+    }
+
+    /* ===== Use cases ===== */
+    .usecase {
+      background: linear-gradient(180deg, var(--gc-blue-50), #FFFFFF);
+      border: 1px solid var(--gc-blue-100);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0;
+      font-size: 14px;
+    }
+    .uc-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .uc-num {
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 2px 10px;
+      border-radius: 12px;
+      letter-spacing: 0.5px;
+      white-space: nowrap;
+    }
+    .uc-title { font-size: 17px; font-weight: 700; color: var(--gc-on-surface); }
+    .uc-label {
+      display: inline-block;
+      font-weight: 700;
+      color: var(--gc-blue-900);
+      margin-right: 4px;
+    }
+    .uc-effect {
+      background: var(--gc-green-tint);
+      border-left: 4px solid var(--gc-green);
+      border-radius: 0 10px 10px 0;
+      padding: 10px 14px;
+      margin-top: 12px;
+    }
+    .uc-flow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 14px 0 4px 0;
+    }
+    .uc-node {
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 10px 14px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--gc-on-surface);
+      min-width: 150px;
+      max-width: 210px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+    .uc-node b { display: block; font-size: 14px; }
+    .uc-node.airflow { border-color: var(--gc-teal-dark); }
+    .uc-node.tune { border-color: var(--gc-purple); }
+    .uc-node.result { border-color: var(--gc-green); background: var(--gc-green-tint); }
+    .uc-node.dim { border-style: dashed; border-color: var(--gc-outline); }
+    .uc-arrow { font-size: 22px; color: var(--gc-blue-600); font-weight: 700; text-align: center; line-height: 1.2; }
+    .uc-arrow small { display: block; font-size: 11px; color: var(--gc-outline); font-weight: 600; }
+
+    /* ===== Pricing ===== */
+    .price-formula {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 14px 0;
+    }
+    .pf-item {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 12px 16px;
+      text-align: center;
+      font-size: 13px;
+      min-width: 150px;
+      flex: 1 1 150px;
+    }
+    .pf-item .pf-val { font-size: 26px; font-weight: 700; color: var(--gc-green-dark); line-height: 1.3; }
+    .pf-item.res { border: 2px solid var(--gc-blue-600); flex: 2 1 260px; }
+    .pf-item.res .pf-val { color: var(--gc-blue-800); font-size: 18px; }
+    .pf-item b { display: block; color: var(--gc-on-surface); }
+    .pf-op { display: flex; align-items: center; font-size: 24px; font-weight: 700; color: var(--gc-blue-600); }
+    .res-chips { margin-top: 6px; }
+    .res-chip {
+      display: inline-block;
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-100);
+      color: var(--gc-blue-900);
+      border-radius: 10px;
+      padding: 0 8px;
+      font-size: 12px;
+      margin: 2px;
+    }
+    .dcu-visual {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+    }
+    .dcu-block {
+      flex: 1 1 120px;
+      border-radius: 10px;
+      padding: 10px;
+      text-align: center;
+      font-size: 12.5px;
+      background: var(--gc-surface);
+    }
+    .dcu-block b { display: block; font-size: 20px; line-height: 1.3; }
+    .dcu-block.driver { border: 2px solid var(--gc-purple); color: var(--gc-purple-dark); }
+    .dcu-block.exec { border: 2px solid var(--gc-teal-dark); color: var(--gc-teal-dark); }
+    .dcu-block.total { border: 2px solid var(--gc-blue-600); background: var(--gc-blue-50); color: var(--gc-blue-900); flex: 1.3 1 150px; }
+    .dcu-op { display: flex; align-items: center; font-size: 22px; font-weight: 700; color: var(--gc-blue-600); }
+    .calc-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin: 12px 0;
+    }
+    .calc {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 13px;
+      text-align: center;
+    }
+    .calc .c-tier { font-weight: 700; color: var(--gc-on-surface); }
+    .calc .c-expr { font-family: 'Roboto Mono', 'Courier New', monospace; font-size: 12.5px; color: var(--gc-outline); }
+    .calc .c-val { font-size: 24px; font-weight: 700; color: var(--gc-blue-800); line-height: 1.3; }
+
+    /* ===== Related ===== */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .related {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 13px;
+    }
+    .related .r-icon { font-size: 24px; }
+    .related .r-name {
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      font-size: 14px;
+      margin: 4px 0;
+      line-height: 1.4;
+    }
+    .related .r-rel {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 8px;
+      padding: 0 8px;
+      margin-bottom: 4px;
+    }
+    .r-rel.combo { background: var(--gc-green-tint); color: var(--gc-green-dark); }
+    .r-rel.ref { background: var(--gc-blue-50); color: var(--gc-blue-900); }
+    .r-rel.target { background: var(--gc-purple-tint); color: var(--gc-purple-dark); }
+
+    /* ===== References ===== */
+    .ref-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 16px;
+    }
+    .ref-list li {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 14px;
+    }
+    .ref-list li strong { display: block; color: var(--gc-on-surface); font-size: 14px; }
+    .ref-list li a { font-size: 12px; }
+
+    /* ===== Summary ===== */
+    .summary-box {
+      background: linear-gradient(135deg, var(--gc-blue-50), var(--gc-green-tint));
+      border: 2px solid var(--gc-blue-200);
+      border-radius: 12px;
+      padding: 20px;
+      font-size: 15px;
+      color: var(--gc-on-surface);
+    }
+    .next-actions {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 20px;
+    }
+    .next-action {
+      flex: 1 1 170px;
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--gc-on-surface);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+    }
+    .next-action .na-icon { display: block; font-size: 24px; }
+    .next-action .na-step { display: block; font-size: 11px; color: var(--gc-outline); font-weight: 700; letter-spacing: 1px; }
+    .na-arrow {
+      display: flex;
+      align-items: center;
+      color: var(--gc-blue-600);
+      font-size: 24px;
+      font-weight: 700;
+    }
+
+    /* ===== Footer ===== */
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+    footer .src-label { font-weight: 700; color: var(--gc-on-surface-variant); margin: 0 0 6px 0; }
+    footer ul { margin: 0 0 12px 0; padding-left: 20px; }
+    footer li { margin: 3px 0; word-break: break-all; }
+    .tags { margin-top: 8px; }
+    .tag {
+      display: inline-block;
+      background: var(--gc-surface-container-low);
+      border: 1px solid var(--gc-outline-variant);
+      color: var(--gc-on-surface-variant);
+      border-radius: 12px;
+      padding: 1px 10px;
+      margin: 3px 4px 3px 0;
+      font-size: 12px;
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 768px) {
+      body { padding: 12px; }
+      h1 { font-size: 26px; }
+      h2 { font-size: 20px; }
+      .section { padding: 16px; }
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .feature-grid,
+      .two-col,
+      .prereq-grid,
+      .related-grid,
+      .ref-list,
+      .level-compare,
+      .branch-grid,
+      .scenario-grid,
+      .calc-grid,
+      .audience-grid { grid-template-columns: 1fr; }
+      .before-after { grid-template-columns: 1fr; }
+      .ba-arrow { justify-content: center; text-align: center; transform: rotate(90deg); }
+      .branch-arrows { display: none; }
+      .vc-row { grid-template-columns: 1fr; }
+      .vc-arrow { transform: rotate(90deg); text-align: center; }
+      .na-arrow { transform: rotate(90deg); justify-content: center; width: 100%; }
+      .code-block code { font-size: 13px; }
+      td.key { white-space: normal; }
+    }
+    @media (max-width: 480px) {
+      .stats-grid { grid-template-columns: 1fr; }
+      .scenario-chips,
+      .console-labels { grid-template-columns: 1fr; }
+      .partition-bar { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- ===== Header ===== -->
+    <header class="header">
+      <div class="header-top">
+        <div class="header-title">
+          <div class="eyebrow">⚡ Managed Service for Apache Spark アップデート (Analytics)</div>
+          <h1>🎛️ Managed Service for Apache Spark: 自動チューニングがクエリレベルのインフライト最適化に対応</h1>
+          <p class="subtitle">自動チューニング (Autotuning) が、<strong>結合 (ブロードキャスト結合)</strong> と<strong>シャッフルパーティション</strong>の設定を Spark SQL のクエリ 1 つ 1 つに対して実行時に動的に適用できるようになりました。コホート名なしの自動照合と、シナリオ単位のガードレールも備えています</p>
+        </div>
+        <div class="release-date">📅 リリース日<strong>2026-12-18</strong><small>Preview</small></div>
+      </div>
+      <div class="meta-row">
+        <span class="badge badge-preview">🧪 Preview</span>
+        <span class="badge">Managed Service for Apache Spark</span>
+        <span class="badge badge-dark">旧 Google Cloud Serverless for Apache Spark</span>
+        <span class="badge badge-purple">🎛️ Autotuning</span>
+        <span class="badge badge-teal">🧮 Spark SQL</span>
+        <span class="badge badge-green">🧩 ランタイム 2.2 / 2.3</span>
+      </div>
+    </header>
+
+    <!-- ===== 数字で見るアップデート ===== -->
+    <section class="section">
+      <h2>📊 数字で見るアップデート</h2>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value">2 <span class="stat-unit">シナリオ</span></div>
+          <div class="stat-label">クエリレベルの最適化対象<br>結合最適化 / シャッフルパーティション</div>
+        </div>
+        <div class="stat-card teal">
+          <div class="stat-value small">2.2 / 2.3</div>
+          <div class="stat-label">クエリレベル最適化に対応する<br>サーバーレス ランタイム バージョン</div>
+        </div>
+        <div class="stat-card purple">
+          <div class="stat-value small">必須 → 任意</div>
+          <div class="stat-label">クエリレベル シナリオでの<br>コホート名の指定</div>
+        </div>
+        <div class="stat-card orange">
+          <div class="stat-value">5 <span class="stat-unit">回以上</span></div>
+          <div class="stat-label">データを十分に集めるために<br>推奨される自動チューニング有効の実行回数</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-value">$0</div>
+          <div class="stat-label">Preview 期間中の<br>自動チューニングの追加料金</div>
+        </div>
+        <div class="stat-card dark">
+          <div class="stat-value small">5.10.1+</div>
+          <div class="stat-label">必要なクライアントライブラリ<br><code>google-cloud-dataproc</code></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 概要 ===== -->
+    <section class="section">
+      <h2>📌 概要</h2>
+      <p>2026 年 12 月 18 日、Managed Service for Apache Spark (旧 Google Cloud Serverless for Apache Spark) の<span class="highlight">自動チューニング (Autotuning)</span> が、<strong>クエリレベルのインフライト (in-flight) 最適化</strong>に対応しました。Preview での提供で、対象はサーバーレス ランタイム バージョン <strong>2.2 と 2.3</strong> です。最適化の対象は<strong>結合 (ブロードキャスト結合)</strong> と<strong>シャッフルパーティション</strong>の 2 つのシナリオです。これまでの自動チューニングはバッチ全体に設定を適用していましたが、今回のアップデートで、Spark SQL のクエリ 1 つ 1 つに対して、クエリが実行されるタイミングで設定を動的に適用できるようになりました。</p>
+      <p>クエリレベルのチューニングでは、<span class="highlight">繰り返し実行される SQL クエリが自動的に照合</span>されるため、手動でコホート名 (cohort name) を指定する必要はありません。照合の範囲は、同じプロジェクト、リージョン、バッチタイプ、major.minor ランタイム バージョン (2.2 または 2.3) です。さらに<strong>シナリオ単位のガードレール (per-scenario guardrails)</strong> により、あるシナリオで問題が検出されると、影響を受けるクエリについてそのシナリオだけが無効になり、ほかのシナリオは有効なまま残ります。</p>
+
+      <h3>🎯 主な対象</h3>
+      <p class="small-text">Managed Service for Apache Spark のサーバーレス バッチで Spark SQL の定期ジョブを運用しているチーム向けのアップデートです。Spark パラメータの手動チューニングにかかる手間を減らしつつ、クエリごとに最適な設定を適用できます。</p>
+      <div class="audience-grid">
+        <div class="audience"><span class="a-icon">👷</span><strong>データエンジニア</strong>Spark パラメータの手動調整を減らしたい</div>
+        <div class="audience"><span class="a-icon">🏗️</span><strong>データ基盤チーム</strong>多数の定期バッチを効率よく運用したい</div>
+        <div class="audience"><span class="a-icon">🗓️</span><strong>Spark SQL の定期ジョブ</strong>Airflow などから繰り返し実行するバッチ</div>
+      </div>
+
+      <h3>🔄 バッチレベルからクエリレベルへ</h3>
+      <div class="level-compare">
+        <div class="lc-panel before">
+          <div class="lc-head">⏮️ これまで: バッチレベルのチューニング</div>
+          <div class="lc-batch">📦 サーバーレス バッチ<small>コホート名が必要 / バッチ全体に一律の Spark 設定</small></div>
+          <div class="lc-down">すべてのクエリに同じ設定</div>
+          <div class="q-rows">
+            <div class="q-row same">
+              <div class="q-name">Q1</div>
+              <div class="q-cfg"><span class="pill common">バッチ共通の設定</span><br>クエリの性質に合わせて変えられない</div>
+            </div>
+            <div class="q-row same">
+              <div class="q-name">Q2</div>
+              <div class="q-cfg"><span class="pill common">バッチ共通の設定</span><br>クエリの性質に合わせて変えられない</div>
+            </div>
+            <div class="q-row same">
+              <div class="q-name">Q3</div>
+              <div class="q-cfg"><span class="pill common">バッチ共通の設定</span><br>コホートの初回実行には最適化が効かない</div>
+            </div>
+          </div>
+        </div>
+        <div class="lc-panel after">
+          <div class="lc-head">⏭️ これから: クエリレベル (インフライト)</div>
+          <div class="lc-batch">📦 サーバーレス バッチ (ランタイム 2.2 / 2.3)<small>コホート名は任意 / クエリ単位の設定を実行時に適用</small></div>
+          <div class="lc-down">一致するクエリごとに推奨を動的に適用</div>
+          <div class="q-rows">
+            <div class="q-row tuned">
+              <div class="q-name">Q1</div>
+              <div class="q-cfg"><span class="pill join">🔗 結合最適化</span><span class="pill shuffle">🔀 シャッフルパーティション</span><br>Q1 向けの推奨を適用</div>
+            </div>
+            <div class="q-row tuned">
+              <div class="q-name">Q2</div>
+              <div class="q-cfg"><span class="pill shuffle">🔀 シャッフルパーティション</span><br>Q2 向けの推奨を適用</div>
+            </div>
+            <div class="q-row">
+              <div class="q-name">Q3</div>
+              <div class="q-cfg"><span class="pill common">推奨なし</span><br>過去に完了したバッチで同じクエリの実行がない場合</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="caption">1 つのバッチの中でも、Spark SQL クエリごとに異なる設定を適用できるようになったことを示すイメージ図。</p>
+
+      <div class="before-after">
+        <div class="ba-box before">
+          <div class="ba-title">⏮️ アップデート前の課題</div>
+          <ul>
+            <li>自動チューニングの最適化は、バッチ全体に一律の Spark 設定を適用する<strong>バッチレベル</strong>のものだった。1 つのバッチの中でも、Spark SQL のクエリごとに異なる設定を適用することはできなかった</li>
+            <li>自動チューニングを使うには、繰り返し実行されるワークロードを識別する<strong>コホート名を指定する必要</strong>があった (Airflow の自動コホート機能を使う場合を除く)。2.2 と 2.3 以外のランタイムでは、現在もこの要件が残っている</li>
+            <li>バッチレベルのチューニングは実行履歴を使うため、コホートの 2 回目以降の実行にしか適用されない。<strong>新しいジョブの初回実行には最適化が効かなかった</strong></li>
+            <li>シャッフルパーティション数や結合戦略の調整は、Spark の設定を理解したうえで<strong>手動で行う必要</strong>があった。パーティションが少なすぎると並列度とリソース使用率が下がり、多すぎるとパーティション処理やシャッフルのオーバーヘッドでジョブが遅くなる</li>
+          </ul>
+        </div>
+        <div class="ba-arrow">→</div>
+        <div class="ba-box after">
+          <div class="ba-title">⏭️ アップデート後の改善</div>
+          <ul>
+            <li>結合最適化とシャッフルパーティションのチューニングを、<strong>Spark SQL クエリ単位で実行時 (インフライト) に動的に適用</strong>できるようになった</li>
+            <li>クエリレベルのシナリオでは、<strong>コホート名の指定が任意</strong>になった。繰り返し実行される SQL クエリは自動的に照合される</li>
+            <li>コホート名を省略した場合でも、同じクエリを実行した完了済みのバッチが過去にあれば、新しいバッチは<strong>初回実行からチューニング</strong>を受けられる</li>
+            <li><strong>シナリオ単位のガードレール</strong>が導入された。問題が検出されると、影響を受けるクエリについてそのシナリオだけが自動で無効になり、ほかのシナリオは有効なまま残る</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== アーキテクチャ図 ===== -->
+    <section class="section">
+      <h2>🏗️ アーキテクチャ図</h2>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    actor U as 👤 ユーザー / Airflow
+    participant B1 as 📦 バッチ A<br/>(過去の実行)
+    participant AT as ⚙️ 自動チューニング
+    participant B2 as 📦 バッチ B<br/>(後続の実行)
+
+    U->>B1: バッチ送信<br/>--autotuning-scenarios=auto<br/>(コホート名は省略可)
+    B1->>B1: Spark SQL クエリ Q1, Q2 を実行
+    B1-->>AT: ワークロード終了後に<br/>実行情報を分析
+    AT->>AT: クエリ単位の推奨を生成<br/>(結合最適化 / シャッフルパーティション)
+    U->>B2: 同一プロジェクト・リージョン・<br/>バッチタイプ・ランタイム (2.2/2.3) で送信
+    B2->>AT: Q1 の実行時に一致する推奨を取得
+    AT-->>B2: クエリ単位の設定を動的に適用 (インフライト)
+    Note over AT,B2: シナリオ単位のガードレール<br/>問題を検出したら該当クエリの該当シナリオのみ無効化
+    B2-->>U: 終了後に autotuningProperties /<br/>「In-flight optimizations」で確認
+        </pre>
+      </div>
+      <p class="caption">クエリレベル自動チューニングの流れ。推奨はワークロードが終了した後に生成され、後続のワークロードで一致するクエリが実行されるときに動的に適用されます。</p>
+      <div class="note-box">
+        <strong>💡 ポイント:</strong> 推奨は<strong>ワークロードの終了後</strong>に生成されます。同じバッチ内の先行クエリから実行中に学習することはありません。後続のバッチで、一致するクエリが実行されるタイミングで適用されます。
+      </div>
+
+      <h3>🔀 コホート名の指定有無による違い</h3>
+      <div class="branch-root">🚀 <code>--autotuning-scenarios=auto</code> でバッチを送信</div>
+      <div class="branch-arrows"><span>↙</span><span>↘</span></div>
+      <div class="branch-grid">
+        <div class="branch omit">
+          <div class="branch-head">✅ コホート名を省略</div>
+          <ul>
+            <li>同じプロジェクト、リージョン、バッチタイプ、major.minor ランタイム バージョンの範囲で、繰り返し実行される SQL クエリが<strong>自動的に照合</strong>される</li>
+            <li>同じクエリを実行した完了済みのバッチが過去にあれば、新しいバッチは<strong>初回実行から</strong>チューニングされる</li>
+            <li>使われるのはクエリレベルのシナリオ (結合最適化、シャッフルパーティション)</li>
+          </ul>
+        </div>
+        <div class="branch set">
+          <div class="branch-head">🏷️ コホート名を指定 (<code>--cohort</code>)</div>
+          <ul>
+            <li>クエリの照合と推奨が<strong>そのコホートの範囲に限定</strong>される</li>
+            <li>同時に、<strong>スケーリング</strong>などのバッチレベルのシナリオも有効になる</li>
+            <li>特定のワークロードの中に推奨を閉じたい場合に向く</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 主要機能 ===== -->
+    <section class="section">
+      <h2>⚙️ 主要機能</h2>
+      <div class="feature-grid">
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-icon">🎯</div>
+            <div><div class="card-num">FEATURE 01</div><div class="card-title">クエリレベルのインフライト最適化</div></div>
+          </div>
+          <ul class="arrow-list">
+            <li>従来のバッチ全体の設定に加えて、<strong>個々の Spark SQL クエリ</strong>を最適化する (Query-level precision)</li>
+            <li>推奨はワークロードの終了後に生成され、後続のワークロードで一致するクエリが実行されるたびに取得・適用される</li>
+            <li>対象シナリオは次の 2 つ</li>
+          </ul>
+          <div class="scenario-chips">
+            <div class="sc-chip join"><b>🔗 結合最適化</b>SQL のブロードキャスト結合のパフォーマンス最適化</div>
+            <div class="sc-chip shuffle"><b>🔀 シャッフルパーティション</b>シャッフルパーティションのチューニング</div>
+          </div>
+        </div>
+
+        <div class="card teal">
+          <div class="card-head">
+            <div class="card-icon">🔑</div>
+            <div><div class="card-num">FEATURE 02</div><div class="card-title">コホート名なしでの繰り返しクエリの自動照合</div></div>
+          </div>
+          <ul class="arrow-list">
+            <li>次の 4 つがそろう範囲で、繰り返し実行される SQL クエリが自動的に照合される</li>
+            <li>コホート名を指定した場合は、照合と推奨がそのコホートの範囲に限定され、スケーリングなどのバッチレベル シナリオも有効になる</li>
+            <li>コホート名を省略しても、同じクエリを実行した完了済みのバッチが過去にあれば、初回実行からチューニングされる</li>
+          </ul>
+          <div class="match-keys">
+            <div class="mk-row">
+              <div class="mk-key">🗂️ プロジェクト<small>同じ</small></div>
+              <span class="mk-plus">+</span>
+              <div class="mk-key">🌏 リージョン<small>同じ</small></div>
+              <span class="mk-plus">+</span>
+              <div class="mk-key">📦 バッチタイプ<small>同じ</small></div>
+              <span class="mk-plus">+</span>
+              <div class="mk-key">🧩 ランタイム<small>major.minor</small></div>
+            </div>
+            <div class="mk-result">＝ 同じクエリとして照合 ✅</div>
+            <div class="mk-ng">❌ 例: ランタイム 2.2 の実行と 2.3 の実行の間では照合されない</div>
+          </div>
+        </div>
+
+        <div class="card orange">
+          <div class="card-head">
+            <div class="card-icon">🛡️</div>
+            <div><div class="card-num">FEATURE 03</div><div class="card-title">シナリオ単位のガードレール</div></div>
+          </div>
+          <ul class="arrow-list">
+            <li>サポートされているすべてのクエリレベル シナリオに適用される。<code>AUTO</code> ではなく<strong>個別のシナリオを指定した場合も対象</strong></li>
+            <li>特定のシナリオで問題が検出されると、影響を受けるクエリについて<strong>そのシナリオだけが無効</strong>になり、ほかのシナリオは有効なまま残る</li>
+          </ul>
+          <div class="guardrail">
+            <div class="gr-row">
+              <div class="q-name">Q1</div>
+              <div><span class="gr-alert">⚠️ 結合最適化で問題を検出</span><br><span class="pill off">🔗 結合最適化</span> → 無効化 / <span class="pill shuffle">🔀 シャッフルパーティション</span> → 有効のまま ✅</div>
+            </div>
+            <div class="gr-row">
+              <div class="q-name">Q2</div>
+              <div><span class="pill join">🔗 結合最適化</span><span class="pill shuffle">🔀 シャッフルパーティション</span> → 影響を受けず有効 ✅</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card green">
+          <div class="card-head">
+            <div class="card-icon">🔍</div>
+            <div><div class="card-num">FEATURE 04</div><div class="card-title">チューニング結果の可視化</div></div>
+          </div>
+          <ul class="arrow-list">
+            <li><code>gcloud dataproc batches describe</code> コマンドの出力の <code>autotuningProperties</code> で、自動チューニングが設定したプロパティを確認できる</li>
+            <li>Google Cloud コンソールのジョブ詳細ページにある「<strong>Autotuning Summary</strong>」で、推奨の種類ごとに表示される</li>
+          </ul>
+          <div class="console-labels">
+            <div class="cl-box batch"><span class="cl-tag">バッチレベルの推奨</span><b>Optimization applied</b></div>
+            <div class="cl-box query"><span class="cl-tag">クエリレベルの推奨</span><b>In-flight optimizations</b></div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ===== 技術仕様 ===== -->
+    <section class="section">
+      <h2>📐 技術仕様</h2>
+
+      <h3>🧾 自動チューニングの仕様</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>詳細</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="key">対象</td><td>Managed Service for Apache Spark のサーバーレス バッチワークロード</td></tr>
+            <tr><td class="key">クエリレベル最適化の対応ランタイム</td><td>サーバーレス ランタイム バージョン 2.2 / 2.3</td></tr>
+            <tr><td class="key">クエリレベル シナリオ</td><td>結合最適化 (ブロードキャスト結合)、シャッフルパーティション</td></tr>
+            <tr><td class="key">バッチレベル シナリオ</td><td>スケーリング (Spark オートスケーリング設定)。結合最適化とシャッフルパーティションもバッチレベルで適用可能</td></tr>
+            <tr><td class="key">クエリ照合の範囲</td><td>同じプロジェクト、リージョン、バッチタイプ、major.minor ランタイム バージョン</td></tr>
+            <tr><td class="key">推奨する実行回数</td><td>十分なデータを収集するため、少なくとも 5 回の実行で自動チューニングを有効にしておくことを推奨</td></tr>
+            <tr><td class="key">クライアントライブラリ</td><td><code>google-cloud-dataproc</code> 5.10.1 以降</td></tr>
+            <tr><td class="key">ステータス</td><td><span class="badge badge-preview" style="margin: 0 6px 0 0;">Preview</span>Pre-GA Offerings Terms の対象</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>⚖️ バッチレベルとクエリレベルの比較</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>📦 バッチレベル (コホート)</th><th class="query-col">⚡ クエリレベル (インフライト)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="key">適用単位</td><td>バッチ全体</td><td class="query-col">Spark SQL クエリ単位</td></tr>
+            <tr><td class="key">コホート名</td><td>必須 (Airflow の自動コホート機能を使う場合を除く)</td><td class="query-col">任意</td></tr>
+            <tr><td class="key">適用タイミング</td><td>コホートの 2 回目以降の実行。新しいワークロードの送信時に適用され、実行中のワークロードにはさかのぼって適用されない</td><td class="query-col">ワークロード終了後に推奨を生成し、後続のワークロードで一致するクエリの実行時に動的に適用</td></tr>
+            <tr><td class="key">初回実行への適用</td><td>不可</td><td class="query-col">同じクエリを実行した完了済みのバッチが過去にあれば可能 (コホート名を省略した場合)</td></tr>
+            <tr><td class="key"><code>describe</code> での表示</td><td>バッチの実行中と終了後に <code>autotuningProperties</code> に表示</td><td class="query-col">バッチの完了・失敗・キャンセル後に <code>autotuningProperties</code> に追加</td></tr>
+            <tr><td class="key">コンソールでの表示</td><td>Optimization applied</td><td class="query-col">In-flight optimizations</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🧠 2 つのクエリレベル シナリオ</h3>
+      <div class="scenario-grid">
+        <div class="scenario join">
+          <div class="scenario-title">🔗 結合最適化 (ブロードキャスト結合)</div>
+          SQL のブロードキャスト結合のパフォーマンスを最適化します。公式ドキュメントの出力例では、ソートマージ結合をブロードキャスト ハッシュ結合に変換しています。
+          <div class="join-visual">
+            <div class="jv-box from"><b>Sort-Merge Join</b>ソートマージ結合</div>
+            <div class="jv-arrow">→</div>
+            <div class="jv-box to"><b>Broadcast Hash Join</b>ブロードキャスト ハッシュ結合</div>
+          </div>
+          <span class="small-text">設定されるプロパティ: <code>spark.dataproc.sql.broadcastJoin.hints</code></span>
+        </div>
+        <div class="scenario shuffle">
+          <div class="scenario-title">🔀 シャッフルパーティション</div>
+          シャッフルパーティション数をチューニングします。パーティション数は少なすぎても多すぎても性能が落ちるため、これまでは Spark の設定を理解したうえでの手動調整が必要でした。
+          <div class="partition-bar">
+            <div class="pb-seg low"><b>📉 少なすぎ</b>並列度とリソース使用率が下がる</div>
+            <div class="pb-seg ok"><b>🎯 クエリごとに調整</b>自動チューニングが推奨を適用</div>
+            <div class="pb-seg high"><b>🐢 多すぎ</b>パーティション処理やシャッフルのオーバーヘッドで遅くなる</div>
+          </div>
+          <div class="pb-axis"><span>パーティション数 少</span><span>多</span></div>
+        </div>
+      </div>
+
+      <h3>📝 自動チューニングで設定されたプロパティの例</h3>
+      <p class="small-text"><code>gcloud dataproc batches describe</code> の出力例 (公式ドキュメントより)。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">YAML</span>
+          <span class="code-title">runtimeInfo.propertiesInfo.autotuningProperties</span>
+        </div>
+        <pre><code class="language-yaml">runtimeInfo:
+  propertiesInfo:
+    # Properties set by autotuning.
+    autotuningProperties:
+      spark.dataproc.sql.broadcastJoin.hints:
+        annotation: Converted 1 Sort-Merge Joins to Broadcast Hash Join
+        value: v2;Inner,&lt;hint&gt;
+      spark.dynamicAllocation.initialExecutors:
+        annotation: Adjusted Initial executors based on stages submitted in first
+          2 minutes to 9
+        overriddenValue: '2'
+        value: '9'
+      spark.dynamicAllocation.maxExecutors:
+        annotation: Tuned Max executors to 11
+        overriddenValue: '5'
+        value: '11'</code></pre>
+      </div>
+      <div class="value-change">
+        <div class="vc-row">
+          <div class="vc-prop"><code>spark.dataproc.sql.broadcastJoin.hints</code><br><span class="pill join">🔗 結合最適化</span></div>
+          <div class="vc-old"><small>変換前</small>Sort-Merge Join × 1</div>
+          <div class="vc-arrow">→</div>
+          <div class="vc-new"><small>value</small>Broadcast Hash Join</div>
+        </div>
+        <div class="vc-row">
+          <div class="vc-prop"><code>spark.dynamicAllocation.initialExecutors</code><br><span class="pill scale">📈 スケーリング</span></div>
+          <div class="vc-old"><small>overriddenValue</small>2</div>
+          <div class="vc-arrow">→</div>
+          <div class="vc-new"><small>value</small>9</div>
+        </div>
+        <div class="vc-row">
+          <div class="vc-prop"><code>spark.dynamicAllocation.maxExecutors</code><br><span class="pill scale">📈 スケーリング</span></div>
+          <div class="vc-old"><small>overriddenValue</small>5</div>
+          <div class="vc-arrow">→</div>
+          <div class="vc-new"><small>value</small>11</div>
+        </div>
+      </div>
+      <div class="note-box">
+        <strong>📖 読み方:</strong> <code>overriddenValue</code> は上書きされる前の値、<code>value</code> は自動チューニングが適用した値です。この例には、ソートマージ結合をブロードキャスト ハッシュ結合に変換した<strong>結合最適化</strong>と、エグゼキュータ数を調整した<strong>スケーリング</strong>が含まれています。
+      </div>
+    </section>
+
+    <!-- ===== 設定方法 ===== -->
+    <section class="section">
+      <h2>🛠️ 設定方法</h2>
+
+      <h3>✅ 前提条件</h3>
+      <div class="prereq-grid">
+        <div class="prereq"><span class="p-num">1</span><br>Managed Service for Apache Spark の<strong>サーバーレス バッチワークロード</strong>を使用していること</div>
+        <div class="prereq"><span class="p-num">2</span><br>クエリレベルの最適化を使う場合は、<strong>ランタイム バージョン 2.2 または 2.3</strong> を使用すること</div>
+        <div class="prereq"><span class="p-num">3</span><br>API またはクライアントライブラリを使う場合は、<code>google-cloud-dataproc</code> <strong>5.10.1 以降</strong>を使用すること</div>
+      </div>
+
+      <div class="step">
+        <div class="step-head"><span class="step-num">STEP 1</span><span class="step-title">🚀 自動チューニングを有効にしてバッチを送信する (gcloud)</span></div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">gcloud dataproc batches submit spark-sql</span>
+          </div>
+          <pre><code class="language-bash"># クエリレベルの自動チューニングのみを使う場合 (コホート名は省略可)
+gcloud dataproc batches submit spark-sql 'my-sql-script.sql' \
+    --region=us-central1 \
+    --version=2.3 \
+    --deps-bucket=gs://my-bucket \
+    --autotuning-scenarios=auto
+
+# スケーリングなどのバッチレベル シナリオも使う場合はコホート名を指定
+gcloud dataproc batches submit spark-sql 'my-sql-script.sql' \
+    --region=us-central1 \
+    --version=2.3 \
+    --deps-bucket=gs://my-bucket \
+    --cohort=daily_sales_aggregation \
+    --autotuning-scenarios=auto</code></pre>
+        </div>
+        <p><code>--autotuning-scenarios=auto</code> で自動チューニングが有効になります。公式ドキュメントは <code>auto</code> を推奨設定としています。必要であれば、適用するシナリオをカンマ区切りで指定することもできます。<code>--cohort</code> を省略すると、クエリレベルの自動照合が使われます。</p>
+        <div class="scenario-values">
+          <div class="sv rec"><b>⭐ 推奨</b><code>auto</code></div>
+          <div class="sv"><b>個別指定の例</b><code>scaling</code></div>
+          <div class="sv"><b>個別指定の例</b><code>broadcast-hash-join</code></div>
+        </div>
+        <p style="margin-bottom: 4px;">🖥️ コンソールの場合は、ランタイム プロファイルの構成パネルで Autotuning の [Enable] トグルをオンにします。クエリレベルのチューニングだけを使う場合は、[Cohort ID] を空欄のままにします。</p>
+        <div class="breadcrumb">
+          <span class="bc-label">🧭 コンソール</span>
+          <span class="bc-item">[Jobs]</span><span class="bc-sep">›</span>
+          <span class="bc-item">[Submit job]</span><span class="bc-sep">›</span>
+          <span class="bc-item">ランタイム プロファイルの構成パネル</span><span class="bc-sep">›</span>
+          <span class="bc-item">[Additional configuration]</span><span class="bc-sep">›</span>
+          <span class="bc-item">[Other customizations]</span><span class="bc-sep">›</span>
+          <span class="bc-item">[Autotuning]</span><span class="bc-sep">›</span>
+          <span class="bc-item end">[Enable] をオン</span>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-head"><span class="step-num">STEP 2</span><span class="step-title">🧩 API / クライアントライブラリで有効にする</span></div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">YAML</span>
+            <span class="code-title">batches.create の RuntimeConfig</span>
+          </div>
+          <pre><code class="language-yaml">runtimeConfig:
+  # クエリレベルのチューニングでは省略可
+  cohort: COHORT_NAME
+  autotuningConfig:
+    scenarios:
+    - AUTO</code></pre>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Python</span>
+            <span class="code-title">公式ドキュメントの Python サンプルより抜粋</span>
+          </div>
+          <pre><code class="language-python"># 公式ドキュメントの Python サンプルより抜粋
+client = dataproc_v1.BatchControllerClient()
+batch = dataproc_v1.Batch()
+batch.pyspark_batch.main_python_file_uri = "gs://bucket/run_tpcds.py"
+# クエリレベルのチューニングでは省略可
+batch.runtime_config.cohort = "daily_sales_aggregation"
+batch.runtime_config.autotuning_config.scenarios = [Scenario.AUTO]
+
+request = dataproc_v1.CreateBatchRequest(parent="parent_value", batch=batch)
+operation = client.create_batch(request=request)</code></pre>
+        </div>
+        <p style="margin-bottom: 0;"><code>batches.create</code> リクエストの <code>RuntimeConfig.autotuningConfig.scenarios</code> に <code>AUTO</code> を指定します。個別のシナリオ (<code>SCALING</code>、<code>BROADCAST_HASH_JOIN</code> など) を指定することもできます。Airflow から定期実行する場合も、<code>DataprocCreateBatchOperator</code> の <code>runtime_config</code> に同じフィールドを設定します。</p>
+      </div>
+
+      <div class="step">
+        <div class="step-head"><span class="step-num">STEP 3</span><span class="step-title">🔍 チューニング結果を確認する</span></div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">自動チューニングが設定したプロパティを確認</span>
+          </div>
+          <pre><code class="language-bash">gcloud dataproc batches describe BATCH_ID \
+    --region=us-central1</code></pre>
+        </div>
+        <p>クエリレベルの推奨は、バッチの<strong>完了・失敗・キャンセルの後</strong>に <code>autotuningProperties</code> に追加されます。</p>
+        <div class="breadcrumb">
+          <span class="bc-label">🧭 コンソール</span>
+          <span class="bc-item">[Jobs]</span><span class="bc-sep">›</span>
+          <span class="bc-item">[Serverless Spark] タブ</span><span class="bc-sep">›</span>
+          <span class="bc-item">ジョブ ID をクリック</span><span class="bc-sep">›</span>
+          <span class="bc-item">[Summary] タブ</span><span class="bc-sep">›</span>
+          <span class="bc-item">Autotuning Summary</span><span class="bc-sep">›</span>
+          <span class="bc-item end">In-flight optimizations</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== メリット ===== -->
+    <section class="section">
+      <h2>✨ メリット</h2>
+      <div class="two-col">
+        <div class="panel biz">
+          <h3>💼 ビジネス面</h3>
+          <div class="merit-item">
+            <span class="m-icon">⏱️</span>
+            <div><strong>チューニング工数の削減</strong>複雑な Spark パラメータを評価しなくても、過去の実行をもとに Spark のベストプラクティスに沿った設定が自動で適用される。クエリごとのパラメータ調整にかかるエンジニアの工数を減らせる</div>
+          </div>
+          <div class="merit-item">
+            <span class="m-icon">🆓</span>
+            <div><strong>追加料金なしで試せる</strong>Preview 期間中、自動チューニングは追加料金なしで提供される。かかるのは通常の Managed Service for Apache Spark の料金だけ</div>
+          </div>
+          <div class="merit-item">
+            <span class="m-icon">💰</span>
+            <div><strong>実行コストの削減につながる可能性</strong>サーバーレスは DCU 単位の秒単位課金。自動チューニングでジョブの実行時間が短くなれば、その分 DCU の消費を抑えられる可能性がある</div>
+          </div>
+        </div>
+        <div class="panel tech">
+          <h3>🔧 技術面</h3>
+          <div class="merit-item">
+            <span class="m-icon">🎯</span>
+            <div><strong>クエリ単位のきめ細かい最適化</strong>1 つのバッチに性質の異なる複数の SQL クエリが含まれていても、クエリごとに結合戦略やシャッフルパーティションを最適化できる</div>
+          </div>
+          <div class="merit-item">
+            <span class="m-icon">🏷️</span>
+            <div><strong>コホート管理が不要</strong>コホート名の命名や管理をしなくても、繰り返し実行されるクエリが自動的に照合される</div>
+          </div>
+          <div class="merit-item">
+            <span class="m-icon">🚀</span>
+            <div><strong>初回実行からの最適化</strong>同じクエリを実行した完了済みのバッチが過去にあれば、新しいバッチは初回実行から最適化を受けられる</div>
+          </div>
+          <div class="merit-item">
+            <span class="m-icon">🛡️</span>
+            <div><strong>安全性の高い適用</strong>シナリオ単位のガードレールにより、問題のあるシナリオだけが該当クエリで無効になる。そのため、ほかの最適化の効果は失われない</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== デメリット・制約事項 ===== -->
+    <section class="section">
+      <h2>⚠️ デメリット・制約事項</h2>
+      <div class="two-col">
+        <div class="panel limit">
+          <h3>🚫 制限事項</h3>
+          <ul class="limit-list">
+            <li><strong>Preview</strong> の機能で、Pre-GA Offerings Terms が適用される。「現状のまま」の提供で、サポートが限定される場合がある</li>
+            <li>クエリレベルの最適化 (とコホート名の省略) をサポートするのは、<strong>サーバーレス ランタイム バージョン 2.2 と 2.3 だけ</strong>。ほかのランタイム バージョンではバッチレベルのチューニングが使われ、明示的なコホート名 (または Airflow の自動コホート機能) が必要</li>
+            <li>クエリレベルのシナリオは、結合最適化とシャッフルパーティションの 2 つ。<strong>スケーリングはバッチレベル</strong>のシナリオで、コホート名の指定が必要</li>
+            <li>クエリレベルの推奨はワークロードの終了後に生成される。<strong>同じバッチの中で、先行するクエリから実行中に学習することはない</strong></li>
+            <li>クエリの照合は、同じプロジェクト、リージョン、バッチタイプ、major.minor ランタイム バージョンの範囲に限られる。たとえば、ランタイム 2.2 の実行と 2.3 の実行の間ではクエリは照合されない</li>
+            <li>クエリレベルの推奨が <code>autotuningProperties</code> に表示されるのは、バッチの完了・失敗・キャンセルの後</li>
+          </ul>
+        </div>
+        <div class="panel consider">
+          <h3>🤔 考慮すべき点</h3>
+          <ul class="consider-list">
+            <li>自動チューニングは実行統計から学習し、時間とともに改善される。十分なデータを集めるため、公式ドキュメントは<strong>少なくとも 5 回の実行</strong>で有効にしておくことを推奨している</li>
+            <li>コホート名を指定すると、クエリの照合範囲がそのコホートに限定される。同じクエリを使う複数のジョブの間で推奨を<strong>共有したいのか、特定のワークロードの中に閉じたいのか</strong>に応じて、コホート名を指定するかどうかを決める</li>
+            <li>公式ドキュメントはシナリオに <code>AUTO</code> を指定することを推奨している。個別のシナリオを指定した場合も、クエリレベルのガードレールは適用される</li>
+            <li>自動チューニングによって上書きされたプロパティは <code>overriddenValue</code> と <code>value</code> で確認できる。変更内容を定期的に確認し、性能の変化と照らし合わせることを推奨</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== ユースケース ===== -->
+    <section class="section">
+      <h2>💡 ユースケース</h2>
+
+      <div class="usecase">
+        <div class="uc-head"><span class="uc-num">USE CASE 1</span><span class="uc-title">🗓️ Airflow でスケジュール実行する日次 Spark SQL ETL</span></div>
+        <p><span class="uc-label">シナリオ:</span>Managed Service for Apache Airflow から、売上集計などの Spark SQL バッチをランタイム 2.3 で毎日実行している。データ量の変動によって結合戦略やシャッフルパーティション数の最適値が変わるため、パラメータの手動調整が負担になっている。</p>
+        <div class="uc-flow">
+          <div class="uc-node airflow"><b>🌀 Airflow</b>DataprocCreateBatchOperator で日次実行</div>
+          <div class="uc-arrow">→</div>
+          <div class="uc-node"><b>📦 Spark SQL バッチ</b>ランタイム 2.3 / <code>AUTO</code></div>
+          <div class="uc-arrow">→<small>終了後に分析</small></div>
+          <div class="uc-node tune"><b>⚙️ 自動照合 + 推奨</b>繰り返しクエリを照合</div>
+          <div class="uc-arrow">→<small>2 回目以降</small></div>
+          <div class="uc-node result"><b>⚡ クエリごとに適用</b>結合 / シャッフル設定</div>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Python</span>
+            <span class="code-title">実装例: DataprocCreateBatchOperator</span>
+          </div>
+          <pre><code class="language-python">create_batch = DataprocCreateBatchOperator(
+    task_id="batch_create",
+    batch={
+        "pyspark_batch": {
+            "main_python_file_uri": PYTHON_FILE_LOCATION,
+        },
+        "runtime_config": {
+            # クエリレベルのチューニングのみであれば cohort は省略可
+            "cohort": "daily_sales_aggregation",
+            "autotuning_config": {
+                "scenarios": [
+                    Scenario.AUTO,
+                ]
+            },
+        },
+    },
+    batch_id="BATCH_ID",
+)</code></pre>
+        </div>
+        <div class="uc-effect"><strong>✅ 効果:</strong> 繰り返し実行されるクエリが自動的に照合され、2 回目以降の実行ではクエリごとに結合とシャッフルパーティションの設定が動的に適用されます。コホート名を指定すれば、スケーリングのバッチレベル チューニングも併用できます。</div>
+      </div>
+
+      <div class="usecase">
+        <div class="uc-head"><span class="uc-num">USE CASE 2</span><span class="uc-title">🆕 共通クエリを含む新しいジョブの立ち上げ</span></div>
+        <p><span class="uc-label">シナリオ:</span>同じプロジェクト・リージョンで、既存のパイプラインと同じ SQL クエリを含む新しいバッチジョブを追加する。新しいジョブは初回実行から性能を出したい。</p>
+        <div class="uc-flow">
+          <div class="uc-node dim"><b>📦 既存パイプライン</b>Q1 を実行して完了済み</div>
+          <div class="uc-arrow">→</div>
+          <div class="uc-node tune"><b>⚙️ Q1 の推奨</b>終了後に生成済み</div>
+          <div class="uc-arrow">→<small>同じクエリを照合</small></div>
+          <div class="uc-node"><b>🆕 新しいジョブ</b>Q1 を含む / コホート名を省略</div>
+          <div class="uc-arrow">→</div>
+          <div class="uc-node result"><b>⚡ 初回実行から</b>クエリレベルのチューニング</div>
+        </div>
+        <div class="uc-effect"><strong>✅ 効果:</strong> コホート名を省略すると、同じクエリを実行した完了済みのバッチが過去にある場合、新しいバッチは初回実行からクエリレベルのチューニングを受けられます。ジョブごとのチューニング期間を短縮できます。</div>
+      </div>
+    </section>
+
+    <!-- ===== 料金 ===== -->
+    <section class="section">
+      <h2>💰 料金</h2>
+      <div class="price-formula">
+        <div class="pf-item"><div class="pf-val">$0</div><b>自動チューニング</b>Preview 期間中は追加料金なし</div>
+        <div class="pf-op">+</div>
+        <div class="pf-item res"><div class="pf-val">通常のサーバーレス料金</div><b>Managed Service for Apache Spark (サーバーレス)</b>秒単位の課金
+          <div class="res-chips"><span class="res-chip">⚙️ Data Compute Unit (DCU)</span><span class="res-chip">🗄️ シャッフル ストレージ</span><span class="res-chip">🎮 アクセラレータ</span></div>
+        </div>
+      </div>
+
+      <h3>🏷️ 料金単価 (us-central1、サーバーレス)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>料金 (USD)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="key">Data Compute Unit (standard)</td><td class="num">$0.06 / DCU 時間</td></tr>
+            <tr><td class="key">Data Compute Unit (premium)</td><td class="num">$0.089 / DCU 時間</td></tr>
+            <tr><td class="key">シャッフル ストレージ (standard)</td><td class="num">$0.000054795 / GiB 時間</td></tr>
+            <tr><td class="key">シャッフル ストレージ (premium)</td><td class="num">$0.000136986 / GiB 時間</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🧮 既定の最低 DCU 消費</h3>
+      <p class="small-text">既定では、サーバーレスのバッチとインタラクティブ セッションは、ワークロードの実行中に最低 12 DCU を消費します。DCU は秒単位の按分課金で、最低 1 分の料金がかかります。</p>
+      <div class="dcu-visual">
+        <div class="dcu-block driver"><b>4 DCU</b>🧭 ドライバー</div>
+        <div class="dcu-op">+</div>
+        <div class="dcu-block exec"><b>4 DCU</b>⚙️ エグゼキュータ 1</div>
+        <div class="dcu-op">+</div>
+        <div class="dcu-block exec"><b>4 DCU</b>⚙️ エグゼキュータ 2</div>
+        <div class="dcu-op">=</div>
+        <div class="dcu-block total"><b>12 DCU</b>実行中の最低消費 (既定)</div>
+      </div>
+      <div class="calc-grid">
+        <div class="calc"><div class="c-tier">standard ティア</div><div class="c-expr">12 DCU × 1 時間 × $0.06</div><div class="c-val">$0.72</div></div>
+        <div class="calc"><div class="c-tier">premium ティア</div><div class="c-expr">12 DCU × 1 時間 × $0.089</div><div class="c-val">約 $1.07</div></div>
+      </div>
+      <p class="caption">参考: 既定の最低構成 (12 DCU) で 1 時間実行した場合の DCU 料金の単純計算 (us-central1、シャッフル ストレージとアクセラレータは含まない)。</p>
+      <div class="note-box">
+        <strong>💡 ポイント:</strong> 自動チューニングでジョブの実行時間が短くなれば、その分 DCU の消費を抑えられる可能性があります。最新の料金とリージョンごとの料金は <a href="https://cloud.google.com/products/managed-service-for-apache-spark/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">料金ページ</a> で確認してください。
+      </div>
+    </section>
+
+    <!-- ===== 利用可能リージョン ===== -->
+    <section class="section">
+      <h2>🌏 利用可能リージョン</h2>
+      <p>自動チューニングのドキュメントには、利用可能リージョンについての個別の記載はありません。サーバーレス ワークロードを実行できるリージョンについては、<a href="https://cloud.google.com/products/managed-service-for-apache-spark/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">料金ページ</a> と <a href="https://docs.cloud.google.com/managed-spark/docs/concepts/autotuning" target="_blank" rel="noopener noreferrer" class="gc-link">Managed Service for Apache Spark のドキュメント</a> を参照してください。</p>
+      <div class="warning-box" style="margin-bottom: 0;">
+        <strong>📍 確認ポイント:</strong> クエリの照合は<strong>同じリージョン</strong>の範囲に限られます。複数のリージョンで同じクエリを実行している場合、推奨はリージョンごとに別々に扱われます。
+      </div>
+    </section>
+
+    <!-- ===== 関連サービス・機能 ===== -->
+    <section class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related">
+          <div class="r-icon">🌀</div>
+          <span class="r-rel combo">併用</span>
+          <div class="r-name">Managed Service for Apache Airflow (旧 Cloud Composer)</div>
+          <code>DataprocCreateBatchOperator</code> を使って、自動チューニングを有効にしたバッチをスケジュール実行できる。Airflow の自動コホート機能を使うと、バッチレベルのシナリオでも明示的なコホート名を省略できる
+        </div>
+        <div class="related">
+          <div class="r-icon">⚡</div>
+          <span class="r-rel combo">併用</span>
+          <div class="r-name">Lightning Engine</div>
+          ランタイム 2.3 の premium ティアで使える高性能なクエリアクセラレータ。クエリレベルの自動チューニングもランタイム 2.3 に対応している
+        </div>
+        <div class="related">
+          <div class="r-icon">🧩</div>
+          <span class="r-rel target">対象ランタイム</span>
+          <div class="r-name">Spark ランタイム バージョン 2.2 / 2.3</div>
+          クエリレベル最適化の対象ランタイム。ランタイム 2.3 には Apache Spark 3.5.3、Java 17、Python 3.11、Scala 2.13 が含まれる
+        </div>
+        <div class="related">
+          <div class="r-icon">📘</div>
+          <span class="r-rel ref">背景知識</span>
+          <div class="r-name">Spark ジョブのチューニングガイド</div>
+          <code>spark.sql.shuffle.partitions</code> などのパーティション設定や、Adaptive Query Execution (シャッフル後のパーティション結合、ソートマージ結合からブロードキャスト結合への変換など) の手動チューニングを解説。自動チューニングが自動化する設定の背景を理解するのに役立つ
+        </div>
+        <div class="related">
+          <div class="r-icon">📜</div>
+          <span class="r-rel combo">併用</span>
+          <div class="r-name">Spark History Server</div>
+          Airflow の公式サンプルでは、<code>spark_history_server_config</code> で Spark History Server を構成したバッチに自動チューニングを組み合わせている
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 参考リンク ===== -->
+    <section class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="ref-list">
+        <li><strong>📰 公式リリースノート</strong><a href="https://docs.cloud.google.com/release-notes#December_18_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#December_18_2026</a></li>
+        <li><strong>📰 Managed Service for Apache Spark リリースノート</strong><a href="https://docs.cloud.google.com/managed-spark/docs/release-notes#December_18_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/managed-spark/docs/release-notes#December_18_2026</a></li>
+        <li><strong>🎛️ Autotune Spark batch workloads</strong><a href="https://docs.cloud.google.com/managed-spark/docs/concepts/autotuning" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/managed-spark/docs/concepts/autotuning</a></li>
+        <li><strong>🧩 Spark runtime version 2.3</strong><a href="https://docs.cloud.google.com/managed-spark/docs/concepts/versions/spark-runtime-2.3" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/managed-spark/docs/concepts/versions/spark-runtime-2.3</a></li>
+        <li><strong>🧩 Spark runtime version 2.2</strong><a href="https://docs.cloud.google.com/managed-spark/docs/concepts/versions/spark-runtime-2.2" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/managed-spark/docs/concepts/versions/spark-runtime-2.2</a></li>
+        <li><strong>⚡ Lightning Engine (サーバーレス)</strong><a href="https://docs.cloud.google.com/managed-spark/docs/guides/lightning-engine-serverless" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/managed-spark/docs/guides/lightning-engine-serverless</a></li>
+        <li><strong>📘 Spark ジョブのチューニング</strong><a href="https://docs.cloud.google.com/managed-spark/docs/support/spark-job-tuning" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/managed-spark/docs/support/spark-job-tuning</a></li>
+        <li><strong>⌨️ gcloud dataproc batches submit リファレンス</strong><a href="https://docs.cloud.google.com/sdk/gcloud/reference/dataproc/batches/submit" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/sdk/gcloud/reference/dataproc/batches/submit</a></li>
+        <li><strong>💰 料金ページ</strong><a href="https://cloud.google.com/products/managed-service-for-apache-spark/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/products/managed-service-for-apache-spark/pricing</a></li>
+      </ul>
+    </section>
+
+    <!-- ===== まとめ ===== -->
+    <section class="section">
+      <h2>🎯 まとめ</h2>
+      <div class="summary-box">
+        <p>Managed Service for Apache Spark の自動チューニングが、ランタイム 2.2 / 2.3 で<span class="highlight">クエリレベルのインフライト最適化</span>に対応しました (Preview)。結合とシャッフルパーティションの設定が、Spark SQL クエリごとに動的に最適化されます。</p>
+        <p>コホート名が不要な<strong>自動照合</strong>と、<strong>シナリオ単位のガードレール</strong>により、導入と運用のハードルも下がっています。</p>
+        <p style="margin-bottom: 0;">Preview 期間中は追加料金がかからないため、ランタイム 2.2 / 2.3 で定期実行している Spark SQL バッチに <code>--autotuning-scenarios=auto</code> を設定して試すことを推奨します。少なくとも 5 回の実行を目安に、<code>autotuningProperties</code> で効果を確認するとよいでしょう。</p>
+      </div>
+      <div class="next-actions">
+        <div class="next-action"><span class="na-step">STEP 1</span><span class="na-icon">🧩</span>ランタイム 2.2 / 2.3 の Spark SQL バッチを選ぶ</div>
+        <div class="na-arrow">→</div>
+        <div class="next-action"><span class="na-step">STEP 2</span><span class="na-icon">🎛️</span><code>--autotuning-scenarios=auto</code> を設定</div>
+        <div class="na-arrow">→</div>
+        <div class="next-action"><span class="na-step">STEP 3</span><span class="na-icon">🔁</span>少なくとも 5 回実行してデータを収集</div>
+        <div class="na-arrow">→</div>
+        <div class="next-action"><span class="na-step">STEP 4</span><span class="na-icon">🔍</span><code>autotuningProperties</code> / In-flight optimizations で効果を確認</div>
+      </div>
+    </section>
+
+    <!-- ===== Footer ===== -->
+    <footer>
+      <p class="src-label">📎 出典:</p>
+      <ul>
+        <li><a href="https://docs.cloud.google.com/release-notes#December_18_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/release-notes#December_18_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/managed-spark/docs/release-notes#December_18_2026" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/managed-spark/docs/release-notes#December_18_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/managed-spark/docs/concepts/autotuning" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/managed-spark/docs/concepts/autotuning</a></li>
+        <li><a href="https://docs.cloud.google.com/managed-spark/docs/concepts/versions/spark-runtime-2.3" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/managed-spark/docs/concepts/versions/spark-runtime-2.3</a></li>
+        <li><a href="https://docs.cloud.google.com/managed-spark/docs/concepts/versions/spark-runtime-2.2" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/managed-spark/docs/concepts/versions/spark-runtime-2.2</a></li>
+        <li><a href="https://docs.cloud.google.com/managed-spark/docs/guides/lightning-engine-serverless" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/managed-spark/docs/guides/lightning-engine-serverless</a></li>
+        <li><a href="https://docs.cloud.google.com/managed-spark/docs/support/spark-job-tuning" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/managed-spark/docs/support/spark-job-tuning</a></li>
+        <li><a href="https://docs.cloud.google.com/sdk/gcloud/reference/dataproc/batches/submit" target="_blank" rel="noopener noreferrer" class="gc-link">https://docs.cloud.google.com/sdk/gcloud/reference/dataproc/batches/submit</a></li>
+        <li><a href="https://cloud.google.com/products/managed-service-for-apache-spark/pricing" target="_blank" rel="noopener noreferrer" class="gc-link">https://cloud.google.com/products/managed-service-for-apache-spark/pricing</a></li>
+      </ul>
+      <div class="tags">
+        <span class="tag">#ManagedServiceForApacheSpark</span>
+        <span class="tag">#ServerlessForApacheSpark</span>
+        <span class="tag">#Dataproc</span>
+        <span class="tag">#Autotuning</span>
+        <span class="tag">#自動チューニング</span>
+        <span class="tag">#SparkSQL</span>
+        <span class="tag">#ブロードキャスト結合</span>
+        <span class="tag">#シャッフルパーティション</span>
+        <span class="tag">#Preview</span>
+        <span class="tag">#データ分析</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124',
+        fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>
