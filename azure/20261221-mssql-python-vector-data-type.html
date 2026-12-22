@@ -1,0 +1,1848 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>mssql-python: SQL Server vector データ型のネイティブサポート (float32 / float16、一括コピー、Apache Arrow) が GA - Infographic</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script>
+        mermaid.initialize({
+            startOnLoad: false,
+            // 図ごとに一意の ID を割り当て、複数の図が同じ SVG に描画されるのを防ぐ
+            deterministicIds: true,
+            theme: 'base',
+            themeVariables: {
+                primaryColor: '#0078D4',
+                primaryTextColor: '#323130',
+                primaryBorderColor: '#0078D4',
+                lineColor: '#0078D4',
+                secondaryColor: '#F3F2F1',
+                tertiaryColor: '#FAFAFA',
+                background: '#FFFFFF',
+                mainBkg: '#E6F2FF',
+                nodeBorder: '#0078D4',
+                clusterBkg: '#E6F2FF',
+                clusterBorder: '#0078D4',
+                edgeLabelBackground: '#FFFFFF',
+                textColor: '#323130',
+                fontFamily: "'Noto Sans JP', 'Segoe UI', 'Meiryo', sans-serif"
+            },
+            flowchart: {
+                htmlLabels: true,
+                curve: 'basis'
+            }
+        });
+        // Web フォント (Noto Sans JP) の読み込み後に描画し、ラベル幅を正しく計測する
+        window.addEventListener('DOMContentLoaded', function () {
+            var render = function () { mermaid.run({ querySelector: '.mermaid' }); };
+            if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(render);
+            } else {
+                render();
+            }
+        });
+    </script>
+    <style>
+        :root {
+            /* Azure Brand Colors */
+            --azure-blue: #0078D4;
+            --azure-dark-blue: #003D69;
+            --azure-light-blue: #50E6FF;
+
+            /* Microsoft Fluent Colors */
+            --ms-blue-900: #004578;
+            --ms-blue-800: #005A9E;
+            --ms-blue-700: #106EBE;
+            --ms-blue-600: #0078D4;
+            --ms-blue-500: #2B88D8;
+            --ms-blue-400: #71AFE5;
+            --ms-blue-300: #C7E0F4;
+            --ms-blue-200: #DEECF9;
+            --ms-blue-100: #EFF6FC;
+
+            /* Status Colors */
+            --ms-green: #107C10;
+            --ms-yellow: #FFB900;
+            --ms-orange: #FF8C00;
+            --ms-red: #D83B01;
+            --ms-purple: #8764B8;
+
+            /* Text Colors */
+            --ms-text-primary: #323130;
+            --ms-text-secondary: #605E5C;
+            --ms-text-disabled: #A19F9D;
+
+            /* Surface Colors */
+            --ms-surface: #FFFFFF;
+            --ms-surface-secondary: #FAF9F8;
+            --ms-surface-tertiary: #F3F2F1;
+            --ms-border: #EDEBE9;
+
+            /* Category */
+            --category-database: #FFB900;
+            --category-database-dark: #8A6100;
+
+            /* Python */
+            --py-blue: #3776AB;
+            --py-yellow: #FFD43B;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Noto Sans JP', 'Segoe UI', 'Meiryo', sans-serif;
+            color: var(--ms-text-primary);
+            background: var(--ms-surface-secondary);
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+
+        a { color: var(--azure-blue); }
+
+        /* Inline code (pre 内の code は除外) */
+        :not(pre) > code {
+            font-family: 'Cascadia Code', 'Consolas', monospace, 'Noto Sans JP', sans-serif;
+            font-size: 0.88em;
+            background: var(--ms-surface-tertiary);
+            color: var(--ms-blue-900);
+            padding: 1px 6px;
+            border-radius: 4px;
+            border: 1px solid var(--ms-border);
+            overflow-wrap: anywhere;
+        }
+
+        /* ===== Header ===== */
+        .header {
+            background: linear-gradient(135deg, var(--azure-blue) 0%, var(--ms-blue-800) 50%, var(--azure-dark-blue) 100%);
+            color: white;
+            padding: 48px 40px 40px;
+            border-radius: 16px;
+            margin-bottom: 24px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .header::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            right: -20%;
+            width: 520px;
+            height: 520px;
+            background: radial-gradient(circle, rgba(80, 230, 255, 0.18) 0%, transparent 70%);
+            border-radius: 50%;
+        }
+
+        .header::after {
+            content: '';
+            position: absolute;
+            bottom: -30%;
+            left: -10%;
+            width: 320px;
+            height: 320px;
+            background: radial-gradient(circle, rgba(255, 212, 59, 0.12) 0%, transparent 70%);
+            border-radius: 50%;
+        }
+
+        .header > * { position: relative; z-index: 1; }
+
+        .header-meta {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 18px;
+            flex-wrap: wrap;
+        }
+
+        .service-badge {
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            color: white;
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: 500;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 16px;
+            font-size: 13px;
+            font-weight: 500;
+            color: #FFFFFF;
+        }
+
+        .badge-ga { background: var(--ms-green); font-weight: 700; }
+
+        .badge-category {
+            background: #FFFFFF;
+            color: var(--category-database-dark);
+            font-weight: 700;
+        }
+
+        .badge-effective {
+            background: rgba(0, 0, 0, 0.25);
+            border: 1px solid rgba(255, 255, 255, 0.35);
+        }
+
+        .header h1 {
+            font-size: 30px;
+            font-weight: 900;
+            line-height: 1.4;
+            margin-bottom: 8px;
+        }
+
+        .header h1 .accent { color: var(--azure-light-blue); }
+
+        .header-subtitle {
+            font-size: 17px;
+            font-weight: 700;
+            opacity: 0.95;
+            margin-bottom: 14px;
+        }
+
+        .header-description {
+            font-size: 15px;
+            opacity: 0.92;
+            max-width: 880px;
+            margin-bottom: 22px;
+        }
+
+        .header code {
+            background: rgba(255, 255, 255, 0.15) !important;
+            color: #FFFFFF !important;
+            border-color: rgba(255, 255, 255, 0.3) !important;
+        }
+
+        .release-date { font-size: 14px; opacity: 0.88; }
+
+        .hero-points {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+        }
+
+        .hero-point {
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            border-radius: 10px;
+            padding: 12px 14px;
+        }
+
+        .hero-point .hp-icon { font-size: 22px; line-height: 1; margin-bottom: 6px; }
+        .hero-point .hp-title { font-weight: 700; font-size: 14px; line-height: 1.4; }
+        .hero-point .hp-sub { font-size: 12px; opacity: 0.88; line-height: 1.5; margin-top: 2px; }
+
+        /* ===== Section ===== */
+        .section {
+            background: var(--ms-surface);
+            border: 1px solid var(--ms-border);
+            border-radius: 12px;
+            padding: 32px;
+            margin-bottom: 24px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+        }
+
+        .section-title {
+            font-size: 22px;
+            font-weight: 700;
+            color: var(--azure-blue);
+            margin-bottom: 20px;
+            padding-bottom: 12px;
+            border-bottom: 3px solid var(--ms-blue-200);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .section-title-icon { font-size: 26px; }
+
+        .sub-title {
+            font-size: 17px;
+            font-weight: 700;
+            color: var(--azure-dark-blue);
+            margin: 28px 0 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .lead { font-size: 15px; line-height: 1.85; margin-bottom: 12px; }
+
+        .muted { font-size: 14px; color: var(--ms-text-secondary); line-height: 1.75; }
+
+        .highlight-box {
+            background: var(--ms-blue-100);
+            border-left: 4px solid var(--azure-blue);
+            padding: 16px 20px;
+            border-radius: 0 8px 8px 0;
+            margin: 16px 0;
+            font-size: 15px;
+            line-height: 1.8;
+        }
+
+        .note {
+            background: #FFF8E1;
+            border-left: 4px solid var(--ms-yellow);
+            padding: 12px 18px;
+            border-radius: 0 8px 8px 0;
+            margin: 16px 0;
+            font-size: 13.5px;
+            line-height: 1.75;
+        }
+
+        .note ul { padding-left: 18px; }
+        .note ul li { padding: 2px 0; }
+
+        .info-box {
+            background: var(--ms-surface-secondary);
+            border: 1px dashed var(--ms-blue-400);
+            padding: 14px 18px;
+            border-radius: 8px;
+            margin: 16px 0;
+            font-size: 14px;
+            line-height: 1.8;
+        }
+
+        .info-box ul { padding-left: 18px; }
+        .info-box ul li { padding: 2px 0; }
+
+        /* ===== Before / After ===== */
+        .before-after {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin: 20px 0 4px;
+        }
+
+        .before {
+            background: #FFEBEE;
+            border: 2px solid var(--ms-red);
+            border-radius: 8px;
+            padding: 20px;
+        }
+
+        .after {
+            background: #E8F5E9;
+            border: 2px solid var(--ms-green);
+            border-radius: 8px;
+            padding: 20px;
+        }
+
+        .before h4 { color: var(--ms-red); margin-bottom: 12px; font-size: 16px; }
+        .after h4 { color: var(--ms-green); margin-bottom: 12px; font-size: 16px; }
+
+        .before ul, .after ul { list-style: none; padding: 0; }
+
+        .before ul li, .after ul li {
+            padding: 6px 0 6px 22px;
+            font-size: 14px;
+            line-height: 1.7;
+            position: relative;
+        }
+
+        .before ul li::before {
+            content: '!';
+            position: absolute;
+            left: 4px;
+            color: var(--ms-red);
+            font-weight: bold;
+        }
+
+        .after ul li::before {
+            content: '\2713';
+            position: absolute;
+            left: 2px;
+            color: var(--ms-green);
+            font-weight: bold;
+        }
+
+        /* ===== Stats ===== */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 14px;
+            margin: 8px 0 4px;
+        }
+
+        .stat-card {
+            background: linear-gradient(135deg, var(--azure-blue), var(--ms-blue-700));
+            color: white;
+            padding: 20px 14px;
+            border-radius: 12px;
+            text-align: center;
+        }
+
+        .stat-card.db { background: linear-gradient(135deg, #C98A00, var(--category-database-dark)); }
+        .stat-card.py { background: linear-gradient(135deg, var(--py-blue), #1E4E7A); }
+        .stat-card.dark { background: linear-gradient(135deg, var(--ms-blue-900), var(--azure-dark-blue)); }
+
+        .stat-value { font-size: 32px; font-weight: 900; line-height: 1.2; }
+        .stat-value small { font-size: 15px; font-weight: 700; margin-left: 2px; }
+        .stat-label { font-size: 13px; opacity: 0.92; margin-top: 6px; line-height: 1.5; }
+
+        /* ===== Mermaid ===== */
+        .mermaid-container {
+            background: #FFFFFF;
+            border-radius: 12px;
+            padding: 24px;
+            margin: 16px 0;
+            border: 2px solid rgba(0, 120, 212, 0.3);
+            overflow-x: auto;
+        }
+
+        .mermaid { display: flex; justify-content: center; }
+
+        .diagram-caption {
+            font-size: 14px;
+            color: var(--ms-text-secondary);
+            line-height: 1.8;
+            margin: -4px 0 8px;
+            padding-left: 14px;
+            border-left: 3px solid var(--ms-blue-300);
+        }
+
+        /* ===== Feature cards ===== */
+        .feature-card {
+            display: flex;
+            gap: 16px;
+            background: var(--ms-surface);
+            border: 1px solid var(--ms-border);
+            border-left: 4px solid var(--azure-blue);
+            padding: 18px 20px;
+            margin: 14px 0;
+            border-radius: 0 10px 10px 0;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+        }
+
+        .feature-icon {
+            font-size: 24px;
+            width: 44px;
+            height: 44px;
+            min-width: 44px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--ms-blue-100);
+            border-radius: 10px;
+        }
+
+        .feature-content { flex: 1; min-width: 0; }
+
+        .feature-content h4 {
+            font-size: 16.5px;
+            color: var(--azure-dark-blue);
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .feature-num {
+            display: inline-flex;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: var(--azure-blue);
+            color: #FFFFFF;
+            font-size: 12px;
+            font-weight: 700;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .feature-content p { font-size: 14px; line-height: 1.75; margin-bottom: 6px; }
+
+        .feature-content ul { padding-left: 20px; }
+
+        .feature-content ul li { font-size: 14px; line-height: 1.75; padding: 3px 0; }
+
+        /* VectorTypeSupport mode cards */
+        .mode-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin: 12px 0;
+        }
+
+        .mode-card {
+            border-radius: 10px;
+            border: 2px solid var(--ms-border);
+            background: var(--ms-surface-secondary);
+            padding: 14px;
+        }
+
+        .mode-card.off { border-color: #C8C6C4; }
+        .mode-card.v1 { border-color: var(--ms-blue-400); background: var(--ms-blue-100); }
+        .mode-card.v2 { border-color: var(--ms-green); background: #EEF7EE; }
+
+        .mode-card .mc-name {
+            font-family: 'Cascadia Code', 'Consolas', monospace;
+            font-weight: 700;
+            font-size: 15px;
+            color: var(--azure-dark-blue);
+        }
+
+        .mode-card .mc-tag {
+            display: inline-block;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 1px 8px;
+            border-radius: 10px;
+            background: #605E5C;
+            color: #FFFFFF;
+            margin-left: 6px;
+            vertical-align: middle;
+        }
+
+        .mode-card .mc-row {
+            display: flex;
+            gap: 8px;
+            align-items: flex-start;
+            font-size: 13px;
+            line-height: 1.6;
+            margin-top: 8px;
+        }
+
+        .mc-row .mc-type { font-weight: 700; min-width: 64px; }
+
+        .pill {
+            display: inline-block;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 1px 9px;
+            border-radius: 10px;
+            white-space: nowrap;
+        }
+
+        .pill.yes { background: #DFF6DD; color: var(--ms-green); border: 1px solid #9FD89F; }
+        .pill.no { background: #FDE7E9; color: #A4262C; border: 1px solid #F1BBBC; }
+        .pill.ga { background: #DFF6DD; color: var(--ms-green); border: 1px solid #9FD89F; }
+        .pill.preview { background: #FFF4CE; color: #8A6100; border: 1px solid #F2D675; }
+
+        /* API coverage chips */
+        .api-board {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px;
+            margin: 14px 0 4px;
+        }
+
+        .api-group {
+            border: 1px solid var(--ms-blue-300);
+            border-radius: 10px;
+            padding: 14px 16px;
+            background: #FFFFFF;
+        }
+
+        .api-group.ng { border-color: #F1BBBC; background: #FFFAFA; }
+
+        .api-group h5 { font-size: 14px; color: var(--azure-dark-blue); margin-bottom: 8px; }
+        .api-group.ng h5 { color: #A4262C; }
+
+        .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+        .chip {
+            font-family: 'Cascadia Code', 'Consolas', monospace, 'Noto Sans JP', sans-serif;
+            font-size: 12.5px;
+            background: var(--ms-blue-100);
+            color: var(--ms-blue-900);
+            border: 1px solid var(--ms-blue-300);
+            border-radius: 6px;
+            padding: 2px 8px;
+        }
+
+        .api-group.ng .chip { background: #FDE7E9; color: #A4262C; border-color: #F1BBBC; font-family: 'Noto Sans JP', sans-serif; }
+
+        /* Arrow representation */
+        .arrow-visual {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            gap: 10px;
+            align-items: stretch;
+            margin: 12px 0;
+        }
+
+        .av-box {
+            border-radius: 10px;
+            padding: 12px 14px;
+            font-size: 13px;
+            line-height: 1.65;
+        }
+
+        .av-box.sql { background: #FFF8E1; border: 2px solid var(--ms-yellow); }
+        .av-box.arrow { background: #F3EEFB; border: 2px solid var(--ms-purple); }
+        .av-box strong { display: block; font-size: 14px; margin-bottom: 4px; }
+
+        .av-mid {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-size: 12px;
+            color: var(--ms-text-secondary);
+            text-align: center;
+            min-width: 150px;
+        }
+
+        .av-mid .av-arrow { font-size: 26px; color: var(--azure-blue); line-height: 1; }
+
+        /* ===== Tables ===== */
+        .table-wrap { overflow-x: auto; margin: 14px 0; }
+
+        table.data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+            line-height: 1.65;
+        }
+
+        .data-table th {
+            background: var(--azure-blue);
+            color: #FFFFFF;
+            text-align: left;
+            padding: 10px 12px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .data-table td {
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--ms-border);
+            vertical-align: top;
+        }
+
+        .data-table tr:nth-child(even) td { background: var(--ms-surface-secondary); }
+
+        .data-table td:first-child { font-weight: 700; color: var(--azure-dark-blue); white-space: nowrap; }
+
+        .data-table.wrap-first td:first-child { white-space: normal; min-width: 160px; }
+
+        .ver-tag {
+            display: inline-block;
+            font-family: 'Cascadia Code', 'Consolas', monospace;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 1px 8px;
+            border-radius: 8px;
+            background: var(--ms-blue-200);
+            color: var(--ms-blue-900);
+            margin: 1px 0;
+        }
+
+        .ver-tag.v120 { background: var(--azure-blue); color: #FFFFFF; }
+
+        /* ===== Code ===== */
+        .code-block {
+            background: #1E1E1E;
+            border-radius: 8px;
+            overflow: hidden;
+            margin: 12px 0 18px;
+        }
+
+        .code-header {
+            background: #2D2D2D;
+            padding: 8px 16px;
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            font-size: 12px;
+            flex-wrap: wrap;
+        }
+
+        .code-lang { color: #9CDCFE; font-weight: bold; }
+        .code-title { color: #C8C8C8; }
+
+        pre:not(.mermaid) {
+            background: #1E1E1E;
+            margin: 0;
+            padding: 0;
+            overflow-x: auto;
+        }
+
+        pre:not(.mermaid) code {
+            font-family: 'Cascadia Code', 'Consolas', monospace;
+            font-size: 13.5px;
+            line-height: 1.6;
+            padding: 16px !important;
+            color: #E8E8E8;
+            display: block;
+            background: #1E1E1E !important;
+        }
+
+        /* Prerequisites */
+        .prereq-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            margin: 10px 0 8px;
+        }
+
+        .prereq {
+            background: var(--ms-blue-100);
+            border: 1px solid var(--ms-blue-300);
+            border-radius: 10px;
+            padding: 12px;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
+        .prereq .pq-num {
+            display: inline-flex;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: var(--azure-blue);
+            color: #FFFFFF;
+            font-size: 12px;
+            font-weight: 700;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 6px;
+        }
+
+        /* ===== Use cases ===== */
+        .usecase {
+            border: 1px solid var(--ms-border);
+            border-radius: 12px;
+            margin: 18px 0;
+            overflow: hidden;
+        }
+
+        .usecase-head {
+            background: linear-gradient(90deg, var(--ms-blue-100), #FFFFFF);
+            padding: 14px 20px;
+            border-bottom: 1px solid var(--ms-border);
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+
+        .usecase-head .uc-num {
+            font-size: 12px;
+            font-weight: 700;
+            color: #FFFFFF;
+            background: var(--azure-blue);
+            border-radius: 12px;
+            padding: 2px 10px;
+            white-space: nowrap;
+        }
+
+        .usecase-head h4 { font-size: 16px; color: var(--azure-dark-blue); }
+
+        .usecase-body { padding: 16px 20px; }
+
+        .uc-label {
+            display: inline-block;
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--azure-dark-blue);
+            background: var(--ms-blue-200);
+            padding: 1px 10px;
+            border-radius: 10px;
+            margin-bottom: 6px;
+        }
+
+        .uc-text { font-size: 14px; line-height: 1.8; margin-bottom: 10px; }
+
+        .uc-effect {
+            background: #E8F5E9;
+            border-left: 4px solid var(--ms-green);
+            padding: 12px 16px;
+            border-radius: 0 8px 8px 0;
+            font-size: 14px;
+            line-height: 1.8;
+        }
+
+        /* ===== Benefits ===== */
+        .benefit-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 18px;
+        }
+
+        .benefit-card {
+            border-radius: 12px;
+            padding: 20px;
+            border: 2px solid var(--ms-blue-300);
+            background: linear-gradient(180deg, var(--ms-blue-100), #FFFFFF 40%);
+        }
+
+        .benefit-card.tech { border-color: #B4A0D6; background: linear-gradient(180deg, #F3EEFB, #FFFFFF 40%); }
+
+        .benefit-card h4 { font-size: 16px; color: var(--azure-dark-blue); margin-bottom: 10px; }
+
+        .benefit-card ul { list-style: none; }
+
+        .benefit-card li {
+            font-size: 14px;
+            line-height: 1.75;
+            padding: 6px 0 6px 24px;
+            position: relative;
+            border-bottom: 1px dashed var(--ms-border);
+        }
+
+        .benefit-card li:last-child { border-bottom: none; }
+
+        .benefit-card li::before {
+            content: '\2605';
+            position: absolute;
+            left: 2px;
+            color: var(--azure-blue);
+        }
+
+        .benefit-card.tech li::before { color: var(--ms-purple); }
+
+        /* ===== Limits ===== */
+        .limit-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px;
+        }
+
+        .limit-card {
+            border: 1px solid #F8D0C4;
+            border-top: 4px solid var(--ms-orange);
+            border-radius: 10px;
+            padding: 14px 16px;
+            background: #FFFBF7;
+        }
+
+        .limit-card.wide { grid-column: 1 / -1; }
+
+        .limit-card h5 {
+            font-size: 14.5px;
+            color: #A33E00;
+            margin-bottom: 6px;
+            display: flex;
+            gap: 6px;
+            align-items: flex-start;
+        }
+
+        .limit-card p { font-size: 13.5px; line-height: 1.75; }
+
+        /* ===== Related ===== */
+        .related-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .related-card {
+            border: 1px solid var(--ms-border);
+            border-radius: 10px;
+            padding: 14px 16px;
+            background: var(--ms-surface-secondary);
+        }
+
+        .related-card.highlight { border: 2px solid var(--azure-blue); background: var(--ms-blue-100); }
+
+        .related-card h5 { font-size: 14.5px; color: var(--azure-dark-blue); margin-bottom: 4px; }
+        .related-card p { font-size: 13.5px; line-height: 1.7; }
+        .related-card .rc-link { display: inline-block; margin-top: 6px; font-size: 13px; font-weight: 700; }
+
+        /* ===== Pricing ===== */
+        .price-box {
+            display: flex;
+            gap: 16px;
+            align-items: flex-start;
+            background: var(--ms-surface-secondary);
+            border: 1px solid var(--ms-border);
+            border-radius: 10px;
+            padding: 16px 20px;
+            font-size: 14px;
+            line-height: 1.8;
+        }
+
+        .price-box .pb-icon { font-size: 30px; line-height: 1; }
+
+        /* ===== Summary ===== */
+        .summary-section { border: 2px solid var(--azure-blue); }
+
+        .action-list { list-style: none; counter-reset: act; margin: 8px 0 16px; }
+
+        .action-list li {
+            counter-increment: act;
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+            padding: 10px 0;
+            border-bottom: 1px dashed var(--ms-border);
+            font-size: 14px;
+            line-height: 1.75;
+        }
+
+        .action-list li::before {
+            content: counter(act);
+            display: inline-flex;
+            min-width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            background: var(--ms-green);
+            color: #FFFFFF;
+            font-weight: 700;
+            font-size: 13px;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .action-list strong { display: block; color: var(--azure-dark-blue); }
+
+        .recommend {
+            background: linear-gradient(135deg, var(--ms-blue-100), #E8F5E9);
+            border: 2px solid var(--ms-blue-300);
+            border-radius: 12px;
+            padding: 16px 20px;
+            font-size: 14.5px;
+            line-height: 1.85;
+        }
+
+        /* ===== Footer ===== */
+        .footer {
+            background: var(--ms-surface);
+            border: 1px solid var(--ms-border);
+            border-radius: 12px;
+            padding: 28px 32px;
+        }
+
+        .footer h4 { font-size: 16px; color: var(--azure-dark-blue); margin-bottom: 12px; }
+
+        .footer-links {
+            columns: 2;
+            column-gap: 28px;
+            padding-left: 18px;
+            font-size: 13px;
+            line-height: 1.7;
+        }
+
+        .footer-links li { break-inside: avoid; padding: 3px 0; }
+
+        .footer-links a { text-decoration: none; overflow-wrap: anywhere; }
+        .footer-links a:hover { text-decoration: underline; }
+
+        .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+
+        .tags span {
+            font-size: 12px;
+            background: var(--ms-blue-100);
+            color: var(--ms-blue-800);
+            border: 1px solid var(--ms-blue-200);
+            padding: 2px 10px;
+            border-radius: 12px;
+        }
+
+        .footer-source {
+            margin-top: 16px;
+            padding-top: 12px;
+            border-top: 1px solid var(--ms-border);
+            font-size: 12px;
+            color: var(--ms-text-disabled);
+        }
+
+        /* ===== Responsive ===== */
+        @media (max-width: 860px) {
+            .stats-grid { grid-template-columns: repeat(2, 1fr); }
+            .hero-points { grid-template-columns: repeat(2, 1fr); }
+            .prereq-grid { grid-template-columns: repeat(2, 1fr); }
+        }
+
+        @media (max-width: 768px) {
+            .container { padding: 16px; }
+            .header { padding: 32px 22px; }
+            .header h1 { font-size: 22px; }
+            .header-subtitle { font-size: 15px; }
+            .section { padding: 22px; }
+            .before-after,
+            .benefit-grid,
+            .limit-grid,
+            .related-grid,
+            .api-board,
+            .mode-grid { grid-template-columns: 1fr; }
+            .arrow-visual { grid-template-columns: 1fr; }
+            .av-mid .av-arrow { transform: rotate(90deg); }
+            .footer-links { columns: 1; }
+            .feature-card { flex-direction: column; }
+        }
+
+        @media (max-width: 520px) {
+            .hero-points { grid-template-columns: 1fr; }
+            .prereq-grid { grid-template-columns: 1fr; }
+            .stats-grid { grid-template-columns: 1fr 1fr; }
+            .stat-value { font-size: 26px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+
+        <!-- ================= Header ================= -->
+        <div class="header">
+            <div class="header-meta">
+                <span class="service-badge">Azure SQL Database</span>
+                <span class="service-badge">mssql-python 1.20.0</span>
+                <span class="badge badge-category">Database</span>
+                <span class="badge badge-ga">Launched (GA)</span>
+                <span class="badge badge-effective">GA (2026 年 12 月)</span>
+            </div>
+            <h1>Python から SQL Server の <span class="accent">vector データ型</span>を<br>JSON 文字列なしでネイティブに読み書き</h1>
+            <p class="header-subtitle">mssql-python: SQL Server vector データ型のネイティブサポート (float32 / float16、一括コピー、Apache Arrow) が GA</p>
+            <p class="header-description">
+                Microsoft の Python 用 SQL Server ドライバー <code>mssql-python</code> 1.20.0 で、SQL Server の <strong>vector</strong> データ型のネイティブサポートが一般提供 (GA) になった。埋め込み (embedding) を JSON 文字列ではなく <code>mssql_python.Vector</code> としてバイナリのワイヤー形式のまま読み書きでき、Azure SQL Database と SQL Server 2025 でベクトル検索や RAG を構築する土台が整う。
+            </p>
+            <div class="hero-points">
+                <div class="hero-point">
+                    <div class="hp-icon">🧮</div>
+                    <div class="hp-title">float32 / float16</div>
+                    <div class="hp-sub">float16 は最大 3,996 次元 (float32 は最大 1,998 次元)</div>
+                </div>
+                <div class="hero-point">
+                    <div class="hp-icon">🔌</div>
+                    <div class="hp-title">オプトイン方式</div>
+                    <div class="hp-sub"><code>VectorTypeSupport</code> = off (既定) / v1 / v2</div>
+                </div>
+                <div class="hero-point">
+                    <div class="hp-icon">📦</div>
+                    <div class="hp-title">一括コピー対応</div>
+                    <div class="hp-sub"><code>bulkcopy()</code> / <code>bulkcopy_arrow()</code> (mssql-python-rs 0.6.0)</div>
+                </div>
+                <div class="hero-point">
+                    <div class="hp-icon">🏹</div>
+                    <div class="hp-title">Apache Arrow 対応</div>
+                    <div class="hp-sub"><code>arrow()</code> / <code>arrow_batch()</code> / <code>arrow_reader()</code></div>
+                </div>
+            </div>
+            <p class="release-date" style="margin-top: 18px;">📅 リリース日: 2026-12-21 ｜ ステータス: Launched (GA) ｜ カテゴリ: Databases / Hybrid + multicloud ｜ 機能名: Vector data type support in mssql-python</p>
+        </div>
+
+        <!-- ================= Overview ================= -->
+        <div class="section">
+            <div class="section-title">
+                <span class="section-title-icon">📋</span>
+                概要
+            </div>
+
+            <p class="lead">
+                Microsoft の Python 用 SQL Server ドライバー <code>mssql-python</code> のバージョン <strong>1.20.0</strong> で、SQL Server の <strong>vector</strong> データ型がネイティブにサポートされ、一般提供 (GA) になった。<strong>float32</strong> と <strong>float16</strong> のベクトルに対応し、一括コピー (bulk copy) と Apache Arrow の API でも扱える。Azure Updates によると、Python アプリケーションは埋め込み (embedding) を JSON 文字列ではなくネイティブに読み書きできるようになる。これにより、Azure SQL Database と SQL Server 2025 でベクトル検索や検索拡張生成 (RAG) を構築する土台が整う。Azure Updates のカテゴリは Databases / Hybrid + multicloud、製品は Azure SQL Database で、GA の時期は 2026 年 12 月である。
+            </p>
+            <p class="lead">
+                発表ブログ「mssql-python 1.19 and 1.20: native vectors, table-valued parameters, retries, and cancellation」(2026-12-18) によると、1.20 のドライバーは vector 型を、SQL Server がネットワーク上で使う<strong>バイナリ形式のまま</strong>読み書きする。従来のように JSON 文字列として受け渡すことはない。この機能は<strong>既定で無効</strong>なので、既存のアプリケーションの動作は変わらない。接続時に <code>VectorTypeSupport</code> を指定して有効にする。<code>v1</code> は float32 のみ、<code>v2</code> は float32 と float16 の両方に対応する。値は専用の <code>mssql_python.Vector</code> クラスで表し、<code>execute()</code> / <code>executemany()</code>、ストアドプロシージャの出力パラメーター、一括コピー (<code>bulkcopy()</code>)、Arrow API (<code>arrow()</code>、<code>bulkcopy_arrow()</code> など) で使える。
+            </p>
+            <p class="lead">
+                1.20.0 では、同梱される Microsoft ODBC Driver が <strong>18.7 系</strong>に更新された。一括コピーのランタイム <code>mssql-python-rs</code> も <strong>0.6.0</strong> に更新されている。リリースノートによると、ベクトルの一括コピーのブリッジは <code>mssql-python-rs</code> から提供される。同じブログでは、1.19.0 (2026 年 11 月末) と 1.20.0 で追加されたテーブル値パラメーター、接続とステートメントの再試行、クエリのキャンセル、構造化されたエラー情報もあわせて紹介されている。
+            </p>
+
+            <div class="before-after">
+                <div class="before">
+                    <h4>❌ Before (アップデート前の課題)</h4>
+                    <ul>
+                        <li>Microsoft Learn の vector データ型のページでは、mssql-python のサンプルが <code>json.dumps()</code> でベクトルを JSON 文字列にして書き込み、読み取った結果を <code>json.loads()</code> で解析していた。ベクトルは Python 側で毎回 JSON にシリアル化・逆シリアル化する必要があった</li>
+                        <li>更新された TDS プロトコルに対応しないクライアントに対して、SQL Server は vector を <strong>varchar(max)</strong> として公開する。データベースエンジンが JSON 配列との変換を自動で行う (Microsoft Learn)。mssql-python でも、既定の <code>VectorTypeSupport=off</code> では vector 列が JSON 配列の文字列として返る</li>
+                        <li>Microsoft Learn によると、ネイティブのバイナリ転送はペイロードを小さくし、JSON 解析のオーバーヘッドをなくし、浮動小数点の精度を完全に保つ。JSON 文字列による受け渡しでは、これらの利点が得られなかった</li>
+                        <li>発表ブログによると、これまでのドライバーはベクトルを JSON 文字列として受け渡していた</li>
+                    </ul>
+                </div>
+                <div class="after">
+                    <h4>✅ After (アップデート後の改善)</h4>
+                    <ul>
+                        <li>接続時に <code>VectorTypeSupport="v1"</code> または <code>"v2"</code> を指定すると、vector 列を <code>mssql_python.Vector</code> オブジェクトとして読み書きできる。転送には SQL Server のバイナリのワイヤー形式が使われる</li>
+                        <li><code>v2</code> では float16 (半精度) のベクトルもネイティブに扱える。float16 は最大 <strong>3,996 次元</strong>まで対応する (float32 は最大 1,998 次元)</li>
+                        <li><code>executemany()</code>、ストアドプロシージャの出力パラメーター、一括コピー (<code>bulkcopy()</code>)、Arrow API (<code>arrow()</code> / <code>arrow_batch()</code> / <code>arrow_reader()</code> / <code>bulkcopy_arrow()</code>) でもベクトルを扱える</li>
+                        <li>NaN、無限大、基本型の範囲外の値は、送信前にクライアント側で拒否される</li>
+                        <li>既定は無効 (<code>off</code>) のため、既存のアプリケーションの動作は変わらない</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= Stats ================= -->
+        <div class="section">
+            <div class="section-title">
+                <span class="section-title-icon">📊</span>
+                数字で見るアップデート
+            </div>
+            <div class="stats-grid">
+                <div class="stat-card py">
+                    <div class="stat-value">1.20.0</div>
+                    <div class="stat-label">ネイティブ vector に対応した<br>mssql-python のバージョン</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">1,998</div>
+                    <div class="stat-label">float32 の<br>最大次元数</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">3,996</div>
+                    <div class="stat-label">float16 の<br>最大次元数</div>
+                </div>
+                <div class="stat-card dark">
+                    <div class="stat-value">3</div>
+                    <div class="stat-label"><code style="background:rgba(255,255,255,0.15);color:#fff;border-color:rgba(255,255,255,0.3);">VectorTypeSupport</code> の値<br>(off / v1 / v2)</div>
+                </div>
+                <div class="stat-card db">
+                    <div class="stat-value">±65,504</div>
+                    <div class="stat-label">float16 の値の範囲<br>(-65,504〜65,504)</div>
+                </div>
+                <div class="stat-card db">
+                    <div class="stat-value">1,000<small>行</small></div>
+                    <div class="stat-label">一括コピーで列の表現を決める<br>先読みの最大行数</div>
+                </div>
+                <div class="stat-card dark">
+                    <div class="stat-value">18.7</div>
+                    <div class="stat-label">同梱される<br>Microsoft ODBC Driver の系列</div>
+                </div>
+                <div class="stat-card py">
+                    <div class="stat-value">3.10<small>+</small></div>
+                    <div class="stat-label">対応する<br>Python のバージョン</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= Architecture ================= -->
+        <div class="section">
+            <div class="section-title">
+                <span class="section-title-icon">🏗️</span>
+                アーキテクチャ図
+            </div>
+
+            <h3 class="sub-title" style="margin-top: 0;">🔄 Before / After: ベクトルの受け渡し</h3>
+            <div class="mermaid-container">
+                <pre class="mermaid">
+flowchart TD
+    subgraph Before["⬅️ Before: VectorTypeSupport=off (既定)"]
+        B1["🐍 Python アプリ<br/>list[float]"] -->|"json.dumps()"| B2["📝 JSON 文字列<br/>'[0.1, 0.2, 0.3]'"]
+        B2 -->|"文字列として送信"| B3[("🗄️ vector 列")]
+        B3 -->|"JSON 配列の文字列"| B4["🔄 json.loads() で解析"]
+    end
+    subgraph After["➡️ After: VectorTypeSupport=v1 / v2"]
+        A1["🐍 Python アプリ<br/>mssql_python.Vector"] -->|"バイナリのワイヤー形式"| A2[("🗄️ vector 列<br/>float32 / float16")]
+        A2 -->|"Vector オブジェクト<br/>(NULL は None)"| A1
+    end
+                </pre>
+            </div>
+            <p class="diagram-caption">既定の <code>off</code> では、vector は JSON 配列の文字列として扱われる。<code>v1</code> / <code>v2</code> を指定すると、<code>Vector</code> オブジェクトがバイナリ形式のまま送受信される。</p>
+
+            <h3 class="sub-title">🧩 ドライバーの経路とデータベース側の検索</h3>
+            <div class="mermaid-container">
+                <pre class="mermaid">
+flowchart LR
+    App["🐍 Python アプリ<br/>埋め込み生成 / RAG"]
+    DF["📊 pandas / Polars / Parquet<br/>Apache Arrow データ"]
+    subgraph Driver["📦 mssql-python 1.20.0"]
+        Row["Vector<br/>execute / executemany / fetch*"]
+        ArrowFetch["arrow() / arrow_batch()<br/>arrow_reader()"]
+        Bulk["bulkcopy() / bulkcopy_arrow()"]
+    end
+    subgraph DB["☁️ Azure SQL Database / SQL Server 2025"]
+        Col[("🗄️ VECTOR(n) / VECTOR(n, float16) 列")]
+        Idx["🧭 ベクトルインデックス<br/>DiskANN"]
+        Search["🔍 VECTOR_SEARCH<br/>TOP (N) WITH APPROXIMATE"]
+    end
+    App <--> Row
+    Row <-->|"ODBC 18.7<br/>ネイティブ vector"| Col
+    Col -->|"ODBC"| ArrowFetch --> DF
+    DF --> Bulk
+    App --> Bulk
+    Bulk -->|"mssql-python-rs 0.6.0<br/>一括コピー (別接続)"| Col
+    Col --> Idx --> Search
+                </pre>
+            </div>
+            <p class="diagram-caption">行単位の読み書きと Arrow の取得は ODBC ドライバー経由で行われる。一括コピーは Rust 製のランタイム <code>mssql-python-rs</code> が別の内部接続で実行する。格納したベクトルは、データベース側のベクトルインデックスと <code>VECTOR_SEARCH</code> で近似最近傍検索に使える。</p>
+        </div>
+
+        <!-- ================= Features ================= -->
+        <div class="section">
+            <div class="section-title">
+                <span class="section-title-icon">⭐</span>
+                主要機能
+            </div>
+
+            <!-- 1. Vector class -->
+            <div class="feature-card">
+                <div class="feature-icon">🧮</div>
+                <div class="feature-content">
+                    <h4><span class="feature-num">1</span><code>Vector</code> クラスによるネイティブな読み書き</h4>
+                    <ul>
+                        <li><code>Vector(values, base_type="float32" | "float16")</code> で、数値の iterable からイミュータブルなベクトル値を作る。<code>.base_type</code> と <code>.dimensions</code> プロパティを持ち、通常の Python シーケンスとして扱える (<code>list(v)</code> で独立したリストに変換できる)</li>
+                        <li>要素は作成時に float32 に正規化される。数値以外の要素 (bool や None を含む) は <code>TypeError</code>、NaN、無限大、float32 の有限最大値を超える値は <code>ValueError</code> になる。float16 では絶対値が 65,504 を超える値も拒否される。いずれも<strong>バインドやネットワーク I/O の前に検出</strong>される</li>
+                        <li>SQL の NULL は <code>None</code> として返る</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- 2. VectorTypeSupport -->
+            <div class="feature-card">
+                <div class="feature-icon">🔌</div>
+                <div class="feature-content">
+                    <h4><span class="feature-num">2</span><code>VectorTypeSupport</code> によるオプトイン</h4>
+                    <p>接続時に指定する。既定は <code>off</code> (従来どおり JSON / テキストとして扱う)。</p>
+                    <div class="mode-grid">
+                        <div class="mode-card off">
+                            <div class="mc-name">VectorTypeSupport=off<span class="mc-tag">既定</span></div>
+                            <div class="mc-row"><span class="mc-type">float32</span><span><span class="pill no">✗ なし</span> 読み取りは JSON テキスト</span></div>
+                            <div class="mc-row"><span class="mc-type">float16</span><span><span class="pill no">✗ なし</span> 読み取りは JSON テキスト</span></div>
+                        </div>
+                        <div class="mode-card v1">
+                            <div class="mc-name">VectorTypeSupport=v1</div>
+                            <div class="mc-row"><span class="mc-type">float32</span><span><span class="pill yes">✓ あり</span></span></div>
+                            <div class="mc-row"><span class="mc-type">float16</span><span><span class="pill no">✗ なし</span> float16 の入力は ODBC が拒否し、float16 列は JSON テキストとして読み取られる</span></div>
+                        </div>
+                        <div class="mode-card v2">
+                            <div class="mc-name">VectorTypeSupport=v2</div>
+                            <div class="mc-row"><span class="mc-type">float32</span><span><span class="pill yes">✓ あり</span></span></div>
+                            <div class="mc-row"><span class="mc-type">float16</span><span><span class="pill yes">✓ あり</span></span></div>
+                        </div>
+                    </div>
+                    <ul>
+                        <li><code>Vector(..., base_type="float16")</code> は値の SQL 基本型を指定するだけで、接続を v1 から v2 に切り替えるものではない。v1 の接続で float16 の <code>Vector</code> をバインドすると、SQLSTATE <code>22031</code> の <code>DatabaseError</code> になる (Microsoft Learn)</li>
+                        <li>設定は Python 側でエミュレートされるのではなく、ODBC にそのまま渡されてネゴシエーションに使われる</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- 3. Binding & stored procedures -->
+            <div class="feature-card">
+                <div class="feature-icon">🎯</div>
+                <div class="feature-content">
+                    <h4><span class="feature-num">3</span>パラメーターのバインドとストアドプロシージャ</h4>
+                    <ul>
+                        <li><code>execute()</code> と <code>executemany()</code> で <code>Vector</code> をパラメーターとして渡せる。<code>fetchone()</code>、<code>fetchmany()</code>、<code>fetchall()</code>、反復処理のいずれでも <code>Vector</code> が返る</li>
+                        <li><code>setinputsizes([(SQL_SS_VECTOR, 次元数, サブタイプ)])</code> でヒントを与えると、数値の <strong>list</strong> もベクトルとして送れる (サブタイプは 0 = float32、1 = float16)。ヒントなしの通常のリストは、自動でベクトルとして扱われない</li>
+                        <li><code>callproc()</code> で <code>OutputParameter(SQL_SS_VECTOR, 次元数, サブタイプ)</code> と <code>InputOutputParameter(vector)</code> を使い、vector 型の出力パラメーターを受け取れる</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- 4. Bulk copy -->
+            <div class="feature-card">
+                <div class="feature-icon">📦</div>
+                <div class="feature-content">
+                    <h4><span class="feature-num">4</span>一括コピー (<code>bulkcopy()</code>) でのベクトル</h4>
+                    <ul>
+                        <li>タプルや <code>Row</code> のソース (ジェネレーターを含む) に <code>Vector</code> を入れて一括コピーできる。SQL NULL も扱える</li>
+                        <li>列ごとの表現 (次元数と基本型) は、先頭から<strong>最大 1,000 行を先読み</strong>して、最初の NULL でない値で決まる。合わない <code>Vector</code> が後から現れると、列名を含む <code>ValueError</code> になる</li>
+                        <li>ドライバーは float32 と float16 の間で<strong>変換しない</strong>。<code>Vector</code> は自身の基本型で送られ、変換は SQL Server 側で行われる (最近接への丸め。float16 の範囲外の値はサーバーエラー)。README には、この動作は Microsoft.Data.SqlClient の SqlBulkCopy と同じとある</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- 5. Arrow -->
+            <div class="feature-card">
+                <div class="feature-icon">🏹</div>
+                <div class="feature-content">
+                    <h4><span class="feature-num">5</span>Apache Arrow でのベクトル</h4>
+                    <div class="arrow-visual">
+                        <div class="av-box sql">
+                            <strong>🗄️ SQL Server の vector 列</strong>
+                            <code>VECTOR(n)</code> (float32)<br>
+                            <code>VECTOR(n, float16)</code> (float16)
+                        </div>
+                        <div class="av-mid">
+                            <span class="av-arrow">⇄</span>
+                            <span>取得: <code>arrow()</code> / <code>arrow_batch()</code> / <code>arrow_reader()</code></span>
+                            <span>ロード: <code>bulkcopy_arrow()</code></span>
+                        </div>
+                        <div class="av-box arrow">
+                            <strong>🏹 Arrow での表現</strong>
+                            float32 の<strong>固定長リスト</strong> (<code>fixed_size_list</code>、リスト長 = 次元数、要素は NULL 不可)<br>
+                            フィールドメタデータ <code>mssql.vector.base_type</code> = <code>float32</code> または <code>float16</code>
+                        </div>
+                    </div>
+                    <ul>
+                        <li><code>arrow()</code>、<code>arrow_batch()</code>、<code>arrow_reader()</code> は、float32 / float16 のどちらの vector 列も、Arrow の <strong>float32 の固定長リスト</strong> (<code>fixed_size_list</code>、リスト長 = 次元数、要素は NULL 不可) として返す。元の基本型はフィールドメタデータ <code>mssql.vector.base_type</code> (<code>float32</code> または <code>float16</code>) に保持される</li>
+                        <li>README によると、ネイティブの取得経路は float32 のバッファーを直接コピーし、要素ごとに Python の float を作らない</li>
+                        <li><code>bulkcopy_arrow()</code> は同じ表現を受け付ける。Arrow テーブル、レコードバッチ、リーダー、バッチの iterable、Arrow C stream / array のプロデューサーを渡せる。<code>arrow_reader()</code> のリーダーをそのまま渡して、テーブル間でベクトルをストリーミングできる</li>
+                        <li><code>mssql.vector.base_type</code> メタデータが付いた列はその基本型で送られる。メタデータのない列は、宛先列の基本型に変換される</li>
+                    </ul>
+                </div>
+            </div>
+
+            <h3 class="sub-title">🗺️ ベクトルを扱える API と、今回の対象外</h3>
+            <div class="api-board">
+                <div class="api-group">
+                    <h5>✅ <code>Vector</code> を扱える API</h5>
+                    <div class="chips">
+                        <span class="chip">execute()</span>
+                        <span class="chip">executemany()</span>
+                        <span class="chip">fetchone()</span>
+                        <span class="chip">fetchmany()</span>
+                        <span class="chip">fetchall()</span>
+                        <span class="chip">反復処理</span>
+                        <span class="chip">setinputsizes(SQL_SS_VECTOR)</span>
+                        <span class="chip">callproc() + OutputParameter</span>
+                        <span class="chip">InputOutputParameter</span>
+                        <span class="chip">bulkcopy()</span>
+                        <span class="chip">arrow()</span>
+                        <span class="chip">arrow_batch()</span>
+                        <span class="chip">arrow_reader()</span>
+                        <span class="chip">bulkcopy_arrow()</span>
+                    </div>
+                </div>
+                <div class="api-group ng">
+                    <h5>🚫 今回のベクトルサポートに含まれないもの</h5>
+                    <div class="chips">
+                        <span class="chip">vector 列を含むテーブル値パラメーター</span>
+                        <span class="chip">バッファーされた callproc() の結果の Arrow 取得</span>
+                        <span class="chip">同期 ODBC API 以外 (README では Vector を受け付けて返すのは同期の ODBC API と説明)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= Other features (1.19 / 1.20) ================= -->
+        <div class="section">
+            <div class="section-title">
+                <span class="section-title-icon">🧰</span>
+                同時期のリリースで追加されたその他の機能
+            </div>
+            <p class="muted">発表ブログでは、1.19.0 と 1.20.0 で追加された次の機能もあわせて紹介されている。</p>
+            <div class="table-wrap">
+                <table class="data-table wrap-first">
+                    <thead>
+                        <tr><th>リリース</th><th>機能</th><th>概要</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><span class="ver-tag">1.19</span></td>
+                            <td><strong>テーブル値パラメーター (TVP)</strong></td>
+                            <td><code>TableValuedParameter</code> で、複数の行を 1 回の呼び出しでストアドプロシージャやクエリに渡せる。行はジェネレーターからも供給できる</td>
+                        </tr>
+                        <tr>
+                            <td><span class="ver-tag">1.19</span> <span class="ver-tag v120">1.20</span></td>
+                            <td><strong>再試行 (オプトイン)</strong></td>
+                            <td>1.19 では <code>connect()</code> に <code>RetryPolicy</code> を渡すと、一時的な接続障害を指数バックオフとジッターで再試行する。1.20 では Azure SQL のエラー 40501 (service busy) と 40613 (database unavailable) も認識し、カーソル単位でステートメントの再試行もできる</td>
+                        </tr>
+                        <tr>
+                            <td><span class="ver-tag">1.19</span></td>
+                            <td><strong>キャンセルと構造化エラー</strong></td>
+                            <td>別スレッドから <code>Cursor.cancel()</code> で実行中のクエリを停止できる。例外から SQLSTATE と SQL Server のエラー番号を取得できる</td>
+                        </tr>
+                        <tr>
+                            <td><span class="ver-tag v120">1.20</span></td>
+                            <td><strong>非クエリ結果のスキップ</strong></td>
+                            <td><code>skip_non_query_results=True</code> で、バッチ内の行数結果を飛ばして最初の表形式の結果に進める。スキップした行数は <code>cursor.skipped_rowcounts</code> で取得できる</td>
+                        </tr>
+                        <tr>
+                            <td><span class="ver-tag v120">1.20</span></td>
+                            <td><strong>その他</strong></td>
+                            <td><code>fetchall()</code> で幅の広いテキスト列を取得するときのメモリ使用量の削減、同じ形のパラメーターを繰り返し実行するときのネイティブバッファーの再利用、同梱 ODBC Driver の 18.7 への更新など</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ================= Use cases ================= -->
+        <div class="section">
+            <div class="section-title">
+                <span class="section-title-icon">💡</span>
+                ユースケース
+            </div>
+
+            <!-- UC1 -->
+            <div class="usecase">
+                <div class="usecase-head">
+                    <span class="uc-num">ユースケース 1</span>
+                    <h4>🔍 RAG 用の埋め込みを Azure SQL Database に格納して検索する</h4>
+                </div>
+                <div class="usecase-body">
+                    <span class="uc-label">シナリオ</span>
+                    <p class="uc-text">Python のアプリケーションでドキュメントの埋め込みを生成し、Azure SQL Database に格納して、RAG の検索に使いたい。</p>
+                    <span class="uc-label">実装例</span>
+                    <div class="code-block">
+                        <div class="code-header"><span class="code-lang">Python</span><span class="code-title">埋め込みを Vector に包んで一括挿入</span></div>
+                        <pre><code class="language-python">from mssql_python import Vector, connect
+
+conn = connect(connection_string, VectorTypeSupport="v1")
+cursor = conn.cursor()
+
+# 埋め込みモデルの出力 (list[float]) を Vector に包んで一括挿入する
+rows = [
+    (1, "Article 1", Vector([0.1, 0.2, 0.3, 0.4, 0.5])),
+    (2, "Article 2", Vector([0.2, 0.1, 0.4, 0.3, 0.6])),
+]
+cursor.executemany("INSERT INTO dbo.Articles (id, title, embedding) VALUES (?, ?, ?)", rows)
+conn.commit()</code></pre>
+                    </div>
+                    <p class="uc-text">検索側は、ベクトルインデックスと <code>VECTOR_SEARCH</code> を使う (Microsoft Learn の例より)。</p>
+                    <div class="code-block">
+                        <div class="code-header"><span class="code-lang">T-SQL</span><span class="code-title">ベクトルインデックス + VECTOR_SEARCH</span></div>
+                        <pre><code class="language-sql">-- NULL でないベクトルを持つ行が 100 行以上あることが前提
+CREATE VECTOR INDEX vec_idx ON dbo.Articles(embedding)
+WITH (METRIC = 'cosine', TYPE = 'diskann');
+
+DECLARE @qv VECTOR(5) = '[0.3, 0.3, 0.3, 0.3, 0.3]';
+SELECT TOP (3) WITH APPROXIMATE
+    t.id,
+    t.title,
+    s.distance
+FROM VECTOR_SEARCH(
+        TABLE = dbo.Articles AS t,
+        COLUMN = embedding,
+        SIMILAR_TO = @qv,
+        METRIC = 'cosine'
+    ) AS s
+ORDER BY s.distance;</code></pre>
+                    </div>
+                    <div class="uc-effect">
+                        <strong>効果:</strong> 埋め込みを JSON 文字列に変換せずに格納できる。検索には近似最近傍検索 (DiskANN) を使える。発表ブログでは、ベクトルインデックスを使うクエリを書くために、Azure SQL skills の <code>vector-search-azure-sql</code> スキル (<code>npx skills add microsoft/microsoft-sql</code> で追加) が案内されている。
+                    </div>
+                </div>
+            </div>
+
+            <!-- UC2 -->
+            <div class="usecase">
+                <div class="usecase-head">
+                    <span class="uc-num">ユースケース 2</span>
+                    <h4>🏹 Arrow を使ったテーブル間の埋め込みのコピー</h4>
+                </div>
+                <div class="usecase-body">
+                    <span class="uc-label">シナリオ</span>
+                    <p class="uc-text">既存のテーブルにある大量の埋め込みを、別のテーブルにメモリに全件を載せずにコピーしたい。</p>
+                    <span class="uc-label">実装例 (README より)</span>
+                    <div class="code-block">
+                        <div class="code-header"><span class="code-lang">Python</span><span class="code-title">arrow_reader() を bulkcopy_arrow() に直接渡す</span></div>
+                        <pre><code class="language-python"># dbo.Embeddings は既存のテーブル: (id INT, embedding VECTOR(3, FLOAT16))
+# コピー元には別の接続を使い、コピー先のテーブルは事前に作成しておく
+with connect(connection_string, VectorTypeSupport="v2") as source_connection:
+    with source_connection.cursor() as source_cursor:
+        source_cursor.execute("SELECT id, embedding FROM dbo.Embeddings")
+        with source_cursor.arrow_reader() as reader:
+            cursor.bulkcopy_arrow("dbo.EmbeddingsCopy", reader)</code></pre>
+                    </div>
+                    <div class="uc-effect">
+                        <strong>効果:</strong> Arrow のリーダーを <code>bulkcopy_arrow()</code> に直接渡すため、結果セット全体をメモリに展開せずにストリーミングでコピーできる。float16 の基本型は <code>mssql.vector.base_type</code> メタデータで保持される。
+                    </div>
+                </div>
+            </div>
+
+            <!-- UC3 -->
+            <div class="usecase">
+                <div class="usecase-head">
+                    <span class="uc-num">ユースケース 3</span>
+                    <h4>📐 高次元の埋め込みを float16 で格納する</h4>
+                </div>
+                <div class="usecase-body">
+                    <span class="uc-label">シナリオ</span>
+                    <p class="uc-text">1,998 次元を超える埋め込みを出力するモデルを使いたい。または、ストレージとメモリの使用量を抑えたい。</p>
+                    <span class="uc-label">実装例</span>
+                    <div class="code-block">
+                        <div class="code-header"><span class="code-lang">Python</span><span class="code-title">v2 で接続し、base_type="float16" を指定</span></div>
+                        <pre><code class="language-python">conn = connect(connection_string, VectorTypeSupport="v2")
+cursor = conn.cursor()
+cursor.execute("INSERT INTO dbo.documents_fp16 (id, embedding) VALUES (?, ?)",
+               (1, Vector([1.5, -2.0, 0.25], base_type="float16")))
+conn.commit()</code></pre>
+                    </div>
+                    <div class="uc-effect">
+                        <strong>効果:</strong> Learn によると、float16 は float32 の半分のストレージで、最大 3,996 次元を扱える。ただし精度と数値の範囲は float32 より小さくなる。そのため、近似的な類似検索には向いているが、高精度の計算が必要な処理には向かない。
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= Tech specs ================= -->
+        <div class="section">
+            <div class="section-title">
+                <span class="section-title-icon">⚙️</span>
+                技術仕様
+            </div>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr><th>項目</th><th>詳細</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>パッケージ</td><td><code>mssql-python</code> 1.20.0 (GitHub リリース: 2026-12-18、PyPI と Conda の Microsoft チャネルで公開)</td></tr>
+                        <tr><td>対象データベース</td><td>Azure SQL Database、SQL Server 2025 (Azure Updates)。vector データ型は Azure SQL Managed Instance と SQL database in Microsoft Fabric でも利用可能 (Microsoft Learn)</td></tr>
+                        <tr><td>Python のバージョン</td><td>3.10 以降</td></tr>
+                        <tr><td>プラットフォーム</td><td>Windows、macOS、Linux (manylinux: Debian、Ubuntu、RHEL、SUSE (x64 のみ)、musllinux: Alpine)</td></tr>
+                        <tr><td>有効化の方法</td><td>接続時の <code>VectorTypeSupport</code> (<code>off</code> (既定) / <code>v1</code> / <code>v2</code>)</td></tr>
+                        <tr><td>Python の型</td><td><code>mssql_python.Vector</code> (イミュータブル、<code>.base_type</code>、<code>.dimensions</code>)。SQL NULL は <code>None</code></td></tr>
+                        <tr><td>次元数</td><td>float32: 1〜1,998、float16: 1〜3,996。列やパラメーターの次元数と一致させる必要がある</td></tr>
+                        <tr><td>float16 の値の範囲</td><td>-65,504〜65,504</td></tr>
+                        <tr><td>ODBC Driver の要件</td><td>float32: Microsoft ODBC Driver 18.6.1.1 以降、float16: 18.7.1.1 以降とサーバー側の対応</td></tr>
+                        <tr><td>同梱される ODBC Driver</td><td><code>mssql-python-odbc</code> 18.7.2.1 (Windows は ODBC 18.7.1.1、Linux / macOS は ODBC 18.7.2.1)</td></tr>
+                        <tr><td>一括コピーのランタイム</td><td><code>mssql-python-rs</code> 0.6.0 (<code>pip install mssql-python</code> で自動的にインストールされる)</td></tr>
+                        <tr><td>Arrow での表現</td><td>float32 の固定長リスト + フィールドメタデータ <code>mssql.vector.base_type</code></td></tr>
+                        <tr><td>Arrow の前提</td><td><code>pyarrow</code> (setup.py の extras では <code>pyarrow&gt;=14.0.0</code>)</td></tr>
+                        <tr><td>ライセンス</td><td>MIT License (<code>mssql_python\libs\win</code> フォルダーの DLL は別のライセンス条件)</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="note">
+                <strong>📌 補足:</strong> Azure Updates、発表ブログ、GitHub のリリースノートでは、ネイティブの vector サポートは 1.20.0 の機能として記載されている。一方、Microsoft Learn の「Data type mappings」には「Starting with version 1.19.0」とある。1.19.0 のリリースノートには vector の記載がないため、利用時は <strong>1.20.0 以降を前提にするのが確実</strong>である。
+            </div>
+
+            <h3 class="sub-title">🗄️ データベース側の vector 関連機能の提供状況</h3>
+            <p class="muted">Microsoft Learn (2026-10-19 更新) に記載されている提供状況。</p>
+            <div class="table-wrap">
+                <table class="data-table wrap-first">
+                    <thead>
+                        <tr><th>機能</th><th>Azure SQL Database</th><th>Azure SQL Managed Instance</th><th>SQL database in Fabric</th><th>SQL Server 2025</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>vector データ型 / vector 関数 (float32)</td>
+                            <td><span class="pill ga">GA</span></td>
+                            <td><span class="pill ga">GA</span></td>
+                            <td><span class="pill ga">GA</span></td>
+                            <td><span class="pill ga">GA</span></td>
+                        </tr>
+                        <tr>
+                            <td>float16 (半精度)</td>
+                            <td><span class="pill ga">GA</span></td>
+                            <td><span class="pill ga">GA</span></td>
+                            <td><span class="pill ga">GA</span></td>
+                            <td><span class="pill preview">プレビュー</span><br><small>(<code>PREVIEW_FEATURES = ON</code> が必要)</small></td>
+                        </tr>
+                        <tr>
+                            <td>ベクトルインデックス / <code>VECTOR_SEARCH</code></td>
+                            <td><span class="pill ga">GA</span></td>
+                            <td><span class="pill ga">GA</span> <small>Always-up-to-date ポリシー</small><br><span class="pill preview">プレビュー</span> <small>SQL Server 2025 ポリシー</small></td>
+                            <td><span class="pill ga">GA</span></td>
+                            <td><span class="pill preview">プレビュー</span><br><small>(<code>PREVIEW_FEATURES = ON</code> が必要)</small></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="info-box">
+                <ul>
+                    <li>Learn には、Azure SQL Managed Instance で vector 機能を使うには、<strong>SQL Server 2025</strong> または <strong>Always-up-to-date</strong> の更新ポリシーが必要とある</li>
+                    <li>Learn によると、ネイティブのドライバーサポートには TDS 7.4 以降と対応ドライバーが必要。float16 のネイティブ転送は Microsoft ODBC Driver 18.7.1 以降と JDBC Driver 13.4 以降が対応している</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- ================= Setup ================= -->
+        <div class="section">
+            <div class="section-title">
+                <span class="section-title-icon">🛠️</span>
+                設定方法
+            </div>
+
+            <h3 class="sub-title" style="margin-top: 0;">✅ 前提条件</h3>
+            <div class="prereq-grid">
+                <div class="prereq"><span class="pq-num">1</span><br>Python 3.10 以降</div>
+                <div class="prereq"><span class="pq-num">2</span><br><code>mssql-python</code> 1.20.0 以降</div>
+                <div class="prereq"><span class="pq-num">3</span><br>vector 列を持つ Azure SQL Database または SQL Server 2025 のデータベース。SQL Server 2025 で float16 を使う場合は <code>PREVIEW_FEATURES</code> を有効にする</div>
+                <div class="prereq"><span class="pq-num">4</span><br>Arrow API を使う場合は <code>pyarrow</code></div>
+            </div>
+
+            <h3 class="sub-title">📥 インストール</h3>
+            <div class="code-block">
+                <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">mssql-python と pyarrow</span></div>
+                <pre><code class="language-bash"># mssql-python をインストールまたはアップグレードする
+pip install --upgrade mssql-python
+
+# Arrow API を使う場合 (pyarrow がないと Arrow のメソッドは ImportError になる)
+pip install pyarrow</code></pre>
+            </div>
+
+            <h3 class="sub-title">🗄️ テーブルの作成 (T-SQL)</h3>
+            <div class="code-block">
+                <div class="code-header"><span class="code-lang">T-SQL</span><span class="code-title">float32 (既定) と float16 の vector 列</span></div>
+                <pre><code class="language-sql">-- float32 (既定) と float16 の vector 列
+CREATE TABLE dbo.documents
+(
+    id INT PRIMARY KEY,
+    embedding VECTOR(3) NULL            -- 基本型を省略すると float32
+);
+
+CREATE TABLE dbo.documents_fp16
+(
+    id INT PRIMARY KEY,
+    embedding VECTOR(3, float16) NULL   -- 半精度
+);
+
+-- SQL Server 2025 で float16 を使う場合のみ必要
+ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = ON;</code></pre>
+            </div>
+
+            <h3 class="sub-title">🐍 Python からの読み書き</h3>
+            <p class="muted">発表ブログのサンプル。</p>
+            <div class="code-block">
+                <div class="code-header"><span class="code-lang">Python</span><span class="code-title">Vector の INSERT と SELECT</span></div>
+                <pre><code class="language-python">from mssql_python import Vector, connect
+
+conn = connect(connection_string, VectorTypeSupport="v2")
+
+with conn.cursor() as cursor:
+    v = Vector([0.1, 0.2, 0.3], base_type="float32")
+    cursor.execute("INSERT INTO dbo.documents (embedding) VALUES (?)", v)
+
+    cursor.execute("SELECT embedding FROM dbo.documents")
+    embedding = cursor.fetchone()[0]   # Vector
+    values = list(embedding)</code></pre>
+            </div>
+
+            <p class="muted">float16 の列を扱う場合は、<code>v2</code> で接続し、<code>base_type="float16"</code> を指定する (Microsoft Learn「Data type mappings」より)。</p>
+            <div class="code-block">
+                <div class="code-header"><span class="code-lang">Python</span><span class="code-title">float16 の列</span></div>
+                <pre><code class="language-python">conn = connect(connection_string, VectorTypeSupport="v2")
+cursor = conn.cursor()
+cursor.execute("CREATE TABLE #Half (ID int PRIMARY KEY, Embedding vector(3, float16))")
+cursor.execute("INSERT INTO #Half VALUES (?, ?)", (1, Vector([1.5, -2.0, 0.25], base_type="float16")))
+
+cursor.execute("SELECT Embedding FROM #Half WHERE ID = 1")
+embedding = cursor.fetchone()[0]  # Vector
+print(embedding.base_type)  # float16</code></pre>
+            </div>
+
+            <p class="muted">数値のリストを <code>setinputsizes()</code> のヒント付きでベクトルとして送る例 (README より)。ヒントは実行が成功すると消費されるため、呼び出しのたびに設定し直す。</p>
+            <div class="code-block">
+                <div class="code-header"><span class="code-lang">Python</span><span class="code-title">setinputsizes() + SQL_SS_VECTOR</span></div>
+                <pre><code class="language-python">from mssql_python import SQL_SS_VECTOR
+
+cursor.setinputsizes([(SQL_SS_VECTOR, 3, 0)])  # 次元数、サブタイプ: 0=float32、1=float16
+cursor.execute("INSERT INTO #embeddings VALUES (?)", [[0.1, 0.2, 0.3]])</code></pre>
+            </div>
+
+            <h3 class="sub-title">📦 一括コピーと Arrow</h3>
+            <div class="code-block">
+                <div class="code-header"><span class="code-lang">Python</span><span class="code-title">bulkcopy() と arrow() / bulkcopy_arrow()</span></div>
+                <pre><code class="language-python"># 行単位の一括コピー (Vector と NULL)
+cursor.bulkcopy("dbo.documents", [(v,), (None,)])
+
+# SQL -&gt; Arrow で取得し、Arrow -&gt; SQL で一括ロード
+cursor.execute("SELECT embedding FROM dbo.documents")
+table = cursor.arrow()
+cursor.bulkcopy_arrow("dbo.documents_copy", table)</code></pre>
+            </div>
+
+            <p class="muted">Arrow のデータを直接ロードする場合は、vector 列に float32 の固定長リストを使う。float16 の列には、フィールドメタデータ <code>mssql.vector.base_type</code> に <code>float16</code> を指定する (Microsoft Learn「Bulk copy」より)。</p>
+            <div class="code-block">
+                <div class="code-header"><span class="code-lang">Python</span><span class="code-title">pyarrow のスキーマで float16 を指定</span></div>
+                <pre><code class="language-python">import pyarrow as pa
+
+schema = pa.schema([
+    pa.field("ID", pa.int32()),
+    pa.field("Embedding", pa.list_(pa.float32(), 3)),
+    pa.field("Half", pa.list_(pa.float32(), 3), metadata={"mssql.vector.base_type": "float16"}),
+])
+table = pa.table({
+    "ID": [3],
+    "Embedding": [[1.0, 2.0, 3.0]],
+    "Half": [[1.5, 2.5, 3.5]],
+}, schema=schema)
+cursor.bulkcopy_arrow("##VectorDemo", table)</code></pre>
+            </div>
+        </div>
+
+        <!-- ================= Benefits ================= -->
+        <div class="section">
+            <div class="section-title">
+                <span class="section-title-icon">🎯</span>
+                メリット
+            </div>
+            <div class="benefit-grid">
+                <div class="benefit-card">
+                    <h4>💼 ビジネス面</h4>
+                    <ul>
+                        <li>Python で生成した埋め込みを、業務データと同じ Azure SQL Database や SQL Server 2025 に格納して、ベクトル検索や RAG に使いやすくなる。Microsoft Learn では、検索用の別サービスを追加せずに構造化データと非構造化データをまとめて検索できる点が、SQL Database Engine のベクトル検索の利点として挙げられている</li>
+                        <li>機能はオプトインで、既定の動作は変わらない。既存のアプリケーションを壊さずに、必要な接続から順に移行できる</li>
+                        <li>ドライバーは MIT License (Windows 用 DLL を除く) で公開されており、追加のライセンス費用なしで導入を検討できる</li>
+                    </ul>
+                </div>
+                <div class="benefit-card tech">
+                    <h4>🔧 技術面</h4>
+                    <ul>
+                        <li>ベクトルをバイナリのワイヤー形式で送受信するため、JSON 文字列へのシリアル化と解析が不要になる。Microsoft Learn によると、ネイティブ転送はペイロードを小さくし、JSON 解析のオーバーヘッドをなくし、浮動小数点の精度を完全に保つ</li>
+                        <li>float16 を使うと、float32 の半分のストレージで最大 3,996 次元の埋め込みを扱える (Microsoft Learn)</li>
+                        <li>NaN、無限大、範囲外の値が送信前に検出されるため、不正なデータがネットワークに出る前にエラーを把握できる。エラーには要素のインデックスが示され、値そのものは含まれない</li>
+                        <li>一括コピーと Arrow の経路でもベクトルを扱えるため、大量の埋め込みの初期ロードや、テーブル間・データベース間のコピーを Python オブジェクトを介さずに行える</li>
+                        <li><code>executemany()</code> やストアドプロシージャの出力パラメーターにも対応しており、既存の DB-API のコードの形を保ったまま移行できる</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= Limitations ================= -->
+        <div class="section">
+            <div class="section-title">
+                <span class="section-title-icon">⚠️</span>
+                デメリット・制約事項
+            </div>
+            <div class="limit-grid">
+                <div class="limit-card">
+                    <h5>🔓 明示的な有効化が必要</h5>
+                    <p>既定の <code>VectorTypeSupport=off</code> では、vector 列は JSON 配列の文字列として返る。float16 を扱うには <code>v2</code> が必要で、<code>v1</code> の接続では float16 の <code>Vector</code> はエラーになり、float16 列は JSON テキストとして読み取られる。</p>
+                </div>
+                <div class="limit-card">
+                    <h5>📋 通常のリストは自動ではベクトルにならない</h5>
+                    <p><code>Vector</code> を使うか、<code>setinputsizes()</code> で <code>SQL_SS_VECTOR</code> のヒントを与える必要がある。バッチ内のベクトル列は、次元数と基本型をそろえる必要がある。</p>
+                </div>
+                <div class="limit-card">
+                    <h5>🔢 基本型の扱いに注意が必要</h5>
+                    <p>ドライバーは float32 と float16 の間で変換しない。README によると、SQL Server 側で変換される場合、float16 の範囲外の値はサーバーエラーになる。なお Learn によると、T-SQL の <code>CAST</code> / <code>CONVERT</code> による float32 から float16 への変換はブロックされている。<code>VECTOR_DISTANCE</code> も基本型が異なるベクトル同士には使えない。</p>
+                </div>
+                <div class="limit-card">
+                    <h5>⏱️ ネイティブの vector サポートは同期 API が対象</h5>
+                    <p>README では、<code>Vector</code> を受け付けて返すのは同期の ODBC API と説明されている。</p>
+                </div>
+                <div class="limit-card">
+                    <h5>🧩 未対応の組み合わせがある</h5>
+                    <p>vector 列を含むテーブル値パラメーターは、今回のベクトルサポートには含まれない。バッファーされた <code>callproc()</code> の結果を Arrow で取得することもできない。</p>
+                </div>
+                <div class="limit-card">
+                    <h5>📦 一括コピー特有の制約がある</h5>
+                    <p>一括コピーは別の内部接続を使う。そのため、テーブルの作成をロード前にコミットする必要があり、接続ローカルの一時テーブルは使えない。メイン接続でロールバックしても、一括ロードは元に戻らない。Arrow のベクトル要素は NULL にできない。後のバッチで失敗しても、それより前のバッチはすでに書き込まれている場合がある。</p>
+                </div>
+                <div class="limit-card">
+                    <h5>🧪 SQL Server 2025 ではプレビューの機能がある</h5>
+                    <p>SQL Server 2025 では float16、ベクトルインデックス、<code>VECTOR_SEARCH</code> がプレビューで、<code>PREVIEW_FEATURES</code> の有効化が必要。Learn によると、Arm64 アーキテクチャは float16 に対応していない。</p>
+                </div>
+                <div class="limit-card">
+                    <h5>🔍 検索クエリの書き方に注意が必要</h5>
+                    <p>発表ブログでは、多くの例にある <code>ORDER BY VECTOR_DISTANCE</code> は全行の距離を計算し、ベクトルインデックスを使わないと指摘されている。Learn でも、正確な検索 (kNN) は検索対象がおおむね 50,000 ベクトル以下の場合に推奨されている。大規模な検索には、ベクトルインデックスと <code>VECTOR_SEARCH</code> (<code>SELECT TOP (N) WITH APPROXIMATE</code>) を使う。最新バージョンのベクトルインデックスの作成には、NULL でないベクトルを持つ行が 100 行以上必要。</p>
+                </div>
+                <div class="limit-card wide">
+                    <h5>🗄️ vector データ型自体の制約がある</h5>
+                    <p>Learn によると、vector 列には <code>DEFAULT</code>、<code>CHECK</code>、<code>PRIMARY KEY</code>、<code>FOREIGN KEY</code> などの制約を付けられない。Always Encrypted やメモリ最適化テーブルにも対応していない。</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= Pricing ================= -->
+        <div class="section">
+            <div class="section-title">
+                <span class="section-title-icon">💰</span>
+                料金
+            </div>
+            <div class="price-box">
+                <span class="pb-icon">🆓</span>
+                <div>
+                    <code>mssql-python</code> は GitHub で MIT License (Windows 用 DLL は別のライセンス条件) のもとで公開されており、PyPI から入手できる。ドライバー自体の料金に関する記載は、公式情報では確認できなかった。ベクトルを格納するデータベースの料金は、<a href="https://azure.microsoft.com/pricing/details/azure-sql-database/single/" target="_blank" rel="noopener">Azure SQL Database の料金ページ</a>を参照。
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= Related ================= -->
+        <div class="section">
+            <div class="section-title">
+                <span class="section-title-icon">🔗</span>
+                関連サービス・機能
+            </div>
+            <div class="related-grid">
+                <div class="related-card highlight">
+                    <h5>🟩 tedious (Node.js) の vector データ型サポート</h5>
+                    <p>同じ日に GA になった、Node.js 用ドライバー tedious のアップデート。vector パラメーターの送信と vector 列の読み取りをネイティブに行える。</p>
+                    <a class="rc-link" href="https://takech9203.github.io/news-summary/azure/20261221-tedious-nodejs-vector-data-type.html" target="_blank" rel="noopener">▶ インフォグラフィックを見る</a>
+                </div>
+                <div class="related-card">
+                    <h5>🔌 Microsoft.Data.SqlClient / JDBC / ODBC</h5>
+                    <p>Learn によると、Microsoft.Data.SqlClient は 6.1.0 で <code>SqlVector</code> 型を導入した。JDBC Driver は 13.1.0 Preview で <code>microsoft.sql.Vector</code> を導入した。float16 のネイティブ転送は JDBC 13.4 以降と ODBC 18.7.1 以降が対応している。</p>
+                </div>
+                <div class="related-card">
+                    <h5>🧭 ベクトルインデックス (DiskANN) と <code>VECTOR_SEARCH</code></h5>
+                    <p>近似最近傍検索を行う T-SQL の機能。最新バージョンのインデックスは DML、反復フィルタリング、オプティマイザーによる戦略の選択に対応している。</p>
+                </div>
+                <div class="related-card">
+                    <h5>📏 <code>VECTOR_DISTANCE</code></h5>
+                    <p>cosine、euclidean、dot の距離を計算する関数。正確な kNN 検索に使う。</p>
+                </div>
+                <div class="related-card">
+                    <h5>🤖 <code>AI_GENERATE_EMBEDDINGS</code></h5>
+                    <p>Learn の例で、クエリベクトルの生成に使われている T-SQL 関数。</p>
+                </div>
+                <div class="related-card">
+                    <h5>🧠 Azure SQL skills (<code>microsoft/microsoft-sql</code>)</h5>
+                    <p>発表ブログで案内されている AI エージェント向けスキル集。<code>vector-search-azure-sql</code> がベクトルインデックスを使うクエリを書く。</p>
+                </div>
+                <div class="related-card">
+                    <h5>🏹 mssql-python の Arrow / 一括コピー</h5>
+                    <p>pandas、Polars、DuckDB との連携や大量データのロードに使う既存の機能。今回のアップデートでベクトルにも対応した。</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= Summary ================= -->
+        <div class="section summary-section">
+            <div class="section-title">
+                <span class="section-title-icon">📝</span>
+                まとめ
+            </div>
+            <p class="lead">
+                <code>mssql-python</code> 1.20.0 で SQL Server の vector データ型のネイティブサポートが GA になり、Python アプリケーションは埋め込みを JSON 文字列ではなく <code>Vector</code> オブジェクトとして読み書きできるようになった。float32 に加えて float16 (最大 3,996 次元) にも対応し、<code>executemany()</code>、ストアドプロシージャの出力パラメーター、一括コピー、Apache Arrow の各経路でベクトルを扱える。Azure SQL Database や SQL Server 2025 で、Python からベクトル検索や RAG を組み立てる際の基盤となるアップデートである。
+            </p>
+
+            <h3 class="sub-title">✅ 導入時に確認すること</h3>
+            <ol class="action-list">
+                <li><div><strong>1.20.0 以降にして VectorTypeSupport を指定</strong><code>pip install --upgrade mssql-python</code> で 1.20.0 以降にし、接続時に <code>VectorTypeSupport="v1"</code> (float32 のみ) または <code>"v2"</code> (float32 + float16) を指定する。既定の <code>off</code> では従来どおり JSON 文字列になる</div></li>
+                <li><div><strong>基本型をそろえる</strong>列の基本型と <code>Vector</code> の <code>base_type</code> をそろえる。SQL Server 2025 で float16 を使う場合は <code>PREVIEW_FEATURES</code> を有効にする</div></li>
+                <li><div><strong>一括コピーは別の内部接続</strong>一括コピーは別の内部接続で実行されるため、テーブル作成のコミット、一時テーブルの扱い、ロールバックの範囲に注意する</div></li>
+                <li><div><strong>検索は VECTOR_SEARCH で</strong>検索には <code>ORDER BY VECTOR_DISTANCE</code> (全行の距離計算) ではなく、ベクトルインデックスと <code>VECTOR_SEARCH</code> (<code>SELECT TOP (N) WITH APPROXIMATE</code>) を使う</div></li>
+            </ol>
+
+            <div class="recommend">
+                🚀 まずは既存の JSON 文字列ベースのコードを持つ接続で <code>VectorTypeSupport</code> を有効にし、<strong>検証環境で読み書き、一括コピー、Arrow の動作を確認</strong>することを推奨する。そのうえで、<strong>ベクトルインデックスを使う検索クエリへの移行</strong>を検討する。
+            </div>
+        </div>
+
+        <!-- ================= Footer ================= -->
+        <div class="footer">
+            <h4>📚 出典・参考リンク</h4>
+            <ul class="footer-links">
+                <li><a href="https://azure.microsoft.com/updates?id=583697" target="_blank" rel="noopener">公式アップデート情報 (Azure Updates)</a></li>
+                <li><a href="https://techcommunity.microsoft.com/blog/sqlserver/mssql-python-1-19-and-1-20-native-vectors-table-valued-parameters-retries-and-ca/4583441" target="_blank" rel="noopener">mssql-python 1.19 and 1.20: native vectors, table-valued parameters, retries, and cancellation (Microsoft Community Hub - SQL Server Blog)</a></li>
+                <li><a href="https://github.com/microsoft/mssql-python/releases/tag/v1.20.0" target="_blank" rel="noopener">mssql-python v1.20.0 リリースノート (GitHub)</a></li>
+                <li><a href="https://github.com/microsoft/mssql-python/releases/tag/v1.19.0" target="_blank" rel="noopener">mssql-python v1.19.0 リリースノート (GitHub)</a></li>
+                <li><a href="https://github.com/microsoft/mssql-python" target="_blank" rel="noopener">microsoft/mssql-python (GitHub)</a></li>
+                <li><a href="https://github.com/microsoft/mssql-python/pull/902" target="_blank" rel="noopener">FEAT: Add native FLOAT32 and FLOAT16 vector support (PR #902)</a></li>
+                <li><a href="https://github.com/microsoft/mssql-python/pull/903" target="_blank" rel="noopener">FEAT: Support FLOAT32/FLOAT16 vectors in bulk copy and Arrow (PR #903)</a></li>
+                <li><a href="https://pypi.org/project/mssql-python/1.20.0/" target="_blank" rel="noopener">mssql-python 1.20.0 (PyPI)</a></li>
+                <li><a href="https://learn.microsoft.com/sql/connect/python/mssql-python/python-sql-driver-mssql-python" target="_blank" rel="noopener">Microsoft Python Driver for SQL Server - mssql-python (Microsoft Learn)</a></li>
+                <li><a href="https://learn.microsoft.com/sql/connect/python/mssql-python/data-type-mappings" target="_blank" rel="noopener">Data type mappings for mssql-python (Microsoft Learn)</a></li>
+                <li><a href="https://learn.microsoft.com/sql/connect/python/mssql-python/bulk-copy" target="_blank" rel="noopener">Use bulk copy with mssql-python driver (Microsoft Learn)</a></li>
+                <li><a href="https://learn.microsoft.com/sql/connect/python/mssql-python/arrow-integration" target="_blank" rel="noopener">Use mssql-python with Apache Arrow (Microsoft Learn)</a></li>
+                <li><a href="https://learn.microsoft.com/sql/t-sql/data-types/vector-data-type" target="_blank" rel="noopener">Vector data type (Microsoft Learn)</a></li>
+                <li><a href="https://learn.microsoft.com/sql/t-sql/data-types/vector-data-type-half-precision-float" target="_blank" rel="noopener">Vector data type - half-precision float (Microsoft Learn)</a></li>
+                <li><a href="https://learn.microsoft.com/sql/sql-server/ai/vectors" target="_blank" rel="noopener">Vector search and vector indexes in the SQL Database Engine (Microsoft Learn)</a></li>
+                <li><a href="https://learn.microsoft.com/sql/t-sql/functions/vector-search-transact-sql" target="_blank" rel="noopener">VECTOR_SEARCH (Transact-SQL) (Microsoft Learn)</a></li>
+                <li><a href="https://learn.microsoft.com/sql/t-sql/statements/create-vector-index-transact-sql" target="_blank" rel="noopener">CREATE VECTOR INDEX (Transact-SQL) (Microsoft Learn)</a></li>
+                <li><a href="https://azure.microsoft.com/updates?id=583702" target="_blank" rel="noopener">関連アップデート: Vector data type support in tedious for Node.js (Azure Updates)</a></li>
+                <li><a href="https://microsoft.github.io/azure-sql-dev-hub/" target="_blank" rel="noopener">Azure SQL Developer Hub (Azure SQL skills)</a></li>
+                <li><a href="https://azure.microsoft.com/pricing/details/azure-sql-database/single/" target="_blank" rel="noopener">料金ページ (Azure SQL Database)</a></li>
+            </ul>
+            <div class="tags">
+                <span>#Azure</span>
+                <span>#AzureSQLDatabase</span>
+                <span>#SQLServer2025</span>
+                <span>#mssqlpython</span>
+                <span>#Python</span>
+                <span>#Vector</span>
+                <span>#VectorSearch</span>
+                <span>#VECTOR_SEARCH</span>
+                <span>#DiskANN</span>
+                <span>#float16</span>
+                <span>#Embeddings</span>
+                <span>#RAG</span>
+                <span>#BulkCopy</span>
+                <span>#ApacheArrow</span>
+                <span>#ODBC</span>
+                <span>#GA</span>
+                <span>#Databases</span>
+                <span>#HybridMulticloud</span>
+            </div>
+            <div class="footer-source">
+                Source: Azure Updates / Microsoft Community Hub (SQL Server Blog) / GitHub (microsoft/mssql-python) / PyPI / Microsoft Learn
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+    <script>hljs.highlightAll();</script>
+</body>
+</html>
