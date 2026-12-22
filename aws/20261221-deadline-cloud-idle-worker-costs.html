@@ -1,0 +1,1977 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AWS Deadline Cloud - Usage explorer と Budget manager がアイドルワーカーのコストに対応</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+.small-text { font-size: 14px; }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+  word-break: break-word;
+}
+.stat-card .stat-value.mono { font-family: 'Courier New', monospace; font-size: 20px; color: var(--aws-smile-orange); }
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* 対象ユーザー */
+.persona-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.persona {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.persona .p-icon { font-size: 28px; display: block; }
+.persona strong { display: block; color: var(--aws-white); font-size: 14px; margin: 4px 0; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* ワーカーのタイムライン */
+.timeline {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 14px 0;
+}
+
+.tl-row {
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 10px 0;
+}
+
+.tl-label {
+  font-size: 13px;
+  color: var(--aws-white);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.tl-label small { display: block; font-weight: 400; color: var(--aws-light-gray); font-size: 11px; }
+
+.tl-bar {
+  display: flex;
+  height: 34px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 11px;
+}
+
+.tl-bar .seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--aws-white);
+  border-right: 1px solid rgba(35, 47, 62, 0.8);
+  padding: 0 2px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.tl-bar .seg:last-child { border-right: none; }
+.seg.s1 { flex: 1.6; }
+.seg.s2 { flex: 2; }
+.seg.s3 { flex: 4; }
+.seg.s4 { flex: 1.6; }
+.seg.s5 { flex: 3.2; }
+.seg.s6 { flex: 2.4; }
+.seg.s7 { flex: 1.6; }
+
+.seg.c-start { background: rgba(140, 79, 255, 0.45); }
+.seg.c-idle { background: rgba(255, 153, 0, 0.55); }
+.seg.c-run { background: rgba(0, 161, 201, 0.6); }
+.seg.c-stop { background: rgba(140, 79, 255, 0.45); }
+.seg.off { background: rgba(255, 255, 255, 0.04); color: rgba(213, 219, 219, 0.45); }
+.seg.unk {
+  background: repeating-linear-gradient(45deg, rgba(140, 79, 255, 0.35), rgba(140, 79, 255, 0.35) 5px, rgba(255, 255, 255, 0.04) 5px, rgba(255, 255, 255, 0.04) 10px);
+  color: var(--aws-white);
+}
+
+.tl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+.legend-dot { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+
+/* 共有フリートの重複計上 */
+.dup-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.dup-panel {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 13px;
+}
+
+.dup-panel h4 { margin: 0 0 10px 0; font-size: 15px; color: var(--aws-white); }
+.dup-panel.ng { background: rgba(209, 50, 18, 0.08); border: 1px dashed rgba(255, 107, 74, 0.7); }
+.dup-panel.ok { background: rgba(29, 129, 2, 0.08); border: 2px solid #4CAF50; }
+
+.money-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+
+.money {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+  color: var(--aws-white);
+  background: rgba(255, 153, 0, 0.15);
+  border: 1px solid var(--aws-orange);
+}
+
+.money.total-ng { background: rgba(209, 50, 18, 0.2); border-color: #FF6B4A; font-weight: 700; }
+.money.total-ok { background: rgba(29, 129, 2, 0.2); border-color: #4CAF50; font-weight: 700; }
+.op { color: var(--aws-smile-orange); font-weight: 700; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-en {
+  display: block;
+  font-size: 12px;
+  color: var(--aws-smile-orange);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 173, 51, 0.8); color: #FFD08A; background: rgba(255, 173, 51, 0.1); }
+.chip.new { border: 2px solid var(--aws-orange); background: rgba(255, 153, 0, 0.2); color: var(--aws-white); font-family: 'Courier New', monospace; font-weight: 700; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ワーカーのステータス */
+.status-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.status-panel {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.status-panel h4 { margin: 0 0 8px 0; font-size: 15px; }
+.status-panel.bill { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.55); }
+.status-panel.bill h4 { color: var(--aws-smile-orange); }
+.status-panel.free { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.25); }
+.status-panel.free h4 { color: var(--aws-light-gray); }
+
+/* フリートの設定 */
+.setting-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.setting-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.setting-card .sc-icon { font-size: 26px; }
+.setting-card h4 { margin: 4px 0 2px 0; color: var(--aws-white); font-size: 15px; }
+.setting-card .sc-key { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-size: 12px; display: block; margin-bottom: 6px; word-break: break-all; }
+.setting-card .sc-val { display: block; margin-top: 8px; color: var(--aws-white); font-weight: 600; }
+
+.meter {
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.meter span { display: block; height: 100%; background: linear-gradient(90deg, #4CAF50, var(--aws-orange), #FF6B4A); }
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 120px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.cli { border-color: var(--aws-teal); }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+.step-body ol { margin: 6px 0; padding-left: 22px; font-size: 14px; }
+.step-body ol li { margin: 5px 0; }
+
+.ui-btn {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 0.92em;
+  color: var(--aws-white);
+}
+
+.agg-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.alert { background: rgba(209, 50, 18, 0.08); border-color: rgba(255, 107, 74, 0.5); }
+.consider-card.alert h4 { color: #FF8A70; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 120px;
+  max-width: 240px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 11px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.red { border-color: #FF6B4A; }
+.flow-step.purple { border-color: var(--aws-purple); }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* しきい値 */
+.threshold-bar {
+  position: relative;
+  height: 46px;
+  margin: 16px 6px 8px 6px;
+}
+
+.threshold-bar .tb-track {
+  position: absolute;
+  left: 0; right: 0; top: 16px;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(76, 175, 80, 0.6), rgba(255, 153, 0, 0.7) 75%, rgba(255, 107, 74, 0.85));
+}
+
+.threshold-bar .tick {
+  position: absolute;
+  top: 12px;
+  width: 2px;
+  height: 20px;
+  background: var(--aws-white);
+  transform: translateX(-1px);
+}
+
+.threshold-bar .tick.hit { background: var(--aws-smile-orange); width: 4px; height: 26px; top: 9px; transform: translateX(-2px); }
+.threshold-bar .tick-label {
+  position: absolute;
+  top: 32px;
+  font-size: 10px;
+  transform: translateX(-50%);
+  color: var(--aws-light-gray);
+  white-space: nowrap;
+}
+
+.threshold-bar .tick-label.hit { color: var(--aws-smile-orange); font-weight: 700; font-size: 12px; }
+
+/* 配賦 */
+.alloc-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.alloc-box {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.alloc-box h5 { margin: 0 0 6px 0; font-size: 14px; color: var(--aws-white); }
+.alloc-box.direct { background: rgba(0, 161, 201, 0.1); border: 1px solid rgba(0, 161, 201, 0.55); }
+.alloc-box.shared { background: rgba(255, 153, 0, 0.1); border: 1px solid rgba(255, 153, 0, 0.55); }
+
+/* 料金 */
+.price-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.18), rgba(0, 161, 201, 0.12));
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.price-banner .pb-icon { font-size: 40px; flex-shrink: 0; }
+.price-banner .pb-main { font-size: 20px; font-weight: 700; color: var(--aws-white); display: block; }
+
+.cost-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.cost-bar-row {
+  display: grid;
+  grid-template-columns: 220px 1fr 110px;
+  gap: 12px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.cost-bar-row .cb-label { color: var(--aws-white); line-height: 1.4; }
+.cost-bar-row .cb-label small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.cost-bar-row .cb-track { height: 22px; border-radius: 4px; background: rgba(255, 255, 255, 0.05); overflow: hidden; }
+.cost-bar-row .cb-fill { height: 100%; background: linear-gradient(90deg, var(--aws-orange), var(--aws-smile-orange)); border-radius: 4px; }
+.cost-bar-row .cb-val { color: var(--aws-smile-orange); font-weight: 700; text-align: right; font-size: 15px; }
+
+/* リージョン */
+.region-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.region {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.region code { display: block; font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-size: 12px; }
+.region.jp { border: 2px solid var(--aws-orange); background: rgba(255, 153, 0, 0.1); }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .consider-grid, .dup-grid, .status-grid, .setting-grid, .alloc-grid { grid-template-columns: 1fr; }
+  .stat-row, .persona-grid { grid-template-columns: 1fr 1fr; }
+  .tl-row { grid-template-columns: 1fr; gap: 4px; }
+  .tl-bar { font-size: 9px; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .cost-bar-row { grid-template-columns: 1fr; gap: 4px; }
+  .cost-bar-row .cb-val { text-align: left; }
+  .price-banner { flex-direction: column; text-align: center; }
+  .threshold-bar .tick-label { font-size: 8px; }
+  .threshold-bar .tick-label.hit { font-size: 10px; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">AWS Deadline Cloud</span>
+      <span class="service-badge outline">Deadline Cloud Monitor</span>
+      <span class="service-badge outline">Usage explorer</span>
+      <span class="service-badge outline">Budget manager</span>
+      <span class="service-badge ok">新しい使用タイプ COMPUTE_IDLE</span>
+    </div>
+    <h1>🎬 AWS Deadline Cloud - Usage explorer と Budget manager がアイドルワーカーのコストに対応</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 21 日</span> | AWS Deadline Cloud | Usage explorer と Budget manager でのアイドルワーカーコストの追跡
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      AWS Deadline Cloud で、<span class="highlight">ジョブセッションの外で発生するワーカーのコンピューティングコスト</span>が追跡されるようになりました。What's New によると、対象にはワーカーの起動、シャットダウン、セッション間のアイドル時間が含まれます。Deadline Cloud は、ビジュアルエフェクト (VFX)、アニメーション、製品設計、シミュレーション、ゲームなどの計算集約型ワークロードの実行を支援するフルマネージドサービスです。
+    </p>
+    <div class="chip-row">
+      <span class="chip info">🎞️ ビジュアルエフェクト (VFX)</span>
+      <span class="chip info">🧸 アニメーション</span>
+      <span class="chip info">📐 製品設計</span>
+      <span class="chip info">🧪 シミュレーション</span>
+      <span class="chip info">🎮 ゲーム</span>
+    </div>
+    <p>
+      これまでのコストレポートには、アクティブなジョブセッション中に使用したコンピューティングのみが含まれていました。今回のアップデートにより、レンダーファームの管理者や財務チームは、Deadline Cloud Monitor の <strong>Usage explorer (使用量エクスプローラー)</strong> で、アイドルワーカーのコストをセッション内のコストと分けて確認できます。また、<strong>Budget manager (予算マネージャー)</strong> では、アイドルコストが予算の消化額としきい値アラートに加算されます。
+    </p>
+    <p>
+      フリートの最小ワーカー数やスタンバイワーカー数を設定して、ジョブの開始を速めている環境では、待機中のワーカーにも料金が発生します。今回のアップデートは、こうしたフリートの実際のコストをより正確に把握し、予算計画とコスト管理に活用したいチームにとって有用です。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🆕</div>
+        <div class="stat-value mono">COMPUTE_IDLE</div>
+        <div class="stat-label">API で取得できる<br>新しい使用タイプ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📈</div>
+        <div class="stat-value">Usage explorer</div>
+        <div class="stat-label">アイドルコストを<br>使用タイプ別に分けて表示</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💵</div>
+        <div class="stat-value">Budget manager</div>
+        <div class="stat-label">アイドルコストを予算の消化額と<br>しきい値アラートに加算</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⚙️</div>
+        <div class="stat-value">設定不要</div>
+        <div class="stat-label">既存の Usage explorer と<br>Budget manager に組み込み</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">300 <small>秒</small></div>
+        <div class="stat-label">ワーカーのアイドル時間のデフォルト<br>(SMF の最大値は 86,400 秒)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌏</div>
+        <div class="stat-value">10 <small>リージョン</small></div>
+        <div class="stat-label">Deadline Cloud が利用可能な<br>すべてのリージョン</div>
+      </div>
+    </div>
+
+    <h3>👥 主な対象ユーザー</h3>
+    <div class="persona-grid">
+      <div class="persona">
+        <span class="p-icon">🖥️</span>
+        <strong>レンダーファームの管理者</strong>
+        フリートの待機コストと自動スケーリング設定を管理
+      </div>
+      <div class="persona">
+        <span class="p-icon">💼</span>
+        <strong>財務チーム</strong>
+        セッション内コストとアイドルコストを分けて把握し、配賦に活用
+      </div>
+      <div class="persona">
+        <span class="p-icon">🎬</span>
+        <strong>プロデューサー</strong>
+        プロジェクトごとのキューに予算を設定し、消化状況を監視
+      </div>
+      <div class="persona">
+        <span class="p-icon">🚀</span>
+        <strong>待機ワーカーを使うチーム</strong>
+        最小ワーカー数やスタンバイワーカー数でジョブの開始を速めている
+      </div>
+    </div>
+
+    <h3>🔄 Before / After</h3>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>Usage explorer と Budget manager のコストはアクティブなジョブセッション中のコンピューティングのみに基づいており、セッション外でワーカーが待機している時間のコストが含まれていなかった</li>
+          <li>最小ワーカー数、スタンバイワーカー数、ワーカーのアイドル時間 (Worker idle duration) の設定によって発生する待機コストを、Deadline Cloud の画面上で把握する手段がなかった</li>
+          <li>予算はセッション内のコストのみで判定されるため、実際の請求額に対して予算の消化が少なく見積もられ、しきい値アラートが想定より遅れる可能性があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>Usage explorer で使用タイプ (Usage type) 別にグループ化すると、アイドルコストがタスク実行のコストとは別の使用タイプとして表示されるようになった</li>
+          <li>予算が、タスク実行のコストに加えてアイドルワーカーのコストも計上するようになり、しきい値アラートと予算アクションに反映されるようになった</li>
+          <li>長時間アイドル状態のワーカーについても、ワーカーの停止時だけでなく定期的にアイドルコストが更新されるようになった</li>
+          <li>API (<code class="inline">GetSessionsStatisticsAggregation</code>) のレスポンスで、使用タイプ <code class="inline">COMPUTE_IDLE</code> としてアイドルコストを取得できるようになった</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="diagram-caption">⏳ 1 台のワーカーのタイムラインで見る見積もり対象の変化 (イメージ)</p>
+    <div class="timeline">
+      <div class="tl-row">
+        <span class="tl-label">🖥️ ワーカーの状態<small>ステータスの遷移</small></span>
+        <div class="tl-bar">
+          <div class="seg s1 c-start">STARTED</div>
+          <div class="seg s2 c-idle">⏸️ IDLE</div>
+          <div class="seg s3 c-run">⚙️ RUNNING</div>
+          <div class="seg s4 c-idle">⏸️ IDLE</div>
+          <div class="seg s5 c-run">⚙️ RUNNING</div>
+          <div class="seg s6 c-idle">⏸️ IDLE</div>
+          <div class="seg s7 c-stop">STOPPING</div>
+        </div>
+      </div>
+      <div class="tl-row">
+        <span class="tl-label">❌ 従来の見積もり<small>セッション内コストのみ</small></span>
+        <div class="tl-bar">
+          <div class="seg s1 off">-</div>
+          <div class="seg s2 off">対象外</div>
+          <div class="seg s3 c-run">COMPUTE</div>
+          <div class="seg s4 off">対象外</div>
+          <div class="seg s5 c-run">COMPUTE</div>
+          <div class="seg s6 off">対象外</div>
+          <div class="seg s7 off">-</div>
+        </div>
+      </div>
+      <div class="tl-row">
+        <span class="tl-label">✅ 今回からの見積もり<small>アイドルコストを追加</small></span>
+        <div class="tl-bar">
+          <div class="seg s1 unk">要確認</div>
+          <div class="seg s2 c-idle">COMPUTE_IDLE</div>
+          <div class="seg s3 c-run">COMPUTE</div>
+          <div class="seg s4 c-idle">IDLE</div>
+          <div class="seg s5 c-run">COMPUTE</div>
+          <div class="seg s6 c-idle">COMPUTE_IDLE</div>
+          <div class="seg s7 unk">要確認</div>
+        </div>
+      </div>
+      <div class="tl-row">
+        <span class="tl-label">🧾 実際の請求<small>STARTED から課金対象</small></span>
+        <div class="tl-bar">
+          <div class="seg s1 c-start">課金</div>
+          <div class="seg s2 c-idle">課金</div>
+          <div class="seg s3 c-run">課金</div>
+          <div class="seg s4 c-idle">課金</div>
+          <div class="seg s5 c-run">課金</div>
+          <div class="seg s6 c-idle">課金</div>
+          <div class="seg s7 c-stop">課金</div>
+        </div>
+      </div>
+      <div class="tl-legend">
+        <span><span class="legend-dot" style="background: rgba(0, 161, 201, 0.6);"></span>ジョブセッション (COMPUTE)</span>
+        <span><span class="legend-dot" style="background: rgba(255, 153, 0, 0.55);"></span>セッション間の待機 (COMPUTE_IDLE)</span>
+        <span><span class="legend-dot" style="background: rgba(140, 79, 255, 0.45);"></span>起動と停止</span>
+        <span><span class="legend-dot" style="background: repeating-linear-gradient(45deg, rgba(140, 79, 255, 0.5), rgba(140, 79, 255, 0.5) 3px, transparent 3px, transparent 6px);"></span>見積もりでの扱いは要確認</span>
+      </div>
+    </div>
+    <div class="diagram-note">
+      What's New では「ワーカーの起動、シャットダウン、セッション間のアイドル時間」が追跡対象とされています。一方、ユーザーガイドの「Why estimates differ from actual costs」では、起動中および <code class="inline">IDLE</code> から <code class="inline">STOPPING</code>、<code class="inline">STOPPED</code> への移行時間は見積もりに含まれないと記載されているため、起動と停止の時間は「要確認」として示しています。
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption" style="margin-top: 0;">💰 ワーカーの状態からコストの見積もり、通知までの流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Worker["🖥️ フリートのワーカー"]
+        direction LR
+        Started["🚀 STARTED<br/>起動"]
+        Idle["⏸️ IDLE<br/>セッション間の待機"]
+        Running["⚙️ RUNNING<br/>ジョブセッション"]
+        Stopping["🛑 STOPPING<br/>停止処理"]
+        Started --> Idle
+        Idle --> Running
+        Running --> Idle
+        Idle --> Stopping
+    end
+
+    subgraph Estimate["💰 コスト見積もり"]
+        direction LR
+        InSession["📊 セッション内コスト<br/>COMPUTE"]
+        IdleCost["📊 アイドルコスト<br/>COMPUTE_IDLE"]
+        InSession ~~~ IdleCost
+    end
+
+    subgraph Monitor["🔍 Deadline Cloud Monitor"]
+        direction LR
+        Explorer["📈 Usage explorer<br/>使用タイプ別に分けて表示"]
+        Budget["💵 Budget manager<br/>予算の消化額に計上"]
+        Explorer ~~~ Budget
+    end
+
+    EB["📣 Amazon EventBridge<br/>Budget Threshold Reached"]
+
+    Running --> InSession
+    Idle -.->|今回から追跡| IdleCost
+    InSession --> Explorer
+    IdleCost --> Explorer
+    InSession --> Budget
+    IdleCost --> Budget
+    Budget --> EB
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class Worker,Estimate,Monitor container
+    class Started,Idle,Running,Stopping compute
+    class InSession internal
+    class IdleCost warning
+    class Explorer,Budget process
+    class EB input
+      </pre>
+    </div>
+    <div class="diagram-note">
+      ワーカーがジョブセッションを実行している時間のコストに加えて、セッション間で待機している時間のコストが <code class="inline">COMPUTE_IDLE</code> として見積もられ、<strong>Usage explorer と Budget manager の両方に反映</strong>されます。予算がしきい値を超えると、Amazon EventBridge に Budget Threshold Reached イベントが送信されます。
+    </div>
+
+    <p class="diagram-caption">📋 複数のキューが 1 つのフリートを共有する場合のアイドルコストの計上</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Fleet["🖥️ フリート A<br/>アイドルコスト 10 USD"]
+
+    subgraph Queues["📋 フリート A に関連付けられたキュー"]
+        direction LR
+        Q1["📋 キュー 1<br/>アイドルコスト 10 USD を計上"]
+        Q2["📋 キュー 2<br/>アイドルコスト 10 USD を計上"]
+        Q1 ~~~ Q2
+    end
+
+    subgraph Budgets["💵 予算"]
+        direction LR
+        B1["💵 キュー 1 の予算"]
+        B2["💵 キュー 2 の予算"]
+        B1 ~~~ B2
+    end
+
+    Fleet --> Q1
+    Fleet --> Q2
+    Q1 --> B1
+    Q2 --> B2
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef warning fill:#FFF3E0,stroke:#FF9800,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+
+    class Queues,Budgets container
+    class Fleet compute
+    class Q1,Q2 warning
+    class B1,B2 process
+      </pre>
+    </div>
+    <div class="diagram-note">
+      金額は例です。フリートのアイドルコストは、そのフリートに関連付けられた<strong>すべてのキューに全額が計上</strong>されるため、各キューの予算が想定より早く上限に達する可能性があります。
+    </div>
+
+    <p class="diagram-caption">🧮 グループ化の方法による合計値の違い (上の例の場合)</p>
+    <div class="dup-grid">
+      <div class="dup-panel ng">
+        <h4>⚠️ キューでグループ化して合算</h4>
+        <div class="money-row">
+          <span class="money">📋 キュー 1: 10 USD</span>
+          <span class="op">+</span>
+          <span class="money">📋 キュー 2: 10 USD</span>
+          <span class="op">=</span>
+          <span class="money total-ng">20 USD</span>
+        </div>
+        <p class="small-text" style="margin: 8px 0 0 0;">各キューに全額が表示されるため、合算するとアイドルコストが重複する</p>
+      </div>
+      <div class="dup-panel ok">
+        <h4>✅ フリートでグループ化</h4>
+        <div class="money-row">
+          <span class="money">🖥️ フリート A</span>
+          <span class="op">=</span>
+          <span class="money total-ok">10 USD</span>
+        </div>
+        <p class="small-text" style="margin: 8px 0 0 0;">フリート全体のアイドルコストを確認する場合は、フリートでグループ化する</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>Usage explorer でのアイドルコストの表示<span class="card-en">Idle costs in Usage explorer</span></h4>
+        <ul>
+          <li>Usage explorer の見積もりにアイドルワーカーのコストが含まれるようになった</li>
+          <li>使用タイプ (Usage type) でグループ化すると、アイドルコストはタスク実行のコストとは別の使用タイプとして表示される</li>
+          <li>キューでグループ化すると、フリートに関連付けられた各キューに、そのフリートのアイドルコストが全額表示される</li>
+        </ul>
+      </div>
+
+      <div class="card teal">
+        <h4><span class="card-num">2</span>Budget manager でのアイドルコストの計上<span class="card-en">Idle costs in budgets</span></h4>
+        <ul>
+          <li>予算は、タスク実行のコストとあわせてアイドルワーカーのコストを計上する</li>
+          <li>フリートのアイドルコストは、そのフリートに関連付けられたすべてのキューの予算に全額が計上される</li>
+          <li>アイドルコストは予算のしきい値アラート (Amazon EventBridge の Budget Threshold Reached イベント) と、予算到達時のアクションの判定にも反映される</li>
+        </ul>
+      </div>
+
+      <div class="card purple">
+        <h4><span class="card-num">3</span>長時間アイドル状態のワーカーへの対応<span class="card-en">Periodic updates for long-idle workers</span></h4>
+        <ul>
+          <li>長時間アイドル状態が続くワーカーについては、ワーカーの停止時だけでなく、定期的にアイドルコストが更新される</li>
+          <li>そのため、直近のアイドル時間はまだ反映されていない場合がある</li>
+        </ul>
+      </div>
+
+      <div class="card green">
+        <h4><span class="card-num">4</span>API での新しい使用タイプ<span class="card-en">New usageType COMPUTE_IDLE</span></h4>
+        <ul>
+          <li><code class="inline">GetSessionsStatisticsAggregation</code> のレスポンスの <code class="inline">statistics[].usageType</code> に、新しい値 <code class="inline">COMPUTE_IDLE</code> が追加された</li>
+          <li>既存の値 <code class="inline">COMPUTE</code>、<code class="inline">LICENSE</code>、<code class="inline">PERSISTENT_VOLUME</code> と区別して、アイドルコストを集計できる</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip code">COMPUTE</span>
+          <span class="chip code">LICENSE</span>
+          <span class="chip code">PERSISTENT_VOLUME</span>
+          <span class="chip new">🆕 COMPUTE_IDLE</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📐 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🧮 コスト見積もりの計算方法</h3>
+    <p class="small-text">ドキュメントによると、Usage explorer と予算は以下の基本的な計算式でジョブのコストを見積もります。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">Formula</span>
+        <span class="code-title">ジョブあたりのコストの見積もり</span>
+      </div>
+      <pre><code class="language-plaintext">Cost per job =
+    (CMF run time x CMF compute rate) +
+    (SMF run time x SMF compute rate) +
+    (License run time x license rate)</code></pre>
+    </div>
+
+    <h3>⏸️ アイドルコストの扱い</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td>アイドル時間の単価 (Service-Managed Fleet)</td><td>ワーカーのコンピューティング時間と同じ単価 (<a href="https://aws.amazon.com/deadline-cloud/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Deadline Cloud 料金</a>)</td></tr>
+          <tr class="focus"><td>アイドル時間の単価 (Customer-Managed Fleet)</td><td>見積もり用の固定のワーカー時間あたり単価 (Deadline Cloud のワーカー料金やインスタンス、ハードウェアのコストは含まない)</td></tr>
+          <tr><td>Usage explorer での表示</td><td>使用タイプ別にグループ化すると、独立した使用タイプとして表示</td></tr>
+          <tr><td>予算での扱い</td><td>タスク実行のコストとあわせて計上</td></tr>
+          <tr><td>更新タイミング</td><td>長時間アイドル状態のワーカーは、停止時だけでなく定期的に更新</td></tr>
+          <tr><td>アイドル時間が発生する主なケース</td><td>フリートの最小ワーカー数が 0 より大きい場合、ワーカーがジョブ間を移行している間</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚫 見積もりに含まれないコスト</h3>
+    <p class="small-text">ドキュメントの「Why estimates differ from actual costs」では、見積もりと実際の請求額が異なる主な理由として以下が挙げられています。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>内容</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>💽 SMF ワーカーのルート EBS ボリューム</td><td>見積もりには含まれない。請求ではアイドル時間を含むワーカー料金と同じ時間分が課金される</td></tr>
+          <tr><td>🔁 ワーカーの起動と停止の時間</td><td>起動中、および <code class="inline">IDLE</code> から <code class="inline">STOPPING</code>、<code class="inline">STOPPED</code> への移行時間は見積もりに含まれない</td></tr>
+          <tr><td>🏷️ ディスカウントやプライベート料金</td><td>自動的には反映されない。コストスケールファクター (Cost scale factor) で表示上の見積もりを調整可能</td></tr>
+          <tr><td>🪣 ストレージや連携サービス</td><td>Amazon S3、Amazon CloudWatch Logs、AWS PrivateLink、VPC Lattice、AWS KMS などの料金は含まれない</td></tr>
+          <tr><td>🏢 お客様所有のリソース</td><td>Customer-Managed Fleet で使用する Amazon EC2 インスタンスやオンプレミスのハードウェアのコストは含まれない</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🚦 ワーカーのステータスと課金</h3>
+    <div class="status-grid">
+      <div class="status-panel bill">
+        <h4>💲 課金対象</h4>
+        <div class="chip-row">
+          <span class="chip code">STARTED</span>
+          <span class="chip new">IDLE</span>
+          <span class="chip code">RUNNING</span>
+          <span class="chip code">STOPPING</span>
+        </div>
+        <p style="margin: 6px 0 0 0;"><code class="inline">IDLE</code> の間も課金される</p>
+      </div>
+      <div class="status-panel free">
+        <h4>⭕ 課金対象外</h4>
+        <div class="chip-row">
+          <span class="chip">CREATED</span>
+          <span class="chip">STOPPED</span>
+          <span class="chip">NOT_RESPONDING</span>
+          <span class="chip">NOT_COMPATIBLE</span>
+        </div>
+      </div>
+    </div>
+    <div class="flow-diagram">
+      <div class="flow-step purple">🚀 STARTED<small>課金開始</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">⏸️ IDLE / ⚙️ RUNNING<small>課金対象</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">🛑 STOPPING<small>課金対象</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">⏹️ STOPPED など<small>課金終了</small></div>
+    </div>
+    <p class="small-text">課金はワーカーが <code class="inline">STARTED</code> になった時点で開始し、<code class="inline">STOPPED</code>、<code class="inline">NOT_RESPONDING</code>、<code class="inline">NOT_COMPATIBLE</code> になった時点、またはワーカーを削除した時点で終了します。</p>
+
+    <h3>🎛️ アイドルコストに影響するフリートの設定</h3>
+    <div class="setting-grid">
+      <div class="setting-card">
+        <div class="sc-icon">🔢</div>
+        <h4>最小ワーカー数</h4>
+        <span class="sc-key">Minimum worker count</span>
+        常に維持するワーカー数。0 より大きい場合、待機中のワーカーにも料金が発生する
+        <span class="sc-val">0 にするとゼロまでスケールイン可能</span>
+      </div>
+      <div class="setting-card">
+        <div class="sc-icon">⏱️</div>
+        <h4>ワーカーのアイドル時間</h4>
+        <span class="sc-key">workerIdleDurationSeconds</span>
+        ジョブ完了後にワーカーが新しい作業を待つ時間
+        <span class="sc-val">デフォルト 300 秒 (5 分) / SMF の最大 86,400 秒 (24 時間)</span>
+      </div>
+      <div class="setting-card">
+        <div class="sc-icon">🔥</div>
+        <h4>スタンバイワーカー数</h4>
+        <span class="sc-key">standbyWorkerCount</span>
+        ウォームスタンバイとして維持するアイドルワーカーの数
+        <span class="sc-val">ジョブを処理していない間も料金が発生する</span>
+      </div>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="white-space: nowrap;">日付</th><th style="white-space: nowrap;">サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td style="white-space: nowrap;">2026/12/16</td><td style="white-space: nowrap;"><a href="https://awsapichanges.com/archive/changes/b4d0d2-deadline.html" target="_blank" rel="noopener noreferrer" class="aws-link">deadline</a></td><td>1 updated api method - ジョブセッション外 (ワーカーの起動、シャットダウン、セッション間のアイドル時間) のワーカーコンピューティングコストを追跡。<code class="inline">GetSessionsStatisticsAggregation</code> のレスポンスの <code class="inline">statistics[].usageType</code> に <code class="inline">COMPUTE_IDLE</code> を追加</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="chip-row">
+      <span class="chip info">🔄 GetSessionsStatisticsAggregation (レスポンスのみ変更)</span>
+      <span class="chip ok">✓ リクエストパラメータの変更なし</span>
+    </div>
+    <div class="info-box">
+      確認時点の API リファレンスの <a href="https://docs.aws.amazon.com/deadline-cloud/latest/APIReference/API_Statistics.html" target="_blank" rel="noopener noreferrer" class="aws-link">Statistics</a> データ型のページでは、<code class="inline">usageType</code> の有効な値として <code class="inline">COMPUTE | LICENSE | PERSISTENT_VOLUME</code> のみが記載されていました。
+    </div>
+
+    <h3>🔐 必要な権限</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>機能</th><th>必要なファームの権限</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>📈 Usage explorer</td><td><code class="inline">MANAGER</code> または <code class="inline">OWNER</code></td></tr>
+          <tr><td>💵 Budget manager</td><td><code class="inline">OWNER</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">📌 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Deadline Cloud のファーム、キュー、フリートが作成済みであること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>Usage explorer を使用する場合はファームの <code class="inline">MANAGER</code> または <code class="inline">OWNER</code> 権限、Budget manager を使用する場合は <code class="inline">OWNER</code> 権限があること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>AWS CLI を使用する場合、<code class="inline">deadline:StartSessionsStatisticsAggregation</code> と <code class="inline">deadline:GetSessionsStatisticsAggregation</code> を実行できる IAM 権限があること</span></div>
+    <div class="chip-row">
+      <span class="chip ok">✓ 既存の Usage explorer と Budget manager に組み込み済み</span>
+      <span class="chip ok">✓ 有効化のための設定は不要</span>
+    </div>
+
+    <h3>🧭 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip">📈 確認<small>Usage explorer</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip cli">📊 集計開始<small>start-sessions-statistics-aggregation</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip cli">🔎 結果取得<small>get-sessions-statistics-aggregation</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">💵 予算の見直し<small>Budget manager</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip cli">🎛️ フリート調整<small>update-fleet</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>Usage explorer でアイドルコストを確認する</h4>
+        <p>ドキュメントに記載されている手順は以下のとおりです。</p>
+        <ol>
+          <li>AWS マネジメントコンソールで Deadline Cloud コンソールを開き、<span class="ui-btn">[View farms]</span> を選択します</li>
+          <li>対象のファームの <span class="ui-btn">[Manage jobs]</span> を選択し、新しいタブで Deadline Cloud Monitor を開きます</li>
+          <li>左側のメニューから <span class="ui-btn">[Usage explorer]</span> を選択します</li>
+          <li>表示単位をコスト (USD) に切り替え、フリートでフィルタリングして使用タイプでグループ化します</li>
+        </ol>
+        <div class="flow-diagram">
+          <div class="flow-step">🗂️ View farms</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">🧾 Manage jobs<small>Deadline Cloud Monitor</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">📈 Usage explorer</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step green">💲 USD 表示<small>フリートでフィルタ / 使用タイプでグループ化</small></div>
+        </div>
+        <p>使用タイプでグループ化すると、アイドルコストがタスク実行のコストとは別の使用タイプとして表示されます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>AWS CLI で使用タイプ別の集計を開始する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">フリートと使用タイプごとに日次で集計</span>
+          </div>
+          <pre><code class="language-bash">aws deadline start-sessions-statistics-aggregation \
+  --farm-id farm-0123456789abcdef0123456789abcdef \
+  --resource-ids '{"fleetIds": ["fleet-0123456789abcdef0123456789abcdef"]}' \
+  --start-time 2026-12-01T00:00:00Z \
+  --end-time 2026-12-21T00:00:00Z \
+  --group-by FLEET_ID USAGE_TYPE \
+  --statistics SUM \
+  --period DAILY \
+  --timezone "UTC+09:00"</code></pre>
+        </div>
+        <p>指定したフリートについて、フリートと使用タイプごとに日次で合計値を集計する非同期のリクエストを開始し、<code class="inline">aggregationId</code> を返します。</p>
+        <div class="chip-row">
+          <span class="chip warn">📏 groupBy は最大 2 項目</span>
+          <span class="chip warn">🔒 ファームごとに同時に実行できる集計は 1 つのみ</span>
+          <span class="chip info">⏳ 集計結果は呼び出しから 1 時間利用可能</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>集計結果からアイドルコストを取り出す</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">COMPUTE_IDLE の行だけを表形式で表示</span>
+          </div>
+          <pre><code class="language-bash">aws deadline get-sessions-statistics-aggregation \
+  --farm-id farm-0123456789abcdef0123456789abcdef \
+  --aggregation-id 0123456789abcdef0123456789abcdef \
+  --query "statistics[?usageType=='COMPUTE_IDLE'].{fleet:fleetId,start:aggregationStartTime,idleCostUsd:costInUsd.sum,idleSeconds:runtimeInSeconds.sum}" \
+  --output table</code></pre>
+        </div>
+        <p>ステップ 2 で取得した <code class="inline">aggregationId</code> を指定して集計結果を取得し、使用タイプが <code class="inline">COMPUTE_IDLE</code> の行だけを、フリート ID、集計期間の開始時刻、アイドルコストの合計 (USD)、アイドル時間の合計 (秒) の表形式で表示します。</p>
+        <div class="agg-status">
+          <span class="chip warn">⏳ IN_PROGRESS</span>
+          <span class="flow-arrow" style="font-size: 18px;">→</span>
+          <span class="chip ok">✅ COMPLETED になってから実行</span>
+          <span class="chip ng">⚠️ IN_PROGRESS の間に新しい集計を開始すると ThrottlingException</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>予算を見直す</h4>
+        <p>ドキュメントに記載されている予算の作成手順は以下のとおりです。既存の予算は Budget manager から編集できます。</p>
+        <ol>
+          <li>Deadline Cloud Monitor の左側のナビゲーションペインで <span class="ui-btn">[Budgets]</span> を選択し、<span class="ui-btn">[Create budget]</span> を選択します</li>
+          <li><span class="ui-btn">[Budget name]</span> を入力し、<span class="ui-btn">[Resource]</span> の <span class="ui-btn">[Queue]</span> で対象のキューを選択します</li>
+          <li><span class="ui-btn">[Period]</span> で開始日と終了日 (デフォルトは開始日から 120 日後) を設定し、<span class="ui-btn">[Budget amount]</span> に金額を入力します</li>
+          <li><span class="ui-btn">[Limit actions]</span> で <span class="ui-btn">[Add new action]</span> を選択し、<span class="ui-btn">[Remaining amount]</span> と <span class="ui-btn">[Action]</span> を設定します</li>
+          <li><span class="ui-btn">[Create budget]</span> を選択します</li>
+        </ol>
+        <div class="grid-2" style="margin: 10px 0;">
+          <div class="card teal">
+            <h4>⏯️ Stop after finishing current work</h4>
+            <p>実行中の作業は完了まで継続</p>
+          </div>
+          <div class="card" style="border-left-color: #FF6B4A; border-color: rgba(255, 107, 74, 0.45);">
+            <h4>⛔ Immediately stop work</h4>
+            <p>すべての作業を即時キャンセル</p>
+          </div>
+        </div>
+        <div class="warn-box">
+          <strong>見直しのポイント</strong>: 予算にアイドルコストが計上されるようになったため、特に複数のキューがフリートを共有している環境では、予算額と予算アクションのしきい値を見直してください。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>アイドルコストを抑えるようにフリートを調整する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">最小ワーカー数を 0 に変更</span>
+          </div>
+          <pre><code class="language-bash">aws deadline update-fleet \
+  --farm-id farm-0123456789abcdef0123456789abcdef \
+  --fleet-id fleet-0123456789abcdef0123456789abcdef \
+  --min-worker-count 0</code></pre>
+        </div>
+        <p>フリートの最小ワーカー数を 0 に変更し、作業がないときにワーカーをゼロまでスケールインできるようにします。ドキュメントによると、SMF ではフリートのワーカーが 0 になるとワーカーのコンピューティング料金は発生しなくなります。</p>
+        <p>ワーカーのアイドル時間やスタンバイワーカー数は、Deadline Cloud コンソールでフリートを選択し、<span class="ui-btn">[Edit]</span> の <span class="ui-btn">[Auto scaling]</span> セクションで変更できます。ジョブ開始までの待ち時間とのトレードオフになるため、Usage explorer でアイドルコストを確認したうえで調整します。</p>
+        <div class="grid-2" style="margin: 10px 0;">
+          <div class="card green">
+            <h4>💰 待機ワーカーを減らす</h4>
+            <p>アイドルコストは下がるが、ジョブ開始までの待ち時間が長くなる可能性がある</p>
+          </div>
+          <div class="card purple">
+            <h4>🚀 待機ワーカーを増やす</h4>
+            <p>ジョブの開始は速くなるが、待機中のワーカーにも料金が発生する</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>🔭 フリートの総コストの可視化</strong>セッション内のコストだけでなく、待機中のワーカーのコストも含めた、フリートのより完全なコストを把握できる</div>
+        <div class="merit-item"><strong>🎯 予算管理の精度向上</strong>予算がアイドルコストも計上するため、実際の請求額に近い基準で予算の消化状況を判断し、しきい値アラートを受け取れる</div>
+        <div class="merit-item"><strong>🤝 財務チームとの連携</strong>レンダーファームの管理者と財務チームが、Usage explorer の同じデータをもとにコストの内訳を確認できる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>📏 待機コストの定量化</strong>最小ワーカー数、スタンバイワーカー数、ワーカーのアイドル時間の設定が生むコストを、使用タイプ別に把握できる</div>
+        <div class="merit-item"><strong>🧪 設定変更の効果測定</strong>自動スケーリング設定の変更前後でアイドルコストを比較し、ジョブ開始の速さとコストのバランスを検証できる</div>
+        <div class="merit-item"><strong>🤖 API による自動化</strong><code class="inline">COMPUTE_IDLE</code> の使用タイプを API で取得できるため、独自のダッシュボードやレポートにアイドルコストを組み込める</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>Usage explorer と予算のコストは見積もりであり、実際の請求額の正式な記録としては AWS の請求書を使用する必要がある</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>SMF ワーカーのルート Amazon EBS ボリュームのコストは見積もりに含まれない (請求ではアイドル時間を含めて課金される)</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Customer-Managed Fleet のアイドルコストは、見積もり用の固定単価で計算され、Deadline Cloud のワーカー料金やインスタンス、ハードウェアの実コストは含まれない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Usage explorer では、キューとフリートで同時にフィルタリングすることはできない。また、結果は 100 件までで、超える場合はエラーになる</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Usage explorer は、1 時間単位でないタイムゾーン (例: UTC+5:30) では使用量メトリクスを表示しない</span></div>
+    </div>
+
+    <h3>💡 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card alert">
+        <h4>🔁 共有フリートでの重複計上</h4>
+        <p>キューでグループ化した場合や予算では、フリートのアイドルコストが関連付けられた各キューに全額計上される。キューごとの金額を合算するとアイドルコストが重複するため、フリート全体のアイドルコストを確認する場合はフリートでグループ化する</p>
+      </div>
+      <div class="consider-card alert">
+        <h4>💵 既存の予算への影響</h4>
+        <p>予算がアイドルコストを計上するようになったため、既存の予算が以前より早くしきい値や上限に達する可能性がある。<span class="ui-btn">[Immediately stop work]</span> のアクションを設定している予算では、実行中の作業がキャンセルされる時期が早まる可能性があるため、事前に予算額としきい値を確認する</p>
+      </div>
+      <div class="consider-card">
+        <h4>🕒 直近のアイドル時間の反映遅れ</h4>
+        <p>長時間アイドル状態のワーカーのコストは定期的に更新されるため、直近のアイドル時間がまだ反映されていない場合がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔍 起動と停止の時間の扱い</h4>
+        <p>What's New と API 変更の説明では、追跡対象として「ワーカーの起動、シャットダウン、セッション間のアイドル時間」が挙げられている。一方、確認時点のユーザーガイドの「Why estimates differ from actual costs」では、起動中および <code class="inline">IDLE</code> から <code class="inline">STOPPING</code>、<code class="inline">STOPPED</code> への移行時間は見積もりに含まれないと記載されている。実際の表示で確認することを推奨</p>
+      </div>
+      <div class="consider-card">
+        <h4>📅 過去期間の扱い</h4>
+        <p>リリース前の期間のアイドルコストがさかのぼって計上されるかどうかは、確認した資料には記載がなかった。リリース前後の期間を比較する場合は注意が必要</p>
+      </div>
+      <div class="consider-card">
+        <h4>🧰 API の新しい値への対応</h4>
+        <p><code class="inline">usageType</code> の値を固定的に扱う独自のツールやレポートがある場合は、<code class="inline">COMPUTE_IDLE</code> を処理できるように更新する</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🧸 ユースケース 1: スタンバイワーカーと最小ワーカー数の妥当性評価</h4>
+      <p><span class="label">シナリオ</span>: アニメーションスタジオが、アーティストの反復作業のためにスタンバイワーカーを常時維持している。ジョブ開始の速さを保ちつつ、夜間や週末の待機コストが過大になっていないかを確認したい。</p>
+      <div class="flow-diagram">
+        <div class="flow-step teal">📊 時間単位で集計<small>USAGE_TYPE でグループ化</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step">⚖️ COMPUTE と COMPUTE_IDLE を比較<small>アイドルコストが集中する時間帯を特定</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step green">🌙 業務時間外のスタンバイを削減<small>fleet_standby_scheduling サンプル</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">実装例 (1 週間分を時間単位で集計)</span>
+        </div>
+        <pre><code class="language-bash">aws deadline start-sessions-statistics-aggregation \
+  --farm-id farm-0123456789abcdef0123456789abcdef \
+  --resource-ids '{"fleetIds": ["fleet-0123456789abcdef0123456789abcdef"]}' \
+  --start-time 2026-12-14T00:00:00Z \
+  --end-time 2026-12-21T00:00:00Z \
+  --group-by USAGE_TYPE \
+  --statistics SUM \
+  --period HOURLY \
+  --timezone "UTC+09:00"</code></pre>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: 時間単位で <code class="inline">COMPUTE</code> と <code class="inline">COMPUTE_IDLE</code> を比較することで、アイドルコストが集中する時間帯を特定できます。ドキュメントで紹介されている <a href="https://github.com/aws-deadline/deadline-cloud-samples/tree/mainline/cloudformation/farm_templates/fleet_standby_scheduling" target="_blank" rel="noopener noreferrer" class="aws-link">fleet_standby_scheduling</a> サンプルを使用して、業務時間外のスタンバイワーカー数を減らすといった調整の根拠として活用できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🎞️ ユースケース 2: アイドルコストを含めた予算アラートの通知</h4>
+      <p><span class="label">シナリオ</span>: VFX スタジオのプロデューサーが、プロジェクトごとのキューに予算を設定している。アイドルコストを含めた予算の消化率が 80% を超えたら、Slack や E メールで通知を受けたい。</p>
+      <div class="flow-diagram">
+        <div class="flow-step">💵 予算<small>アイドルコストを含めて消化</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step purple">📣 EventBridge<small>Budget Threshold Reached</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step teal">🔔 Amazon SNS など<small>Slack や E メールに通知</small></div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">EventBridge のイベントパターン</span>
+        </div>
+        <pre><code class="language-json">{
+  "source": ["aws.deadline"],
+  "detail-type": ["Budget Threshold Reached"],
+  "detail": {
+    "farmId": ["farm-0123456789abcdef0123456789abcdef"],
+    "thresholdInPercent": [{ "numeric": [">=", 80] }]
+  }
+}</code></pre>
+      </div>
+      <p class="diagram-caption" style="font-size: 14px;">📶 Budget Threshold Reached イベントが送信される使用率</p>
+      <div class="threshold-bar" aria-label="予算の使用率のしきい値">
+        <div class="tb-track"></div>
+        <span class="tick" style="left: 10%;"></span><span class="tick-label" style="left: 10%;">10</span>
+        <span class="tick" style="left: 20%;"></span><span class="tick-label" style="left: 20%;">20</span>
+        <span class="tick" style="left: 30%;"></span><span class="tick-label" style="left: 30%;">30</span>
+        <span class="tick" style="left: 40%;"></span><span class="tick-label" style="left: 40%;">40</span>
+        <span class="tick" style="left: 50%;"></span><span class="tick-label" style="left: 50%;">50</span>
+        <span class="tick" style="left: 60%;"></span><span class="tick-label" style="left: 60%;">60</span>
+        <span class="tick" style="left: 70%;"></span><span class="tick-label" style="left: 70%;">70</span>
+        <span class="tick" style="left: 75%;"></span><span class="tick-label" style="left: 75%;">75</span>
+        <span class="tick hit" style="left: 80%;"></span><span class="tick-label hit" style="left: 80%;">80%</span>
+        <span class="tick" style="left: 85%;"></span><span class="tick-label" style="left: 85%;">85</span>
+        <span class="tick" style="left: 90%;"></span><span class="tick-label" style="left: 90%;">90</span>
+        <span class="tick" style="left: 95%;"></span>
+        <span class="tick" style="left: 96%;"></span>
+        <span class="tick" style="left: 97%;"></span>
+        <span class="tick" style="left: 98%;"></span>
+        <span class="tick" style="left: 99%;"></span>
+        <span class="tick" style="left: 100%;"></span><span class="tick-label" style="left: 96.5%;">95-100</span>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: Amazon EventBridge のルールにこのイベントパターンを設定し、Amazon SNS や Amazon Q Developer in chat applications などのターゲットに送信することで、アイドルコストを含めた実態に近い消化率で通知を受け取れます。Deadline Cloud は、予算の使用率が 10、20、30、40、50、60、70、75、80、85、90、95、96、97、98、99、100% を超えたとき (およびお客様が設定したカスタムしきい値を超えたとき) にイベントを送信します。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🧾 ユースケース 3: 財務チームへのコスト配賦レポート</h4>
+      <p><span class="label">シナリオ</span>: 複数の部署が 1 つの SMF を共有している制作会社で、財務チームが月次のコストを部署ごとに配賦したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">手順</span>
+          <span class="code-title">実装例 (Usage explorer での操作)</span>
+        </div>
+        <pre><code class="language-plaintext">1. Usage explorer で表示単位をコスト (USD) にし、対象期間を 1 か月に設定
+2. フリートでフィルタリングし、使用タイプでグループ化して
+   フリート全体のアイドルコストを確認
+3. キューでフィルタリングし、キューごとのセッション内コストを確認
+4. [Download data] で内訳をダウンロードし、
+   フリート全体のアイドルコストを社内ルールに従って各部署に配賦</code></pre>
+      </div>
+      <div class="alloc-grid">
+        <div class="alloc-box direct">
+          <h5>📋 部署ごとの直接コスト</h5>
+          キューでフィルタリングして確認するセッション内コスト (<code class="inline">COMPUTE</code>)
+        </div>
+        <div class="alloc-box shared">
+          <h5>🖥️ 共有フリートの待機コスト</h5>
+          フリートでフィルタリングして確認するアイドルコスト (<code class="inline">COMPUTE_IDLE</code>) を社内ルールで配賦
+        </div>
+      </div>
+      <div class="effect"><strong>✅ 効果</strong>: セッション内コストとアイドルコストを分けて把握できるため、部署ごとの直接コストと共有フリートの待機コストを区別して配賦できます。キューでグループ化した場合はアイドルコストが各キューに全額表示されるため、合算時の重複に注意します。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-banner">
+      <div class="pb-icon">🧾</div>
+      <div>
+        <span class="pb-main">機能自体の追加料金の記載はなし</span>
+        今回のアップデートは、既存のワーカー料金のうちアイドル時間の分を Usage explorer と予算で可視化するものです。ドキュメントによると、Deadline Cloud はワーカーが実行中またはファームに接続している間、アイドル状態を含めて料金を請求します。
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h4>☁️ Service-Managed Fleet</h4>
+        <p>ワーカーが課金対象のステータスにある間、作業を待っている時間を含めて課金されます。フリートのワーカーが 0 になると、ワーカーのコンピューティング料金は発生しなくなります。</p>
+      </div>
+      <div class="card teal">
+        <h4>🏢 Customer-Managed Fleet</h4>
+        <p>ファームに接続している各ワーカーに対して時間あたりの料金 (1 時間未満は按分) が、アイドル中かタスク実行中かにかかわらず発生します。インスタンスやハードウェアのコストとは別の料金です。</p>
+      </div>
+    </div>
+
+    <h3>🧮 料金例 (アイドル時間のコストの試算)</h3>
+    <p class="small-text">料金ページの計算例に掲載されている c5.4xlarge (Spot) の SMF 料金 <span class="highlight">0.1878 USD/時間</span> (リージョンと OS は明記されていません) を用いた試算です。ルート EBS ボリュームの料金は含みません。</p>
+    <div class="cost-bars">
+      <div class="cost-bar-row">
+        <span class="cb-label">🔢 最小ワーカー数 2 のフリート<small>1 日 16 時間待機 × 30 日 = 960 ワーカー時間</small></span>
+        <div class="cb-track"><div class="cb-fill" style="width: 100%;"></div></div>
+        <span class="cb-val">約 180.29 USD</span>
+      </div>
+      <div class="cost-bar-row">
+        <span class="cb-label">⏱️ アイドル時間 300 秒 (デフォルト)<small>1 日 50 回消費 × 30 日 = 125 ワーカー時間</small></span>
+        <div class="cb-track"><div class="cb-fill" style="width: 13%;"></div></div>
+        <span class="cb-val">約 23.48 USD</span>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th>月額料金 (概算)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>最小ワーカー数 2 のフリートで、ワーカーが 1 日 16 時間待機 × 30 日 (960 ワーカー時間)</td><td>約 180.29 USD</td></tr>
+          <tr><td>ワーカーのアイドル時間 300 秒 (デフォルト) を 1 日 50 回消費 × 30 日 (125 ワーカー時間)</td><td>約 23.48 USD</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      実際の料金は、リージョン、インスタンスタイプ、購入オプションによって異なります。最新の料金は <a href="https://aws.amazon.com/deadline-cloud/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Deadline Cloud 料金ページ</a> を確認してください。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌏 利用可能リージョン</h2>
+    <p class="small-text">Deadline Cloud が利用可能なすべての AWS リージョンで利用できます。AWS General Reference に掲載されている Deadline Cloud のリージョンは以下のとおりです。</p>
+    <div class="region-grid">
+      <div class="region">🇺🇸 米国東部 (バージニア北部)<code>us-east-1</code></div>
+      <div class="region">🇺🇸 米国東部 (オハイオ)<code>us-east-2</code></div>
+      <div class="region">🇺🇸 米国西部 (オレゴン)<code>us-west-2</code></div>
+      <div class="region jp">🗼 アジアパシフィック (東京)<code>ap-northeast-1</code></div>
+      <div class="region">🇰🇷 アジアパシフィック (ソウル)<code>ap-northeast-2</code></div>
+      <div class="region">🇸🇬 アジアパシフィック (シンガポール)<code>ap-southeast-1</code></div>
+      <div class="region">🇦🇺 アジアパシフィック (シドニー)<code>ap-southeast-2</code></div>
+      <div class="region">🇩🇪 欧州 (フランクフルト)<code>eu-central-1</code></div>
+      <div class="region">🇮🇪 欧州 (アイルランド)<code>eu-west-1</code></div>
+      <div class="region">🇬🇧 欧州 (ロンドン)<code>eu-west-2</code></div>
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🎛️ Deadline Cloud の自動スケーリング設定</strong>最小ワーカー数、ワーカーのアイドル時間、スタンバイワーカー数の設定が、アイドルコストの大きさを左右する</div>
+      <div class="related-card"><strong>📣 Amazon EventBridge</strong>予算がしきい値を超えると Budget Threshold Reached イベントが送信され、通知や自動化に利用できる</div>
+      <div class="related-card"><strong>⚖️ コストスケールファクター</strong>ファーム単位の設定で、プライベート料金やクレジットに合わせて Usage explorer と予算の表示上の見積もりを調整できる</div>
+      <div class="related-card"><strong>🏷️ AWS コスト配分タグ</strong>Deadline Cloud と、Amazon S3 や Amazon CloudWatch Logs などの連携サービスのコストを、AWS の請求で詳細に追跡するために使用する</div>
+      <div class="related-card"><strong>🌐 マルチリージョンフリート</strong>2026 年 12 月 15 日に発表された機能で、使用量統計をリージョン別にグループ化できる。使用タイプとあわせて分析できる</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      AWS Deadline Cloud の Usage explorer と Budget manager がアイドルワーカーのコストに対応したことで、ジョブセッション中のコストだけでなく、<span class="highlight">待機中のワーカーを含めたフリートのより完全なコスト</span>を把握し、予算管理に反映できるようになりました。まずは Usage explorer でフリートを使用タイプ別にグループ化してアイドルコストの規模を確認し、共有フリートでの重複計上を踏まえて既存の予算額と予算アクションを見直したうえで、最小ワーカー数、スタンバイワーカー数、ワーカーのアイドル時間の設定を最適化することを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>📈 アイドルコストの規模を確認</strong>
+        Usage explorer でフリートを使用タイプ別にグループ化する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>💵 予算を見直す</strong>
+        共有フリートでの重複計上を踏まえて、予算額と予算アクションのしきい値を確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🎛️ フリートの設定を最適化</strong>
+        最小ワーカー数、スタンバイワーカー数、ワーカーのアイドル時間を調整する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 4</span>
+        <strong>🧰 独自ツールを更新</strong>
+        <code class="inline">usageType</code> を扱うツールやレポートを <code class="inline">COMPUTE_IDLE</code> に対応させる
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/deadline-cloud-idle-worker-costs/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/deadline-cloud/latest/userguide/using-usage-explorer.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Track usage and costs with the Deadline Cloud usage explorer</a></li>
+      <li><a href="https://docs.aws.amazon.com/deadline-cloud/latest/userguide/using-budget-manager.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Control costs with a budget</a></li>
+      <li><a href="https://docs.aws.amazon.com/deadline-cloud/latest/userguide/cost-management.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Understand estimated and actual costs for Deadline Cloud</a></li>
+      <li><a href="https://docs.aws.amazon.com/deadline-cloud/latest/userguide/auto-scaling-configuration.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Auto scaling configuration</a></li>
+      <li><a href="https://docs.aws.amazon.com/deadline-cloud/latest/userguide/budget-threshold-events.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Monitor a budget with EventBridge events</a></li>
+    </ul>
+    <h4>API リファレンス</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/deadline-cloud/latest/APIReference/API_StartSessionsStatisticsAggregation.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: StartSessionsStatisticsAggregation</a></li>
+      <li><a href="https://docs.aws.amazon.com/deadline-cloud/latest/APIReference/API_Statistics.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: Statistics</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/b4d0d2-deadline.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: deadline</a></li>
+    </ul>
+    <h4>サンプル</h4>
+    <ul>
+      <li><a href="https://github.com/aws-deadline/deadline-cloud-samples/tree/mainline/cloudformation/farm_templates/fleet_standby_scheduling" target="_blank" rel="noopener noreferrer" class="aws-link">GitHub: fleet_standby_scheduling (deadline-cloud-samples)</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/deadline-cloud/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
