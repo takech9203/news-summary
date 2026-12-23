@@ -1,0 +1,1853 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon S3 Tables - PutRows による Apache Iceberg テーブルへの直接書き込みが 9 つの追加リージョンに対応</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+.small-text { font-size: 14px; }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.2;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* 対象ユーザー */
+.persona-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.persona {
+  background: rgba(0, 161, 201, 0.08);
+  border: 1px solid rgba(0, 161, 201, 0.4);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.persona .p-icon { font-size: 28px; display: block; }
+.persona strong { display: block; color: var(--aws-white); font-size: 14px; margin: 4px 0; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 国内 2 リージョン */
+.jp-duo {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 14px;
+  align-items: stretch;
+  margin: 16px 0;
+}
+
+.jp-region {
+  border-radius: 8px;
+  padding: 14px 16px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.jp-region .jr-icon { font-size: 28px; display: block; }
+.jp-region strong { display: block; color: var(--aws-white); font-size: 17px; margin: 2px 0; }
+.jp-region code { display: block; font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-size: 13px; margin-bottom: 6px; }
+.jp-region.exist { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.3); }
+.jp-region.new { background: rgba(255, 153, 0, 0.12); border: 2px solid var(--aws-orange); }
+
+.jp-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+}
+
+.jp-tag.exist { background: rgba(255, 255, 255, 0.12); color: var(--aws-light-gray); }
+.jp-tag.new { background: var(--aws-orange); color: var(--aws-squid-ink); }
+
+.jp-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-smile-orange);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.jp-link .jl-arrow { font-size: 22px; line-height: 1; }
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+}
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.new { border: 2px solid var(--aws-orange); background: rgba(255, 153, 0, 0.2); color: var(--aws-white); font-weight: 700; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.88em; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+.ng-label { color: #FFB3A3; font-weight: 600; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', Meiryo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 150px;
+  max-width: 210px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.flow-step .fs-icon { font-size: 24px; display: block; }
+.flow-step strong { display: block; font-size: 14px; }
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 11px; margin-top: 2px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; }
+.flow-step.purple { border-color: var(--aws-purple); }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+.bg-note {
+  text-align: center;
+  font-size: 13px;
+  margin: 4px 0 10px 0;
+}
+
+.bg-note span {
+  display: inline-block;
+  background: rgba(140, 79, 255, 0.12);
+  border: 1px dashed rgba(140, 79, 255, 0.7);
+  border-radius: 8px;
+  padding: 6px 14px;
+  color: var(--aws-white);
+}
+
+/* コミット条件 */
+.commit-rule {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 10px;
+  align-items: center;
+  margin: 14px 0;
+}
+
+.cr-box {
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.cr-box strong { display: block; color: var(--aws-white); font-size: 18px; margin: 2px 0; }
+.cr-box.cond { background: rgba(0, 161, 201, 0.1); border: 1px solid rgba(0, 161, 201, 0.55); }
+.cr-box.result { background: rgba(29, 129, 2, 0.14); border: 2px solid #4CAF50; }
+.cr-op { color: var(--aws-smile-orange); font-weight: 700; font-size: 14px; text-align: center; }
+
+/* 鮮度 */
+.fresh-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.fresh-row {
+  display: grid;
+  grid-template-columns: 170px 1fr 90px;
+  gap: 12px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.fresh-row .fr-label { color: var(--aws-white); }
+.fresh-row .fr-track { height: 20px; border-radius: 4px; background: rgba(255, 255, 255, 0.05); overflow: hidden; }
+.fresh-row .fr-fill { height: 100%; border-radius: 4px; }
+.fresh-row .fr-fill.normal { width: 100%; background: linear-gradient(90deg, var(--aws-teal), #4FC3E8); }
+.fresh-row .fr-fill.fast { width: 16.7%; background: linear-gradient(90deg, #4CAF50, #A5E3A7); }
+.fresh-row .fr-val { color: var(--aws-smile-orange); font-weight: 700; text-align: right; font-size: 15px; }
+
+/* リージョン (追加分) */
+.geo-grid {
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.geo-panel {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.geo-panel h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-white);
+  font-size: 15px;
+}
+
+.geo-panel h4 .count {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.geo-items {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.geo-panel.apac .geo-items { grid-template-columns: 1fr 1fr; }
+
+.region {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.region code { display: block; font-family: 'Courier New', monospace; color: var(--aws-smile-orange); font-size: 12px; }
+.region.jp { border: 2px solid var(--aws-orange); background: rgba(255, 153, 0, 0.2); }
+.region.jp .jp-flag { font-size: 11px; font-weight: 700; color: var(--aws-squid-ink); background: var(--aws-orange); border-radius: 8px; padding: 0 6px; margin-left: 4px; }
+
+/* リージョン (全体) */
+.all-regions {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 8px 14px;
+  margin: 14px 0;
+  font-size: 14px;
+}
+
+.all-regions .ar-area {
+  color: var(--aws-white);
+  font-weight: 600;
+  padding-top: 4px;
+}
+
+.all-regions .ar-list { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+.legend-dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+
+/* クォータ */
+.quota-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.quota-card {
+  background: rgba(140, 79, 255, 0.08);
+  border: 1px solid rgba(140, 79, 255, 0.45);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+  position: relative;
+}
+
+.quota-card .q-icon { font-size: 22px; }
+.quota-card .q-val { display: block; font-size: 24px; font-weight: 700; color: var(--aws-white); line-height: 1.25; margin-top: 2px; }
+.quota-card .q-val small { font-size: 14px; font-weight: 600; }
+.quota-card .q-label { display: block; margin-top: 4px; }
+.quota-card .q-sub { display: block; font-size: 11px; color: var(--aws-light-gray); opacity: 0.85; }
+.quota-card .q-lock {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  font-size: 11px;
+  color: #FFB3A3;
+  border: 1px solid rgba(255, 107, 74, 0.6);
+  border-radius: 8px;
+  padding: 0 6px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-arrow { color: var(--aws-orange); font-size: 20px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.alert { background: rgba(209, 50, 18, 0.08); border-color: rgba(255, 107, 74, 0.5); grid-column: 1 / -1; }
+.consider-card.alert h4 { color: #FF8A70; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* 料金 */
+.price-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.price-card {
+  background: rgba(29, 129, 2, 0.1);
+  border: 1px solid rgba(76, 175, 80, 0.45);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.price-card.main { background: rgba(255, 153, 0, 0.12); border: 2px solid var(--aws-orange); }
+.price-card .pc-icon { font-size: 24px; display: block; }
+.price-card strong { display: block; color: var(--aws-white); font-size: 15px; margin: 2px 0 4px 0; }
+
+.price-plus {
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin: 4px 0;
+}
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .grid-3, .consider-grid, .geo-grid, .persona-grid, .quota-grid { grid-template-columns: 1fr; }
+  .stat-row, .price-grid { grid-template-columns: 1fr 1fr; }
+  .geo-panel.apac .geo-items { grid-template-columns: 1fr; }
+  .jp-duo { grid-template-columns: 1fr; }
+  .jp-link .jl-arrow { transform: rotate(90deg); }
+  .commit-rule { grid-template-columns: 1fr; }
+  .fresh-row { grid-template-columns: 1fr; gap: 4px; }
+  .fresh-row .fr-val { text-align: left; }
+  .all-regions { grid-template-columns: 1fr; gap: 4px; }
+  .all-regions .ar-list { margin-bottom: 8px; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon S3 Tables</span>
+      <span class="service-badge outline">PutRows API</span>
+      <span class="service-badge outline">Apache Iceberg</span>
+      <span class="service-badge ok">+9 リージョン</span>
+      <span class="service-badge ok">🇯🇵 大阪リージョン対応</span>
+    </div>
+    <h1>🧊 Amazon S3 Tables - PutRows による Apache Iceberg テーブルへの直接書き込みが 9 つの追加リージョンに対応</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 22 日</span> | Amazon S3 Tables | PutRows API による直接ストリーミング取り込みのリージョン拡大
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon S3 Tables の直接ストリーミング取り込み機能 (PutRows API) が、<span class="highlight">新たに 9 つの AWS リージョン</span>で利用可能になりました。PutRows を使用すると、アプリケーション、デバイス、サービスから単一の API 呼び出しで Apache Iceberg テーブルへ行を直接書き込むことができ、取り込み用のインフラストラクチャを運用する必要はありません。今回追加されたリージョンには、<strong>日本の大阪リージョン</strong>が含まれます。
+    </p>
+    <p>
+      PutRows は 2026 年 11 月 29 日に発表された機能です。行を JSON または Avro OCF (オブジェクトコンテナファイル) 形式で送信すると、S3 Tables が各行をテーブルスキーマに対して検証し、Parquet 形式で保存したうえでファイルを自動的にコンパクションします。書き込んだデータは約 1 分でクエリ可能になり、Amazon Athena、Amazon Redshift、Apache Spark、DuckDB などの Iceberg 互換エンジンから利用できます。公式発表によると、ニアリアルタイムのデータ鮮度を必要とするワークロードでは、独自のストリーミング取り込み基盤を構築・運用する場合と比較して<span class="highlight">コストを最大 80% 削減</span>できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🌏</div>
+        <div class="stat-value">+9</div>
+        <div class="stat-label">今回追加された<br>リージョン</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🗺️</div>
+        <div class="stat-value">23</div>
+        <div class="stat-label">PutRows を利用できる<br>リージョン</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">約 1 <small>分</small></div>
+        <div class="stat-label">クエリ可能になるまで<br>(最短 10 秒)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">最大 80<small>%</small></div>
+        <div class="stat-label">独自基盤と比較した<br>コスト削減 (公式発表)</div>
+      </div>
+    </div>
+
+    <h3>👥 このアップデートが有用なユーザー</h3>
+    <div class="persona-grid">
+      <div class="persona">
+        <span class="p-icon">🧑‍💻</span>
+        <strong>データエンジニア</strong>
+        追加リージョンでデータレイクを運用している
+      </div>
+      <div class="persona">
+        <span class="p-icon">🏛️</span>
+        <strong>データ所在地の要件がある組織</strong>
+        データを特定の国や地域内に保持する必要がある
+      </div>
+      <div class="persona">
+        <span class="p-icon">🗾</span>
+        <strong>国内 2 リージョン構成を検討中のお客様</strong>
+        東京と大阪の 2 リージョン構成を検討している
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>米国西部 (北カリフォルニア)、カナダ (中部)、アジアパシフィック (香港、ハイデラバード、マレーシア、大阪、タイ)、欧州 (ミラノ、スペイン) では PutRows を利用できなかった</li>
+          <li>これらのリージョンでストリーミングデータを Iceberg テーブルに取り込むには、ストリーミングコンピュート、コンパクション、フォーマット変換などの取り込み基盤を独自に構築・運用する必要があった</li>
+          <li>PutRows を利用する場合は、データを生成する場所とは別の対応リージョンにテーブルバケットを配置する必要があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>9 つの追加リージョンで、単一の PutRows API 呼び出しによる Iceberg テーブルへの直接書き込みが可能になった</li>
+          <li>大阪リージョンでも PutRows を利用できるようになり、日本国内の 2 リージョン (東京、大阪) で同じ取り込み方式を採用できるようになった</li>
+          <li>データを生成する国や地域のリージョン内にあるテーブルバケットへ直接書き込めるようになり、データ所在地の要件に対応しやすくなった</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>🗾 日本のお客様にとってのポイント: 国内 2 リージョンで同じ取り込み方式</h3>
+    <div class="jp-duo">
+      <div class="jp-region exist">
+        <span class="jr-icon">🗼</span>
+        <span class="jp-tag exist">既存対応</span>
+        <strong>東京リージョン</strong>
+        <code>ap-northeast-1</code>
+        PutRows API で Iceberg テーブルへ直接書き込み
+      </div>
+      <div class="jp-link">
+        <span class="jl-arrow">⇄</span>
+        同じ PutRows API<br>同じクライアントコード
+      </div>
+      <div class="jp-region new">
+        <span class="jr-icon">🏯</span>
+        <span class="jp-tag new">今回追加</span>
+        <strong>大阪リージョン</strong>
+        <code>ap-northeast-3</code>
+        PutRows API で Iceberg テーブルへ直接書き込み
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="small-text">東日本と西日本の拠点から、それぞれ近いリージョンの PutRows API へ書き込む構成例です。</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph East["🏭 東日本の拠点"]
+        direction LR
+        P1["🖥️ アプリケーション"]
+        P2["📡 IoT デバイス"]
+        P1 ~~~ P2
+    end
+
+    subgraph West["🏭 西日本の拠点"]
+        direction LR
+        P3["🖥️ アプリケーション"]
+        P4["📡 IoT デバイス"]
+        P3 ~~~ P4
+    end
+
+    subgraph Tokyo["☁️ 東京リージョン ap-northeast-1 既存対応"]
+        API1["🔌 PutRows API<br/>JSON / Avro OCF"]
+        T1[("🧊 Iceberg テーブル<br/>Parquet")]
+    end
+
+    subgraph Osaka["☁️ 大阪リージョン ap-northeast-3 今回追加"]
+        API2["🔌 PutRows API<br/>JSON / Avro OCF"]
+        T2[("🧊 Iceberg テーブル<br/>Parquet")]
+    end
+
+    Engines["🔍 Iceberg 互換エンジン<br/>Athena / Redshift / Spark / DuckDB"]
+
+    P1 --> API1
+    P2 --> API1
+    P3 --> API2
+    P4 --> API2
+    API1 -->|スキーマ検証と自動コンパクション| T1
+    API2 -->|スキーマ検証と自動コンパクション| T2
+    T1 --> Engines
+    T2 --> Engines
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef newregion fill:none,stroke:#FF9800,stroke-width:2px,color:#666666
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+
+    class East,West,Tokyo container
+    class Osaka newregion
+    class P1,P2,P3,P4 input
+    class API1,API2 process
+    class T1,T2 database
+    class Engines internal
+      </pre>
+    </div>
+    <div class="diagram-note">
+      今回の追加により、大阪リージョンでもプロデューサーから PutRows API を呼び出して Iceberg テーブルへ直接書き込めるようになりました。図は東京と大阪の例ですが、<strong>他の 8 つの追加リージョンでも同じ構成</strong>をとることができます。
+    </div>
+
+    <p class="diagram-caption">⚙️ PutRows の内部処理の流れ (各リージョン共通)</p>
+    <div class="flow-diagram">
+      <div class="flow-step teal">
+        <span class="fs-icon">📤</span>
+        <strong>行を送信</strong>
+        <small>改行区切り JSON / Avro OCF</small>
+      </div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">
+        <span class="fs-icon">✅</span>
+        <strong>スキーマ検証</strong>
+        <small>無効な行が 1 つでもあれば<br>リクエスト全体を拒否</small>
+      </div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step purple">
+        <span class="fs-icon">🧊</span>
+        <strong>Parquet で保存・コミット</strong>
+        <small>512 MB または 1 分以内の<br>早いほうでコミット</small>
+      </div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">
+        <span class="fs-icon">🔍</span>
+        <strong>クエリ可能</strong>
+        <small>Athena / Redshift / Spark / DuckDB</small>
+      </div>
+    </div>
+    <div class="bg-note"><span>🧹 書き込み量が少ないテーブルでは、S3 Tables のメンテナンスがバックグラウンドで小さなファイルをコンパクション</span></div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⭐ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>🌍 9 つの追加リージョンへの展開</h4>
+        <ul>
+          <li><strong>米州</strong>: 米国西部 (北カリフォルニア)、カナダ (中部)</li>
+          <li><strong>アジアパシフィック</strong>: 香港、ハイデラバード、マレーシア、大阪、タイ</li>
+          <li><strong>欧州</strong>: ミラノ、スペイン</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">2</span>🔌 単一 API 呼び出しによる直接取り込み</h4>
+        <ul>
+          <li>取り込み用のインフラストラクチャを運用せずに、行を Iceberg テーブルへ書き込み可能</li>
+          <li>改行区切り JSON または Avro OCF 形式で行を送信</li>
+          <li>多数のプロデューサーが同じテーブルへ同時に書き込み可能で、プロデューサー間の調整やコミット競合の処理が不要</li>
+          <li>AWS CLI、AWS SDK、S3 Tables API から利用可能</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">3</span>🛡️ マネージドなファイルレイアウトと書き込み時の検証</h4>
+        <ul>
+          <li>リクエストを受け付ける前に、すべての行をテーブルの Iceberg スキーマに対して検証し、無効な行が 1 つでも含まれるとリクエスト全体を拒否</li>
+          <li>行を Parquet 形式で保存し、テーブルのターゲットファイルサイズ (デフォルト 512 MB) に近づくか、通常 1 分以内のいずれか早い条件でコミット</li>
+          <li>書き込み量が少ないテーブルでは、S3 Tables のメンテナンスがバックグラウンドで小さなファイルをコンパクション</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">4</span>⚡ ニアリアルタイムのデータ鮮度</h4>
+        <ul>
+          <li>書き込んだ行は通常 1 分以内にクエリ可能</li>
+          <li>高スループットのワークロードでは最短 10 秒でクエリ可能</li>
+        </ul>
+        <div class="fresh-bars">
+          <div class="fresh-row">
+            <span class="fr-label">通常</span>
+            <div class="fr-track"><div class="fr-fill normal"></div></div>
+            <span class="fr-val">1 分以内</span>
+          </div>
+          <div class="fresh-row">
+            <span class="fr-label">高スループット時</span>
+            <div class="fr-track"><div class="fr-fill fast"></div></div>
+            <span class="fr-val">最短 10 秒</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <p class="diagram-caption">📦 コミットのタイミング</p>
+    <div class="commit-rule">
+      <div class="cr-box cond">
+        📏 ターゲットファイルサイズに近づく
+        <strong>512 MB</strong>
+        (デフォルト)
+      </div>
+      <div class="cr-op">または</div>
+      <div class="cr-box cond">
+        ⏱️ 経過時間
+        <strong>通常 1 分以内</strong>
+        &nbsp;
+      </div>
+      <div class="cr-op">早いほう →</div>
+      <div class="cr-box result">
+        ✅ Parquet ファイルを
+        <strong>コミット</strong>
+        クエリ可能に
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3>🌍 今回追加されたリージョン</h3>
+    <div class="geo-grid">
+      <div class="geo-panel">
+        <h4>🌎 米州<span class="count">2</span></h4>
+        <div class="geo-items">
+          <div class="region">米国西部 (北カリフォルニア)<code>us-west-1</code></div>
+          <div class="region">カナダ (中部)<code>ca-central-1</code></div>
+        </div>
+      </div>
+      <div class="geo-panel apac">
+        <h4>🌏 アジアパシフィック<span class="count">5</span></h4>
+        <div class="geo-items">
+          <div class="region">アジアパシフィック (香港)<code>ap-east-1</code></div>
+          <div class="region">アジアパシフィック (ハイデラバード)<code>ap-south-2</code></div>
+          <div class="region">アジアパシフィック (マレーシア)<code>ap-southeast-5</code></div>
+          <div class="region jp">アジアパシフィック (大阪)<span class="jp-flag">日本</span><code>ap-northeast-3</code></div>
+          <div class="region">アジアパシフィック (タイ)<code>ap-southeast-7</code></div>
+        </div>
+      </div>
+      <div class="geo-panel">
+        <h4>🌍 欧州<span class="count">2</span></h4>
+        <div class="geo-items">
+          <div class="region">欧州 (ミラノ)<code>eu-south-1</code></div>
+          <div class="region">欧州 (スペイン)<code>eu-south-2</code></div>
+        </div>
+      </div>
+    </div>
+
+    <h3>📐 PutRows の仕様</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>入力フォーマット</td><td>改行区切り JSON、Avro OCF (ライタースキーマを含むもの)</td></tr>
+          <tr><td>保存フォーマット</td><td>Apache Parquet</td></tr>
+          <tr><td>データ鮮度</td><td>通常 1 分以内、高スループット時は最短 10 秒</td></tr>
+          <tr><td>書き込みセマンティクス</td><td>追記のみ、at-least-once 配信 (リトライされたリクエストの重複排除なし)</td></tr>
+          <tr><td>対応 Iceberg フォーマットバージョン</td><td>v2、v3</td></tr>
+          <tr><td>チャネル</td><td>テーブルあたり 1 つ (最初の PutRows リクエストでデフォルトチャネルを自動作成)</td></tr>
+          <tr><td>暗号化</td><td>テーブルバケットの SSE-S3、SSE-KMS に対応 (Iceberg テーブル暗号化を使用するテーブルは非対応)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📊 PutRows のクォータ (いずれも調整不可)</h3>
+    <div class="quota-grid">
+      <div class="quota-card">
+        <span class="q-lock">🔒 調整不可</span>
+        <span class="q-icon">📦</span>
+        <span class="q-val">50 <small>MiB</small></span>
+        <span class="q-label">リクエストペイロードサイズ</span>
+        <span class="q-sub">52,428,800 バイト</span>
+      </div>
+      <div class="quota-card">
+        <span class="q-lock">🔒 調整不可</span>
+        <span class="q-icon">🧾</span>
+        <span class="q-val">100,000 <small>行</small></span>
+        <span class="q-label">リクエストあたりの行数</span>
+      </div>
+      <div class="quota-card">
+        <span class="q-lock">🔒 調整不可</span>
+        <span class="q-icon">🗂️</span>
+        <span class="q-val">1,000</span>
+        <span class="q-label">リクエストあたりのパーティション値の数</span>
+      </div>
+      <div class="quota-card">
+        <span class="q-lock">🔒 調整不可</span>
+        <span class="q-icon">🚦</span>
+        <span class="q-val">1,000 <small>リクエスト/秒</small></span>
+        <span class="q-label">テーブルあたりの 1 秒間のリクエスト数</span>
+      </div>
+      <div class="quota-card">
+        <span class="q-lock">🔒 調整不可</span>
+        <span class="q-icon">🚀</span>
+        <span class="q-val">10 <small>GB/s</small></span>
+        <span class="q-label">テーブルあたりのデータスループット</span>
+      </div>
+      <div class="quota-card">
+        <span class="q-lock">🔒 調整不可</span>
+        <span class="q-icon">📄</span>
+        <span class="q-val">1 <small>MB</small></span>
+        <span class="q-label">テーブルスキーマサイズ</span>
+      </div>
+    </div>
+    <div class="warn-box">
+      ⚠️ リクエストレートを超過すると <code class="inline">TooManyRequestsException</code> が返されるため、<strong>エクスポネンシャルバックオフで再試行</strong>します。
+    </div>
+
+    <h3>🔐 必要な IAM 権限</h3>
+    <p class="small-text">PutRows を呼び出す IAM アイデンティティには、対象テーブルに対して以下の権限が必要です。以下は大阪リージョンのテーブルバケット内のすべてのテーブルを対象とする例です。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">IAM ポリシー例 (大阪リージョン)</span>
+      </div>
+      <pre><code class="language-json">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowPutRows",
+      "Effect": "Allow",
+      "Action": [
+        "s3tables:PutTableData",
+        "s3tables:GetTableData",
+        "s3tables:GetTableMetadataLocation",
+        "s3tables:UpdateTableMetadataLocation",
+        "s3tables:GetChannel"
+      ],
+      "Resource": "arn:aws:s3tables:ap-northeast-3:111122223333:bucket/amzn-s3-demo-table-bucket/table/*"
+    }
+  ]
+}</code></pre>
+    </div>
+    <p class="small-text">各権限の役割は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>アクション</th><th>役割</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code class="inline">s3tables:PutTableData</code></td><td>行の書き込み</td></tr>
+          <tr><td><code class="inline">s3tables:GetTableData</code></td><td>テーブルのデータとメタデータの読み取り</td></tr>
+          <tr><td><code class="inline">s3tables:GetTableMetadataLocation</code><br><code class="inline">s3tables:UpdateTableMetadataLocation</code></td><td>行のコミット</td></tr>
+          <tr><td><code class="inline">s3tables:GetChannel</code></td><td>チャネルの状態確認 (<code class="inline">GetChannel</code> を呼び出す場合のみ必要)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="info-box">
+      🔑 <strong>SSE-KMS で暗号化されたテーブルの場合</strong>: PutRows サービスプリンシパル (<code class="inline">putrows.s3tables.amazonaws.com</code>) に対して、テーブルの KMS キーでの <code class="inline">kms:GenerateDataKey</code> と <code class="inline">kms:Decrypt</code> をキーポリシーで許可する必要があります。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3>📌 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>追加リージョンでテーブルバケット、名前空間、テーブルを作成できる IAM 権限 (<code class="inline">s3tables:CreateTableBucket</code>、<code class="inline">s3tables:CreateNamespace</code>、<code class="inline">s3tables:CreateTable</code> など) があること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>最新版の AWS CLI または AWS SDK が利用できること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>Amazon Athena でクエリする場合は、該当リージョンでテーブルバケットと AWS 分析サービスとの統合が設定されていること</span></div>
+
+    <div class="step-flow">
+      <div class="step-chip">🪣 STEP 1<small>テーブルバケットを作成</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">📁 STEP 2<small>名前空間とテーブルを作成</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">✍️ STEP 3<small>PutRows で行を書き込む</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔍 STEP 4<small>チャネルとクエリ結果を確認</small></div>
+    </div>
+
+    <div class="info-box">
+      📍 以下は<strong>大阪リージョン (ap-northeast-3)</strong> で実行する例です。他の追加リージョンでは <code class="inline">--region</code> とテーブル ARN を読み替えてください。
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>テーブルバケットを作成する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">テーブルバケットの作成</span>
+          </div>
+          <pre><code class="language-bash">aws s3tables create-table-bucket \
+    --region ap-northeast-3 \
+    --name amzn-s3-demo-table-bucket</code></pre>
+        </div>
+        <p>大阪リージョンにテーブルバケットを作成します。デフォルトの暗号化は SSE-S3 で、SSE-KMS を使用する場合は <code class="inline">--encryption-configuration</code> パラメータを指定します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>名前空間とスキーマ付きのテーブルを作成する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">名前空間とテーブルの作成</span>
+          </div>
+          <pre><code class="language-bash">aws s3tables create-namespace \
+    --region ap-northeast-3 \
+    --table-bucket-arn arn:aws:s3tables:ap-northeast-3:111122223333:bucket/amzn-s3-demo-table-bucket \
+    --namespace example_namespace
+
+cat &lt;&lt; 'EOF' &gt; mytabledefinition.json
+{
+  "tableBucketARN": "arn:aws:s3tables:ap-northeast-3:111122223333:bucket/amzn-s3-demo-table-bucket",
+  "namespace": "example_namespace",
+  "name": "example_events",
+  "format": "ICEBERG",
+  "metadata": {
+    "iceberg": {
+      "schema": {
+        "fields": [
+          {"id": 1, "name": "event_id", "type": "string"},
+          {"id": 2, "name": "event_type", "type": "string"},
+          {"id": 3, "name": "user_id", "type": "string"},
+          {"id": 4, "name": "event_time", "type": "timestamptz"},
+          {"id": 5, "name": "amount", "type": "double"}
+        ]
+      }
+    }
+  }
+}
+EOF
+
+aws s3tables create-table \
+    --region ap-northeast-3 \
+    --cli-input-json file://mytabledefinition.json</code></pre>
+        </div>
+        <p>名前空間を作成し、JSON で定義したスキーマを指定してテーブルを作成します。PutRows は行をテーブルスキーマに対して検証するため、<strong>スキーマのないテーブルへのリクエストは失敗</strong>します。テーブル名と列名はすべて小文字で定義してください。また、PutRows は Iceberg フォーマットバージョン 2 または 3 のテーブルに対応しているため、作成したテーブルのフォーマットバージョンを事前に確認してください。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>PutRows で行を書き込む</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">改行区切り JSON の作成と PutRows</span>
+          </div>
+          <pre><code class="language-bash">cat &lt;&lt; 'EOF' &gt; rows.ndjson
+{"event_id": "e-001", "event_type": "page_view", "user_id": "u-123", "event_time": "2026-12-22T10:00:00Z", "amount": 0.0}
+{"event_id": "e-002", "event_type": "purchase", "user_id": "u-456", "event_time": "2026-12-22T10:00:01Z", "amount": 42.5}
+EOF
+
+aws s3tables put-rows \
+    --region ap-northeast-3 \
+    --table-arn $TABLE_ARN \
+    --payload-format JSON \
+    --payload fileb://rows.ndjson</code></pre>
+        </div>
+        <p>1 行につき 1 つの JSON オブジェクトを改行区切りで記述したファイルを作成し (JSON 配列で囲まない)、PutRows でテーブルに書き込みます。成功すると受け付けられた行数が <code class="inline">acceptedRows</code> として返されます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>チャネルの状態とクエリ結果を確認する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">チャネルの状態確認</span>
+          </div>
+          <pre><code class="language-bash">aws s3tables get-channel \
+    --region ap-northeast-3 \
+    --table-arn $TABLE_ARN</code></pre>
+        </div>
+        <p>テーブルのチャネルの状態 (<code class="inline">state</code>) とバッファ中のおおよその行数 (<code class="inline">approximateNumberOfBufferedRows</code>) を確認します。この行数は概算値で、コミット前に <code class="inline">0</code> と表示される場合があるため、コミットの確認にはテーブルをクエリします。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">SQL</span>
+            <span class="code-title">Amazon Athena でのクエリ</span>
+          </div>
+          <pre><code class="language-sql">SELECT * FROM "s3tablescatalog/amzn-s3-demo-table-bucket"."example_namespace"."example_events";</code></pre>
+        </div>
+        <p>Amazon Athena の S3 Tables カタログ統合を使用してテーブルをクエリし、書き込んだ行がコミットされたことを確認します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>👍 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>🗾 国内 2 リージョン構成の選択肢拡大</strong>
+          東京リージョンに加えて大阪リージョンでも PutRows を利用でき、国内の 2 リージョンで同じ取り込み方式を採用した構成を検討できる
+        </div>
+        <div class="merit-item">
+          <strong>🏛️ データ所在地の要件への対応</strong>
+          香港、タイ、マレーシア、ハイデラバード、カナダ、ミラノ、スペインなどで、データを生成する国や地域のリージョン内で取り込みから分析までを完結できる
+        </div>
+        <div class="merit-item">
+          <strong>💰 コスト削減</strong>
+          公式発表によると、独自のストリーミング取り込み基盤を構築・運用する場合と比較して、コストを最大 80% 削減できる
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>⚙️ 技術面</h3>
+        <div class="merit-item">
+          <strong>📍 リージョン内で完結するデータフロー</strong>
+          プロデューサーに近いリージョンのテーブルへ直接書き込めるため、リージョン間のデータ転送を伴わない構成をとることができる
+        </div>
+        <div class="merit-item">
+          <strong>♻️ 既存の実装の再利用</strong>
+          既存の対応リージョンと同じ PutRows API を使用するため、リージョンとテーブル ARN を切り替えるだけで同じクライアントコードを利用できる
+        </div>
+        <div class="merit-item">
+          <strong>🧰 運用負荷の削減</strong>
+          スキーマ検証、Parquet への変換、ファイルのコンパクションを S3 Tables が処理するため、ストリーミングコンピュートやコンパクションシステムの運用が不要になる
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3>🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>PutRows は行の<strong>追記のみ</strong>をサポートしており、更新や削除には Amazon Athena や Apache Spark などの Iceberg エンジンを使用する必要がある</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>at-least-once 配信であり、リトライされたリクエストの重複排除は行われない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Avro はライタースキーマを含む OCF のみに対応しており、スキーマレジストリに依存するスキーマレス Avro、Confluent ワイヤーフォーマット、単一オブジェクトエンコーディングには対応していない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Iceberg フォーマットバージョン 1 のテーブル、および Iceberg テーブル暗号化を使用するテーブルには対応していない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>チャネルはテーブルあたり 1 つ、テーブルメタデータファイル (<code class="inline">metadata.json</code>) は最大 45 MB、フィールドのネストは最大 32 階層、パーティション値は最大 1,024 文字</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>PutRows のクォータはいずれも調整できない</span></div>
+    </div>
+
+    <div class="chip-row">
+      <span class="chip ok">✓ 改行区切り JSON</span>
+      <span class="chip ok">✓ Avro OCF (ライタースキーマ付き)</span>
+      <span class="chip ok">✓ Iceberg v2 / v3</span>
+      <span class="chip ok">✓ SSE-S3 / SSE-KMS</span>
+      <span class="chip ng">✗ スキーマレス Avro</span>
+      <span class="chip ng">✗ Confluent ワイヤーフォーマット</span>
+      <span class="chip ng">✗ 単一オブジェクトエンコーディング</span>
+      <span class="chip ng">✗ Iceberg v1</span>
+      <span class="chip ng">✗ Iceberg テーブル暗号化</span>
+      <span class="chip ng">✗ 行の更新・削除</span>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card alert">
+        <h4>📢 ドキュメントの対応リージョン一覧</h4>
+        <p>2026 年 12 月 23 日時点では、PutRows のドキュメントに掲載されている対応リージョン一覧に、アジアパシフィック (香港)、アジアパシフィック (タイ)、欧州 (ミラノ) の記載が反映されていない状態でした。利用前に最新のドキュメントで提供状況を確認してください。</p>
+      </div>
+      <div class="consider-card">
+        <h4>💴 リージョンごとの料金</h4>
+        <p>料金はリージョンごとに異なるため、追加リージョンでの単価を料金ページで確認する必要がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>⏸️ 未コミットの行がある間の操作</h4>
+        <p>受け付け済みで未コミットの行が存在する間は、スキーマ変更、<code class="inline">UpdateTableMetadataLocation</code> による他のライターのコミット、テーブルフォーマットのアップグレードなどがブロックされる</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔍 分析サービスの提供状況</h4>
+        <p>Amazon Athena や Amazon Redshift などの分析サービスと組み合わせる場合は、該当リージョンでの各サービスの提供状況と S3 Tables との統合設定を確認する必要がある</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔀 東京と大阪の両方に配置する場合</h4>
+        <p>リージョン間でのデータの整合性や切り替え方法はアプリケーション側で設計する必要がある</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🗾 ユースケース 1: 東京と大阪の 2 リージョンでの取り込み</h4>
+      <p><span class="label">シナリオ</span>: 東日本と西日本の拠点から送信される IoT データやアプリケーションイベントを、それぞれ近いリージョン (東京、大阪) の Iceberg テーブルに取り込み、拠点ごとにニアリアルタイムで分析したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Python</span>
+          <span class="code-title">boto3 でリージョンを切り替えて PutRows</span>
+        </div>
+        <pre><code class="language-python">import json
+import boto3
+
+# リージョンごとのテーブル ARN (プレースホルダー)
+TABLE_ARNS = {
+    "ap-northeast-1": "arn:aws:s3tables:ap-northeast-1:111122223333:bucket/amzn-s3-demo-table-bucket-tokyo/table/table-id",
+    "ap-northeast-3": "arn:aws:s3tables:ap-northeast-3:111122223333:bucket/amzn-s3-demo-table-bucket-osaka/table/table-id",
+}
+
+def put_rows(region, rows):
+    client = boto3.client("s3tables", region_name=region)
+    payload = "\n".join(json.dumps(r, separators=(",", ":")) for r in rows).encode("utf-8")
+    response = client.put_rows(
+        tableARN=TABLE_ARNS[region],
+        payloadFormat="JSON",
+        payload=payload,
+    )
+    return response["acceptedRows"]
+
+# 西日本の拠点から大阪リージョンのテーブルへ書き込む
+put_rows("ap-northeast-3", [
+    {"event_id": "e-101", "event_type": "sensor", "user_id": "device-01",
+     "event_time": "2026-12-22T10:00:00Z", "amount": 21.5},
+])</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: リージョンとテーブル ARN を切り替えるだけで同じコードを東京と大阪の両方で利用でき、取り込み基盤を構築せずに国内 2 リージョンでの運用を開始できる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🛒 ユースケース 2: 東南アジアでのクリックストリーム分析</h4>
+      <p><span class="label">シナリオ</span>: タイやマレーシアで EC サービスを展開している企業が、利用者の行動データを各国のリージョン内に保持したまま、キャンペーンの効果測定にニアリアルタイムで活用したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">アジアパシフィック (タイ) リージョンへの書き込み</span>
+        </div>
+        <pre><code class="language-bash"># アジアパシフィック (タイ) リージョンのテーブルへクリックストリームを書き込む
+aws s3tables put-rows \
+    --region ap-southeast-7 \
+    --table-arn $TABLE_ARN \
+    --payload-format JSON \
+    --payload fileb://clickstream.ndjson</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: データを国外のリージョンへ送信せずに、国内のリージョンで取り込みから分析までを完結できる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>📜 ユースケース 3: 欧州でのアプリケーションログ分析</h4>
+      <p><span class="label">シナリオ</span>: 欧州 (ミラノ、スペイン) リージョンで稼働するマイクロサービスのアプリケーションログを Iceberg テーブルに集約し、障害調査やモニタリングに活用したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">SQL</span>
+          <span class="code-title">Apache Spark でのエラーログ集計</span>
+        </div>
+        <pre><code class="language-sql">-- Apache Spark から直近 5 分間のエラーログを集計
+SELECT service_name, count(*) AS error_count
+FROM s3tablesbucket.logs.app_events
+WHERE level = 'ERROR'
+  AND event_time &gt; current_timestamp() - INTERVAL 5 MINUTES
+GROUP BY service_name
+ORDER BY error_count DESC;</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: 各サービスが PutRows でログを直接書き込むことで、ログがクエリ可能になるまでの時間が約 1 分に短縮され、取り込みパイプラインの運用が不要になる。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <p>
+      <a href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon S3 の料金ページ</a>によると、PutRows は<span class="highlight">テーブルに挿入された非圧縮データ量</span>に対して課金され、入力エンコーディングやフィールド名は課金対象に含まれません。これに加えて、書き込み先テーブルに対する通常の S3 Tables のストレージ、モニタリング、メンテナンスの料金が発生します。
+    </p>
+
+    <h3>🧮 料金の構成要素</h3>
+    <div class="price-grid">
+      <div class="price-card main">
+        <span class="pc-icon">✍️</span>
+        <strong>PutRows</strong>
+        テーブルに挿入された非圧縮データ量
+      </div>
+      <div class="price-card">
+        <span class="pc-icon">🗄️</span>
+        <strong>ストレージ</strong>
+        テーブルに保存されたデータ量
+      </div>
+      <div class="price-card">
+        <span class="pc-icon">👁️</span>
+        <strong>オブジェクトモニタリング</strong>
+        管理対象のオブジェクト数
+      </div>
+      <div class="price-card">
+        <span class="pc-icon">🧹</span>
+        <strong>コンパクション</strong>
+        処理されたオブジェクト数とデータ量
+      </div>
+    </div>
+    <p class="price-plus">PutRows の料金 + 通常の S3 Tables の料金 (ストレージ、モニタリング、メンテナンス)</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>参考: 米国西部 (オレゴン) の例</th><th>単価</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>ストレージ (最初の 50 TB/月)</td><td>GB あたり $0.0265</td></tr>
+          <tr><td>コンパクション (デフォルトの binpack): 処理オブジェクト</td><td>1,000 個あたり $0.002</td></tr>
+          <tr><td>コンパクション (デフォルトの binpack): 処理データ</td><td>GB あたり $0.005</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">⚠️ 上記は料金ページの米国西部 (オレゴン) の例です。<strong>追加リージョンの単価は料金ページで確認</strong>してください。</div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🗺️ 利用可能リージョン</h2>
+    <p>今回、以下の 9 リージョンが追加されました。公式発表とドキュメントの記載を合わせると、PutRows は以下の <span class="highlight">23 リージョン</span>で利用可能です。</p>
+
+    <div class="all-regions">
+      <div class="ar-area">🇺🇸 米国東部</div>
+      <div class="ar-list">
+        <span class="chip">バージニア北部</span>
+        <span class="chip">オハイオ</span>
+      </div>
+      <div class="ar-area">🇺🇸 米国西部</div>
+      <div class="ar-list">
+        <span class="chip new">🆕 北カリフォルニア</span>
+        <span class="chip">オレゴン</span>
+      </div>
+      <div class="ar-area">🇨🇦 カナダ</div>
+      <div class="ar-list">
+        <span class="chip new">🆕 中部</span>
+      </div>
+      <div class="ar-area">🇧🇷 南米</div>
+      <div class="ar-list">
+        <span class="chip">サンパウロ</span>
+      </div>
+      <div class="ar-area">🌏 アジアパシフィック</div>
+      <div class="ar-list">
+        <span class="chip new">🆕 香港</span>
+        <span class="chip new">🆕 ハイデラバード</span>
+        <span class="chip new">🆕 マレーシア</span>
+        <span class="chip">ムンバイ</span>
+        <span class="chip new">🆕 大阪</span>
+        <span class="chip">ソウル</span>
+        <span class="chip">シンガポール</span>
+        <span class="chip">シドニー</span>
+        <span class="chip new">🆕 タイ</span>
+        <span class="chip">東京</span>
+      </div>
+      <div class="ar-area">🇪🇺 欧州</div>
+      <div class="ar-list">
+        <span class="chip">フランクフルト</span>
+        <span class="chip">アイルランド</span>
+        <span class="chip">ロンドン</span>
+        <span class="chip new">🆕 ミラノ</span>
+        <span class="chip">パリ</span>
+        <span class="chip new">🆕 スペイン</span>
+        <span class="chip">ストックホルム</span>
+      </div>
+    </div>
+    <div class="legend">
+      <span><span class="legend-dot" style="background: rgba(255, 153, 0, 0.6); border: 2px solid #FF9900;"></span>今回追加 (9 リージョン)</span>
+      <span><span class="legend-dot" style="background: rgba(255, 255, 255, 0.15); border: 1px solid rgba(255, 255, 255, 0.4);"></span>既存対応 (14 リージョン)</span>
+    </div>
+    <div class="info-box">
+      📎 最新の提供状況は <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-putrows-setting-up.html#s3-tables-putrows-considerations" target="_blank" rel="noopener noreferrer" class="aws-link">PutRows のドキュメント</a>を参照してください。
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card">
+        <strong>🔍 Amazon Athena</strong>
+        S3 Tables カタログ統合により、PutRows で書き込んだデータをサーバーレスで SQL クエリできる
+      </div>
+      <div class="related-card">
+        <strong>🏢 Amazon Redshift</strong>
+        Iceberg 互換エンジンとして S3 Tables のデータを分析できる
+      </div>
+      <div class="related-card">
+        <strong>🚿 Amazon Data Firehose</strong>
+        S3 Tables へのストリーミング配信の手段の 1 つ。PutRows はアプリケーションから直接書き込むシンプルな選択肢を提供する
+      </div>
+      <div class="related-card">
+        <strong>🛡️ AWS Lake Formation</strong>
+        Athena などの AWS 分析サービスから S3 Tables のテーブルにアクセスする際の権限管理に利用する
+      </div>
+      <div class="related-card">
+        <strong>🔑 AWS KMS</strong>
+        SSE-KMS で暗号化されたテーブルに PutRows で書き込む際に、キーポリシーで PutRows サービスプリンシパルを許可する
+      </div>
+      <div class="related-card">
+        <strong>⚡ Apache Spark / DuckDB</strong>
+        Iceberg 互換エンジンとして、取り込んだデータの分析、行の更新や削除、マニフェストの書き換えに利用できる
+      </div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Amazon S3 Tables の PutRows API が 9 つのリージョンに追加対応し、大阪リージョンを含むより多くのリージョンで、取り込み基盤を運用せずに Apache Iceberg テーブルへ行を直接書き込めるようになりました。日本のお客様にとっては、<span class="highlight">東京と大阪の 2 リージョンで同じ取り込み方式を採用できる</span>点が重要です。追加リージョンでストリーミングデータを扱っている場合は、既存の取り込みパイプラインを PutRows に置き換えられるか、リージョンごとの料金と提供状況を確認したうえで検証することをお勧めします。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🗺️ 提供状況を確認</strong>
+        利用したいリージョンが最新のドキュメントの対応リージョン一覧に含まれているかを確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>💴 料金を確認</strong>
+        追加リージョンでの PutRows と S3 Tables の単価を料金ページで確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🔄 既存パイプラインを評価</strong>
+        既存の取り込みパイプラインを PutRows に置き換えられるかを、制限事項とクォータを踏まえて検討する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 4</span>
+        <strong>🧪 検証環境で試す</strong>
+        テーブルバケットを作成し、PutRows での書き込みとクエリを検証する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-s3-tables-direct-streaming-ingestion-additional-regions/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-s3-tables-direct-streaming-ingestion/" target="_blank" rel="noopener noreferrer" class="aws-link">初回発表 (What's New、2026 年 11 月 29 日)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-putrows.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Directly ingest data into S3 Tables using PutRows</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-putrows-setting-up.html#s3-tables-putrows-considerations" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Setting up PutRows (考慮事項と対応リージョン)</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-putrows-writing.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Writing rows with PutRows</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-regions-quotas.html#s3-tables-putrows-quotas" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: S3 Tables PutRows quotas</a></li>
+    </ul>
+    <h4>製品ページ・料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/s3/features/tables/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon S3 Tables 概要ページ</a></li>
+      <li><a href="https://aws.amazon.com/s3/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ</a></li>
+    </ul>
+    <h4>関連インフォグラフィック</h4>
+    <ul>
+      <li><a href="https://takech9203.github.io/news-summary/aws/20261129-amazon-s3-tables-direct-streaming-ingestion.html" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon S3 Tables - PutRows による直接ストリーミング取り込み (2026 年 11 月 29 日)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
