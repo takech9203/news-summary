@@ -1,0 +1,1874 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GKE 1.38 の Ubuntu ノードでスタンバイ容量バッファが正しく動作しない既知の問題</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/vs2015.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+    :root {
+      --gc-blue: #4285F4;
+      --gc-red: #EA4335;
+      --gc-yellow: #FBBC04;
+      --gc-green: #34A853;
+
+      --gc-blue-900: #174EA6;
+      --gc-blue-800: #185ABC;
+      --gc-blue-700: #1967D2;
+      --gc-blue-600: #1A73E8;
+      --gc-blue-500: #4285F4;
+      --gc-blue-300: #669DF6;
+      --gc-blue-200: #8AB4F8;
+      --gc-blue-100: #AECBFA;
+      --gc-blue-50: #E8F0FE;
+
+      --gc-on-surface: #202124;
+      --gc-on-surface-variant: #5F6368;
+      --gc-outline: #80868B;
+
+      --gc-surface: #FFFFFF;
+      --gc-surface-container-lowest: #F8F9FA;
+      --gc-surface-container-low: #F1F3F4;
+      --gc-surface-container: #E8EAED;
+      --gc-outline-variant: #DADCE0;
+
+      --gc-blue-tint: #E8F0FE;
+      --gc-green-tint: #E6F4EA;
+      --gc-red-tint: #FCE8E6;
+      --gc-yellow-tint: #FEF7E0;
+      --gc-purple-tint: #F3E8FD;
+      --gc-teal-tint: #E0F7FA;
+
+      --gc-purple: #A142F4;
+      --gc-teal: #00BCD4;
+      --gc-orange: #FF6D00;
+
+      --gc-green-dark: #137333;
+      --gc-red-dark: #C5221F;
+      --gc-yellow-dark: #B06000;
+      --gc-teal-dark: #007B83;
+      --gc-purple-dark: #8430CE;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--gc-surface);
+      font-family: 'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      color: var(--gc-on-surface-variant);
+      font-size: 16px;
+      line-height: 1.7;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* ===== Header ===== */
+    .header {
+      margin-bottom: 32px;
+      padding-bottom: 16px;
+      border-bottom: 3px solid var(--gc-blue-600);
+    }
+
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+
+    .header-title { flex: 1 1 600px; min-width: 0; }
+
+    .eyebrow {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--gc-blue-600);
+      letter-spacing: 0.5px;
+      margin-bottom: 6px;
+    }
+
+    h1, .title {
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      margin: 0;
+      line-height: 1.45;
+    }
+
+    .subtitle {
+      font-size: 16px;
+      color: var(--gc-outline);
+      margin: 12px 0 0;
+    }
+
+    .release-date {
+      flex: 0 0 auto;
+      background: var(--gc-blue-50);
+      border: 1px solid var(--gc-blue-100);
+      border-radius: 12px;
+      padding: 12px 20px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--gc-blue-800);
+    }
+
+    .release-date strong {
+      display: block;
+      font-size: 22px;
+      color: var(--gc-blue-900);
+    }
+
+    .meta-row { margin-top: 16px; }
+
+    .meta-line {
+      margin: 6px 0 0;
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    .meta-line strong { color: var(--gc-on-surface); }
+
+    /* ===== Badges ===== */
+    .badge,
+    .badge-ga,
+    .badge-preview,
+    .badge-deprecated {
+      display: inline-block;
+      color: #FFFFFF;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.25px;
+      margin: 4px 8px 4px 0;
+    }
+
+    .badge { background: var(--gc-blue-600); }
+    .badge-ga { background: var(--gc-green-dark); color: #FFFFFF; }
+    .badge-preview { background: var(--gc-yellow-dark); color: #FFFFFF; }
+    .badge-deprecated { background: var(--gc-red-dark); color: #FFFFFF; }
+    .badge-dark { background: var(--gc-blue-900); }
+    .badge-teal { background: var(--gc-teal-dark); }
+    .badge-purple { background: var(--gc-purple-dark); }
+
+    /* ===== Sections ===== */
+    h2, .section-title {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 0 0 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 24px 0 12px;
+    }
+
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      margin: 16px 0 8px;
+    }
+
+    p { margin: 0 0 12px; }
+
+    ul, ol { margin: 0 0 12px; padding-left: 22px; }
+    li { margin: 4px 0; }
+
+    .section {
+      background: var(--gc-surface-container-low);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      border: 1px solid var(--gc-outline-variant);
+    }
+
+    .highlight {
+      background-color: var(--gc-blue-50);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-blue-800);
+      border-bottom: 2px solid var(--gc-blue-600);
+    }
+
+    .highlight-red {
+      background-color: var(--gc-red-tint);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-red-dark);
+      border-bottom: 2px solid var(--gc-red);
+    }
+
+    .highlight-green {
+      background-color: var(--gc-green-tint);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      color: var(--gc-green-dark);
+      border-bottom: 2px solid var(--gc-green);
+    }
+
+    .card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 12px 0;
+      border-left: 4px solid var(--gc-blue-600);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+
+    .gc-link {
+      color: var(--gc-blue-600);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .gc-link:hover {
+      color: var(--gc-blue-800);
+      text-decoration: underline;
+    }
+
+    /* ===== Stats ===== */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, var(--gc-blue-600), var(--gc-blue-800));
+      color: #FFFFFF;
+      border-radius: 12px;
+      padding: 20px 16px;
+      text-align: center;
+    }
+
+    .stat-card.red { background: linear-gradient(135deg, #D93025, #A50E0E); }
+    .stat-card.green { background: linear-gradient(135deg, #1E8E3E, #137333); }
+    .stat-card.amber { background: linear-gradient(135deg, #C26401, #8F4700); }
+
+    .stat-value {
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1.2;
+      margin-bottom: 6px;
+    }
+
+    .stat-value.small { font-size: 19px; line-height: 1.35; word-break: break-all; }
+
+    .stat-value .unit { font-size: 16px; font-weight: 500; }
+
+    .stat-label {
+      font-size: 13px;
+      line-height: 1.5;
+      opacity: 0.95;
+    }
+
+    /* ===== Conditions ===== */
+    .cond-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr auto 1fr;
+      gap: 10px;
+      align-items: stretch;
+      margin: 16px 0;
+    }
+
+    .cond-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 18px;
+      border-top: 4px solid var(--gc-red);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14.5px;
+      color: var(--gc-on-surface-variant);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .cond-card .cond-icon { font-size: 26px; line-height: 1.2; }
+
+    .cond-card h4 { margin: 6px 0 6px; font-size: 15.5px; }
+
+    .cond-card .cond-body { flex: 1 1 auto; }
+
+    .cond-escape {
+      margin-top: 12px;
+      background: var(--gc-green-tint);
+      border: 1px solid var(--gc-green);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 13px;
+      color: var(--gc-green-dark);
+      font-weight: 600;
+    }
+
+    .cond-and {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--gc-red-dark);
+    }
+
+    .cond-and span {
+      background: var(--gc-red-tint);
+      border: 1px solid var(--gc-red);
+      border-radius: 14px;
+      padding: 2px 10px;
+    }
+
+    /* ===== Symptoms ===== */
+    .symptom-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin: 12px 0;
+    }
+
+    .symptom {
+      background: var(--gc-red-tint);
+      border: 2px solid var(--gc-red);
+      border-radius: 12px;
+      padding: 16px 18px;
+      text-align: center;
+      color: var(--gc-on-surface);
+      font-size: 14.5px;
+    }
+
+    .symptom .sy-icon { display: block; font-size: 30px; line-height: 1.3; margin-bottom: 4px; }
+
+    .symptom strong { display: block; color: var(--gc-red-dark); font-size: 16px; margin-bottom: 4px; }
+
+    /* ===== Before / After ===== */
+    .ba-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 16px;
+      align-items: stretch;
+      margin-top: 8px;
+    }
+
+    .ba-card {
+      border-radius: 12px;
+      padding: 18px 20px;
+      font-size: 14.5px;
+      color: var(--gc-on-surface);
+    }
+
+    .ba-card.before { background: var(--gc-red-tint); border: 2px solid var(--gc-red); }
+    .ba-card.after { background: var(--gc-green-tint); border: 2px solid var(--gc-green); }
+
+    .ba-tag {
+      display: inline-block;
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 10px;
+      padding: 2px 12px;
+      margin-bottom: 8px;
+    }
+
+    .before .ba-tag { background: var(--gc-red-dark); }
+    .after .ba-tag { background: var(--gc-green-dark); }
+
+    .ba-card h4 { margin: 0 0 8px; font-size: 16px; }
+
+    .ba-card ul { margin: 0; padding-left: 20px; }
+
+    .ba-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--gc-blue-600);
+    }
+
+    /* ===== Info boxes ===== */
+    .note-box,
+    .warning-box,
+    .error-box,
+    .success-box {
+      padding: 16px 20px;
+      border-radius: 0 12px 12px 0;
+      margin: 16px 0;
+      color: var(--gc-on-surface);
+      font-size: 15px;
+    }
+
+    .note-box { background: var(--gc-blue-tint); border-left: 4px solid var(--gc-blue-600); }
+    .warning-box { background: var(--gc-yellow-tint); border-left: 4px solid var(--gc-yellow); }
+    .error-box { background: var(--gc-red-tint); border-left: 4px solid var(--gc-red); }
+    .success-box { background: var(--gc-green-tint); border-left: 4px solid var(--gc-green); }
+
+    .note-box p:last-child, .warning-box p:last-child, .error-box p:last-child, .success-box p:last-child { margin-bottom: 0; }
+    .note-box ul:last-child, .warning-box ul:last-child, .error-box ul:last-child, .success-box ul:last-child { margin-bottom: 0; }
+
+    /* ===== Mermaid ===== */
+    .mermaid-container {
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+      margin: 0;
+      background: #FFFFFF;
+    }
+
+    .diagram-caption {
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+      margin: 0;
+    }
+
+    /* ===== Lifecycle flow ===== */
+    .flow-diagram {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 16px 0 8px;
+    }
+
+    .flow-step {
+      flex: 1 1 140px;
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 12px 12px;
+      text-align: center;
+      color: var(--gc-on-surface);
+      font-size: 13.5px;
+      line-height: 1.5;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      position: relative;
+    }
+
+    .flow-step .fs-icon { display: block; font-size: 24px; margin-bottom: 4px; }
+    .flow-step .fs-sub { display: block; font-size: 12px; color: var(--gc-on-surface-variant); margin-top: 4px; }
+    .flow-step.sleep { border-color: var(--gc-purple); background: var(--gc-purple-tint); }
+    .flow-step.ng { border-color: var(--gc-red); background: var(--gc-red-tint); border-width: 3px; }
+    .flow-step.ng .fs-sub { color: var(--gc-red-dark); font-weight: 600; }
+
+    .flow-arrow {
+      display: flex;
+      align-items: center;
+      color: var(--gc-blue-600);
+      font-size: 22px;
+      font-weight: bold;
+    }
+
+    /* ===== Priority order ===== */
+    .prio-row {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+    }
+
+    .prio {
+      flex: 1 1 170px;
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 14px;
+      color: var(--gc-on-surface);
+      box-shadow: 0 1px 2px rgba(60, 64, 67, 0.08);
+    }
+
+    .prio .pn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      margin-right: 6px;
+    }
+
+    .prio.hot { background: var(--gc-red-tint); border: 2px solid var(--gc-red); }
+    .prio.hot .pn { background: var(--gc-red-dark); }
+    .prio .pnote { display: block; font-size: 12px; color: var(--gc-red-dark); font-weight: 600; margin-top: 4px; }
+
+    .prio-arrow {
+      display: flex;
+      align-items: center;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+      font-size: 18px;
+    }
+
+    /* ===== Channel matrix ===== */
+    .matrix-wrap { overflow-x: auto; margin: 12px 0 8px; }
+
+    .ch-matrix {
+      display: grid;
+      grid-template-columns: 110px repeat(7, minmax(64px, 1fr));
+      gap: 4px;
+      min-width: 620px;
+    }
+
+    .ch-matrix .mh {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--gc-blue-900);
+      text-align: center;
+      padding: 6px 4px;
+      background: var(--gc-blue-50);
+      border-radius: 6px;
+    }
+
+    .ch-matrix .mh.hot { background: var(--gc-red-tint); color: var(--gc-red-dark); }
+
+    .ch-matrix .rh {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--gc-on-surface);
+      padding: 8px 10px;
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+    }
+
+    .ch-matrix .c {
+      font-size: 12.5px;
+      text-align: center;
+      padding: 8px 4px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+    }
+
+    .ch-matrix .c.na { background: var(--gc-surface-container); color: var(--gc-outline); font-weight: 400; }
+    .ch-matrix .c.av { background: var(--gc-blue-100); color: var(--gc-blue-900); }
+    .ch-matrix .c.ok { background: var(--gc-green-tint); color: var(--gc-green-dark); border: 2px solid var(--gc-green); }
+    .ch-matrix .c.ng { background: var(--gc-red-tint); color: var(--gc-red-dark); border: 2px solid var(--gc-red); }
+
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; margin: 8px 0 0; color: var(--gc-on-surface); }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .legend i { display: inline-block; width: 16px; height: 16px; border-radius: 4px; }
+    .legend i.av { background: var(--gc-blue-100); }
+    .legend i.ok { background: var(--gc-green-tint); border: 2px solid var(--gc-green); }
+    .legend i.ng { background: var(--gc-red-tint); border: 2px solid var(--gc-red); }
+    .legend i.na { background: var(--gc-surface-container); }
+
+    /* ===== Image support ===== */
+    .os-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 12px 0;
+    }
+
+    .os-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      color: var(--gc-on-surface);
+      border-top: 4px solid var(--gc-green);
+    }
+
+    .os-card.warn { border-top-color: var(--gc-red); background: var(--gc-red-tint); }
+    .os-card.no { border-top-color: var(--gc-outline); background: var(--gc-surface-container-lowest); }
+
+    .os-card h4 { margin: 0 0 6px; font-size: 15px; }
+
+    .os-pill {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #FFFFFF;
+      border-radius: 10px;
+      padding: 1px 10px;
+      margin-bottom: 6px;
+      background: var(--gc-green-dark);
+    }
+
+    .os-card.warn .os-pill { background: var(--gc-red-dark); }
+    .os-card.no .os-pill { background: #5F6368; }
+
+    /* ===== Tables ===== */
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--gc-outline-variant);
+      background: var(--gc-surface);
+    }
+
+    th {
+      background: var(--gc-blue-50);
+      color: var(--gc-blue-900);
+      padding: 12px 16px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 14px;
+      border-bottom: 2px solid var(--gc-blue-200);
+    }
+
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      color: var(--gc-on-surface);
+      vertical-align: top;
+    }
+
+    td.k { font-weight: 600; white-space: nowrap; }
+
+    tr:nth-child(even) { background: var(--gc-surface-container-lowest); }
+    tr:hover { background: var(--gc-blue-50); }
+
+    .pill {
+      display: inline-block;
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 10px;
+      padding: 1px 10px;
+      white-space: nowrap;
+    }
+
+    .pill.red { background: var(--gc-red-dark); }
+    .pill.green { background: var(--gc-green-dark); }
+    .pill.amber { background: var(--gc-yellow-dark); }
+    .pill.blue { background: var(--gc-blue-800); }
+
+    /* ===== Steps ===== */
+    .step-overview {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 12px 0 20px;
+    }
+
+    .step-mini {
+      flex: 1 1 160px;
+      background: var(--gc-surface);
+      border: 2px solid var(--gc-blue-600);
+      border-radius: 12px;
+      padding: 10px 12px;
+      text-align: center;
+      font-size: 13.5px;
+      color: var(--gc-on-surface);
+      line-height: 1.5;
+    }
+
+    .step-mini .n {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+
+    .step-mini-arrow {
+      display: flex;
+      align-items: center;
+      color: var(--gc-blue-600);
+      font-weight: 700;
+      font-size: 20px;
+    }
+
+    .step {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 14px 0;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      border-left: 4px solid var(--gc-blue-600);
+    }
+
+    .step.w1 { border-left-color: var(--gc-blue-600); }
+    .step.w2 { border-left-color: var(--gc-green); }
+    .step.w3 { border-left-color: var(--gc-purple); }
+
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .step-num {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+    }
+
+    .step.w2 .step-num { background: var(--gc-green-dark); }
+    .step.w3 .step-num { background: var(--gc-purple-dark); }
+
+    .step-head h3 { margin: 0; font-size: 17px; }
+
+    .step p { font-size: 14.5px; }
+
+    .result-hint {
+      background: var(--gc-yellow-tint);
+      border: 1px solid var(--gc-yellow);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 14px;
+      color: var(--gc-on-surface);
+      margin: 10px 0 0;
+    }
+
+    /* ===== Remedies overview ===== */
+    .remedy-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin: 8px 0 8px;
+    }
+
+    .remedy-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 18px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14px;
+      color: var(--gc-on-surface-variant);
+      border-top: 4px solid var(--gc-blue-600);
+    }
+
+    .remedy-card.r2 { border-top-color: var(--gc-green); }
+    .remedy-card.r3 { border-top-color: var(--gc-purple); }
+
+    .remedy-card .rc-tag {
+      display: inline-block;
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 10px;
+      padding: 2px 12px;
+      margin-bottom: 8px;
+      background: var(--gc-blue-800);
+    }
+
+    .remedy-card.r2 .rc-tag { background: var(--gc-green-dark); }
+    .remedy-card.r3 .rc-tag { background: var(--gc-purple-dark); }
+
+    .remedy-card h3 { margin: 0 0 8px; font-size: 16px; }
+
+    .remedy-card ul { margin: 0; padding-left: 18px; }
+
+    .remedy-card .rc-cut {
+      margin-top: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--gc-on-surface);
+      background: var(--gc-surface-container-low);
+      border-radius: 8px;
+      padding: 6px 10px;
+    }
+
+    /* ===== Code ===== */
+    .code-block {
+      background: #1E1E1E;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 12px 0;
+    }
+
+    .code-header {
+      background: #2D2D2D;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+
+    .code-lang {
+      color: #9CDCFE;
+      font-weight: bold;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .code-title { color: #AAAAAA; }
+
+    pre:not(.mermaid) {
+      background: #1E1E1E;
+      border-radius: 8px;
+      padding: 16px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      overflow-x: auto;
+      color: #E8E8E8;
+      margin: 16px 0;
+    }
+
+    .code-block pre:not(.mermaid) {
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+      background: #1E1E1E;
+    }
+
+    .code-block code {
+      display: block;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 16px !important;
+      background: #1E1E1E !important;
+      color: #E8E8E8;
+      white-space: pre;
+    }
+
+    code:not(pre code) {
+      background: var(--gc-surface);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: 'Roboto Mono', 'Source Code Pro', 'Courier New', monospace;
+      font-size: 0.88em;
+      color: var(--gc-blue-900);
+      word-break: break-word;
+    }
+
+    /* ===== Considerations ===== */
+    .consider-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 12px;
+    }
+
+    .consider-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 18px;
+      border-left: 4px solid var(--gc-yellow);
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.12);
+      font-size: 14.5px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    .consider-card.wide { grid-column: 1 / -1; }
+    .consider-card.sec { border-left-color: var(--gc-red); }
+    .consider-card.info { border-left-color: var(--gc-blue-600); }
+    .consider-card.cost { border-left-color: var(--gc-purple); }
+
+    .consider-card .cc-tag {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #FFFFFF;
+      border-radius: 10px;
+      padding: 1px 9px;
+      margin-bottom: 6px;
+      background: var(--gc-blue-800);
+    }
+
+    .consider-card .cc-tag.g { background: var(--gc-green-dark); }
+    .consider-card .cc-tag.p { background: var(--gc-purple-dark); }
+    .consider-card .cc-tag.o { background: #5F6368; }
+
+    .consider-card h4 { margin: 0 0 6px; font-size: 15.5px; }
+
+    .consider-card p:last-child { margin-bottom: 0; }
+
+    /* ===== Remedy compare ===== */
+    .yes { color: var(--gc-green-dark); font-weight: 700; }
+    .no { color: var(--gc-red-dark); font-weight: 700; }
+
+    /* ===== Pricing ===== */
+    .price-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin: 12px 0;
+    }
+
+    .price-card {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 16px 18px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+      color: var(--gc-on-surface);
+      text-align: center;
+    }
+
+    .price-card .pc-icon { font-size: 28px; display: block; }
+
+    .price-card h4 { margin: 4px 0 8px; font-size: 15px; }
+
+    .meter {
+      height: 10px;
+      background: var(--gc-surface-container);
+      border-radius: 5px;
+      overflow: hidden;
+      margin: 8px 0 6px;
+    }
+
+    .meter span { display: block; height: 100%; border-radius: 5px; }
+
+    .meter-label { font-size: 12px; color: var(--gc-on-surface-variant); }
+
+    .price-card .pc-desc { text-align: left; font-size: 13.5px; color: var(--gc-on-surface-variant); margin-top: 8px; }
+
+    /* ===== Use cases ===== */
+    .usecase-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .usecase {
+      background: var(--gc-blue-tint);
+      border-radius: 12px;
+      padding: 18px 20px;
+      border: 1px solid var(--gc-blue-100);
+      font-size: 14.5px;
+      color: var(--gc-on-surface);
+    }
+
+    .usecase h3 { margin: 0 0 8px; color: var(--gc-blue-900); font-size: 16.5px; }
+
+    .uc-row { margin: 8px 0 0; }
+
+    .uc-label {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #FFFFFF;
+      background: var(--gc-blue-800);
+      border-radius: 10px;
+      padding: 1px 10px;
+      margin-right: 6px;
+    }
+
+    .uc-label.act { background: var(--gc-green-dark); }
+
+    /* ===== Related ===== */
+    .related-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .related-item {
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14px;
+    }
+
+    .related-item.wide { grid-column: 1 / -1; }
+
+    .related-item strong { display: block; color: var(--gc-on-surface); font-size: 15px; margin-bottom: 4px; }
+
+    .link-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0 12px;
+    }
+
+    .link-list li {
+      background: var(--gc-surface);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin: 6px 0;
+      border: 1px solid var(--gc-outline-variant);
+      font-size: 14.5px;
+    }
+
+    /* ===== Summary ===== */
+    .action-list { counter-reset: act; list-style: none; padding: 0; margin: 12px 0 0; }
+
+    .action-list li {
+      counter-increment: act;
+      position: relative;
+      background: var(--gc-surface);
+      border-radius: 12px;
+      padding: 14px 16px 14px 60px;
+      margin: 10px 0;
+      border: 1px solid var(--gc-outline-variant);
+      color: var(--gc-on-surface);
+      font-size: 15px;
+    }
+
+    .action-list li::before {
+      content: counter(act);
+      position: absolute;
+      left: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--gc-blue-600);
+      color: #FFFFFF;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ===== Footer ===== */
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--gc-outline-variant);
+      font-size: 12px;
+      color: var(--gc-outline);
+    }
+
+    footer ul { padding-left: 18px; }
+
+    footer a {
+      color: var(--gc-blue-600);
+      text-decoration: underline;
+      word-break: break-all;
+    }
+
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+
+    .tag {
+      background: var(--gc-surface-container-low);
+      border: 1px solid var(--gc-outline-variant);
+      border-radius: 12px;
+      padding: 2px 10px;
+      font-size: 12px;
+      color: var(--gc-on-surface-variant);
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 860px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .cond-grid { grid-template-columns: 1fr; }
+      .cond-and { padding: 2px 0; }
+      .remedy-grid, .symptom-grid, .os-grid, .price-grid { grid-template-columns: 1fr; }
+      .flow-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+      .prio-arrow { display: none; }
+    }
+
+    @media (max-width: 720px) {
+      body { padding: 12px; }
+      h1, .title { font-size: 23px; }
+      h2, .section-title { font-size: 20px; }
+      .section { padding: 16px; }
+      .stats-grid { grid-template-columns: 1fr; }
+      .ba-grid, .consider-grid, .usecase-grid, .related-grid, .link-list { grid-template-columns: 1fr; }
+      .ba-arrow { transform: rotate(90deg); }
+      .step-mini-arrow { display: none; }
+      .mermaid-container { padding: 14px; }
+      .mermaid-container svg { min-width: 560px; }
+      .code-block code { font-size: 13px; }
+      td.k { white-space: normal; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- ===== ヘッダー ===== -->
+    <div class="header">
+      <div class="header-top">
+        <div class="header-title">
+          <div class="eyebrow">☸️ Google Kubernetes Engine (GKE) / 📦 Capacity Buffers / 🐧 Ubuntu ノード</div>
+          <h1>GKE 1.38 の Ubuntu ノードでスタンバイ容量バッファが正しく動作しない既知の問題</h1>
+          <p class="subtitle">再開したスタンバイノードでクロックのずれ、到達不能、ワークロード実行失敗が起きる可能性。修正バージョンは未定 (TBD) のため、3 つの回避策のいずれかで対処する</p>
+        </div>
+        <div class="release-date">
+          リリース日
+          <strong>2026-12-23</strong>
+        </div>
+      </div>
+      <div class="meta-row">
+        <span class="badge badge-deprecated">⚠️ 既知の問題 (Known Issue)</span>
+        <span class="badge badge-preview">🕒 修正バージョン未定 (TBD)</span>
+        <span class="badge">☸️ GKE 1.38.0-gke.6567002 以降</span>
+        <span class="badge badge-teal">🐧 Ubuntu ノード</span>
+        <span class="badge badge-purple">📦 Standby capacity buffers</span>
+        <span class="badge badge-dark">⚙️ カテゴリ: Operation</span>
+        <p class="meta-line"><strong>サービス:</strong> Google Kubernetes Engine (GKE)</p>
+        <p class="meta-line"><strong>機能:</strong> スタンバイ容量バッファ (Standby capacity buffers / <code>provisioningStrategy: "buffer.gke.io/standby-capacity"</code>)</p>
+        <p class="meta-line"><strong>ステータス:</strong> 既知の問題 (Known Issue / 修正バージョン未定)</p>
+        <p class="meta-line"><strong>主な対象読者:</strong> Platform チーム / SRE</p>
+      </div>
+    </div>
+
+    <!-- ===== ひと目でわかるポイント ===== -->
+    <div class="section">
+      <h2>📊 ひと目でわかるポイント</h2>
+      <div class="stats-grid">
+        <div class="stat-card red">
+          <div class="stat-value small">1.38.0-gke.6567002<br>以降</div>
+          <div class="stat-label">影響を受ける GKE バージョン (Ubuntu ノード)</div>
+        </div>
+        <div class="stat-card amber">
+          <div class="stat-value">TBD</div>
+          <div class="stat-label">修正バージョン (現時点で未定)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value small">Rapid<br>チャネルのみ</div>
+          <div class="stat-label">GKE 1.38 の提供チャネル (2026-12-22 / 2026-R55 から利用可能)</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-value">3<span class="unit"> つ</span></div>
+          <div class="stat-label">修正提供までの回避策 (いずれか 1 つを選択)</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 概要 ===== -->
+    <div class="section">
+      <h2>📝 概要</h2>
+      <p>2026 年 12 月 23 日、GKE の既知の問題が 1 件公開されました。GKE バージョン <code>1.38.0-gke.6567002</code> 以降を実行する <strong>Ubuntu ノード</strong>では、<span class="highlight-red">スタンバイ容量バッファが正しく動作しません</span>。GKE の既知の問題ページによると、再開 (レジューム) したスタンバイノードで、クロックのずれ (clock drift) が起きる、ノードに到達できなくなる、ワークロードを実行できない、といった症状が出る可能性があります。修正バージョンは現時点で未定 (TBD) です。</p>
+      <p>スタンバイ容量バッファは、2026 年 11 月に GA となった Capacity Buffers のプロビジョニング戦略の 1 つです (<code>provisioningStrategy: "buffer.gke.io/standby-capacity"</code>)。サスペンド状態のノードを待機容量として確保しておき、スケールアウト時に再開して Pod を受け入れます。<span class="highlight">新規ノードの作成より速く、アクティブバッファより低コストに容量を確保する</span>ための機能です。今回の問題は、この「再開」の段階で起きます。そのため、<strong>トラフィックが急増して待機容量が最も必要なときに、バッファ容量を使えない可能性</strong>があります。</p>
+      <p>Ubuntu ノードイメージでスタンバイバッファを利用している、または利用を予定している場合は、クラスタのバージョン、ノードイメージ、バッファ戦略を確認する必要があります。対象は主に Platform チームや SRE です。</p>
+
+      <h3>🚨 再開したスタンバイノードで起こりうる症状</h3>
+      <div class="symptom-grid">
+        <div class="symptom">
+          <span class="sy-icon">🕒</span>
+          <strong>クロックのずれ</strong>
+          再開したノードで clock drift が発生する可能性
+        </div>
+        <div class="symptom">
+          <span class="sy-icon">📡</span>
+          <strong>ノードへの到達不能</strong>
+          再開したノードに到達できなくなる可能性
+        </div>
+        <div class="symptom">
+          <span class="sy-icon">🚫</span>
+          <strong>ワークロードの実行失敗</strong>
+          ノード上でワークロードを実行できなくなる可能性
+        </div>
+      </div>
+
+      <h3>🎯 影響を受ける環境 (3 条件がすべてそろった場合のみ)</h3>
+      <div class="cond-grid">
+        <div class="cond-card">
+          <div class="cond-icon">📦</div>
+          <h4>スタンバイバッファを使用</h4>
+          <div class="cond-body"><code>provisioningStrategy: "buffer.gke.io/standby-capacity"</code> の CapacityBuffer を使用している</div>
+          <div class="cond-escape">外す方法 → 回避策 3: アクティブバッファへ切り替え</div>
+        </div>
+        <div class="cond-and"><span>AND</span></div>
+        <div class="cond-card">
+          <div class="cond-icon">🐧</div>
+          <h4>Ubuntu ノード</h4>
+          <div class="cond-body">バッファノードのノードイメージが Ubuntu (<code>UBUNTU_CONTAINERD</code>) である</div>
+          <div class="cond-escape">外す方法 → 回避策 2: Container-Optimized OS へ切り替え</div>
+        </div>
+        <div class="cond-and"><span>AND</span></div>
+        <div class="cond-card">
+          <div class="cond-icon">☸️</div>
+          <h4>GKE 1.38.0-gke.6567002 以降</h4>
+          <div class="cond-body">ノードが GKE バージョン <code>1.38.0-gke.6567002</code> 以降で動作している</div>
+          <div class="cond-escape">外す方法 → 回避策 1: GKE 1.37 (1.37.1-gke.3020000 以降) を使用</div>
+        </div>
+      </div>
+      <p>3 条件のうち<strong>いずれか 1 つを外すことが回避策</strong>になります。</p>
+
+      <h3>🔄 影響時と回避策適用後の比較</h3>
+      <div class="ba-grid">
+        <div class="ba-card before">
+          <span class="ba-tag">BEFORE: この問題による影響</span>
+          <h4>GKE 1.38.0-gke.6567002 以降 + Ubuntu + スタンバイバッファ</h4>
+          <ul>
+            <li>スタンバイバッファから再開したノードでクロックのずれが起きる可能性がある</li>
+            <li>再開したノードに到達できなくなる、またはノード上でワークロードを実行できなくなる可能性がある</li>
+            <li>スタンバイバッファの目的は、スケールアウトを高速化して容量不足のリスクを下げることである。この問題により、その目的を果たせない可能性がある</li>
+          </ul>
+        </div>
+        <div class="ba-arrow">➜</div>
+        <div class="ba-card after">
+          <span class="ba-tag">AFTER: 回避策 (修正提供まで)</span>
+          <h4>3 つの条件のうち 1 つを外す</h4>
+          <ul>
+            <li>GKE 1.37 (1.37.1-gke.3020000 以降) に留まれば、Ubuntu ノードでもスタンバイバッファを引き続き利用できる</li>
+            <li>バッファノードのイメージを Container-Optimized OS (<code>cos_containerd</code>) にすれば、GKE 1.38 でもスタンバイバッファを利用できる</li>
+            <li>アクティブバッファ (<code>buffer.x-k8s.io/active-capacity</code>) に切り替えれば、ノードのサスペンド / 再開そのものが発生しない</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== アーキテクチャ図 ===== -->
+    <div class="section">
+      <h2>🏗️ アーキテクチャ図: 影響判定フロー</h2>
+      <div class="mermaid-container">
+        <pre class="mermaid">
+flowchart TD
+    Start([👤 GKE クラスタ運用者]) --> Q1{"スタンバイ容量バッファ<br>buffer.gke.io/standby-capacity<br>を使用している?"}
+    Q1 -->|いいえ| OK1["✅ 本問題の対象外"]
+    Q1 -->|はい| Q2{"バッファノードの<br>ノードイメージは Ubuntu?"}
+    Q2 -->|COS| OK2["✅ 本問題の対象外"]
+    Q2 -->|Ubuntu| Q3{"GKE バージョンが<br>1.38.0-gke.6567002 以降?"}
+    Q3 -->|1.37| OK3["✅ 現時点では対象外<br>1.38 へのアップグレードに注意"]
+    Q3 -->|1.38 以降| NG["⚠️ 影響あり<br>再開ノードでクロックドリフト /<br>到達不能 / ワークロード実行失敗"]
+    NG --> W["🔧 回避策 (いずれか 1 つ)<br>1. GKE 1.37 を使用<br>2. COS ノードへ切り替え<br>3. アクティブバッファへ切り替え"]
+        </pre>
+      </div>
+      <p class="diagram-caption">影響を受けるのは、「スタンバイバッファを使用」「Ubuntu ノード」「GKE 1.38.0-gke.6567002 以降」の 3 条件がすべてそろった場合です。いずれか 1 つの条件を外すことが回避策になります。</p>
+
+      <h3>💤 スタンバイバッファのライフサイクルと問題の発生箇所</h3>
+      <p>スタンバイバッファは、クラスタオートスケーラーがプロビジョニングしたノードをサスペンドして待機させます。今回の問題は、スケールアウト時の「再開」の段階で起きます。</p>
+      <div class="flow-diagram">
+        <div class="flow-step"><span class="fs-icon">🖥️</span>クラスタオートスケーラーが<br>ノードをプロビジョニング</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step sleep"><span class="fs-icon">💤</span>ノードをサスペンドして待機<span class="fs-sub">メモリ状態はディスクに保存</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="fs-icon">📈</span>スケールアウト<br>Pending の Pod が発生</div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step ng"><span class="fs-icon">⚠️</span>サスペンド済みノードを再開<span class="fs-sub">ここで問題が発生 (1.38 + Ubuntu)</span></div>
+        <span class="flow-arrow">→</span>
+        <div class="flow-step"><span class="fs-icon">📦</span>再開したノードが<br>Pod を受け入れ</div>
+      </div>
+    </div>
+
+    <!-- ===== 問題の詳細 ===== -->
+    <div class="section">
+      <h2>🔬 問題の詳細</h2>
+
+      <h3>📋 影響範囲</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>項目</th><th>詳細</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="k">カテゴリ</td><td>Operation</td></tr>
+            <tr><td class="k">対象機能</td><td>スタンバイ容量バッファ (<code>provisioningStrategy: "buffer.gke.io/standby-capacity"</code>)</td></tr>
+            <tr><td class="k">影響を受けるノードイメージ</td><td>Ubuntu ノード</td></tr>
+            <tr><td class="k">影響を受ける GKE バージョン</td><td><span class="pill red">影響</span> 1.38.0-gke.6567002 以降</td></tr>
+            <tr><td class="k">修正バージョン</td><td><span class="pill amber">TBD</span> 未定</td></tr>
+            <tr><td class="k">症状</td><td>再開したスタンバイノードで、クロックのずれ、ノードへの到達不能、ワークロードの実行失敗が発生する可能性</td></tr>
+            <tr><td class="k">回避策</td><td>GKE 1.37 (1.37.1-gke.3020000 以降) の使用、Container-Optimized OS ノードの使用、アクティブ容量バッファの使用のいずれか</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>🗓️ GKE 1.38 の提供状況</h3>
+      <ul>
+        <li>GKE 1.38.0-gke.6567002 は、2026 年 12 月 22 日 (2026-R55) に Rapid チャネルで利用可能になった</li>
+        <li>本レポート作成時点の GKE リリースノートの「Current versions」表では、各チャネルで利用可能なマイナーバージョンは次のとおり: Rapid が 1.34 〜 1.38、Regular が 1.34 〜 1.37、Stable が 1.34 〜 1.36、Extended が 1.32 〜 1.37</li>
+        <li>現時点では 1.38 は Rapid チャネルでのみ提供されているため、<strong>まず Rapid チャネルのクラスタを確認する</strong></li>
+      </ul>
+      <div class="matrix-wrap">
+        <div class="ch-matrix" role="table" aria-label="チャネル別の利用可能なマイナーバージョン">
+          <div class="mh" role="columnheader">チャネル</div>
+          <div class="mh" role="columnheader">1.32</div>
+          <div class="mh" role="columnheader">1.33</div>
+          <div class="mh" role="columnheader">1.34</div>
+          <div class="mh" role="columnheader">1.35</div>
+          <div class="mh" role="columnheader">1.36</div>
+          <div class="mh" role="columnheader">1.37</div>
+          <div class="mh hot" role="columnheader">1.38</div>
+
+          <div class="rh" role="rowheader">🚀 Rapid</div>
+          <div class="c na">—</div>
+          <div class="c na">—</div>
+          <div class="c av">✓</div>
+          <div class="c av">✓</div>
+          <div class="c av">✓</div>
+          <div class="c ok">✓ 回避策 1</div>
+          <div class="c ng">⚠️ 影響</div>
+
+          <div class="rh" role="rowheader">🔄 Regular</div>
+          <div class="c na">—</div>
+          <div class="c na">—</div>
+          <div class="c av">✓</div>
+          <div class="c av">✓</div>
+          <div class="c av">✓</div>
+          <div class="c ok">✓ 回避策 1</div>
+          <div class="c na">—</div>
+
+          <div class="rh" role="rowheader">🛡️ Stable</div>
+          <div class="c na">—</div>
+          <div class="c na">—</div>
+          <div class="c av">✓</div>
+          <div class="c av">✓</div>
+          <div class="c av">✓</div>
+          <div class="c na">—</div>
+          <div class="c na">—</div>
+
+          <div class="rh" role="rowheader">⏳ Extended</div>
+          <div class="c av">✓</div>
+          <div class="c av">✓</div>
+          <div class="c av">✓</div>
+          <div class="c av">✓</div>
+          <div class="c av">✓</div>
+          <div class="c ok">✓ 回避策 1</div>
+          <div class="c na">—</div>
+        </div>
+      </div>
+      <div class="legend">
+        <span><i class="av"></i>利用可能</span>
+        <span><i class="ok"></i>1.37 (回避策 1 は 1.37.1-gke.3020000 以降が対象)</span>
+        <span><i class="ng"></i>1.38 (Ubuntu + スタンバイバッファで影響)</span>
+        <span><i class="na"></i>提供なし</span>
+      </div>
+
+      <h3>⚙️ スタンバイバッファの仕組み (背景)</h3>
+      <p>スタンバイバッファは、クラスタオートスケーラーがプロビジョニングしたノードをサスペンドして待機させます。ワークロードがスケールアップすると、Pending の Pod は次の優先順位で空き容量に割り当てられます。そのため、<strong>サスペンド済みノードの再開は新規ノードのプロビジョニングより先に行われます</strong>。</p>
+      <div class="prio-row">
+        <div class="prio"><span class="pn">1</span>アクティブバッファの稼働中ノード</div>
+        <span class="prio-arrow">→</span>
+        <div class="prio"><span class="pn">2</span>まだサスペンドされていないスタンバイバッファのノード</div>
+        <span class="prio-arrow">→</span>
+        <div class="prio hot"><span class="pn">3</span>サスペンド済みのスタンバイバッファのノード<span class="pnote">⚠️ 再開時に本問題が発生 (1.38 + Ubuntu)</span></div>
+        <span class="prio-arrow">→</span>
+        <div class="prio"><span class="pn">4</span>新規にプロビジョニングされるノード</div>
+      </div>
+
+      <h4>🐧 スタンバイバッファが対応するノードイメージ</h4>
+      <div class="os-grid">
+        <div class="os-card">
+          <span class="os-pill">対応 / 影響なし</span>
+          <h4>Container-Optimized OS</h4>
+          スタンバイバッファに対応。本問題の対象外。ノードイメージのドキュメントでは、Autopilot クラスタは常に Container-Optimized OS (<code>cos_containerd</code>) を使用すると記載されている
+        </div>
+        <div class="os-card warn">
+          <span class="os-pill">対応 / 1.38 で影響</span>
+          <h4>Ubuntu</h4>
+          スタンバイバッファに対応。今回の問題は、Ubuntu ノードを GKE 1.38 で使用した場合に起きる
+        </div>
+        <div class="os-card no">
+          <span class="os-pill">非対応</span>
+          <h4>Windows Server</h4>
+          スタンバイバッファには対応していない
+        </div>
+      </div>
+      <div class="note-box">
+        <p><strong>📌 主な影響対象:</strong> Autopilot クラスタは常に Container-Optimized OS を使用するため、主な影響対象は <span class="highlight">Ubuntu ノードを使用する Standard クラスタ</span>と考えられます。</p>
+      </div>
+    </div>
+
+    <!-- ===== 確認方法 ===== -->
+    <div class="section">
+      <h2>🔍 確認方法</h2>
+      <div class="step-overview">
+        <div class="step-mini"><span class="n">1</span><br>📋 クラスタとノードプールのバージョン・イメージを確認</div>
+        <span class="step-mini-arrow">→</span>
+        <div class="step-mini"><span class="n">2</span><br>📦 スタンバイバッファの使用状況を確認</div>
+        <span class="step-mini-arrow">→</span>
+        <div class="step-mini"><span class="n">3</span><br>🐧 ノードの OS イメージを確認</div>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">1</span>
+          <h3>クラスタとノードプールのバージョン・イメージを確認</h3>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">コントロールプレーンとノードプールのバージョン・イメージタイプ</span>
+          </div>
+          <pre><code class="language-bash"># コントロールプレーンのバージョンを確認
+gcloud container clusters describe CLUSTER_NAME \
+  --location=CONTROL_PLANE_LOCATION \
+  --format="value(currentMasterVersion)"
+
+# ノードプールごとのバージョンとイメージタイプを確認
+gcloud container node-pools list \
+  --cluster=CLUSTER_NAME \
+  --location=CONTROL_PLANE_LOCATION \
+  --format="table(name,version,config.imageType)"</code></pre>
+        </div>
+        <div class="result-hint">🔎 <code>config.imageType</code> が <code>UBUNTU_CONTAINERD</code> で、バージョンが 1.38.0-gke.6567002 以降のノードプールは影響を受ける可能性があります。</div>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">2</span>
+          <h3>スタンバイバッファの使用状況を確認</h3>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">すべての namespace の CapacityBuffer とプロビジョニング戦略</span>
+          </div>
+          <pre><code class="language-bash"># すべての namespace の CapacityBuffer とプロビジョニング戦略を確認
+kubectl get capacitybuffers -A \
+  -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,STRATEGY:.spec.provisioningStrategy'</code></pre>
+        </div>
+        <div class="result-hint">🔎 <code>STRATEGY</code> 列が <code>buffer.gke.io/standby-capacity</code> のバッファが本問題の対象です。</div>
+        <p style="margin-top:10px;">カスタム ComputeClass の <code>spec.buffers</code> フィールドで構成したバッファは、GKE が読み取り専用の <code>gke-managed-ccc</code> namespace に CapacityBuffer として作成します。</p>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num">3</span>
+          <h3>ノードの OS イメージを確認</h3>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">ノードごとの OS イメージと kubelet バージョン</span>
+          </div>
+          <pre><code class="language-bash">kubectl get nodes \
+  -o custom-columns='NAME:.metadata.name,OS_IMAGE:.status.nodeInfo.osImage,KUBELET:.status.nodeInfo.kubeletVersion'</code></pre>
+        </div>
+        <div class="result-hint">🔎 サスペンド中のスタンバイノードには、GKE が管理する <code>buffer.gke.io/standby-capacity-node-suspended</code> taint が付与されています。この taint を手がかりに、バッファノードを特定できます。</div>
+      </div>
+    </div>
+
+    <!-- ===== 回避策の設定方法 ===== -->
+    <div class="section">
+      <h2>🛠️ 回避策の設定方法</h2>
+      <p>修正が提供されるまでの回避策として、次の 3 つのいずれかが案内されています。</p>
+      <div class="remedy-grid">
+        <div class="remedy-card">
+          <span class="rc-tag">回避策 1</span>
+          <h3>☸️ GKE 1.37 に留める</h3>
+          <ul>
+            <li>1.37.1-gke.3020000 以降を使用</li>
+            <li>メンテナンスの除外でマイナー自動アップグレードを抑止</li>
+            <li>Ubuntu ノードでもスタンバイバッファを継続利用</li>
+          </ul>
+          <div class="rc-cut">外す条件: GKE 1.38 以降</div>
+        </div>
+        <div class="remedy-card r2">
+          <span class="rc-tag">回避策 2</span>
+          <h3>🐧 Container-Optimized OS を使用</h3>
+          <ul>
+            <li>バッファノードを <code>cos_containerd</code> に</li>
+            <li>GKE 1.38 でもスタンバイバッファを利用可能</li>
+            <li>既存ノードプールの変更はノード再作成を伴う</li>
+          </ul>
+          <div class="rc-cut">外す条件: Ubuntu ノード</div>
+        </div>
+        <div class="remedy-card r3">
+          <span class="rc-tag">回避策 3</span>
+          <h3>⚡ アクティブ容量バッファへ切り替え</h3>
+          <ul>
+            <li><code>buffer.x-k8s.io/active-capacity</code> に変更</li>
+            <li>サスペンド / 再開そのものが発生しない</li>
+            <li>待機コストとクォータ消費が増える</li>
+          </ul>
+          <div class="rc-cut">外す条件: スタンバイバッファの使用</div>
+        </div>
+      </div>
+
+      <!-- 回避策 1 -->
+      <div class="step w1">
+        <div class="step-head">
+          <span class="step-num">1</span>
+          <h3>回避策 1: GKE 1.37 に留める (メンテナンスの除外)</h3>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">マイナー自動アップグレードを抑止するメンテナンスの除外</span>
+          </div>
+          <pre><code class="language-bash"># マイナーバージョンの自動アップグレードを、現在のマイナーバージョンのサポート終了まで抑止
+gcloud container clusters update CLUSTER_NAME \
+  --add-maintenance-exclusion-name EXCLUSION_NAME \
+  --add-maintenance-exclusion-until-end-of-support \
+  --add-maintenance-exclusion-scope no_minor_upgrades</code></pre>
+        </div>
+        <p>スコープ <code>no_minor_upgrades</code> は、コントロールプレーンとノードのマイナー自動アップグレードを抑止し、パッチ自動アップグレードは許可します。回避策の対象は <strong>1.37.1-gke.3020000 以降</strong>です。修正版が提供されたら、除外を削除して通常のアップグレードに戻します (<code>--remove-maintenance-exclusion EXCLUSION_NAME</code>)。</p>
+      </div>
+
+      <!-- 回避策 2 -->
+      <div class="step w2">
+        <div class="step-head">
+          <span class="step-num">2</span>
+          <h3>回避策 2: Container-Optimized OS ノードを使用する</h3>
+        </div>
+        <p>ComputeClass で作成されるノードプールの場合は、<code>nodePoolConfig.imageType</code> に <code>cos_containerd</code> を指定します (省略時のデフォルトも <code>cos_containerd</code>)。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">YAML</span>
+            <span class="code-title">ComputeClass でバッファノードのイメージを COS に指定</span>
+          </div>
+          <pre><code class="language-yaml">apiVersion: cloud.google.com/v1
+kind: ComputeClass
+metadata:
+  name: COMPUTE_CLASS
+spec:
+  priorities:
+  - machineFamily: n4
+  nodePoolConfig:
+    imageType: cos_containerd
+  nodePoolAutoCreation:
+    enabled: true</code></pre>
+        </div>
+        <p>クラスタレベルのノード自動プロビジョニングのデフォルトで Ubuntu を指定している場合は、次のコマンドで変更します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">ノード自動プロビジョニングのデフォルトイメージを変更</span>
+          </div>
+          <pre><code class="language-bash">gcloud container clusters update CLUSTER_NAME \
+  --location=CONTROL_PLANE_LOCATION \
+  --enable-autoprovisioning \
+  --autoprovisioning-image-type=cos_containerd</code></pre>
+        </div>
+        <p>ComputeClass またはクラスタレベルで設定したデフォルト値は、<strong>新しく自動作成されるノードプールにのみ適用</strong>されます。既存のノードプールは変わりません。既存のノードプールのイメージを変更するには、次のコマンドを実行します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">既存ノードプールのイメージを変更</span>
+          </div>
+          <pre><code class="language-bash">gcloud container clusters upgrade CLUSTER_NAME \
+  --image-type cos_containerd \
+  --node-pool POOL_NAME</code></pre>
+        </div>
+        <div class="warning-box">
+          <p><strong>⚠️ 注意:</strong> 既存ノードプールのイメージを変更すると、ノードの再作成が始まります。この処理はメンテナンスポリシーに関係なく即座に開始され、実行中のワークロードが中断される可能性があります。</p>
+        </div>
+      </div>
+
+      <!-- 回避策 3 -->
+      <div class="step w3">
+        <div class="step-head">
+          <span class="step-num">3</span>
+          <h3>回避策 3: アクティブ容量バッファに切り替える</h3>
+        </div>
+        <p>CapacityBuffer を自分で管理している場合は、<code>provisioningStrategy</code> をアクティブ戦略にして適用します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">YAML</span>
+            <span class="code-title">アクティブ戦略の CapacityBuffer</span>
+          </div>
+          <pre><code class="language-yaml">apiVersion: autoscaling.x-k8s.io/v1beta1
+kind: CapacityBuffer
+metadata:
+  name: BUFFER_NAME
+  namespace: NAMESPACE
+spec:
+  podTemplateRef:
+    name: buffer-unit-template
+  replicas: 3
+  provisioningStrategy: "buffer.x-k8s.io/active-capacity"</code></pre>
+        </div>
+        <div class="note-box">
+          <p><strong>📌 ComputeClass で構成している場合:</strong> カスタム ComputeClass の <code>spec.buffers</code> フィールドで構成している場合は、<code>provisioningStrategy</code> を <code>buffer.x-k8s.io/active-capacity</code> にします。ComputeClass 1 つにつき、バッファは各プロビジョニング戦略で最大 1 つまで設定できます。</p>
+        </div>
+      </div>
+
+      <h3>⚖️ 回避策の比較</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>観点</th><th>回避策 1: GKE 1.37</th><th>回避策 2: COS</th><th>回避策 3: アクティブバッファ</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="k">スタンバイバッファの継続</td>
+              <td><span class="yes">✓ 継続できる</span> (Ubuntu のまま)</td>
+              <td><span class="yes">✓ 継続できる</span> (GKE 1.38 でも可)</td>
+              <td><span class="no">✗ 使わない</span> (サスペンド / 再開が発生しない)</td>
+            </tr>
+            <tr>
+              <td class="k">待機コスト</td>
+              <td>スタンバイの料金体系を維持</td>
+              <td>スタンバイの料金体系を維持</td>
+              <td>稼働中 VM の通常のコンピュート料金が発生</td>
+            </tr>
+            <tr>
+              <td class="k">主な注意点</td>
+              <td>新規ノードのバージョンを固定するにはコントロールプレーンも 1.37 に維持。手動アップグレードは除外の対象外</td>
+              <td>XFS、CephFS、Debian パッケージへの依存を確認。既存ノードプールの変更はノード再作成を伴う</td>
+              <td>vCPU、メモリ、ディスク、IP アドレスの Compute Engine クォータを消費</td>
+            </tr>
+            <tr>
+              <td class="k">修正提供後</td>
+              <td>メンテナンスの除外を削除して通常のアップグレードに戻す</td>
+              <td>そのまま運用可能</td>
+              <td>そのまま運用可能</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ===== 考慮すべき点 ===== -->
+    <div class="section">
+      <h2>⚠️ 考慮すべき点</h2>
+      <div class="consider-grid">
+        <div class="consider-card info">
+          <span class="cc-tag">回避策 1</span>
+          <h4>🧭 メンテナンスの除外は新規ノードのバージョンを固定しない</h4>
+          <p>メンテナンスの除外が抑止するのは、既存のコントロールプレーンとノードの自動アップグレードだけです。ノード自動プロビジョニングで作られる新しいノードプールは、コントロールプレーンのバージョンで作成されることがあります。スタンバイバッファの補充用に新しく作られるノードを 1.37 に保つには、<strong>コントロールプレーンも 1.37 に維持する</strong>必要があります。</p>
+        </div>
+        <div class="consider-card sec">
+          <span class="cc-tag">回避策 1</span>
+          <h4>✋ 手動アップグレードは除外の対象外</h4>
+          <p>メンテナンスの除外を設定していても、手動アップグレードは抑止されません。Rapid チャネルのクラスタを手動で 1.38 に上げる前に、本問題の影響を確認してください。</p>
+        </div>
+        <div class="consider-card">
+          <span class="cc-tag">回避策 1</span>
+          <h4>⏳ メンテナンスの除外の期間</h4>
+          <p><code>no_minor_upgrades</code> スコープは、現在のマイナーバージョンのサポート終了まで設定できます (推奨は 6 か月未満)。サポート終了時には必要な自動アップグレードが実行されます。</p>
+        </div>
+        <div class="consider-card">
+          <span class="cc-tag g">回避策 2</span>
+          <h4>🐧 Ubuntu を選んでいる理由の確認</h4>
+          <p>ドキュメントでは、XFS、CephFS、Debian パッケージのサポートが必要な場合に Ubuntu ノードイメージを使うよう案内されています。Container-Optimized OS に切り替える前に、これらへの依存がないか確認してください。</p>
+        </div>
+        <div class="consider-card cost">
+          <span class="cc-tag p">回避策 3</span>
+          <h4>💰 アクティブバッファのコストとクォータ</h4>
+          <p>アクティブバッファの稼働中ノードには、通常のノードベースのコンピュート料金がかかります。また、vCPU、メモリ、ディスク、IP アドレスの Compute Engine クォータを消費します。スタンバイバッファより待機コストが増える点を考慮してください。</p>
+        </div>
+        <div class="consider-card sec">
+          <span class="cc-tag o">共通</span>
+          <h4>🧩 スタンバイバッファの他の注意点</h4>
+          <p>今回の問題とは別に、Calico ネットワークポリシーを適用したクラスタでは、再開したノードで Pod の起動が遅れる、または失敗することがあります。また、ゾーンの容量やクォータが不足するとノードの再開に失敗する場合があります。これらはトラブルシューティングページに記載されています。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 料金 ===== -->
+    <div class="section">
+      <h2>💰 料金</h2>
+      <p>回避策の選択によって、待機容量のコストが変わります。<span class="highlight">Capacity Buffers 自体に追加料金はなく</span>、ノードベースのコンピュート料金に準じます。</p>
+      <div class="price-grid">
+        <div class="price-card">
+          <span class="pc-icon">⚡</span>
+          <h4>アクティブバッファ</h4>
+          <div class="meter" aria-hidden="true"><span style="width: 100%; background: var(--gc-purple-dark);"></span></div>
+          <div class="meter-label">待機中の課金: 通常のコンピュート料金</div>
+          <div class="pc-desc">待機容量として稼働する VM に、通常のノードベースのコンピュート料金が発生</div>
+        </div>
+        <div class="price-card">
+          <span class="pc-icon">💤</span>
+          <h4>スタンバイバッファ (サスペンド中)</h4>
+          <div class="meter" aria-hidden="true"><span style="width: 12%; background: var(--gc-green-dark);"></span></div>
+          <div class="meter-label">待機中の課金: 少額の料金のみ</div>
+          <div class="pc-desc">CPU / メモリのコンピュート料金は発生しない。VM ブートディスク、保存されたメモリ状態、静的外部 IP アドレスなどの少額の料金のみ</div>
+        </div>
+        <div class="price-card">
+          <span class="pc-icon">▶️</span>
+          <h4>スタンバイバッファ (再開後)</h4>
+          <div class="meter" aria-hidden="true"><span style="width: 100%; background: var(--gc-blue-600);"></span></div>
+          <div class="meter-label">再開後の課金: 通常のコンピュート料金</div>
+          <div class="pc-desc">ワークロードのために再開した時点から、通常のノードベースのコンピュート料金が発生</div>
+        </div>
+      </div>
+      <p style="font-size: 12.5px; color: var(--gc-outline);">※ バーは課金内容の違いを示す概念図であり、実際の金額比ではありません。</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>構成</th><th>課金内容</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="k">アクティブバッファ</td><td>待機容量として稼働する VM に、通常のノードベースのコンピュート料金が発生</td></tr>
+            <tr><td class="k">スタンバイバッファ (サスペンド中)</td><td>CPU / メモリのコンピュート料金は発生しない。VM ブートディスク、保存されたメモリ状態、静的外部 IP アドレスなどの少額の料金のみ</td></tr>
+            <tr><td class="k">スタンバイバッファ (再開後)</td><td>ワークロードのために再開した時点から、通常のノードベースのコンピュート料金が発生</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="success-box">
+        <p><strong>💡 コストを優先する場合:</strong> スタンバイバッファを使い続けられる<strong>回避策 1 (GKE 1.37)</strong> か<strong>回避策 2 (Container-Optimized OS)</strong> が候補になります。詳細は <a class="gc-link" href="https://cloud.google.com/kubernetes-engine/pricing" target="_blank" rel="noopener noreferrer">GKE の料金ページ</a> と <a class="gc-link" href="https://docs.cloud.google.com/compute/docs/instances/suspend-stop-reset-instances-overview#pricing" target="_blank" rel="noopener noreferrer">サスペンド済みインスタンスの料金</a> を参照してください。</p>
+      </div>
+    </div>
+
+    <!-- ===== シナリオ別の回避策の選び方 (ユースケース) ===== -->
+    <div class="section">
+      <h2>📌 シナリオ別の回避策の選び方</h2>
+      <div class="usecase-grid">
+        <div class="usecase">
+          <h3>🚀 Rapid チャネルの Standard クラスタ</h3>
+          <div class="uc-row"><span class="uc-label">状況</span>現時点で 1.38 を提供しているのは Rapid チャネルのみ。Ubuntu ノードとスタンバイバッファを組み合わせている可能性がある</div>
+          <div class="uc-row"><span class="uc-label act">対応</span>まずこのクラスタを確認する。手動で 1.38 に上げる前に、本問題の影響を確認する</div>
+        </div>
+        <div class="usecase">
+          <h3>💰 待機コストを抑えたい</h3>
+          <div class="uc-row"><span class="uc-label">状況</span>スタンバイバッファのサスペンド中の低い課金を維持したい</div>
+          <div class="uc-row"><span class="uc-label act">対応</span>スタンバイバッファを使い続けられる回避策 1 (GKE 1.37) か回避策 2 (Container-Optimized OS) を選ぶ</div>
+        </div>
+        <div class="usecase">
+          <h3>🧩 運用を最も単純にしたい</h3>
+          <div class="uc-row"><span class="uc-label">状況</span>バージョン固定やノードイメージの切り替えを管理したくない</div>
+          <div class="uc-row"><span class="uc-label act">対応</span>回避策 3 (アクティブバッファへの切り替え) を選ぶ。サスペンド / 再開そのものが発生しない。待機コストとクォータ消費の増加は考慮する</div>
+        </div>
+        <div class="usecase">
+          <h3>📂 Ubuntu が必要なワークロード</h3>
+          <div class="uc-row"><span class="uc-label">状況</span>XFS、CephFS、Debian パッケージのサポートが必要で Ubuntu ノードイメージを使っている</div>
+          <div class="uc-row"><span class="uc-label act">対応</span>Container-Optimized OS に切り替える前に、これらへの依存がないか確認する。依存がある場合は COS 以外の回避策を検討する</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 関連サービス・機能 ===== -->
+    <div class="section">
+      <h2>🔗 関連サービス・機能</h2>
+      <div class="related-grid">
+        <div class="related-item">
+          <strong>📦 Capacity Buffers (アクティブ / スタンバイ)</strong>
+          本問題の対象機能。アクティブバッファは稼働中ノードで低レイテンシのスケーリングを実現し、スタンバイバッファはサスペンド済みノードでコスト効率を高める。
+        </div>
+        <div class="related-item">
+          <strong>🐧 GKE ノードイメージ (Container-Optimized OS / Ubuntu)</strong>
+          スタンバイバッファが対応するノードイメージ。今回の問題は Ubuntu ノードに限られる。
+        </div>
+        <div class="related-item">
+          <strong>🧱 カスタム ComputeClass / ノードプール自動作成</strong>
+          スタンバイバッファの前提機能。<code>nodePoolConfig.imageType</code> でバッファノードのイメージを指定できる。
+        </div>
+        <div class="related-item">
+          <strong>🗓️ メンテナンスの時間枠と除外</strong>
+          修正提供まで GKE 1.37 に留めるために、マイナー自動アップグレードを抑止する手段。
+        </div>
+        <div class="related-item wide">
+          <strong>💤 Compute Engine のサスペンド / 再開</strong>
+          スタンバイバッファの基盤機能。サスペンド中はノードのメモリ状態がディスクに保存される。
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 参考リンク ===== -->
+    <div class="section">
+      <h2>📚 参考リンク</h2>
+      <ul class="link-list">
+        <li>📢 <a class="gc-link" href="https://docs.cloud.google.com/release-notes#December_23_2026" target="_blank" rel="noopener noreferrer">公式リリースノート (2026-12-23)</a></li>
+        <li>🐞 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/known-issues#standby-capacity-buffers-ubuntu-1-38" target="_blank" rel="noopener noreferrer">GKE 既知の問題: Standby capacity buffers fail on Ubuntu nodes in GKE 1.38</a></li>
+        <li>📦 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/concepts/capacity-buffer" target="_blank" rel="noopener noreferrer">About capacity buffers (概要ドキュメント)</a></li>
+        <li>🛠️ <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/configure-capacity-buffer" target="_blank" rel="noopener noreferrer">Configure a capacity buffer (設定ガイド)</a></li>
+        <li>🧱 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/configure-capacity-buffers-compute-classes" target="_blank" rel="noopener noreferrer">Configure capacity buffers in custom ComputeClasses</a></li>
+        <li>🔧 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/capacity-buffers" target="_blank" rel="noopener noreferrer">Troubleshoot capacity buffers</a></li>
+        <li>🐧 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/concepts/node-images" target="_blank" rel="noopener noreferrer">Node images (ノードイメージ)</a></li>
+        <li>🗓️ <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/maintenance-windows-and-exclusions" target="_blank" rel="noopener noreferrer">Configure maintenance windows and exclusions</a></li>
+        <li>🚀 <a class="gc-link" href="https://docs.cloud.google.com/kubernetes-engine/docs/release-notes-rapid" target="_blank" rel="noopener noreferrer">GKE Rapid チャネルのリリースノート</a></li>
+        <li>💰 <a class="gc-link" href="https://cloud.google.com/kubernetes-engine/pricing" target="_blank" rel="noopener noreferrer">GKE 料金ページ</a></li>
+        <li>💤 <a class="gc-link" href="https://docs.cloud.google.com/compute/docs/instances/suspend-stop-reset-instances-overview#pricing" target="_blank" rel="noopener noreferrer">サスペンド済みインスタンスの料金</a></li>
+        <li>📊 <a class="gc-link" href="https://takech9203.github.io/news-summary/google-cloud/20261111-gke-capacity-buffers-ga.html" target="_blank" rel="noopener noreferrer">関連インフォグラフィック: GKE Capacity Buffers が GA (2026-11-11)</a></li>
+      </ul>
+    </div>
+
+    <!-- ===== まとめ ===== -->
+    <div class="section">
+      <h2>🧾 まとめ</h2>
+      <p>GKE 1.38.0-gke.6567002 以降の Ubuntu ノードでは、<span class="highlight-red">再開したスタンバイバッファノードでクロックのずれ、到達不能、ワークロードの実行失敗が起きる可能性</span>があります。修正バージョンは未定です。現時点で 1.38 は Rapid チャネルでのみ提供されているため、まず Rapid チャネルの Standard クラスタで、Ubuntu ノードとスタンバイバッファを組み合わせていないか確認してください。</p>
+      <ol class="action-list">
+        <li>🔍 Rapid チャネルの Standard クラスタで、GKE バージョン、ノードイメージ (<code>UBUNTU_CONTAINERD</code>)、CapacityBuffer の戦略 (<code>buffer.gke.io/standby-capacity</code>) を確認する</li>
+        <li>☸️ 該当する場合は、修正が出るまで「GKE 1.37 に留める」「Container-Optimized OS に切り替える」「アクティブバッファに切り替える」のいずれかを選ぶ</li>
+        <li>💰 コストを重視するなら回避策 1 か 2、運用を最も単純にしたいならアクティブバッファへの切り替え (回避策 3) が候補</li>
+        <li>🔄 修正版が提供されたら、メンテナンスの除外を削除して通常のアップグレードに戻す</li>
+      </ol>
+    </div>
+
+    <footer>
+      <p>📎 出典:</p>
+      <ul>
+        <li><a href="https://docs.cloud.google.com/release-notes#December_23_2026" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/release-notes#December_23_2026</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/known-issues#standby-capacity-buffers-ubuntu-1-38" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/known-issues#standby-capacity-buffers-ubuntu-1-38</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/concepts/capacity-buffer" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/concepts/capacity-buffer</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/configure-capacity-buffer" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/how-to/configure-capacity-buffer</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/configure-capacity-buffers-compute-classes" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/how-to/configure-capacity-buffers-compute-classes</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/capacity-buffers" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/capacity-buffers</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/concepts/node-images" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/concepts/node-images</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/how-to/maintenance-windows-and-exclusions" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/how-to/maintenance-windows-and-exclusions</a></li>
+        <li><a href="https://docs.cloud.google.com/kubernetes-engine/docs/release-notes-rapid" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/kubernetes-engine/docs/release-notes-rapid</a></li>
+        <li><a href="https://cloud.google.com/kubernetes-engine/pricing" target="_blank" rel="noopener noreferrer">https://cloud.google.com/kubernetes-engine/pricing</a></li>
+        <li><a href="https://docs.cloud.google.com/compute/docs/instances/suspend-stop-reset-instances-overview#pricing" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/compute/docs/instances/suspend-stop-reset-instances-overview#pricing</a></li>
+      </ul>
+      <div class="tags">
+        <span class="tag">#GoogleKubernetesEngine</span>
+        <span class="tag">#GKE</span>
+        <span class="tag">#CapacityBuffer</span>
+        <span class="tag">#StandbyBuffer</span>
+        <span class="tag">#Ubuntu</span>
+        <span class="tag">#ContainerOptimizedOS</span>
+        <span class="tag">#既知の問題</span>
+        <span class="tag">#Autoscaling</span>
+        <span class="tag">#MaintenanceExclusion</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#4285F4',
+        primaryTextColor: '#202124',
+        primaryBorderColor: '#4285F4',
+        lineColor: '#4285F4',
+        secondaryColor: '#F1F3F4',
+        tertiaryColor: '#FAFAFA',
+        background: '#FFFFFF',
+        mainBkg: '#E8F0FE',
+        nodeBorder: '#4285F4',
+        clusterBkg: '#E8F0FE',
+        clusterBorder: '#4285F4',
+        edgeLabelBackground: '#FFFFFF',
+        textColor: '#202124',
+        fontFamily: "'Google Sans', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+      }
+    });
+  </script>
+
+  <!-- highlight.js -->
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+  <script>hljs.highlightAll();</script>
+</body>
+</html>
