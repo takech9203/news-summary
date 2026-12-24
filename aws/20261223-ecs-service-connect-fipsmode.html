@@ -1,0 +1,1760 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon ECS - Service Connect がサービス間通信の FIPS モードをサポート</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --ok-text: #4CAF50;
+  --ng-text: #FF6B4A;
+  --teal-text: #4FC3E8;
+  --purple-text: #B794FF;
+  --muted-text: #A9B3B3;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.ok {
+  background: rgba(29, 129, 2, 0.25);
+  color: #A5E3A7;
+  border: 1px solid var(--ok-text);
+}
+
+.service-badge.teal {
+  background: rgba(0, 161, 201, 0.18);
+  color: #9FE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.35;
+}
+
+h1 .h1-sub {
+  display: block;
+  font-size: 18px;
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.subtitle { font-size: 15px; color: var(--aws-light-gray); }
+.subtitle .date { color: var(--aws-smile-orange); font-weight: 600; }
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+strong.w { color: var(--aws-white); }
+
+/* FIPS の説明 */
+.define-box {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  background: linear-gradient(135deg, rgba(140, 79, 255, 0.14), rgba(0, 161, 201, 0.08));
+  border: 1px solid rgba(140, 79, 255, 0.5);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 16px 0;
+  font-size: 14px;
+}
+
+.define-box .db-icon { font-size: 32px; line-height: 1; }
+.define-box strong { color: var(--aws-white); }
+
+.audience {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.aud-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.aud-card strong { color: var(--aws-white); display: block; margin-bottom: 2px; }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px 10px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 30px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 14px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+
+.ba-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aws-orange);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.before-box, .after-box { border-radius: 8px; padding: 16px; }
+.before-box { background: rgba(209, 50, 18, 0.12); border: 1px solid rgba(209, 50, 18, 0.5); }
+.after-box { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(29, 129, 2, 0.6); }
+.before-box h3, .after-box h3 { margin: 0 0 10px 0; font-size: 16px; }
+.before-box h3 { color: var(--ng-text); }
+.after-box h3 { color: var(--ok-text); }
+.before-box ul, .after-box ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* フロー */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.flow-diagram {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 14px 0 18px 0;
+}
+
+.flow-step {
+  flex: 1;
+  min-width: 160px;
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 12px 10px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.flow-step small { display: block; font-weight: 400; color: var(--aws-light-gray); font-size: 12px; margin-top: 4px; }
+.flow-step.ok { background: rgba(29, 129, 2, 0.16); border-color: var(--ok-text); }
+.flow-step .fs-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+
+.flow-arrow {
+  display: flex;
+  align-items: center;
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 { margin: 0 0 8px 0; color: var(--aws-white); font-size: 16px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: var(--ok-text); border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+.card .card-icon { font-size: 28px; display: block; margin-bottom: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.feature-stack { display: flex; flex-direction: column; gap: 16px; margin: 16px 0; }
+
+.feature-body {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.feature-visual {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.fv-title { color: var(--aws-white); font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+
+/* コンピューティング 3 種 */
+.compute-trio {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.ct-tile {
+  border-radius: 8px;
+  padding: 10px 8px;
+  text-align: center;
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.5);
+  font-size: 12px;
+}
+
+.ct-tile .ct-icon { font-size: 22px; display: block; }
+.ct-tile .ct-name { display: block; color: var(--aws-white); font-weight: 700; font-size: 13px; margin-bottom: 4px; }
+.ct-tile .ct-how {
+  display: block;
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  color: var(--aws-smile-orange);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+.ct-tile .ct-where { display: block; font-size: 11px; margin-top: 2px; }
+
+.feature-body.stack { grid-template-columns: 1fr; }
+
+.region-tag {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 7px;
+}
+
+.region-tag.gov { background: rgba(140, 79, 255, 0.22); color: #D8C6FF; border: 1px solid var(--aws-purple); }
+.region-tag.all { background: rgba(0, 161, 201, 0.22); color: #9FE3F5; border: 1px solid var(--aws-teal); }
+
+/* 暗号スイートの比較 */
+.cipher-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.cc-col { border-radius: 8px; padding: 10px; }
+.cc-col.normal { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.35); }
+.cc-col.fips { background: rgba(29, 129, 2, 0.12); border: 2px solid var(--ok-text); }
+.cc-col .cc-head { color: var(--aws-white); font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+
+.cipher-chip {
+  display: block;
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 4px 6px;
+  margin: 4px 0;
+  word-break: break-all;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.cipher-chip.ok { background: rgba(29, 129, 2, 0.25); border-color: var(--ok-text); }
+.cipher-chip.ng {
+  color: var(--muted-text);
+  background: transparent;
+  border: 1px dashed rgba(255, 107, 74, 0.7);
+  text-decoration: line-through;
+  text-decoration-color: var(--ng-text);
+}
+
+.cc-note { font-size: 11px; margin-top: 6px; }
+
+/* 対応状況の行 */
+.support-list { display: flex; flex-direction: column; gap: 6px; }
+
+.support-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.support-row.ok { background: rgba(29, 129, 2, 0.16); border: 1px solid var(--ok-text); }
+.support-row.act { background: rgba(255, 153, 0, 0.12); border: 1px solid var(--aws-orange); }
+
+.mark {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 1px 10px;
+  white-space: nowrap;
+}
+
+.mark.ok { background: rgba(29, 129, 2, 0.3); color: #A5E3A7; border: 1px solid var(--ok-text); }
+.mark.no { background: transparent; color: #FFB3A3; border: 1px dashed rgba(255, 107, 74, 0.8); }
+.mark.act { background: rgba(255, 153, 0, 0.2); color: #FFD08A; border: 1px solid var(--aws-orange); }
+
+/* 注記ボックス */
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+tr.dim td { background: rgba(209, 50, 18, 0.06); }
+td.center { text-align: center; }
+
+/* 証明書ローテーションのスケール */
+.rot-scale {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 16px 18px 12px 18px;
+  margin: 12px 0;
+}
+
+.rot-title { color: var(--aws-white); font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+.rot-sub { font-size: 12px; color: var(--muted-text); margin-bottom: 78px; }
+
+.rot-track {
+  position: relative;
+  height: 28px;
+  display: flex;
+  gap: 2px;
+}
+
+.rot-seg {
+  height: 100%;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.rot-seg.ok { flex: 7; background: rgba(29, 129, 2, 0.35); border: 1px solid var(--ok-text); color: var(--aws-white); }
+.rot-seg.ng { flex: 1; background: rgba(209, 50, 18, 0.3); border: 1px solid var(--ng-text); color: var(--aws-white); justify-content: center; }
+
+/* マーカーは棒 (ピン) 自体で、ラベルはピンの上に配置 */
+.rot-marker {
+  position: absolute;
+  bottom: 100%;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--aws-white);
+}
+
+.rot-marker.def { height: 24px; }
+.rot-marker.max { height: 52px; }
+
+.rot-marker .rm-label {
+  position: absolute;
+  bottom: 100%;
+  margin-bottom: 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--aws-white);
+  white-space: nowrap;
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.rot-marker.def .rm-label { left: 50%; transform: translateX(-50%); background: rgba(255, 153, 0, 0.25); border: 1px solid var(--aws-orange); }
+.rot-marker.max .rm-label { right: -1px; background: rgba(140, 79, 255, 0.25); border: 1px solid var(--aws-purple); }
+
+.rot-axis { position: relative; height: 22px; margin-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.25); }
+.rot-axis span {
+  position: absolute;
+  top: 3px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--muted-text);
+  white-space: nowrap;
+}
+
+.rot-legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; margin-top: 8px; }
+.rot-legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+.rot-legend .sw.ok { background: rgba(29, 129, 2, 0.6); border: 1px solid var(--ok-text); }
+.rot-legend .sw.ng { background: rgba(209, 50, 18, 0.5); border: 1px solid var(--ng-text); }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* 横長の図は最小幅を確保し、はみ出す場合は横スクロール */
+.mermaid-container.wide .mermaid { display: block; margin: 0; }
+.mermaid-container.wide svg { display: block; min-width: 1300px; margin: 0 auto; }
+
+.scroll-hint { font-size: 12px; color: var(--muted-text); text-align: right; margin: -12px 0 0 0; }
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.cross-icon { color: var(--ng-text); font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* 手順 */
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 24px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 6px 0; font-size: 14px; }
+
+.sub-env {
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.sub-env .se-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--aws-white); font-weight: 700; font-size: 15px; }
+
+/* メリット */
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.merit-col { border-radius: 8px; padding: 16px; font-size: 14px; }
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: var(--teal-text); }
+.merit-item { margin: 12px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+
+/* 起動タイミング */
+.timing-flow {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 8px;
+  align-items: stretch;
+  margin: 12px 0;
+}
+
+.tf-box { border-radius: 8px; padding: 10px 12px; font-size: 12px; text-align: center; }
+.tf-box strong { display: block; color: var(--aws-white); font-size: 13px; margin-bottom: 2px; }
+.tf-box.old { background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.4); }
+.tf-box.act { background: rgba(255, 153, 0, 0.1); border: 1px solid rgba(255, 153, 0, 0.6); }
+.tf-box.new { background: rgba(29, 129, 2, 0.15); border: 2px solid var(--ok-text); }
+.tf-arrow { display: flex; align-items: center; justify-content: center; color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 { margin: 0 0 10px 0; color: var(--aws-smile-orange); font-size: 17px; }
+.usecase p { margin: 6px 0; font-size: 14px; }
+.usecase .label { color: var(--aws-white); font-weight: 600; }
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--ok-text);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.uc-visual {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.chain .c-box {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 5px 10px;
+  color: var(--aws-white);
+  text-align: center;
+}
+
+.chain .c-box small { display: block; font-size: 11px; color: var(--aws-light-gray); }
+.chain .c-box.result { background: rgba(29, 129, 2, 0.18); border-color: var(--ok-text); font-weight: 700; }
+.chain .c-op { color: var(--aws-orange); font-weight: 700; font-size: 16px; }
+
+.cmp-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.cmp-box { border-radius: 6px; padding: 10px 12px; font-size: 12px; }
+.cmp-box strong { display: block; color: var(--aws-white); font-size: 14px; margin-bottom: 4px; }
+.cmp-box.gov { background: rgba(140, 79, 255, 0.1); border: 1px dashed rgba(140, 79, 255, 0.7); }
+.cmp-box.all { background: rgba(0, 161, 201, 0.12); border: 2px solid var(--aws-teal); }
+
+.cluster-box {
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-radius: 10px;
+  padding: 10px 12px 12px 12px;
+}
+
+.cluster-box .cb-title { font-weight: 700; color: var(--aws-white); font-size: 13px; margin-bottom: 8px; }
+
+.cp-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.cp-card { border-radius: 8px; padding: 10px 12px; font-size: 12px; }
+.cp-card .cp-name { display: block; font-weight: 700; color: var(--aws-white); font-size: 13px; }
+.cp-card .cp-wl { display: block; font-weight: 700; margin: 2px 0 6px 0; }
+.cp-card.fips { background: rgba(29, 129, 2, 0.14); border: 2px solid var(--ok-text); }
+.cp-card.fips .cp-wl { color: #A5E3A7; }
+.cp-card.nonfips { background: rgba(0, 161, 201, 0.1); border: 1px solid rgba(0, 161, 201, 0.6); }
+.cp-card.nonfips .cp-wl { color: var(--teal-text); }
+
+.mini-chip {
+  display: inline-block;
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  font-size: 12px;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 10px;
+  padding: 0 8px;
+  margin: 2px 2px 2px 0;
+}
+
+/* 料金とリージョン */
+.free-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-radius: 8px;
+  padding: 14px 18px;
+  margin: 12px 0;
+  background: rgba(29, 129, 2, 0.14);
+  border: 2px solid rgba(76, 175, 80, 0.7);
+}
+
+.free-banner .fb-icon { font-size: 36px; }
+.free-banner .fb-main { color: var(--aws-white); font-weight: 700; font-size: 18px; display: block; }
+.free-banner .fb-sub { font-size: 14px; display: block; }
+
+.region-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.region-card {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.region-card .rc-icon { font-size: 30px; display: block; }
+.region-card .rc-target { display: block; color: var(--aws-white); font-weight: 700; font-size: 16px; margin: 2px 0 4px 0; }
+.region-card .rc-region { display: block; font-size: 15px; font-weight: 700; }
+.region-card.all { background: linear-gradient(135deg, rgba(0, 161, 201, 0.16), rgba(255, 153, 0, 0.06)); border: 1px solid rgba(0, 161, 201, 0.55); }
+.region-card.all .rc-region { color: #9FE3F5; }
+.region-card.gov { background: linear-gradient(135deg, rgba(140, 79, 255, 0.16), rgba(255, 153, 0, 0.06)); border: 1px solid rgba(140, 79, 255, 0.55); }
+.region-card.gov .rc-region { color: #D8C6FF; }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; font-size: 14px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 900px) {
+  .feature-body { grid-template-columns: 1fr; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 760px) {
+  .before-after { grid-template-columns: 1fr; }
+  .ba-arrow { transform: rotate(90deg); justify-content: center; }
+  .grid-2, .consider-grid, .cp-split, .related-grid, .audience, .region-split, .cmp-row { grid-template-columns: 1fr; }
+  .compute-trio, .cipher-compare { grid-template-columns: 1fr; }
+  .timing-flow { grid-template-columns: 1fr; }
+  .tf-arrow { transform: rotate(90deg); }
+  .flow-arrow { transform: rotate(90deg); width: 100%; justify-content: center; }
+  .rot-seg { font-size: 10px; padding: 0 4px; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon ECS</span>
+      <span class="service-badge">ECS Service Connect</span>
+      <span class="service-badge">AWS Fargate</span>
+      <span class="service-badge">ECS Managed Instances</span>
+      <span class="service-badge">Amazon EC2</span>
+      <span class="service-badge outline">🔐 FIPS モード</span>
+      <span class="service-badge outline">🔒 TLS 1.3 / AES-GCM</span>
+      <span class="service-badge ok">💰 追加料金なし</span>
+      <span class="service-badge teal">🏛️ FedRAMP / FISMA 対応ワークロード</span>
+    </div>
+    <h1>
+      <span class="h1-sub">🐳 Amazon ECS Service Connect</span>
+      サービス間通信の FIPS モードをサポート
+    </h1>
+    <div class="subtitle">
+      📅 リリース日: <span class="date">2026 年 12 月 23 日</span> | 🔧 サービス: Amazon Elastic Container Service (Amazon ECS) | 🎯 FIPS 承認済みの暗号スイートだけでマイクロサービス間の通信を暗号化
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📌 概要</h2>
+    <p>
+      Amazon ECS Service Connect が、<strong class="w">AWS Fargate、Amazon EC2、Amazon ECS Managed Instances の 3 つのコンピューティング環境</strong>で Federal Information Processing Standard (FIPS) モードをサポートしました。Federal Risk and Authorization Management Program (FedRAMP) の対象ワークロードなど FIPS 要件のあるワークロードでも、Service Connect でサービスを接続し、<span class="highlight">FIPS 承認済みの暗号スイートだけを使ってサービス間のトラフィックを暗号化</span>できます。
+    </p>
+
+    <div class="define-box">
+      <span class="db-icon">🏛️</span>
+      <div>
+        <strong>FIPS とは</strong>: 機密情報を保護する暗号モジュールのセキュリティ要件を定めた米国およびカナダ政府の標準です。Service Connect TLS を使用するタスクが FIPS を有効にしたコンピューティング上で実行されると、Amazon ECS は Service Connect が <strong>FIPS 承認済みの AES-GCM 暗号スイートのみを受け入れるよう自動的に構成</strong>します。ドキュメントによると、FIPS モードを有効にしたホストでタスクを実行すると、Amazon ECS は FIPS ビルドの Service Connect プロキシを使用します。新しい API は追加されておらず、アプリケーションコードの変更も不要です。
+      </div>
+    </div>
+
+    <p style="font-size: 15px; margin-bottom: 4px;"><strong class="w">🎯 対象となる組織とチーム</strong></p>
+    <div class="audience">
+      <div class="aud-card"><strong>🏛️ 政府系コンプライアンスが必要な組織</strong>AWS GovCloud (US) リージョンなどで FedRAMP や FISMA (Federal Information Security Management Act) に準拠したコンテナワークロードを運用する組織</div>
+      <div class="aud-card"><strong>🛠️ プラットフォームチーム</strong>マイクロサービス間通信の暗号化に FIPS 140 準拠が求められるプラットフォームチーム</div>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">⚙️</div>
+        <div class="stat-value">3<small> 環境</small></div>
+        <div class="stat-label">対応コンピューティング (Fargate、EC2、Managed Instances)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔐</div>
+        <div class="stat-value">2<small> 種類</small></div>
+        <div class="stat-label">FIPS モードで受け入れる AES-GCM 暗号スイート</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔌</div>
+        <div class="stat-value">0<small> 個</small></div>
+        <div class="stat-label">追加された新しい API (アプリケーションコードの変更も不要)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">$0</div>
+        <div class="stat-label">FIPS モードの追加料金 (AWS Private CA は標準料金)</div>
+      </div>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>Service Connect は FIPS モードに対応していなかったため、FIPS 要件のあるワークロードでは、FIPS 承認済み暗号スイートのみでサービス間通信を暗号化する手段として Service Connect を使用できなかった</li>
+          <li>Service Connect TLS は TLS 1.3 で <code class="inline">TLS_AES_128_GCM_SHA256</code>、<code class="inline">TLS_AES_256_GCM_SHA384</code>、<code class="inline">TLS_CHACHA20_POLY1305_SHA256</code> の 3 種類の暗号スイートをサポートしており、FIPS 承認済みの暗号スイートだけに限定することはできなかった</li>
+        </ul>
+      </div>
+      <div class="ba-arrow">➡</div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>Fargate、Managed Instances、EC2 のコンピューティング側で FIPS を有効にするだけで、Service Connect が FIPS ビルドのプロキシで動作するようになった</li>
+          <li>Service Connect TLS を併用すると、FIPS 承認済みの AES-GCM 暗号スイートのみが受け入れられ、<code class="inline">TLS_CHACHA20_POLY1305_SHA256</code> は使用されなくなった</li>
+          <li>Service Connect の設定変更、新しい API の利用、アプリケーションコードの変更は不要で、既存サービスは再デプロイするだけで FIPS モードを適用できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption" style="margin-top: 0;">🔐 FIPS ビルドのプロキシによるサービス間通信と証明書管理</p>
+    <div class="mermaid-container wide">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Compute["⚙️ FIPS を有効にしたコンピューティング"]
+        direction LR
+        FG["☁️ AWS Fargate<br/>fargateFIPSMode アカウント設定"]
+        MI["🖥️ ECS Managed Instances<br/>キャパシティプロバイダーの fipsEnabled"]
+        EC2["🖥️ Amazon EC2<br/>OS で FIPS モードを有効化"]
+        FG ~~~ MI ~~~ EC2
+    end
+
+    subgraph NS["🗂️ Service Connect 名前空間"]
+        direction LR
+        subgraph Client["📦 クライアントタスク"]
+            direction LR
+            App1["📱 アプリケーション"]
+            Proxy1["🔀 Service Connect プロキシ<br/>FIPS ビルド"]
+            App1 ~~~ Proxy1
+        end
+        subgraph Server["📦 サーバータスク"]
+            direction LR
+            Proxy2["🔀 Service Connect プロキシ<br/>FIPS ビルド"]
+            App2["🗄️ アプリケーション"]
+            Proxy2 ~~~ App2
+        end
+    end
+
+    subgraph Sec["🔐 Service Connect TLS の証明書管理"]
+        direction LR
+        PCA["🏛️ AWS Private CA"]
+        ECS["☁️ Amazon ECS<br/>証明書の生成、ローテーション、配布"]
+        SM[("🔑 AWS Secrets Manager<br/>TLS 秘密鍵")]
+        PCA ~~~ ECS ~~~ SM
+    end
+
+    Compute -.->|タスク起動時に FIPS モードを適用| NS
+    App1 -->|ローカル通信| Proxy1
+    Proxy1 -->|TLS 1.3<br/>AES-GCM 暗号スイートのみ| Proxy2
+    Proxy2 -->|ローカル通信| App2
+    PCA -->|TLS 証明書を発行| ECS
+    ECS -->|秘密鍵を保存| SM
+    ECS -.->|証明書を配布| NS
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef compute fill:#FFE0B2,stroke:#FFCC80,stroke-width:2px,color:#5D4037
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef storage fill:#DCEDC8,stroke:#C5E1A5,stroke-width:2px,color:#33691E
+
+    class Compute,NS,Sec container
+    class Client,Server layer
+    class FG,MI,EC2 compute
+    class App1,App2 process
+    class Proxy1,Proxy2 internal
+    class PCA,ECS input
+    class SM storage
+      </pre>
+    </div>
+    <p class="scroll-hint">↔ 図は横にスクロールして全体を確認できます</p>
+    <div class="diagram-note">
+      FIPS を有効にしたコンピューティング上でタスクが起動すると、Amazon ECS は <strong>FIPS ビルドの Service Connect プロキシ</strong>を使用します。Service Connect TLS を有効にしている場合、プロキシ間の通信は <strong>FIPS 承認済みの AES-GCM 暗号スイートのみ</strong>で暗号化されます。
+    </div>
+
+    <p class="diagram-caption">🧭 FIPS モードが適用されるまでの流れ</p>
+    <div class="flow-diagram">
+      <div class="flow-step"><span class="fs-num">1</span><br>⚙️ コンピューティングで FIPS を有効化<small>Fargate、Managed Instances、EC2</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="fs-num">2</span><br>🔒 Service Connect TLS を有効化<small>serviceConnectConfiguration に tls を追加</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="fs-num">3</span><br>🔄 既存サービスを<br>再デプロイ<small>FIPS モードはタスク起動時に適用</small></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step ok"><span class="fs-num">4</span><br>✅ FIPS ビルドのプロキシで通信<small>AES-GCM 暗号スイートのみ</small></div>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚙️ 主要機能</h2>
+    <div class="feature-stack">
+
+      <div class="card">
+        <span class="card-icon">🖥️</span>
+        <h4><span class="card-num">1</span>3 つのコンピューティング環境での FIPS モード対応</h4>
+        <div class="feature-body stack">
+          <ul>
+            <li>Fargate では <code class="inline">fargateFIPSMode</code> アカウント設定で FIPS モードを有効にします</li>
+            <li>Managed Instances では、キャパシティプロバイダー作成時の <code class="inline">fipsEnabled</code> 設定で FIPS モードを有効にします</li>
+            <li>EC2 では、Amazon ECS 最適化 AMI バージョン <code class="inline">20261113</code> 以降を使用するコンテナインスタンスの OS で FIPS モードを有効にします</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">🧩 コンピューティングごとの有効化ポイント</div>
+            <div class="compute-trio">
+              <div class="ct-tile">
+                <span class="ct-icon">☁️</span>
+                <span class="ct-name">AWS Fargate</span>
+                <span class="ct-how">fargateFIPSMode = enabled</span>
+                <span class="ct-where">アカウント設定</span>
+                <span class="region-tag gov">GovCloud (US)</span>
+              </div>
+              <div class="ct-tile">
+                <span class="ct-icon">🖥️</span>
+                <span class="ct-name">Managed Instances</span>
+                <span class="ct-how">fipsEnabled</span>
+                <span class="ct-where">キャパシティプロバイダー</span>
+                <span class="region-tag gov">GovCloud (US)</span>
+              </div>
+              <div class="ct-tile">
+                <span class="ct-icon">🖥️</span>
+                <span class="ct-name">Amazon EC2</span>
+                <span class="ct-how">AL2 / AL2023</span>
+                <span class="ct-where">OS の FIPS モードを有効化 (AMI 20261113 以降)</span>
+                <span class="region-tag all">全 Service Connect リージョン</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card green">
+        <span class="card-icon">🔀</span>
+        <h4><span class="card-num">2</span>FIPS ビルドのプロキシと暗号スイートの自動制限</h4>
+        <div class="feature-body stack">
+          <ul>
+            <li>FIPS モードのホストでタスクを実行すると、Amazon ECS は <strong class="w">FIPS ビルドの Service Connect プロキシ</strong>を使用します</li>
+            <li>Service Connect TLS を使用している場合、FIPS 承認済みの AES-GCM 暗号スイートのみを受け入れ、<code class="inline">TLS_CHACHA20_POLY1305_SHA256</code> は受け入れません</li>
+            <li>Service Connect の設定を変更する必要はありません</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">🔒 TLS 1.3 の暗号スイート</div>
+            <div class="cipher-compare">
+              <div class="cc-col normal">
+                <div class="cc-head">通常モード</div>
+                <span class="cipher-chip">TLS_AES_128_GCM_SHA256</span>
+                <span class="cipher-chip">TLS_AES_256_GCM_SHA384</span>
+                <span class="cipher-chip">TLS_CHACHA20_POLY1305_SHA256</span>
+                <div class="cc-note">3 種類をサポート</div>
+              </div>
+              <div class="cc-col fips">
+                <div class="cc-head">✅ FIPS モード</div>
+                <span class="cipher-chip ok">✓ TLS_AES_128_GCM_SHA256</span>
+                <span class="cipher-chip ok">✓ TLS_AES_256_GCM_SHA384</span>
+                <span class="cipher-chip ng">✗ TLS_CHACHA20_POLY1305_SHA256</span>
+                <div class="cc-note">AES-GCM の 2 種類のみ受け入れ</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card teal">
+        <span class="card-icon">🔌</span>
+        <h4><span class="card-num">3</span>既存の API と既存のアプリケーションコードで利用可能</h4>
+        <div class="feature-body">
+          <ul>
+            <li>新しい API は追加されていません</li>
+            <li>アプリケーションコードの変更は不要です</li>
+            <li>FIPS モードは<strong class="w">タスクの起動時に適用</strong>されるため、FIPS を有効にした後に既存サービスを再デプロイします</li>
+          </ul>
+          <div class="feature-visual">
+            <div class="fv-title">📋 導入時に必要な作業</div>
+            <div class="support-list">
+              <div class="support-row ok"><span>🔌 新しい API への対応</span><span class="mark ok">不要</span></div>
+              <div class="support-row ok"><span>💻 アプリケーションコードの変更</span><span class="mark ok">不要</span></div>
+              <div class="support-row ok"><span>⚙️ Service Connect の設定変更</span><span class="mark ok">不要</span></div>
+              <div class="support-row act"><span>🔄 既存サービスの再デプロイ</span><span class="mark act">必要</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>📋 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🖥️ コンピューティング環境ごとの FIPS 有効化方法</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 17%;">コンピューティング</th><th style="width: 28%;">FIPS の有効化方法</th><th style="width: 18%;">利用可能リージョン</th><th>主な要件</th></tr></thead>
+        <tbody>
+          <tr><td>AWS Fargate</td><td><code class="inline">fargateFIPSMode</code> アカウント設定を <code class="inline">enabled</code> にする (デフォルトは <code class="inline">disabled</code>)</td><td>AWS GovCloud (US) リージョン</td><td><code class="inline">operatingSystemFamily</code> が <code class="inline">LINUX</code>、<code class="inline">cpuArchitecture</code> が <code class="inline">X86_64</code>、Fargate プラットフォームバージョン <code class="inline">1.4.0</code> 以降。FIPS 140-3 をサポート</td></tr>
+          <tr><td>Amazon ECS Managed Instances</td><td>キャパシティプロバイダーの <code class="inline">instanceLaunchTemplate</code> で <code class="inline">fipsEnabled</code> を設定</td><td>AWS GovCloud (US) リージョン</td><td>GovCloud (US) リージョンではデフォルトで有効。<code class="inline">cpuArchitecture</code> が <code class="inline">X86_64</code>。FIPS 140-3 をサポート</td></tr>
+          <tr><td>Amazon EC2</td><td>コンテナインスタンスの OS (Amazon Linux 2 または Amazon Linux 2023) で FIPS モードを有効にする</td><td>Service Connect が利用可能なすべての AWS リージョン</td><td>Amazon ECS 最適化 AMI バージョン <code class="inline">20261113</code> 以降</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🔒 Service Connect TLS の暗号スイート</h3>
+    <p style="font-size: 14px;">Service Connect TLS はデフォルトで <strong class="w">TLS 1.3</strong> をサポートし、TLS 1.0 から 1.2 はサポートしません。FIPS モードでの暗号スイートの扱いは以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>暗号スイート</th><th class="center" style="width: 22%;">通常モード</th><th class="center" style="width: 22%;">FIPS モード</th></tr></thead>
+        <tbody>
+          <tr class="focus"><td><code class="inline">TLS_AES_128_GCM_SHA256</code></td><td class="center"><span class="mark ok">✓ サポート</span></td><td class="center"><span class="mark ok">✓ サポート</span></td></tr>
+          <tr class="focus"><td><code class="inline">TLS_AES_256_GCM_SHA384</code></td><td class="center"><span class="mark ok">✓ サポート</span></td><td class="center"><span class="mark ok">✓ サポート</span></td></tr>
+          <tr class="dim"><td><code class="inline">TLS_CHACHA20_POLY1305_SHA256</code></td><td class="center"><span class="mark ok">✓ サポート</span></td><td class="center"><span class="mark no">✗ サポート対象外</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 Service Connect TLS の主な要件</h3>
+    <p style="font-size: 14px;">FIPS 承認済み暗号スイートでサービス間通信を暗号化するには、Service Connect TLS を有効にする必要があります。ドキュメントに記載されている主な要件は以下のとおりです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 22%;">項目</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr><td>🏛️ 認証局</td><td>AWS Private Certificate Authority (AWS Private CA) のルート CA または下位 CA。必須タグ <code class="inline">AmazonECSManaged : true</code> を付与する</td></tr>
+          <tr><td>📜 証明書</td><td>256 ビット ECDSA または 2048 ビット RSA。デフォルトで 5 日ごとにローテーション</td></tr>
+          <tr><td>⏱️ AWS Private CA のモード</td><td>汎用モードと短期間モードの両方をサポート。短期間モード (最大有効期間 7 日) が推奨</td></tr>
+          <tr><td>👤 IAM ロール</td><td>Amazon ECS インフラストラクチャ IAM ロールが必要</td></tr>
+          <tr><td>🔑 秘密鍵の保管</td><td>Service Connect がインフラストラクチャロールを使用して AWS Secrets Manager にシークレットを作成し、TLS 証明書の秘密鍵を保管</td></tr>
+          <tr><td>🗝️ 暗号化キー</td><td>AWS KMS の対称暗号化キーのみサポート (AWS 所有キーまたはカスタマー管理キー)</td></tr>
+          <tr><td>🌐 ネットワークモード</td><td><code class="inline">awsvpc</code> のみ。<code class="inline">bridge</code> ネットワークモードは Service Connect TLS ではサポートされない</td></tr>
+          <tr><td>📶 暗号化の範囲</td><td>Amazon ECS エージェントを通過するインバウンドおよびアウトバウンドのトラフィックのみ</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="rot-scale" role="img" aria-label="証明書ローテーション間隔の目安。デフォルトは 5 日、短期間モードの最大有効期間は 7 日、ローテーション間隔が 7 日を超えると通信が失敗する">
+      <div class="rot-title">🔄 証明書ローテーション間隔の目安</div>
+      <div class="rot-sub">デフォルトのローテーション間隔と、通信が失敗するしきい値の位置関係</div>
+      <div class="rot-track">
+        <div class="rot-marker def" style="left: 62.5%;"><span class="rm-label">5 日: デフォルトのローテーション間隔</span></div>
+        <div class="rot-marker max" style="left: 87.5%;"><span class="rm-label">7 日: 短期間モードの最大有効期間</span></div>
+        <div class="rot-seg ok">✓ ローテーション間隔 7 日以内 (短くするほどコスト増)</div>
+        <div class="rot-seg ng">⚠️ 失敗</div>
+      </div>
+      <div class="rot-axis">
+        <span style="left: 0%;">0 日</span>
+        <span style="left: 25%;">2 日</span>
+        <span style="left: 50%;">4 日</span>
+        <span style="left: 75%;">6 日</span>
+        <span style="left: 87.5%;">7 日</span>
+        <span style="left: 100%;">8 日</span>
+      </div>
+      <div class="rot-legend">
+        <span><span class="sw ok"></span>7 日以内: 通信可能。間隔を短くすると AWS Private CA、AWS KMS、Secrets Manager のコストが増加</span>
+        <span><span class="sw ng"></span>7 日超: アプリケーションの通信が失敗</span>
+      </div>
+    </div>
+
+    <h3>🔌 API 変更履歴</h3>
+    <div class="info-box">
+      公式発表によると、本機能に<strong>新しい API はありません</strong>。awsapichanges.com でも、2026 年 12 月 17 日から 23 日までの期間に Amazon ECS の API 変更は確認されていません。既存のアカウント設定 API、キャパシティプロバイダー API、サービス API をそのまま使用します。
+    </div>
+
+    <h3>🧾 Service Connect TLS の設定例</h3>
+    <p style="font-size: 14px;">サービスの <code class="inline">serviceConnectConfiguration</code> で <code class="inline">tls</code> を指定する例です。<code class="inline">issuerCertificateAuthority.awsPcaAuthorityArn</code> に AWS Private CA の ARN を指定します。<code class="inline">kmsKey</code> と <code class="inline">roleArn</code> は省略可能なパラメーターです。</p>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">serviceConnectConfiguration で TLS を有効化</span></div>
+      <pre><code class="language-json">{
+  "enabled": true,
+  "namespace": "my-namespace",
+  "services": [
+    {
+      "portName": "api",
+      "discoveryName": "api",
+      "clientAliases": [
+        {
+          "port": 8080,
+          "dnsName": "api"
+        }
+      ],
+      "tls": {
+        "issuerCertificateAuthority": {
+          "awsPcaAuthorityArn": "arn:aws-us-gov:acm-pca:us-gov-west-1:111122223333:certificate-authority/EXAMPLE"
+        },
+        "kmsKey": "arn:aws-us-gov:kms:us-gov-west-1:111122223333:key/EXAMPLE",
+        "roleArn": "arn:aws-us-gov:iam::111122223333:role/ecsInfrastructureRole"
+      }
+    }
+  ]
+}</code></pre>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Service Connect を使用する Amazon ECS サービスと AWS Cloud Map 名前空間があること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>Service Connect TLS を使用する場合は、<code class="inline">AmazonECSManaged : true</code> タグを付与した AWS Private CA と、Amazon ECS インフラストラクチャ IAM ロールがあること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>Fargate と Managed Instances を使用する場合は AWS GovCloud (US) リージョンであること。EC2 を使用する場合は Amazon ECS 最適化 AMI バージョン <code class="inline">20261113</code> 以降であること</span></div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>コンピューティング環境で FIPS を有効にする</h4>
+
+        <div class="sub-env">
+          <div class="se-head">☁️ Fargate の場合 <span class="region-tag gov">GovCloud (US)</span></div>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">fargateFIPSMode をアカウントのデフォルトとして有効化</span></div>
+            <pre><code class="language-bash"># アカウントのデフォルト設定として Fargate の FIPS モードを有効化
+aws ecs put-account-setting-default --name fargateFIPSMode --value enabled
+
+# 現在の有効な設定を確認
+aws ecs list-account-settings --effective-settings</code></pre>
+          </div>
+          <p><code class="inline">put-account-setting-default</code> で <code class="inline">fargateFIPSMode</code> をアカウント全体のデフォルトとして <code class="inline">enabled</code> に設定し、<code class="inline">list-account-settings --effective-settings</code> で反映された設定を確認します。<strong class="w"><code class="inline">fargateFIPSMode</code> アカウント設定は Amazon ECS API または AWS CLI でのみ変更できます。</strong></p>
+        </div>
+
+        <div class="sub-env">
+          <div class="se-head">🖥️ Managed Instances の場合 <span class="region-tag gov">GovCloud (US)</span></div>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">fipsEnabled を指定してキャパシティプロバイダーを作成</span></div>
+            <pre><code class="language-bash"># fipsEnabled を指定して Managed Instances のキャパシティプロバイダーを作成
+aws ecs create-capacity-provider \
+    --cluster my-cluster \
+    --name my-fips-capacity-provider \
+    --managed-instances-provider '{
+        "infrastructureRoleArn": "arn:aws-us-gov:iam::111122223333:role/ecsInfrastructureRole",
+        "instanceLaunchTemplate": {
+            "ec2InstanceProfileArn": "arn:aws-us-gov:iam::111122223333:instance-profile/ecsInstanceProfile",
+            "fipsEnabled": true,
+            "networkConfiguration": {
+                "subnets": ["subnet-EXAMPLE"],
+                "securityGroups": ["sg-EXAMPLE"]
+            }
+        }
+    }'</code></pre>
+          </div>
+          <p>キャパシティプロバイダーの <code class="inline">instanceLaunchTemplate</code> で <code class="inline">fipsEnabled</code> を指定して作成します。AWS GovCloud (US) リージョンでは FIPS はデフォルトで有効で、FIPS を使用しない場合にのみ <code class="inline">false</code> を指定します。</p>
+        </div>
+
+        <div class="sub-env">
+          <div class="se-head">🖥️ EC2 の場合 (Amazon Linux 2023) <span class="region-tag all">全 Service Connect リージョン</span></div>
+          <div class="code-block">
+            <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">コンテナインスタンスの OS で FIPS モードを有効化</span></div>
+            <pre><code class="language-bash"># crypto-policies ユーティリティをインストール
+sudo dnf -y install crypto-policies crypto-policies-scripts
+
+# システム全体で FIPS モードを有効化
+sudo fips-mode-setup --enable
+
+# 再起動して設定を反映
+sudo reboot
+
+# 再接続後に FIPS モードの状態を確認
+sudo fips-mode-setup --check</code></pre>
+          </div>
+          <p>Amazon ECS 最適化 AMI バージョン <code class="inline">20261113</code> 以降のコンテナインスタンスで、OS の FIPS モードを有効にして再起動します。<code class="inline">fips-mode-setup --check</code> で <code class="inline">FIPS mode is enabled.</code> と表示されれば有効です。Amazon Linux 2 の手順は「<a href="https://docs.aws.amazon.com/linux/al2/ug/fips-mode.html" target="_blank" rel="noopener noreferrer" class="aws-link">Enable FIPS Mode on AL2</a>」を参照してください。</p>
+          <div class="warn-box" style="margin-bottom: 0;">🔑 ED25519 の SSH ユーザーキーは <strong>FIPS モードでサポートされない</strong>ため、事前に RSA などのキーを用意します。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>Service Connect TLS を有効にする</h4>
+        <p>Service Connect TLS をまだ使用していない場合は、前述の設定例のように <code class="inline">serviceConnectConfiguration</code> の各サービスに <code class="inline">tls</code> を追加します。公式発表では、<span class="highlight">サービス間のトラフィックを暗号化するために Service Connect TLS を有効にすることが推奨</span>されています。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>既存サービスを再デプロイして FIPS モードを確認する</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">再デプロイと ECS Exec による FIPS 状態の確認</span></div>
+          <pre><code class="language-bash"># 既存サービスを再デプロイして、新しいタスクに FIPS モードを適用
+aws ecs update-service \
+    --cluster my-cluster \
+    --service my-service \
+    --force-new-deployment
+
+# ECS Exec でタスク内の FIPS 状態を確認 (1 が返れば FIPS 有効)
+aws ecs execute-command \
+    --cluster my-cluster \
+    --task my-task-id \
+    --container my-container \
+    --interactive \
+    --command "cat /proc/sys/crypto/fips_enabled"</code></pre>
+        </div>
+        <p>FIPS モードはタスクの起動時に適用されるため、FIPS を有効にする前から実行中のタスクは再デプロイするまで FIPS モードを使用しません。<code class="inline">--force-new-deployment</code> で新しいデプロイを開始し、ECS Exec で <code class="inline">/proc/sys/crypto/fips_enabled</code> が <code class="inline">1</code> であることを確認します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>🏛️ コンプライアンス要件への対応</strong>
+          FedRAMP などで FIPS 要件のあるワークロードでも、Service Connect を使ってサービス間通信を構成できます
+        </div>
+        <div class="merit-item">
+          <strong>💰 追加料金なし</strong>
+          Service Connect の FIPS モードに追加料金はかかりません (Service Connect TLS が使用する AWS Private CA は標準料金)
+        </div>
+        <div class="merit-item">
+          <strong>📉 移行コストの抑制</strong>
+          アプリケーションコードの変更や新しい API への対応が不要で、既存サービスの再デプロイだけで適用できます
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item">
+          <strong>🔐 暗号スイートの自動制限</strong>
+          FIPS 承認済みの AES-GCM 暗号スイートのみが自動的に受け入れられ、暗号スイートを個別に設定する必要がありません
+        </div>
+        <div class="merit-item">
+          <strong>🔀 既存の Service Connect 機能を継続利用</strong>
+          サービス検出、ラウンドロビン負荷分散、外れ値検出、リトライなど、Service Connect プロキシの機能をそのまま使用できます
+        </div>
+        <div class="merit-item">
+          <strong>🤖 証明書管理の自動化</strong>
+          Service Connect TLS により、Amazon ECS が TLS 証明書の生成、ローテーション、配布を自動で実行します
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>Fargate と Managed Instances での FIPS モードは、AWS GovCloud (US) リージョンでのみ利用できます</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Fargate では <code class="inline">operatingSystemFamily</code> が <code class="inline">LINUX</code>、<code class="inline">cpuArchitecture</code> が <code class="inline">X86_64</code>、プラットフォームバージョン <code class="inline">1.4.0</code> 以降である必要があります。Managed Instances でも <code class="inline">cpuArchitecture</code> は <code class="inline">X86_64</code> である必要があります</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>EC2 では Amazon ECS 最適化 AMI バージョン <code class="inline">20261113</code> 以降が必要です</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Service Connect TLS は <code class="inline">awsvpc</code> ネットワークモードのみサポートし、<code class="inline">bridge</code> ネットワークモードはサポートしません</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Service Connect TLS で暗号化されるのは、Amazon ECS エージェントを通過するインバウンドおよびアウトバウンドのトラフィックのみです</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Service Connect は Windows コンテナ、HTTP 1.0、スタンドアロンタスク、CodeDeploy による Blue/Green デプロイと外部デプロイタイプ、Amazon ECS Anywhere の外部インスタンスをサポートしません</span></div>
+    </div>
+
+    <h3>⏱️ FIPS を有効にした後のタスクの扱い</h3>
+    <div class="timing-flow">
+      <div class="tf-box old"><strong>📦 有効化前から実行中のタスク</strong>FIPS モードは適用されない</div>
+      <div class="tf-arrow">→</div>
+      <div class="tf-box act"><strong>🔄 既存サービスを再デプロイ</strong><code class="inline">--force-new-deployment</code></div>
+      <div class="tf-arrow">→</div>
+      <div class="tf-box new"><strong>🆕 新しく起動したタスク</strong>FIPS ビルドのプロキシで動作</div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🔄 再デプロイの計画</h4>
+        <p>FIPS を有効にする前から実行中のタスクには FIPS モードが適用されないため、再デプロイの計画が必要です</p>
+      </div>
+      <div class="consider-card">
+        <h4>📡 IPv6 のみの構成での監視</h4>
+        <p>Fargate では、IPv6 のみの構成で FIPS を使用するタスクを監視するための Amazon CloudWatch のデュアルスタック FIPS エンドポイントがサポートされていません</p>
+      </div>
+      <div class="consider-card">
+        <h4>⏱️ 証明書のローテーション間隔</h4>
+        <p>ローテーション間隔を短くすると AWS Private CA、AWS KMS、Secrets Manager のコストが増え、ローテーション間隔が 7 日を超えるとアプリケーションの通信が失敗します (技術仕様のスケールを参照)</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔑 シークレットへのアクセス制御</h4>
+        <p>Service Connect が作成するシークレット (<code class="inline">ecs-sc!</code> プレフィックス) は、Secrets Manager の読み取り権限を持つ他の IAM ロールからアクセスできる可能性があるため、IAM ポリシーで <code class="inline">GetSecretValue</code> を拒否するなどのアクセス制御を検討します</p>
+      </div>
+      <div class="consider-card">
+        <h4>🌐 シークレットのレプリケーション</h4>
+        <p>シークレットにレプリカリージョンを追加すると Amazon ECS がシークレットを削除できなくなるため、レプリケーションは設定しません</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🏛️ ユースケース 1: AWS GovCloud (US) での FedRAMP 対象マイクロサービス</h4>
+      <p><span class="label">シナリオ:</span> AWS GovCloud (US) リージョンの Fargate 上で、FedRAMP 対象のマイクロサービスを運用している。サービス間通信の暗号化に FIPS 承認済み暗号スイートのみを使用する必要がある。</p>
+      <div class="uc-visual">
+        <div class="chain">
+          <span class="c-box">🌎 us-gov-west-1<small>AWS GovCloud (US)</small></span>
+          <span class="c-op">→</span>
+          <span class="c-box">☁️ fargateFIPSMode<small>enabled</small></span>
+          <span class="c-op">→</span>
+          <span class="c-box">🔄 payment-api<small>force-new-deployment</small></span>
+          <span class="c-op">→</span>
+          <span class="c-box result">🔐 FIPS ビルドのプロキシ<small>AES-GCM 暗号スイートで暗号化</small></span>
+        </div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">GovCloud で FIPS モードを有効化して再デプロイ</span></div>
+        <pre><code class="language-bash"># GovCloud リージョンで Fargate の FIPS モードを有効化
+aws ecs put-account-setting-default \
+    --name fargateFIPSMode \
+    --value enabled \
+    --region us-gov-west-1
+
+# Service Connect TLS を設定済みのサービスを再デプロイ
+aws ecs update-service \
+    --cluster govcloud-cluster \
+    --service payment-api \
+    --force-new-deployment \
+    --region us-gov-west-1</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> アプリケーションコードを変更せずに、マイクロサービス間の通信が FIPS ビルドのプロキシと AES-GCM 暗号スイートで暗号化されます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🖥️ ユースケース 2: 商用リージョンの EC2 で FIPS 要件のあるワークロードを運用</h4>
+      <p><span class="label">シナリオ:</span> 商用リージョンの EC2 コンテナインスタンスで、FIPS 要件のあるワークロードを Service Connect で接続したい。</p>
+      <div class="uc-visual">
+        <div class="cmp-row">
+          <div class="cmp-box gov"><strong>☁️ Fargate / 🖥️ Managed Instances</strong>FIPS モードは AWS GovCloud (US) リージョンのみ</div>
+          <div class="cmp-box all"><strong>🖥️ Amazon EC2</strong>Service Connect が利用可能なすべての AWS リージョンで FIPS モードを使用可能 (商用リージョンも対象)</div>
+        </div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">Amazon Linux 2023 で FIPS モードを有効化</span></div>
+        <pre><code class="language-bash"># Amazon ECS 最適化 AMI 20261113 以降の Amazon Linux 2023 で FIPS モードを有効化
+sudo dnf -y install crypto-policies crypto-policies-scripts
+sudo fips-mode-setup --enable
+sudo reboot</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> EC2 では Service Connect が利用可能なすべての AWS リージョンで FIPS モードを使用できるため、GovCloud 以外のリージョンでも FIPS 要件のあるワークロードで Service Connect を使用できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🗂️ ユースケース 3: Managed Instances で FIPS と非 FIPS のワークロードを分離</h4>
+      <p><span class="label">シナリオ:</span> AWS GovCloud (US) リージョンの Managed Instances で、FIPS が必要なワークロードと不要なワークロードを分けて運用したい。</p>
+      <div class="uc-visual">
+        <div class="cluster-box">
+          <div class="cb-title">☁️ AWS GovCloud (US) リージョンの Amazon ECS (Managed Instances)</div>
+          <div class="cp-split">
+            <div class="cp-card fips">
+              <span class="cp-name">FIPS 用キャパシティプロバイダー</span>
+              <span class="cp-wl">🔐 FIPS が必要なワークロード</span>
+              <span class="mini-chip">fipsEnabled: デフォルトで有効</span>
+              <div style="margin-top: 6px;">Service Connect の FIPS モードを適用</div>
+            </div>
+            <div class="cp-card nonfips">
+              <span class="cp-name">非 FIPS 用キャパシティプロバイダー</span>
+              <span class="cp-wl">📦 FIPS が不要なワークロード</span>
+              <span class="mini-chip">fipsEnabled: false</span>
+              <div style="margin-top: 6px;">別途作成して使い分け</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p><span class="label">実装例:</span></p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">FIPS を無効にした managedInstancesProvider</span></div>
+        <pre><code class="language-json">{
+  "infrastructureRoleArn": "arn:aws-us-gov:iam::111122223333:role/ecsInfrastructureRole",
+  "instanceLaunchTemplate": {
+    "ec2InstanceProfileArn": "arn:aws-us-gov:iam::111122223333:instance-profile/ecsInstanceProfile",
+    "fipsEnabled": false,
+    "networkConfiguration": {
+      "subnets": ["subnet-EXAMPLE"],
+      "securityGroups": ["sg-EXAMPLE"]
+    }
+  }
+}</code></pre>
+      </div>
+      <div class="effect">✅ <strong class="w">効果:</strong> Managed Instances では FIPS をアカウント単位ではなくキャパシティプロバイダー単位で設定するため、FIPS が不要なワークロード用に <code class="inline">fipsEnabled</code> を <code class="inline">false</code> にしたキャパシティプロバイダーを別途作成できます。FIPS が必要なワークロードは、デフォルトで FIPS が有効なキャパシティプロバイダーで実行し、Service Connect の FIPS モードを適用できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="free-banner">
+      <span class="fb-icon">🎁</span>
+      <div>
+        <span class="fb-main">Service Connect の FIPS モードに追加料金はかかりません</span>
+        <span class="fb-sub">Service Connect TLS が使用する AWS Private CA には標準料金が適用されます。</span>
+      </div>
+    </div>
+
+    <h3>🧮 料金の構成要素</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width: 32%;">構成要素</th><th>料金</th></tr></thead>
+        <tbody>
+          <tr class="focus"><td>🔐 Service Connect の FIPS モード</td><td><span class="mark ok">追加料金なし</span></td></tr>
+          <tr><td>🏛️ AWS Private CA</td><td>標準料金 (ドキュメントによると、短期間モードは汎用モードと比べて大幅にコストを削減できる)</td></tr>
+          <tr><td>🔑 AWS KMS、AWS Secrets Manager</td><td>Service Connect TLS の証明書ローテーションに関連して各サービスの料金が発生する (ローテーション間隔を短くするとコストが増加する)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn-box">
+      📌 料金の詳細は <a href="https://aws.amazon.com/private-ca/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">AWS Private CA 料金ページ</a> と <a href="https://aws.amazon.com/ecs/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon ECS 料金ページ</a> で確認してください。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <div class="region-split">
+      <div class="region-card all">
+        <span class="rc-icon">🌐</span>
+        <span class="rc-target">🖥️ Amazon EC2</span>
+        <span class="rc-region">Service Connect が利用可能なすべての AWS リージョン</span>
+      </div>
+      <div class="region-card gov">
+        <span class="rc-icon">🏛️</span>
+        <span class="rc-target">☁️ AWS Fargate、🖥️ Amazon ECS Managed Instances</span>
+        <span class="rc-region">AWS GovCloud (US) リージョン</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🔒 Amazon ECS Service Connect TLS</strong>AWS Private CA と連携して TLS 証明書を自動でプロビジョニングし、サービス間のトラフィックを暗号化する機能。FIPS 承認済み暗号スイートでの暗号化には Service Connect TLS の有効化が必要です</div>
+      <div class="related-card"><strong>🏛️ AWS Private Certificate Authority</strong>Service Connect TLS が使用する TLS 証明書の発行元。ルート CA と下位 CA のどちらも使用でき、オンプレミス CA と信頼チェーンを共有する構成も可能です</div>
+      <div class="related-card"><strong>🔑 AWS Secrets Manager、AWS KMS</strong>Service Connect TLS の秘密鍵の保管と暗号化に使用されます</div>
+      <div class="related-card"><strong>☁️ AWS Fargate の FIPS-140 対応</strong><code class="inline">fargateFIPSMode</code> アカウント設定により、Fargate 上のワークロードを FIPS-140 に準拠した形で実行できます</div>
+      <div class="related-card"><strong>🗺️ AWS Cloud Map</strong>Service Connect の名前空間とサービス検出の基盤です</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、Amazon ECS Service Connect が Fargate、EC2、Managed Instances で FIPS モードをサポートし、FedRAMP などの FIPS 要件のあるワークロードでも、<span class="highlight">FIPS 承認済みの AES-GCM 暗号スイートのみでサービス間通信を暗号化</span>できるようになりました。新しい API やアプリケーションコードの変更は不要で、追加料金もかかりません。FIPS 要件のあるワークロードを運用している場合は、コンピューティング側で FIPS を有効にし、Service Connect TLS を設定したうえで既存サービスを再デプロイすることを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">ACTION 1</span>
+        <strong>⚙️ コンピューティングで FIPS を有効化</strong>
+        Fargate は <code class="inline">fargateFIPSMode</code>、Managed Instances は <code class="inline">fipsEnabled</code>、EC2 は OS の FIPS モードを設定する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 2</span>
+        <strong>🔒 Service Connect TLS を設定</strong>
+        <code class="inline">AmazonECSManaged : true</code> タグ付きの AWS Private CA を用意し、各サービスに <code class="inline">tls</code> を追加する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 3</span>
+        <strong>🔄 既存サービスを再デプロイ</strong>
+        <code class="inline">--force-new-deployment</code> で新しいタスクに FIPS モードを適用する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">ACTION 4</span>
+        <strong>🔍 FIPS 状態を確認</strong>
+        ECS Exec で <code class="inline">/proc/sys/crypto/fips_enabled</code> が <code class="inline">1</code> であることを確認する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/ecs-service-connect-fipsmode/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New): https://aws.amazon.com/about-aws/whats-new/2026/12/ecs-service-connect-fipsmode/</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-connect-tls.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Encrypt Amazon ECS Service Connect traffic</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-connect-concepts-deploy.html#service-connect-considerations" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Service Connect considerations</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs-fips-compliance.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: AWS Fargate Federal Information Processing Standard (FIPS-140)</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/managed-instances-security.html#managed-instances-fips-considerations" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon ECS Managed Instances FIPS-140 Considerations</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs-account-settings.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Access Amazon ECS features with account settings</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/infrastructure_IAM_role.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Amazon ECS infrastructure IAM role</a></li>
+      <li><a href="https://docs.aws.amazon.com/linux/al2023/ug/fips-mode.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Enable FIPS Mode on AL2023</a></li>
+      <li><a href="https://docs.aws.amazon.com/linux/al2/ug/fips-mode.html" target="_blank" rel="noopener noreferrer" class="aws-link">ドキュメント: Enable FIPS Mode on AL2</a></li>
+      <li><a href="https://aws.amazon.com/compliance/fips/" target="_blank" rel="noopener noreferrer" class="aws-link">FIPS on AWS</a></li>
+    </ul>
+    <h4>料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/private-ca/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: AWS Private CA</a></li>
+      <li><a href="https://aws.amazon.com/ecs/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ: Amazon ECS</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
