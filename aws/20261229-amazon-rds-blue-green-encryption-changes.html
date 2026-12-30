@@ -1,0 +1,1768 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon RDS / Amazon Aurora - ブルー/グリーンデプロイによる最小ダウンタイムでのデータベース暗号化変更</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --bg-blue: #4A90E2;
+  --bg-green: #4CAF50;
+  /* チャート用 (ダーク面 #1A242F で検証済み: アクセント 1 色 + コンテキストのグレー) */
+  --chart-accent: #DB8400;
+  --chart-context: #7A8A99;
+  --chart-grid: rgba(255, 255, 255, 0.12);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.teal {
+  background: rgba(0, 161, 201, 0.15);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+.service-badge.new {
+  background: rgba(29, 129, 2, 0.2);
+  color: #A5E3A7;
+  border: 1px solid var(--bg-green);
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', Consolas, Menlo, 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+.small-text { font-size: 14px; }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: var(--bg-green); }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* Before/After フロー */
+.ba-flow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px 0;
+  font-size: 12px;
+}
+
+.ba-flow .ba-step {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: var(--aws-white);
+}
+
+.ba-flow .ba-arrow { color: var(--aws-orange); font-weight: 700; }
+.before-box .ba-step.pain { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; }
+.after-box .ba-step.good { border-color: rgba(76, 175, 80, 0.8); color: #A5E3A7; }
+
+/* 暗号化パターン */
+.pattern-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.pattern {
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.pattern.ok { background: rgba(29, 129, 2, 0.1); border: 1px solid rgba(76, 175, 80, 0.55); }
+.pattern.ng { background: rgba(209, 50, 18, 0.08); border: 1px dashed rgba(255, 107, 74, 0.6); }
+
+.pattern .p-head {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.pattern.ok .p-head { color: #A5E3A7; }
+.pattern.ng .p-head { color: #FFB3A3; }
+
+.pattern .p-from, .pattern .p-to {
+  display: block;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: var(--aws-white);
+  line-height: 1.4;
+}
+
+.pattern .p-to { border-color: rgba(76, 175, 80, 0.6); }
+.pattern.ng .p-to { border-color: rgba(255, 107, 74, 0.6); text-decoration: line-through; text-decoration-color: #FF6B4A; }
+.pattern .p-arrow { display: block; color: var(--aws-orange); font-weight: 700; margin: 2px 0; }
+.pattern .p-note { display: block; font-size: 11px; margin-top: 8px; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: var(--bg-green); border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', Consolas, Menlo, 'Noto Sans JP', monospace; color: var(--aws-smile-orange); font-weight: 700; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+
+/* エントリ構造図 */
+.entry-diagram {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 16px 0;
+}
+
+.entry-diagram .ed-title {
+  font-family: 'Courier New', Consolas, Menlo, 'Noto Sans JP', monospace;
+  color: var(--aws-smile-orange);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.entry-diagram .ed-sub { font-size: 12px; margin-left: 8px; }
+
+.entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: 90px 1fr 1fr;
+  gap: 8px;
+  align-items: stretch;
+  font-size: 13px;
+}
+
+.entry .e-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 153, 0, 0.15);
+  border-radius: 6px;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.entry .e-field {
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  line-height: 1.45;
+}
+
+.entry .e-field strong {
+  font-family: 'Courier New', Consolas, Menlo, 'Noto Sans JP', monospace;
+  color: var(--aws-white);
+}
+
+.entry .e-field.req { border-color: rgba(0, 161, 201, 0.7); }
+.entry .e-field.opt { border-color: rgba(76, 175, 80, 0.7); }
+.entry .e-tag { font-size: 11px; margin-left: 4px; }
+.entry .e-field.req .e-tag { color: #9EE3F5; }
+.entry .e-field.opt .e-tag { color: #A5E3A7; }
+.entry.more .e-label { background: rgba(255, 255, 255, 0.06); color: var(--aws-light-gray); }
+.entry.more .e-field { border-style: dashed; color: var(--aws-light-gray); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; white-space: nowrap; }
+td code.inline { font-size: 0.86em; }
+td.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+td.wrap, td:first-child.wrap { white-space: normal; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+/* 横棒グラフ (料金例) */
+.chart-card {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 18px 20px 14px 20px;
+  margin: 18px 0;
+}
+
+.chart-title { font-size: 15px; font-weight: 600; color: var(--aws-white); margin: 0 0 2px 0; }
+.chart-sub { font-size: 12px; color: var(--aws-light-gray); margin: 0 0 14px 0; }
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  margin: 0 0 10px 0;
+}
+
+.chart-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.chart-legend .lg-ctx::before { background: var(--chart-context); }
+.chart-legend .lg-accent::before { background: var(--chart-accent); }
+
+.bar-chart { position: relative; }
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  outline: none;
+  border-radius: 6px;
+  position: relative;
+}
+
+.bar-row:hover, .bar-row:focus { background: rgba(255, 255, 255, 0.04); }
+.bar-row:focus-visible { box-shadow: 0 0 0 2px var(--aws-teal); }
+
+.bar-label {
+  font-size: 14px;
+  color: var(--aws-white);
+  font-weight: 600;
+  line-height: 1.3;
+  padding-left: 6px;
+}
+
+.bar-label small {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--aws-light-gray);
+}
+
+.bar-track {
+  position: relative;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background-image: linear-gradient(to right, var(--chart-grid) 1px, transparent 1px);
+  background-size: 25% 100%;
+  background-repeat: repeat-x;
+  border-left: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.bar-fill {
+  height: 20px;
+  border-radius: 0 4px 4px 0;
+  flex-shrink: 0;
+}
+
+.bar-fill.ctx { background: var(--chart-context); }
+.bar-fill.accent { background: var(--chart-accent); }
+
+.bar-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--aws-white);
+  white-space: nowrap;
+}
+
+.bar-value small { font-size: 12px; font-weight: 500; color: var(--aws-light-gray); }
+
+.bar-tip {
+  display: none;
+  position: absolute;
+  right: 8px;
+  bottom: calc(100% - 4px);
+  z-index: 5;
+  background: #0F1620;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--aws-white);
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  line-height: 1.5;
+}
+
+.bar-row:hover .bar-tip, .bar-row:focus .bar-tip { display: block; }
+
+.bar-axis {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.bar-axis-ticks {
+  position: relative;
+  height: 18px;
+  font-size: 11px;
+  color: var(--aws-light-gray);
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-axis-ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.bar-axis-ticks span:first-child { transform: none; }
+.bar-axis-ticks span:last-child { transform: translateX(-100%); }
+
+/* 料金バナー */
+.price-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.price-banner .pb-icon { font-size: 40px; flex-shrink: 0; }
+.price-banner .pb-main { font-size: 20px; font-weight: 700; color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', Consolas, Menlo, 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: var(--bg-green); font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 128px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.check { border-color: var(--aws-teal); }
+.step-chip.done { border-color: var(--bg-green); }
+.step-arrow { color: var(--aws-orange); font-size: 18px; font-weight: 700; }
+
+.step-legend {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  margin-top: -6px;
+}
+
+.step-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.step-legend .lg-check::before { background: var(--aws-teal); }
+.step-legend .lg-create::before { background: var(--aws-orange); }
+.step-legend .lg-done::before { background: var(--bg-green); }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; border-color: rgba(255, 173, 51, 0.7); background: rgba(255, 173, 51, 0.1); }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid var(--bg-green);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .related-grid { grid-template-columns: 1fr; }
+  .stat-row, .pattern-grid { grid-template-columns: 1fr 1fr; }
+  .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .price-banner { flex-direction: column; text-align: center; }
+  td:first-child { white-space: normal; }
+  .bar-row, .bar-axis { grid-template-columns: 120px 1fr; }
+  .bar-tip { white-space: normal; width: 220px; }
+  .entry { grid-template-columns: 1fr; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon RDS</span>
+      <span class="service-badge">Amazon Aurora</span>
+      <span class="service-badge outline">Blue/Green Deployments</span>
+      <span class="service-badge teal">AWS KMS</span>
+      <span class="service-badge new">✨ TargetKmsKeyId</span>
+    </div>
+    <h1>🔐 Amazon RDS / Amazon Aurora - ブルー/グリーンデプロイによる最小ダウンタイムでのデータベース暗号化変更</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 29 日</span> | Amazon Relational Database Service (Amazon RDS)、Amazon Aurora | Amazon RDS Blue/Green Deployments におけるグリーン環境の暗号化変更 (<code class="inline">TargetKmsKeyId</code>)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon RDS Blue/Green Deployments (ブルー/グリーンデプロイ) で、<span class="highlight">グリーン環境をブルー環境とは異なる AWS Key Management Service (AWS KMS) キーで暗号化</span>できるようになりました。暗号化されていないデータベースを AWS マネージドキーまたはカスタマーマネージドキーで暗号化することや、暗号化済みデータベースの KMS キーを別のキーに切り替えることができます。グリーン環境はレプリケーションによってブルー環境と同期し続けるため、準備が整った時点でスイッチオーバーするだけで、ダウンタイムを最小限に抑えて暗号化設定を変更できます。
+    </p>
+    <p>
+      対象エンジンは Aurora MySQL 互換エディション、Aurora PostgreSQL 互換エディション、RDS for MySQL、RDS for PostgreSQL、RDS for MariaDB で、すべての AWS リージョンで利用できます。設定は <code class="inline">CreateBlueGreenDeployment</code> API の <code class="inline">TargetResourceConfigurations</code> パラメータで、ブルー環境のリソースごとに <code class="inline">TargetKmsKeyId</code> を指定する形で行います。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">1 <small>分未満</small></div>
+        <div class="stat-label">スイッチオーバーの<br/>通常の所要時間</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🗄️</div>
+        <div class="stat-value">5 <small>エンジン</small></div>
+        <div class="stat-label">Aurora MySQL / PostgreSQL<br/>RDS for MySQL / PostgreSQL / MariaDB</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📋</div>
+        <div class="stat-value">最大 20 <small>エントリ</small></div>
+        <div class="stat-label">TargetResourceConfigurations<br/>に指定できる数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌍</div>
+        <div class="stat-value">全リージョン</div>
+        <div class="stat-label">すべての AWS リージョンで<br/>利用可能</div>
+      </div>
+    </div>
+
+    <p>
+      本アップデートは、以下のユーザーにとって、長時間の停止を伴わずに暗号化を進められる選択肢となります。
+    </p>
+    <div class="chip-row">
+      <span class="chip info">🗃️ 過去に暗号化なしで作成した本番データベースを抱えているユーザー</span>
+      <span class="chip info">📜 コンプライアンス要件に合わせて AWS マネージドキーからカスタマーマネージドキーへ移行したいユーザー</span>
+    </div>
+
+    <h3>🔄 変更できる暗号化のパターン</h3>
+    <div class="pattern-grid">
+      <div class="pattern ok">
+        <span class="p-head">✓ 暗号化の有効化</span>
+        <span class="p-from">🔓 暗号化なし</span>
+        <span class="p-arrow">↓</span>
+        <span class="p-to">🔒 AWS マネージドキー<br/>または<br/>カスタマーマネージドキー</span>
+      </div>
+      <div class="pattern ok">
+        <span class="p-head">✓ KMS キーの切り替え</span>
+        <span class="p-from">🔑 AWS マネージドキー<br/>(<code class="inline">aws/rds</code>)</span>
+        <span class="p-arrow">↓</span>
+        <span class="p-to">🔐 カスタマーマネージドキー</span>
+        <span class="p-note">キーポリシーで細かく制御可能に</span>
+      </div>
+      <div class="pattern ok">
+        <span class="p-head">✓ AWS 所有キーからの切り替え</span>
+        <span class="p-from">🏷️ AWS 所有キー<br/>(AWS owned key)</span>
+        <span class="p-arrow">↓</span>
+        <span class="p-to">🔑 別の KMS キー</span>
+        <span class="p-note">ドキュメントによると本機能の対象</span>
+      </div>
+      <div class="pattern ng">
+        <span class="p-head">✗ 暗号化の解除</span>
+        <span class="p-from">🔒 暗号化済み</span>
+        <span class="p-arrow">↓</span>
+        <span class="p-to">🔓 暗号化なし</span>
+        <span class="p-note">変更不可</span>
+      </div>
+    </div>
+
+    <div class="info-box">
+      <strong>📰 関連発表</strong>: 2026 年 12 月 16 日には Amazon RDS のスナップショット復元、ポイントインタイム復元、リードレプリカ作成時の暗号化変更も発表されており、今回のアップデートで Aurora を含むブルー/グリーンデプロイでの暗号化変更が公式に発表されました。
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <div class="ba-flow">
+          <span class="ba-step">📸 スナップショット取得</span>
+          <span class="ba-arrow">→</span>
+          <span class="ba-step">🔑 新しいキーで復元</span>
+          <span class="ba-arrow">→</span>
+          <span class="ba-step pain">🔌 接続先を切り替え</span>
+        </div>
+        <ul>
+          <li>既存の DB インスタンスや DB クラスターを変更 (Modify) して暗号化を有効化したり、KMS キーを変更したりすることはできなかった</li>
+          <li>公式発表によると、暗号化を変更するにはスナップショットを取得して新しいキーで復元する必要があり、長時間のダウンタイムと手動での調整が必要だった</li>
+          <li>復元した新しいデータベースは別のエンドポイントになるため、アプリケーションの接続先を切り替える必要があった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <div class="ba-flow">
+          <span class="ba-step">🟢 グリーン環境を作成</span>
+          <span class="ba-arrow">→</span>
+          <span class="ba-step">🔁 継続同期</span>
+          <span class="ba-arrow">→</span>
+          <span class="ba-step good">🔀 スイッチオーバー</span>
+        </div>
+        <ul>
+          <li>ブルー/グリーンデプロイの作成時に <code class="inline">TargetKmsKeyId</code> を指定するだけで、新しい KMS キーで暗号化されたグリーン環境を構築できるようになった</li>
+          <li>グリーン環境はスイッチオーバーまでブルー環境と同期し続けるため、ダウンタイムをスイッチオーバー時の短時間に抑えられるようになった</li>
+          <li>スイッチオーバー時に既存の名前とエンドポイントがグリーン環境に引き継がれるため、アプリケーションの接続設定を変更する必要がなくなった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+
+    <p class="diagram-caption">🔁 ブルー/グリーンデプロイによる暗号化変更の流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    App(["👤 アプリケーション"])
+    API["⚙️ CreateBlueGreenDeployment<br/>TargetResourceConfigurations"]
+    Key["🔑 新しい KMS キー<br/>AWS マネージドキー または<br/>カスタマーマネージドキー"]
+
+    subgraph BlueEnv["🔵 ブルー環境 - 現在の本番"]
+        Blue[("🗄️ 本番 DB<br/>暗号化なし または 既存の KMS キー")]
+    end
+
+    subgraph GreenEnv["🟢 グリーン環境 - ステージング"]
+        Green[("🔒 グリーン DB<br/>新しい KMS キーで暗号化")]
+    end
+
+    Switch{"🔀 スイッチオーバー<br/>通常 1 分未満"}
+
+    App -->|読み書き| Blue
+    Key -.->|TargetKmsKeyId で指定| API
+    API -->|グリーン環境を作成| Green
+    Blue -->|レプリケーションで継続同期| Green
+    Green --> Switch
+    Switch -.->|同じエンドポイントで新しい本番へ接続| App
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+
+    class BlueEnv,GreenEnv container
+    class Blue,Green database
+    class API process
+    class Key input
+    class Switch decision
+    class App user
+      </pre>
+    </div>
+    <div class="diagram-note">
+      ブルー/グリーンデプロイの作成時に新しい KMS キーを指定すると、そのキーで暗号化されたグリーン環境が作成され、レプリケーションでブルー環境と同期し続けます。スイッチオーバーすると、グリーン環境が<strong>既存の名前とエンドポイントを引き継いで</strong>新しい本番環境になります。
+    </div>
+
+    <p class="diagram-caption">🧩 TargetKmsKeyId の指定単位 (Aurora と RDS の違い)</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph AuroraSpec["🟠 Aurora - DB クラスター単位で指定"]
+        direction LR
+        AC["📋 SourceArn<br/>DB クラスターの ARN"]
+        AI["🖥️ クラスター内の全 DB インスタンス<br/>同じ KMS キーを使用"]
+        AC ~~~ AI
+    end
+
+    subgraph RDSSpec["🔷 RDS - DB インスタンス単位で指定"]
+        direction LR
+        RP["📋 プライマリの ARN<br/>KMS キー B"]
+        RR1["📋 リードレプリカ 1 の ARN<br/>KMS キー B"]
+        RR2["📋 リードレプリカ 2 の ARN<br/>別の KMS キーも指定可能"]
+        RP ~~~ RR1 ~~~ RR2
+    end
+
+    AuroraSpec ~~~ RDSSpec
+
+    classDef container fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+
+    class AuroraSpec,RDSSpec container
+    class AC,RP,RR1,RR2 process
+    class AI internal
+      </pre>
+    </div>
+    <div class="diagram-note">
+      <strong>Aurora</strong> では暗号化が DB クラスター単位で適用されるため、DB クラスターの ARN を 1 つ指定すればクラスター内のすべての DB インスタンスが同じキーを使用します。<strong>RDS</strong> では暗号化が DB インスタンス単位で適用されるため、リードレプリカを暗号化する場合はレプリカごとにエントリを追加し、エントリごとに異なるキーを指定できます。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>🔓 暗号化されていないデータベースの暗号化</h4>
+        <ul>
+          <li>暗号化されていない DB クラスターまたは DB インスタンスから、暗号化されたグリーン環境を作成できます</li>
+          <li>公式発表によると、AWS マネージドキーとカスタマーマネージドキーのどちらでも暗号化できます</li>
+          <li>ドキュメントによると、AWS 所有キー (AWS owned key) を使用しているデータベースも、本機能で別のキーに切り替える対象になります</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">2</span>🔑 KMS キーの切り替え</h4>
+        <ul>
+          <li>暗号化済みのデータベースを、ある KMS キーから別の KMS キーへ切り替えられます</li>
+          <li>例えば、AWS マネージドキー (<code class="inline">aws/rds</code>) で暗号化されたデータベースを、キーポリシーで細かく制御できるカスタマーマネージドキーへ移行できます</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">3</span>🔀 最小ダウンタイムでのスイッチオーバー</h4>
+        <ul>
+          <li>グリーン環境はブルー環境とレプリケーションで同期し続け、準備ができた時点でスイッチオーバーします</li>
+          <li>ドキュメントによると、スイッチオーバーは通常 1 分未満で完了し、データ損失がなく、アプリケーションの変更も不要です (ワークロードによっては 1 分以上かかる場合があります)</li>
+          <li>スイッチオーバー時には組み込みのガードレールによるチェックが行われます</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">4</span>🧩 リソース単位での柔軟なキー指定</h4>
+        <ul>
+          <li><code class="inline">TargetResourceConfigurations</code> には最大 20 エントリを指定でき、ブルー環境のリソース ARN (<code class="inline">SourceArn</code>) ごとに <code class="inline">TargetKmsKeyId</code> を設定します</li>
+          <li><code class="inline">TargetResourceConfigurations</code> に含めなかったリソースは、ブルー環境の対応するリソースと同じ設定を引き継ぎます</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📐 TargetResourceConfigurations の構造</h3>
+    <div class="entry-diagram">
+      <span class="ed-title">TargetResourceConfigurations</span><span class="ed-sub">[ 最大 20 エントリ / 同じ SourceArn の重複指定は不可 ]</span>
+      <div class="entry-list">
+        <div class="entry">
+          <div class="e-label">エントリ 1</div>
+          <div class="e-field req"><strong>SourceArn</strong><span class="e-tag">必須</span><br/>ブルー環境の DB クラスターまたは DB インスタンスの ARN</div>
+          <div class="e-field opt"><strong>TargetKmsKeyId</strong><span class="e-tag">任意</span><br/>グリーン環境で使用する KMS キー</div>
+        </div>
+        <div class="entry">
+          <div class="e-label">エントリ 2</div>
+          <div class="e-field req"><strong>SourceArn</strong><span class="e-tag">必須</span><br/>例: RDS のリードレプリカの ARN</div>
+          <div class="e-field opt"><strong>TargetKmsKeyId</strong><span class="e-tag">任意</span><br/>エントリごとに異なるキーも指定可能 (RDS)</div>
+        </div>
+        <div class="entry more">
+          <div class="e-label">…</div>
+          <div class="e-field">含めなかったリソースは、ブルー環境の対応するリソースと同じ設定を引き継ぐ</div>
+          <div class="e-field">AWS CLI: <code class="inline">--target-resource-configurations</code></div>
+        </div>
+      </div>
+    </div>
+    <p class="small-text">🔑 <strong style="color: var(--aws-white);">KMS キーの指定形式</strong>: 以下のいずれかで指定できます。</p>
+    <div class="chip-row">
+      <span class="chip info">🔗 キー ARN</span>
+      <span class="chip info">🆔 キー ID</span>
+      <span class="chip info">🏷️ エイリアス ARN</span>
+      <span class="chip info">📛 エイリアス名</span>
+    </div>
+
+    <h3>📊 対象範囲とパラメータ</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>対象エンジン</td><td>Aurora MySQL 互換エディション、Aurora PostgreSQL 互換エディション、RDS for MySQL、RDS for PostgreSQL、RDS for MariaDB</td></tr>
+          <tr><td>対象リージョン</td><td>すべての AWS リージョン</td></tr>
+          <tr><td>対象エンジンバージョン</td><td>ユーザーガイドの対応バージョン一覧を参照</td></tr>
+          <tr><td>使用する API</td><td><code class="inline">CreateBlueGreenDeployment</code> の <code class="inline">TargetResourceConfigurations</code> (AWS CLI: <code class="inline">--target-resource-configurations</code>)</td></tr>
+          <tr><td>エントリの構成</td><td><code class="inline">SourceArn</code> (必須: ブルー環境の DB クラスターまたは DB インスタンスの ARN) と <code class="inline">TargetKmsKeyId</code> (任意)</td></tr>
+          <tr><td>KMS キーの指定形式</td><td>キー ARN、キー ID、エイリアス ARN、エイリアス名のいずれか</td></tr>
+          <tr><td>エントリ数の上限</td><td>最大 20 エントリ。同じ <code class="inline">SourceArn</code> を複数のエントリに指定することは不可</td></tr>
+          <tr><td>Aurora の指定単位</td><td>DB クラスターの ARN を指定。クラスター内のすべての DB インスタンスが同じ KMS キーを使用</td></tr>
+          <tr><td>RDS の指定単位</td><td>DB インスタンスの ARN を指定。リードレプリカを暗号化する場合はレプリカごとにエントリを追加し、エントリごとに異なるキーを指定可能</td></tr>
+          <tr><td>KMS キーの要件</td><td>キーが存在し有効であること、操作するプリンシパルにキーの使用権限があること</td></tr>
+          <tr><td>暗号化の解除</td><td>暗号化済みのデータベースを暗号化なしに変更することは不可</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>⚖️ 暗号化変更の方法の比較</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>方法</th><th>ダウンタイム</th><th>アプリケーションの接続先</th><th>備考</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus">
+            <td class="wrap">✨ ブルー/グリーンデプロイ<br/>(今回のアップデート)</td>
+            <td>スイッチオーバー時のみ (通常 1 分未満)</td>
+            <td>変更不要 (名前とエンドポイントを引き継ぎ)</td>
+            <td>グリーン環境はスイッチオーバーまでブルー環境と同期</td>
+          </tr>
+          <tr>
+            <td class="wrap">📸 スナップショットからの復元</td>
+            <td>公式発表によると長時間のダウンタイムと手動での調整が必要</td>
+            <td>復元した新しいデータベースへの切り替えが必要</td>
+            <td>復元時に <code class="inline">KmsKeyId</code> を指定</td>
+          </tr>
+          <tr>
+            <td class="wrap">📑 リードレプリカの作成と昇格<br/>(RDS のみ)</td>
+            <td>昇格と切り替えの間</td>
+            <td>昇格した新しい DB インスタンスへの切り替えが必要</td>
+            <td>暗号化されていない DB インスタンスを暗号化する場合は、ソースと同じリージョンにレプリカを作成</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📝 API 変更履歴</h3>
+    <div class="info-box">
+      AWS API Changes フィード (2026 年 10 月 30 日から 12 月 29 日までの範囲) では、本アップデートに対応する Amazon RDS の API 変更エントリは確認できませんでした。<code class="inline">TargetResourceConfigurations</code> パラメータと <code class="inline">TargetResourceConfiguration</code> データ型 (<code class="inline">SourceArn</code>、<code class="inline">TargetKmsKeyId</code>) は、<a href="https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateBlueGreenDeployment.html" target="_blank" rel="noopener noreferrer" class="aws-link">CreateBlueGreenDeployment の API リファレンス</a>および AWS CLI リファレンスに記載されています。
+    </div>
+
+    <h3>🧾 TargetResourceConfigurations の JSON 構文</h3>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">TargetResourceConfigurations</span>
+      </div>
+      <pre><code class="language-json">[
+  {
+    "SourceArn": "arn:aws:rds:ap-northeast-1:123456789012:db:mydb",
+    "TargetKmsKeyId": "arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+  }
+]</code></pre>
+    </div>
+    <p class="small-text">💡 AWS CLI の短縮構文では <code class="inline">SourceArn=string,TargetKmsKeyId=string ...</code> の形式でも指定できます。</p>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>暗号化に使用する KMS キーが存在し、有効化されており、操作する IAM プリンシパルにキーの使用権限があること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>エンジンごとのブルー/グリーンデプロイの準備が完了していること (例: Aurora MySQL ではバイナリログを有効化したカスタム DB クラスターパラメータグループ、Aurora PostgreSQL や論理レプリケーションを使う RDS for PostgreSQL では <code class="inline">rds.logical_replication</code> の有効化、RDS for MySQL / MariaDB では自動バックアップの有効化)</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>対象のエンジンバージョンがブルー/グリーンデプロイに対応していること</span></div>
+
+    <h3>🚶 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip check">🔍 STEP 1<small>暗号化状態を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🟠 STEP 2<small>作成 (Aurora)</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔷 STEP 3<small>作成 (RDS + レプリカ)</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip check">✅ STEP 4<small>状態と暗号化を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip done">🔀 STEP 5<small>スイッチオーバー</small></div>
+    </div>
+    <div class="step-legend">
+      <span class="lg-check">確認</span>
+      <span class="lg-create">ブルー/グリーンデプロイの作成 (エンジンに応じて STEP 2 または 3)</span>
+      <span class="lg-done">切り替え</span>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>現在の暗号化状態を確認する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">AWS CLI</span>
+            <span class="code-title">StorageEncrypted と KmsKeyId の確認</span>
+          </div>
+          <pre><code class="language-bash"># RDS の DB インスタンスの場合
+aws rds describe-db-instances \
+  --db-instance-identifier mydb \
+  --query "DBInstances[0].[StorageEncrypted,KmsKeyId]" \
+  --output text
+
+# Aurora の DB クラスターの場合
+aws rds describe-db-clusters \
+  --db-cluster-identifier myaurora \
+  --query "DBClusters[0].[StorageEncrypted,KmsKeyId]" \
+  --output text</code></pre>
+        </div>
+        <p>ブルー環境となる DB インスタンスまたは DB クラスターについて、ストレージ暗号化が有効かどうか (<code class="inline">StorageEncrypted</code>) と、使用中の KMS キー (<code class="inline">KmsKeyId</code>) を確認します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>新しい KMS キーを指定してブルー/グリーンデプロイを作成する (Aurora)</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">AWS CLI</span>
+            <span class="code-title">Aurora DB クラスター</span>
+          </div>
+          <pre><code class="language-bash">aws rds create-blue-green-deployment \
+  --blue-green-deployment-name myaurora-encryption-change \
+  --source arn:aws:rds:ap-northeast-1:123456789012:cluster:myaurora \
+  --target-resource-configurations '[
+    {
+      "SourceArn": "arn:aws:rds:ap-northeast-1:123456789012:cluster:myaurora",
+      "TargetKmsKeyId": "alias/myaurora-cmk"
+    }
+  ]'</code></pre>
+        </div>
+        <p>Aurora DB クラスター <code class="inline">myaurora</code> をブルー環境とするブルー/グリーンデプロイを作成し、グリーン環境の DB クラスターをエイリアス <code class="inline">alias/myaurora-cmk</code> の KMS キーで暗号化します。Aurora ではキーが DB クラスター単位で適用されるため、<code class="inline">SourceArn</code> には DB クラスターの ARN を指定し、個々の DB インスタンスは指定しません。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>新しい KMS キーを指定してブルー/グリーンデプロイを作成する (RDS、リードレプリカあり)</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">AWS CLI</span>
+            <span class="code-title">RDS DB インスタンス + リードレプリカ</span>
+          </div>
+          <pre><code class="language-bash">aws rds create-blue-green-deployment \
+  --blue-green-deployment-name mydb-encryption-change \
+  --source arn:aws:rds:ap-northeast-1:123456789012:db:mydb \
+  --target-resource-configurations '[
+    {
+      "SourceArn": "arn:aws:rds:ap-northeast-1:123456789012:db:mydb",
+      "TargetKmsKeyId": "arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+    },
+    {
+      "SourceArn": "arn:aws:rds:ap-northeast-1:123456789012:db:mydb-replica-1",
+      "TargetKmsKeyId": "arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+    }
+  ]'</code></pre>
+        </div>
+        <p>RDS の DB インスタンス <code class="inline">mydb</code> とリードレプリカ <code class="inline">mydb-replica-1</code> に対応するグリーン環境を、指定した KMS キーで暗号化して作成します。</p>
+        <div class="warn-box">
+          <strong>⚠️ 注意</strong>: ブルー環境のプライマリ DB インスタンスが暗号化されていない、または AWS 所有キーを使用している場合は、暗号化されていない各リードレプリカについても <code class="inline">TargetKmsKeyId</code> を含むエントリを指定する必要があります。
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>グリーン環境の状態と暗号化を確認する</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">AWS CLI</span>
+            <span class="code-title">ブルー/グリーンデプロイのステータス確認</span>
+          </div>
+          <pre><code class="language-bash"># ブルー/グリーンデプロイのステータスを確認
+aws rds describe-blue-green-deployments \
+  --blue-green-deployment-identifier bgd-xxxxxxxxxxxxxxxx \
+  --query "BlueGreenDeployments[0].[Status,Target]" \
+  --output text</code></pre>
+        </div>
+        <p>ブルー/グリーンデプロイのステータスが <code class="inline">AVAILABLE</code> になり、グリーン環境のリソースが利用可能になったことを確認します。あわせて、ステップ 1 と同じコマンドをグリーン環境のリソース識別子に対して実行し、<code class="inline">StorageEncrypted</code> が <code class="inline">True</code> で、<code class="inline">KmsKeyId</code> が指定したキーになっていることを確認します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>スイッチオーバーする</h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">AWS CLI</span>
+            <span class="code-title">スイッチオーバー (タイムアウト 300 秒)</span>
+          </div>
+          <pre><code class="language-bash">aws rds switchover-blue-green-deployment \
+  --blue-green-deployment-identifier bgd-xxxxxxxxxxxxxxxx \
+  --switchover-timeout 300</code></pre>
+        </div>
+        <p>グリーン環境を新しい本番環境に切り替えます。<code class="inline">--switchover-timeout</code> には許容できる最大のダウンタイムを秒単位で指定し、この時間内に完了しない場合はスイッチオーバーが中止されます。スイッチオーバー後、旧ブルー環境のリソースは名前の末尾に <code class="inline">-old1</code> などが付与された状態で残るため、不要になった時点で削除します。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item">
+          <strong>📜 コンプライアンス対応の迅速化</strong>
+          暗号化されていない本番データベースを、長時間のメンテナンスウィンドウを確保せずに暗号化できるため、保管時の暗号化要件への対応を短期間で進められます
+        </div>
+        <div class="merit-item">
+          <strong>🏪 業務影響の最小化</strong>
+          ダウンタイムがスイッチオーバー時の短時間に限られるため、24 時間稼働のサービスでも暗号化変更を計画しやすくなります
+        </div>
+        <div class="merit-item">
+          <strong>🔑 キー管理ポリシーへの追従</strong>
+          組織のキー管理方針の変更に合わせて、AWS マネージドキーからカスタマーマネージドキーへの移行などを本番環境に適用しやすくなります
+        </div>
+      </div>
+      <div class="merit-col tech">
+        <h3>⚙️ 技術面</h3>
+        <div class="merit-item">
+          <strong>🧹 手順の簡素化</strong>
+          スナップショットの取得、復元、接続先の切り替えといった手作業が、ブルー/グリーンデプロイの作成とスイッチオーバーに置き換わります
+        </div>
+        <div class="merit-item">
+          <strong>🔬 事前検証が可能</strong>
+          スイッチオーバー前に、新しいキーで暗号化されたグリーン環境でアプリケーションの動作やパフォーマンスを確認できます
+        </div>
+        <div class="merit-item">
+          <strong>🔌 接続設定の変更が不要</strong>
+          スイッチオーバー時に名前とエンドポイントが引き継がれるため、アプリケーションの接続文字列を変更する必要がありません
+        </div>
+        <div class="merit-item">
+          <strong>🛡️ データ損失の防止</strong>
+          スイッチオーバー中は両環境への書き込みがブロックされ、データ損失のない切り替えが行われます
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>暗号化済みの DB クラスターまたは DB インスタンスを、暗号化なしに変更することはできません</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>Aurora Global Database では <code class="inline">TargetResourceConfigurations</code> がサポートされていないため、グリーン環境の暗号化を変更できません</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>ブルー環境とグリーン環境のリソースは同じ AWS アカウントに存在する必要があります</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>ブルー/グリーンデプロイ自体の制限として、クロスリージョンリードレプリカ、Capacity Reservations はサポートされません。RDS ではカスケードリードレプリカと Multi-AZ DB クラスターも対象外です</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>ブルー/グリーンデプロイは、AWS Secrets Manager によるマスターユーザーパスワードの管理をサポートしていません</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">TargetResourceConfigurations</code> に指定できるのは最大 20 エントリで、同じ <code class="inline">SourceArn</code> を複数回指定することはできません</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>対象のエンジンバージョンには制約があるため、ユーザーガイドで対応バージョンを確認する必要があります</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card wide">
+        <h4>⏪ ポイントインタイムリカバリ (PITR) の履歴</h4>
+        <p>スイッチオーバー後、PITR の履歴は新しい本番環境に引き継がれません。新しい本番環境の最も早い復元可能時刻はグリーン環境の作成時点になるため、復旧要件 (RPO) を満たせるよう、旧ブルー環境を必要な期間保持することが推奨されています。</p>
+      </div>
+      <div class="consider-card">
+        <h4>💰 コスト</h4>
+        <p>ブルー/グリーンデプロイが存在する間は、グリーン環境にもブルー環境と同等の料金が発生します。旧ブルー環境もスイッチオーバー後に削除するまで課金が続きます。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🆔 リソース ID の変更</h4>
+        <p>スイッチオーバー後、新しい本番環境のリソース ID はブルー環境のものと異なります。リソース ID を使用している IAM ポリシー、AWS CloudTrail の監視、AWS Backup の設定、Performance Insights API の呼び出しなどを更新する必要があります。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🗝️ 旧キーと旧スナップショット</h4>
+        <p>暗号化済みの DB インスタンスのスナップショットは DB インスタンスと同じ KMS キーで暗号化されます。旧ブルー環境やそのスナップショットを保持している間は、旧 KMS キーを無効化しないように注意が必要です。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🐘 PostgreSQL の論理レプリケーション</h4>
+        <p>Aurora PostgreSQL や論理レプリケーションを使用する RDS for PostgreSQL では、DDL や DCL がブルー環境からグリーン環境に複製されません。ブルー/グリーンデプロイが存在する間は、スキーマ変更や権限変更を避ける必要があります。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🐢 RDS のグリーン環境の遅延読み込み</h4>
+        <p>RDS のグリーン環境はスナップショットからの復元で作成され、データはバックグラウンドで遅延読み込みされます。スイッチオーバー前にストレージの初期化が完了していることを確認すると、切り替え直後のパフォーマンス低下を避けやすくなります。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔄 キーローテーションとの違い</h4>
+        <p>本機能は別の KMS キーへの切り替えであり、AWS KMS のキーローテーション機能とは異なる操作です。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>🛒 ユースケース 1: 暗号化されていない本番データベースの暗号化</h4>
+      <p><span class="label">シナリオ</span>: セキュリティ監査で、数年前に暗号化なしで作成した RDS for MySQL の本番 DB インスタンスについて、保管時の暗号化を求められた。EC サイトのため、長時間のサービス停止は避けたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">AWS CLI</span>
+          <span class="code-title">プライマリとリードレプリカを同じキーで暗号化</span>
+        </div>
+        <pre><code class="language-bash">aws rds create-blue-green-deployment \
+  --blue-green-deployment-name ec-db-encrypt \
+  --source arn:aws:rds:ap-northeast-1:123456789012:db:ec-db \
+  --target-resource-configurations '[
+    {"SourceArn": "arn:aws:rds:ap-northeast-1:123456789012:db:ec-db",
+     "TargetKmsKeyId": "alias/ec-db-cmk"},
+    {"SourceArn": "arn:aws:rds:ap-northeast-1:123456789012:db:ec-db-replica",
+     "TargetKmsKeyId": "alias/ec-db-cmk"}
+  ]'</code></pre>
+      </div>
+      <div class="effect">✅ <strong style="color: var(--aws-white);">効果</strong>: 新しいキーで暗号化したグリーン環境を構築し、アクセスの少ない時間帯にスイッチオーバーすることで、停止時間を短時間に抑えて暗号化を完了できます。エンドポイントが引き継がれるため、アプリケーション側の設定変更も不要です。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🔐 ユースケース 2: Aurora のカスタマーマネージドキーへの移行</h4>
+      <p><span class="label">シナリオ</span>: Aurora PostgreSQL の DB クラスターを AWS マネージドキーで暗号化して運用している。AWS マネージドキーで暗号化されたスナップショットは他アカウントと共有できないため、検証用アカウントへのスナップショット共有やキーポリシーによるアクセス制御を実現するために、カスタマーマネージドキーへ切り替えたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">AWS CLI</span>
+          <span class="code-title">DB クラスターの ARN を 1 つ指定</span>
+        </div>
+        <pre><code class="language-bash">aws rds create-blue-green-deployment \
+  --blue-green-deployment-name app-aurora-cmk \
+  --source arn:aws:rds:ap-northeast-1:123456789012:cluster:app-aurora \
+  --target-resource-configurations '[
+    {"SourceArn": "arn:aws:rds:ap-northeast-1:123456789012:cluster:app-aurora",
+     "TargetKmsKeyId": "arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"}
+  ]'</code></pre>
+      </div>
+      <div class="effect">✅ <strong style="color: var(--aws-white);">効果</strong>: DB クラスターの ARN を 1 つ指定するだけで、クラスター内のすべての DB インスタンスがカスタマーマネージドキーを使用するグリーン環境を作成できます。スイッチオーバー後のスナップショットはカスタマーマネージドキーで暗号化されるため、キーポリシーを設定すれば他アカウントとの共有が可能になります。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🏢 ユースケース 3: 組織再編に伴う KMS キーの付け替え</h4>
+      <p><span class="label">シナリオ</span>: 事業部の統合により、RDS for PostgreSQL のデータベースを、統合後の事業部が管理するカスタマーマネージドキーへ移行する必要がある。分析用のリードレプリカは、分析チームが管理する別のキーで暗号化したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">AWS CLI</span>
+          <span class="code-title">プライマリとリードレプリカで別のキーを指定</span>
+        </div>
+        <pre><code class="language-bash">aws rds create-blue-green-deployment \
+  --blue-green-deployment-name sales-db-key-migration \
+  --source arn:aws:rds:ap-northeast-1:123456789012:db:sales-db \
+  --target-resource-configurations '[
+    {"SourceArn": "arn:aws:rds:ap-northeast-1:123456789012:db:sales-db",
+     "TargetKmsKeyId": "alias/merged-division-key"},
+    {"SourceArn": "arn:aws:rds:ap-northeast-1:123456789012:db:sales-db-analytics",
+     "TargetKmsKeyId": "alias/analytics-team-key"}
+  ]'</code></pre>
+      </div>
+      <div class="effect">✅ <strong style="color: var(--aws-white);">効果</strong>: RDS ではリードレプリカごとに異なる KMS キーを指定できるため、プライマリとリードレプリカで管理主体の異なるキーを使い分けた構成へ、一度のスイッチオーバーで移行できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-banner">
+      <div class="pb-icon">🧮</div>
+      <div>
+        <span class="pb-main">デプロイが存在する期間はおおよそ 2 倍のコスト</span>
+        公式発表には、本機能自体に関する追加料金の記載はありません。Amazon RDS の FAQ によると、ブルー/グリーンデプロイのグリーン環境にはブルー環境と同じ料金が発生します。また、スイッチオーバー後の旧本番環境にも、削除するまで通常の料金が発生します。カスタマーマネージドキーを使用する場合は、別途 AWS KMS の料金が発生します。
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <p class="chart-title">料金例: 15 日間の概算料金</p>
+      <p class="chart-sub">単位: 米ドル。Amazon RDS の FAQ に掲載されている例 (オンデマンド $1.926/時間、インスタンスと EBS の合計)</p>
+      <div class="chart-legend" aria-hidden="true">
+        <span class="lg-ctx">ブルー環境のみ</span>
+        <span class="lg-accent">ブルー/グリーンデプロイを維持</span>
+      </div>
+      <div class="bar-chart">
+        <div class="bar-row" tabindex="0" aria-label="ブルー環境のみ、15 日間、概算 1,387 ドル">
+          <div class="bar-label">ブルー環境のみ<small>15 日間</small></div>
+          <div class="bar-track">
+            <div class="bar-fill ctx" style="width: 34.68%;"></div>
+            <span class="bar-value">$1,387</span>
+          </div>
+          <div class="bar-tip">ブルー環境のみ (15 日間)<br/>概算 $1,387 / オンデマンド $1.926/時間</div>
+        </div>
+        <div class="bar-row" tabindex="0" aria-label="ブルー/グリーンデプロイを 15 日間維持した場合の合計、概算 2,774 ドル、ブルー環境のみの 2 倍">
+          <div class="bar-label">ブルー/グリーンデプロイ<small>15 日間維持した場合の合計</small></div>
+          <div class="bar-track">
+            <div class="bar-fill accent" style="width: 69.35%;"></div>
+            <span class="bar-value">$2,774 <small>(2 倍)</small></span>
+          </div>
+          <div class="bar-tip">ブルー/グリーンデプロイを 15 日間維持 (合計)<br/>概算 $2,774 / ブルー環境 + グリーン環境</div>
+        </div>
+      </div>
+      <div class="bar-axis" aria-hidden="true">
+        <div></div>
+        <div class="bar-axis-ticks">
+          <span style="left: 0%;">$0</span>
+          <span style="left: 25%;">$1,000</span>
+          <span style="left: 50%;">$2,000</span>
+          <span style="left: 75%;">$3,000</span>
+          <span style="left: 100%;">$4,000</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th style="text-align: right;">料金 (概算)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="wrap">ブルー環境のみ (オンデマンド $1.926/時間、インスタンスと EBS の合計、15 日間)</td><td class="num">$1,387</td></tr>
+          <tr class="focus"><td class="wrap">ブルー/グリーンデプロイを 15 日間維持した場合の合計</td><td class="num">$2,774</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="warn-box">
+      <strong>💡 コストを抑えるには</strong>: グリーン環境の検証を計画的に進め、スイッチオーバー後に PITR などの要件を満たした時点で旧環境を削除することが有効です。詳細は <a href="https://aws.amazon.com/rds/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon RDS の料金ページ</a>および <a href="https://aws.amazon.com/rds/aurora/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Aurora の料金ページ</a>を参照してください。
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <p>
+      <span class="highlight">すべての AWS リージョン</span>で、以下のエンジンに対して利用できます。対応するエンジンバージョンは、ユーザーガイドを参照してください。
+    </p>
+    <div class="chip-row">
+      <span class="chip ok">🟠 Aurora MySQL 互換エディション</span>
+      <span class="chip ok">🟠 Aurora PostgreSQL 互換エディション</span>
+      <span class="chip ok">🔷 RDS for MySQL</span>
+      <span class="chip ok">🔷 RDS for PostgreSQL</span>
+      <span class="chip ok">🔷 RDS for MariaDB</span>
+    </div>
+    <p class="small-text">🖥️ Amazon RDS コンソール、AWS CLI、AWS SDK から利用を開始できます。</p>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card">
+        <strong>🔑 AWS Key Management Service (AWS KMS)</strong>
+        グリーン環境の暗号化に使用するキーを管理します。カスタマーマネージドキーではキーポリシーで利用者を制御でき、AWS CloudTrail でキーの使用状況を監査できます。
+      </div>
+      <div class="related-card">
+        <strong>🚦 Amazon RDS Proxy</strong>
+        ブルー/グリーンデプロイのスイッチオーバー時に、DNS の伝播を待たずに接続を新しい本番環境へリダイレクトし、ダウンタイムの短縮に役立ちます。ブルー環境を事前に RDS Proxy のターゲットとして登録しておく必要があります。
+      </div>
+      <div class="related-card">
+        <strong>📸 Amazon RDS の復元とリードレプリカによる暗号化変更</strong>
+        2026 年 12 月 16 日の発表により、RDS ではスナップショット復元、ポイントインタイム復元、リードレプリカ作成時にも <code class="inline">KmsKeyId</code> で暗号化を変更できます。ダウンタイムを許容できる場合の代替手段となります。
+      </div>
+      <div class="related-card">
+        <strong>💾 AWS Backup</strong>
+        スイッチオーバー後はリソース ID が変わるため、AWS Backup で管理している場合は設定を見直す必要があります。
+      </div>
+    </div>
+    <p class="small-text">📊 関連するインフォグラフィック</p>
+    <ul class="small-text">
+      <li><a href="https://takech9203.github.io/news-summary/aws/20261216-amazon-rds-simplifies-encryption-changes-cross-account-snapshot-restores.html" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon RDS - スナップショット復元時などの暗号化変更 (2026 年 12 月 16 日)</a></li>
+      <li><a href="https://takech9203.github.io/news-summary/aws/20260409-rds-proxy-blue-green.html" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon RDS Proxy - ブルー/グリーンデプロイのサポート</a></li>
+    </ul>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      今回のアップデートにより、Amazon RDS と Amazon Aurora のブルー/グリーンデプロイで、<span class="highlight">データベースの暗号化や KMS キーの変更を、スイッチオーバー時の短いダウンタイムだけで実施</span>できるようになりました。暗号化されていない本番データベースや、キー管理方針の変更が必要なデータベースを運用している場合は、以下の流れで進めることを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🧪 検証環境で試す</strong>
+        まず検証環境で <code class="inline">TargetResourceConfigurations</code> を使ったブルー/グリーンデプロイを試す
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🔍 影響を確認する</strong>
+        PITR 履歴のリセットやリソース ID の変更といった影響を確認する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>📅 本番適用を計画する</strong>
+        確認結果を踏まえて、本番環境への適用を計画する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-rds-blue-green-encryption-changes/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/blue-green-deployments-creating.html" target="_blank" rel="noopener noreferrer" class="aws-link">Creating a blue/green deployment in Amazon Aurora</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/blue-green-deployments-considerations.html" target="_blank" rel="noopener noreferrer" class="aws-link">Limitations and considerations for Amazon Aurora blue/green deployments</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/blue-green-deployments-considerations.html" target="_blank" rel="noopener noreferrer" class="aws-link">Limitations and considerations for Amazon RDS blue/green deployments</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/blue-green-deployments-overview.html" target="_blank" rel="noopener noreferrer" class="aws-link">Overview of Amazon RDS Blue/Green Deployments</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.Encryption.html#Overview.Encryption.Changing" target="_blank" rel="noopener noreferrer" class="aws-link">Encrypting an unencrypted DB instance or changing its KMS key (RDS)</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Overview.Encryption.html" target="_blank" rel="noopener noreferrer" class="aws-link">Encrypting Amazon Aurora resources</a></li>
+    </ul>
+    <h4>API / CLI リファレンス</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateBlueGreenDeployment.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: CreateBlueGreenDeployment</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_TargetResourceConfiguration.html" target="_blank" rel="noopener noreferrer" class="aws-link">API リファレンス: TargetResourceConfiguration</a></li>
+      <li><a href="https://docs.aws.amazon.com/cli/latest/reference/rds/create-blue-green-deployment.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS CLI リファレンス: create-blue-green-deployment</a></li>
+    </ul>
+    <h4>FAQ と料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/rds/faqs/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon RDS FAQ</a></li>
+      <li><a href="https://aws.amazon.com/rds/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ (Amazon RDS)</a></li>
+      <li><a href="https://aws.amazon.com/rds/aurora/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">料金ページ (Amazon Aurora)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

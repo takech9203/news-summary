@@ -1,0 +1,1645 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon Connect Customer - エージェント単位で後処理 (ACW) を無効化、またはオンデマンドで利用可能に</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+  --state-contact: #00A1C9;
+  --state-acw: #FF9900;
+  --state-avail: #4CAF50;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.teal {
+  background: rgba(0, 161, 201, 0.15);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+.service-badge.new {
+  background: rgba(29, 129, 2, 0.2);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+strong.w { color: var(--aws-white); }
+
+code.inline {
+  font-family: 'Courier New', Consolas, Menlo, 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+.small-text { font-size: 14px; }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* モード別の状態遷移 */
+.mode-card {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 18px 20px 14px 20px;
+  margin: 18px 0;
+}
+
+.mode-card-title { font-size: 15px; font-weight: 600; color: var(--aws-white); margin: 0 0 2px 0; }
+.mode-card-sub { font-size: 12px; color: var(--aws-light-gray); margin: 0 0 12px 0; }
+
+.mode-row {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 0;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+}
+
+.mode-row:first-of-type { border-top: none; }
+
+.mode-label {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--aws-white);
+  line-height: 1.4;
+}
+
+.mode-label code.inline { font-size: 12px; margin-left: 4px; }
+.mode-label small { display: block; font-size: 12px; font-weight: 400; color: var(--aws-light-gray); }
+
+.mode-flow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.st {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aws-white);
+  background: rgba(255, 255, 255, 0.04);
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  line-height: 1.35;
+}
+
+.st small { display: block; font-size: 11px; font-weight: 400; color: var(--aws-light-gray); }
+.st.contact { border-color: var(--state-contact); background: rgba(0, 161, 201, 0.1); }
+.st.acw { border-color: var(--state-acw); background: rgba(255, 153, 0, 0.12); }
+.st.avail { border-color: var(--state-avail); background: rgba(29, 129, 2, 0.15); }
+.st.skip { border-style: dashed; border-color: rgba(255, 255, 255, 0.3); color: var(--aws-light-gray); font-weight: 400; background: transparent; text-decoration: line-through; }
+
+.st-arrow { color: var(--aws-orange); font-weight: 700; font-size: 18px; }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.legend span::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.legend .lg-contact::before { background: var(--state-contact); }
+.legend .lg-acw::before { background: var(--state-acw); }
+.legend .lg-avail::before { background: var(--state-avail); }
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* 使い分け例 */
+.persona-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.persona {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.persona .p-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.persona .p-icon { font-size: 30px; }
+.persona strong { color: var(--aws-white); font-size: 15px; }
+.persona .p-mode { margin-top: 8px; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* モードタイル */
+.mode-tiles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 8px 0;
+}
+
+.mode-tile {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.mode-tile .mt-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mode-tile strong { color: var(--aws-white); font-size: 14px; }
+.mode-tile code.inline { font-size: 11px; white-space: nowrap; }
+.mode-tile.new { background: rgba(255, 153, 0, 0.12); border-color: var(--aws-orange); }
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+.chip.warn { border-color: rgba(255, 173, 51, 0.8); color: #FFD08A; background: rgba(255, 173, 51, 0.1); }
+.chip.sm { font-size: 12px; padding: 1px 10px; white-space: nowrap; }
+
+/* タイムアウトタイル */
+.limit-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 12px 0 16px 0;
+}
+
+.limit-tile {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-top: 3px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+  font-size: 12px;
+}
+
+.limit-tile .lt-label { font-size: 12px; color: var(--aws-light-gray); }
+.limit-tile .lt-value { font-size: 20px; font-weight: 700; color: var(--aws-white); line-height: 1.3; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.limit-tile .lt-value small { font-size: 13px; font-weight: 600; }
+.limit-tile.chat { border-top-color: var(--aws-teal); }
+.limit-tile.zero { border-top-color: var(--aws-purple); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; white-space: nowrap; }
+td code.inline { font-size: 0.86em; }
+td.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+td.wrap, td:first-child.wrap { white-space: normal; }
+td.nw, th.nw { white-space: nowrap; }
+td.nw .aws-link { word-break: normal; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+/* 料金 / リージョン */
+.price-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.16), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.price-banner .pb-icon { font-size: 40px; flex-shrink: 0; }
+.price-banner .pb-main { font-size: 20px; font-weight: 700; color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', Consolas, Menlo, 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ */
+.step-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+}
+
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; }
+.step-chip.console { border-color: var(--aws-teal); }
+.step-chip.done { border-color: #4CAF50; }
+.step-arrow { color: var(--aws-orange); font-size: 18px; font-weight: 700; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* パンくず */
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.crumb {
+  background: rgba(0, 161, 201, 0.12);
+  border: 1px solid rgba(0, 161, 201, 0.6);
+  color: var(--aws-white);
+  border-radius: 6px;
+  padding: 3px 10px;
+}
+
+.crumb.plain { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.25); }
+.crumb-sep { color: var(--aws-orange); font-weight: 700; }
+
+.field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 10px 0;
+}
+
+.field-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.field-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* 移行図 */
+.migrate {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.migrate-lane {
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.migrate-lane.old { background: rgba(255, 255, 255, 0.04); border: 1px dashed rgba(255, 255, 255, 0.35); }
+.migrate-lane.new { background: rgba(29, 129, 2, 0.12); border: 1px solid rgba(76, 175, 80, 0.6); }
+.migrate-lane .ml-title { font-weight: 700; color: var(--aws-white); margin-bottom: 6px; display: block; }
+.migrate-lane code.inline { font-size: 12px; }
+.migrate-arrow { color: var(--aws-orange); font-weight: 700; font-size: 22px; text-align: center; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; border-color: rgba(255, 173, 51, 0.7); background: rgba(255, 173, 51, 0.1); }
+.consider-card .table-wrap { margin: 10px 0 4px 0; }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.channel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.channel-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.channel-card .ch-name { display: block; font-weight: 700; color: var(--aws-white); font-size: 15px; margin-bottom: 6px; }
+.channel-card .ch-mode { display: block; margin: 6px 0 4px 0; }
+.channel-card.off { border-color: rgba(76, 175, 80, 0.6); }
+.channel-card.od { border-color: rgba(255, 173, 51, 0.7); }
+.channel-card.on { border-color: rgba(0, 161, 201, 0.6); }
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .persona-grid, .field-grid, .channel-grid { grid-template-columns: 1fr; }
+  .stat-row, .limit-tiles { grid-template-columns: 1fr 1fr; }
+  .mode-row { grid-template-columns: 1fr; gap: 6px; }
+  .migrate { grid-template-columns: 1fr; }
+  .migrate-arrow { transform: rotate(90deg); }
+  .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .price-banner { flex-direction: column; text-align: center; }
+  td:first-child { white-space: normal; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon Connect Customer</span>
+      <span class="service-badge outline">After Contact Work (ACW)</span>
+      <span class="service-badge outline">エージェント単位</span>
+      <span class="service-badge outline">チャネル単位</span>
+      <span class="service-badge teal">CCP / エージェントワークスペース</span>
+      <span class="service-badge new">✨ Disabled / On-demand モード</span>
+    </div>
+    <h1>📞 Amazon Connect Customer - エージェント単位で後処理 (ACW) を無効化、またはオンデマンドで利用可能に</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 29 日</span> | Amazon Connect Customer | エージェントごと、チャネルごとの After Contact Work (ACW) モード設定 (Enabled / Disabled / On-demand)
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon Connect Customer で、管理者が<span class="highlight">エージェントごとに後処理 (After Contact Work、以下 ACW) を無効化</span>できるようになりました。ACW を無効化したエージェントは、コンタクトが終了すると ACW に入らずに直接 [Available] 状態に戻り、次のコンタクトを受けられます。
+    </p>
+    <p>
+      あわせて、エージェント自身が必要なときだけ ACW をリクエストできる<span class="highlight">「On-demand」モード</span>も追加されました。On-demand モードでは、エージェントがコンタクトの対応中にコンタクトコントロールパネル (CCP) から ACW をリクエストすると、コンタクト終了後に ACW に入ります。リクエストした ACW には、設定したタイムアウトが適用されます。これらの設定は<strong class="w">チャネル (音声、チャット、タスク、E メール) ごと</strong>に行うため、エージェントの役割に合わせて ACW の動作を調整できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🎛️</div>
+        <div class="stat-value">3 <small>モード</small></div>
+        <div class="stat-label">Enabled、Disabled、<br/>On-demand から選択</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📡</div>
+        <div class="stat-value">4 <small>チャネル</small></div>
+        <div class="stat-label">音声、チャット、タスク、<br/>E メールごとに設定</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🙋</div>
+        <div class="stat-value">承認不要</div>
+        <div class="stat-label">On-demand での<br/>エージェントの ACW リクエスト</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌍</div>
+        <div class="stat-value">全商用<small>リージョン</small></div>
+        <div class="stat-label">+ AWS GovCloud (US-West)<br/>リージョン</div>
+      </div>
+    </div>
+
+    <div class="mode-card">
+      <p class="mode-card-title">🔀 ACW モード別: コンタクト終了後のエージェントの状態の流れ</p>
+      <p class="mode-card-sub">各ブロックの長さは時間を表すものではありません。ACW は [Close contact] の選択またはタイムアウトで終了し、[Available] に戻ります</p>
+      <div class="mode-row">
+        <div class="mode-label">Enabled<code class="inline">ON</code><small>デフォルト</small></div>
+        <div class="mode-flow">
+          <span class="st contact">📞 コンタクト対応</span>
+          <span class="st-arrow">→</span>
+          <span class="st acw">📝 ACW<small>自動的に開始、タイムアウトを適用</small></span>
+          <span class="st-arrow">→</span>
+          <span class="st avail">✅ Available</span>
+        </div>
+      </div>
+      <div class="mode-row">
+        <div class="mode-label">Disabled<code class="inline">OFF</code><small>今回追加</small></div>
+        <div class="mode-flow">
+          <span class="st contact">📞 コンタクト対応</span>
+          <span class="st-arrow">→</span>
+          <span class="st skip">ACW</span>
+          <span class="st-arrow">→</span>
+          <span class="st avail">✅ Available<small>直接戻る、タイムアウトは適用されない</small></span>
+        </div>
+      </div>
+      <div class="mode-row">
+        <div class="mode-label">On-demand<code class="inline">ON_DEMAND</code><small>今回追加 / リクエストあり</small></div>
+        <div class="mode-flow">
+          <span class="st contact">📞 コンタクト対応<small>🙋 対応中に CCP で ACW をリクエスト</small></span>
+          <span class="st-arrow">→</span>
+          <span class="st acw">📝 ACW<small>リクエストした ACW にタイムアウトを適用</small></span>
+          <span class="st-arrow">→</span>
+          <span class="st avail">✅ Available</span>
+        </div>
+      </div>
+      <div class="mode-row">
+        <div class="mode-label">On-demand<code class="inline">ON_DEMAND</code><small>今回追加 / リクエストなし</small></div>
+        <div class="mode-flow">
+          <span class="st contact">📞 コンタクト対応</span>
+          <span class="st-arrow">→</span>
+          <span class="st skip">ACW</span>
+          <span class="st-arrow">→</span>
+          <span class="st avail">✅ Available<small>デフォルトではすべてのコンタクトで ACW は無効</small></span>
+        </div>
+      </div>
+      <div class="legend" aria-hidden="true">
+        <span class="lg-contact">コンタクト対応中</span>
+        <span class="lg-acw">ACW (後処理)</span>
+        <span class="lg-avail">Available (次のコンタクトを受信可能)</span>
+      </div>
+    </div>
+
+    <h3>🧭 公式発表で挙げられている使い分けの例</h3>
+    <div class="persona-grid">
+      <div class="persona">
+        <div class="p-head"><span class="p-icon">📞</span><strong>定型的で大量の通話を処理するエージェント</strong></div>
+        ACW を完全にスキップし、すぐに次のコンタクトを受ける
+        <div class="p-mode"><span class="chip ok sm">Disabled</span></div>
+      </div>
+      <div class="persona">
+        <div class="p-head"><span class="p-icon">🧩</span><strong>複雑なコンタクトを担当するエージェント</strong></div>
+        メモを記録するために、必要なコンタクトで ACW をリクエスト
+        <div class="p-mode"><span class="chip warn sm">On-demand</span></div>
+      </div>
+    </div>
+
+    <p>本アップデートの主な対象は以下のとおりです。</p>
+    <div class="chip-row">
+      <span class="chip info">🧑‍💼 コンタクトセンターの運用効率を高めたい管理者</span>
+      <span class="chip info">📈 エージェントの稼働率を改善したい運用責任者</span>
+    </div>
+
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ アップデート前の課題</h3>
+        <ul>
+          <li>ACW はすべてのコンタクトに適用され、スキップする方法がなかった</li>
+          <li>後処理が不要な定型的なコンタクトでも、エージェントは毎回 ACW を経由してから次のコンタクトを受ける必要があった</li>
+          <li>必要なコンタクトだけで ACW を使うといった、コンタクト単位での使い分けができなかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ アップデート後の改善</h3>
+        <ul>
+          <li>エージェントごと、チャネルごとに ACW を無効化し、コンタクト終了後すぐに [Available] 状態に戻せるようになった</li>
+          <li>On-demand モードにより、エージェントが ACW の必要なコンタクトだけで ACW をリクエストできるようになった</li>
+          <li>同じエージェントでも、チャネルごとに Enabled、Disabled、On-demand を組み合わせて設定できるようになった</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <p class="diagram-caption">⚙️ コンタクト終了時の ACW モード別の動作</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    Admin(["👤 管理者"])
+    Contact(["📞 コンタクト終了"])
+    Mode{"⚙️ チャネルの<br/>ACW モード"}
+    Req{"🙋 対応中に ACW を<br/>リクエスト済みか"}
+    ACW1["📝 ACW 開始<br/>タイムアウトを適用"]
+    ACW2["📝 ACW 開始<br/>タイムアウトを適用"]
+    Avail["✅ Available<br/>次のコンタクトを受信可能"]
+
+    Admin -.->|ユーザーごとに設定| Mode
+    Contact --> Mode
+    Mode -->|Enabled ON| ACW1
+    Mode -->|Disabled OFF| Avail
+    Mode -->|On-demand ON_DEMAND| Req
+    Req -->|はい| ACW2
+    Req -->|いいえ| Avail
+    ACW1 -->|Close contact またはタイムアウト| Avail
+    ACW2 -->|Close contact またはタイムアウト| Avail
+
+    classDef user fill:#E3F2FD,stroke:#BBDEFB,stroke-width:2px,color:#1565C0
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+
+    class Admin,Contact user
+    class Mode,Req decision
+    class ACW1,ACW2 process
+    class Avail input
+      </pre>
+    </div>
+    <div class="diagram-note">
+      <strong>💡 ポイント</strong>: コンタクトが終了すると、エージェントのそのチャネルに設定された ACW モードに応じて遷移先が決まります。Disabled の場合は ACW を経由せずに [Available] に戻り、On-demand の場合はコンタクト終了時点でエージェントが ACW をリクエストしていたかどうかで動作が分かれます。
+    </div>
+
+    <p class="diagram-caption">🙋 On-demand モードでの ACW リクエストの流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant A as 🧑‍💼 エージェント
+    participant C as 🖥️ CCP またはエージェントワークスペース
+    participant S as ☁️ Connect Customer
+
+    A->>C: 対応中に Enable after contact work を選択
+    C->>S: UpdateContact で AfterContactWorkHandling を ENABLED に設定
+    Note over C,S: サービスリンクロール経由で呼び出し
+    opt リクエストを取り消す場合
+        A->>C: Disable after contact work を選択
+        C->>S: AfterContactWorkHandling を DISABLED に設定
+    end
+    S-->>A: コンタクト終了
+    alt ENABLED が設定されている
+        S-->>A: ACW に遷移しタイムアウトを適用
+    else 未設定または DISABLED
+        S-->>A: Available に遷移
+    end
+      </pre>
+    </div>
+    <div class="diagram-note">
+      <strong>🔍 ポイント</strong>: On-demand モードでは、エージェントによる ACW のリクエストに<strong>承認は不要</strong>です。コンタクト終了時点で選択されていた設定に従って、ACW に入るか [Available] に戻るかが決まります。
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⭐ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>🎛️ ACW モードの選択 (チャネル単位)</h4>
+        <p>User management の [Contact handling] セクションで、チャネルごとに [ACW setting] を選択します。</p>
+        <div class="mode-tiles">
+          <div class="mode-tile">
+            <div class="mt-head"><strong>Enabled (デフォルト)</strong><code class="inline">ON</code></div>
+            コンタクト終了時にエージェントが ACW に入る
+          </div>
+          <div class="mode-tile new">
+            <div class="mt-head"><strong>✨ Disabled</strong><code class="inline">OFF</code></div>
+            エージェントは ACW をスキップし、コンタクト終了時に直接 [Available] に戻る。ACW タイムアウトは適用されない
+          </div>
+          <div class="mode-tile new">
+            <div class="mt-head"><strong>✨ On-demand</strong><code class="inline">ON_DEMAND</code></div>
+            エージェントが ACW の必要なコンタクトを判断する。デフォルトではすべてのコンタクトで ACW は無効
+          </div>
+        </div>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">2</span>🙋 エージェントによる ACW のリクエスト (On-demand)</h4>
+        <ul>
+          <li>エージェントはコンタクトに接続している間に、CCP で [Enable after contact work] を選択して ACW をリクエストできる</li>
+          <li>[Disable after contact work] を選択すると、リクエストを取り消せる</li>
+          <li>リクエストに<strong class="w">承認は不要</strong></li>
+          <li>カスタム CCP を利用している場合は、<a href="https://github.com/amazon-connect/amazon-connect-streams" target="_blank" rel="noopener noreferrer" class="aws-link">Connect Customer Streams JS ライブラリ</a>を使用して ACW をリクエストできる</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">3</span>⏱️ ACW タイムアウトの設定</h4>
+        <ul>
+          <li>Enabled と On-demand のチャネルで [Timeout (seconds)] を設定する</li>
+          <li>On-demand では、エージェントがリクエストした ACW にタイムアウトが適用される</li>
+          <li>Disabled のチャネルではタイムアウトは適用されない</li>
+        </ul>
+        <div class="chip-row">
+          <span class="chip sm">Enabled: 適用</span>
+          <span class="chip warn sm">On-demand: リクエストした ACW に適用</span>
+          <span class="chip ng sm">Disabled: 適用なし</span>
+        </div>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">4</span>🔌 API による設定と参照</h4>
+        <ul>
+          <li><code class="inline">CreateUser</code> と <code class="inline">UpdateUserConfig</code> の <code class="inline">AfterContactWorkConfigs</code> に <code class="inline">AfterContactWorkMode</code> (<code class="inline">ON</code>、<code class="inline">OFF</code>、<code class="inline">ON_DEMAND</code>) が追加された</li>
+          <li><code class="inline">DescribeUser</code> と <code class="inline">SearchUsers</code> のレスポンスで ACW モードを参照できる</li>
+          <li><code class="inline">UpdateContact</code> と <code class="inline">DescribeContact</code> に <code class="inline">AgentContactHandlingConfig</code> が追加され、コンタクト単位の ACW リクエストを扱える</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>⚙️ 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">🎛️ ACW モード一覧</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>コンソールの表示</th><th>API の値</th><th>コンタクト終了時の動作</th><th>ACW タイムアウト</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Enabled (デフォルト)</td><td><code class="inline">ON</code></td><td>ACW が自動的に開始される</td><td><span class="chip ok sm">適用される</span></td></tr>
+          <tr class="focus"><td>Disabled</td><td><code class="inline">OFF</code></td><td>ACW は開始されず、[Available] に戻る</td><td><span class="chip ng sm">適用されない</span></td></tr>
+          <tr class="focus"><td>On-demand</td><td class="nw"><code class="inline">ON_DEMAND</code></td><td>ACW は自動的には開始されない。エージェントがリクエストした場合のみ ACW に入る</td><td><span class="chip warn sm">リクエストした ACW に適用</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small-text">API でモードを指定しない場合、デフォルトは <code class="inline">ON</code> です。</p>
+
+    <h3>⏱️ ACW タイムアウトの設定値</h3>
+    <div class="limit-tiles">
+      <div class="limit-tile">
+        <div class="lt-label">最小値</div>
+        <div class="lt-value">1 <small>秒</small></div>
+      </div>
+      <div class="limit-tile">
+        <div class="lt-label">最大値</div>
+        <div class="lt-value">2,000,000 <small>秒</small></div>
+        <div>24 日</div>
+      </div>
+      <div class="limit-tile chat">
+        <div class="lt-label">チャットの最大値</div>
+        <div class="lt-value">5,400 <small>秒</small></div>
+        <div>90 分</div>
+      </div>
+      <div class="limit-tile zero">
+        <div class="lt-label">0 を設定した場合</div>
+        <div class="lt-value">時間制限なし</div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>最小値</td><td>1 秒</td></tr>
+          <tr><td>最大値</td><td>2,000,000 秒 (24 日)</td></tr>
+          <tr><td>チャットの最大値</td><td>5,400 秒 (90 分)。これより大きい値を設定した場合、ACW は 90 分で終了する</td></tr>
+          <tr><td>0 を設定した場合</td><td>ACW の時間を制限しない。エージェントが [Close contact] を選択するか、コンタクトが期限切れになると ACW が終了する</td></tr>
+          <tr><td>対象チャネル</td><td><code class="inline">VOICE</code>、<code class="inline">CHAT</code>、<code class="inline">TASK</code>、<code class="inline">EMAIL</code></td></tr>
+          <tr><td>エージェントファーストコールバック</td><td><code class="inline">VOICE</code> チャネルの <code class="inline">AgentFirstCallbackAfterContactWorkConfig</code> で別途設定できる</td></tr>
+          <tr><td class="wrap">Outbound Campaigns の通話、カスタマーファーストコールバック</td><td>[Voice] の設定を使用する</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧾 コンタクト単位の ACW 設定 (AgentContactHandlingConfig)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>パラメータ</td><td><code class="inline">AgentContactHandlingConfig.AfterContactWorkHandling</code></td></tr>
+          <tr><td>値</td><td><code class="inline">ENABLED</code> (コンタクト終了時に ACW に入る)、<code class="inline">DISABLED</code> (ACW に入らず次のコンタクトを受けられる)</td></tr>
+          <tr><td>適用条件</td><td>コンタクトのチャネルで、エージェントの ACW モードが <code class="inline">ON_DEMAND</code> の場合のみ適用される。<code class="inline">ON_DEMAND</code> で未設定の場合、ACW に入らない</td></tr>
+          <tr><td>設定できる主体</td><td>Connect Customer のエージェントワークスペースと CCP のみ。サービスリンクロール経由で <code class="inline">UpdateContact</code> を呼び出す。その他の認証情報でこのパラメータを含めると <code class="inline">InvalidRequestException</code> で失敗する</td></tr>
+          <tr><td>同時指定の制約</td><td>同じリクエストに <code class="inline">Name</code>、<code class="inline">Description</code>、<code class="inline">References</code>、<code class="inline">SegmentAttributes</code> を含めることはできない</td></tr>
+          <tr><td>対象外</td><td>外部音声 (external audio) のコンタクトでは更新できない</td></tr>
+          <tr><td>DescribeContact での参照</td><td>コンタクトに対して要求された設定を返す。エージェントが実際に ACW に入ったかどうかは示さない</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📜 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th class="nw">日付</th><th class="nw">サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>2026/12/28</td>
+            <td class="nw"><a href="https://awsapichanges.com/archive/changes/7b2daa-connect.html" target="_blank" rel="noopener noreferrer" class="aws-link">connect</a></td>
+            <td><span class="chip info sm">6 updated api methods</span><br/><code class="inline">CreateUser</code>、<code class="inline">UpdateUserConfig</code> のリクエストと <code class="inline">DescribeUser</code>、<code class="inline">SearchUsers</code> のレスポンスに <code class="inline">AfterContactWorkMode</code> (<code class="inline">ON</code> / <code class="inline">OFF</code> / <code class="inline">ON_DEMAND</code>) を追加し、<code class="inline">AfterContactWorkTimeLimit</code> をオプション化。<code class="inline">UpdateContact</code> のリクエストと <code class="inline">DescribeContact</code> のレスポンスに <code class="inline">AgentContactHandlingConfig</code> を追加</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>🧱 AfterContactWorkConfigs の構造</h3>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">AfterContactWorkConfigs の構造</span></div>
+      <pre><code class="language-json">[
+  {
+    "Channel": "VOICE" | "CHAT" | "TASK" | "EMAIL",
+    "AfterContactWorkConfig": {
+      "AfterContactWorkMode": "ON" | "OFF" | "ON_DEMAND",
+      "AfterContactWorkTimeLimit": 123
+    },
+    "AgentFirstCallbackAfterContactWorkConfig": {
+      "AfterContactWorkMode": "ON" | "OFF" | "ON_DEMAND",
+      "AfterContactWorkTimeLimit": 123
+    }
+  }
+]</code></pre>
+    </div>
+    <div class="info-box">
+      <strong>📌 AfterContactWorkTimeLimit はオプションに</strong>: <code class="inline">UpdateUserConfig</code> で省略した場合は<strong>保存済みの値が維持</strong>され、<code class="inline">CreateUser</code> で省略した場合は <strong>0 が設定</strong>されます。
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>Amazon Connect Customer インスタンスを利用していること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>ユーザー設定を編集できるセキュリティプロファイルを持つ管理者であること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>API で設定する場合は、最新の AWS CLI または AWS SDK を利用していること</span></div>
+
+    <div class="step-flow">
+      <div class="step-chip console">🖱️ ステップ 1<small>管理コンソールで設定</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">💻 ステップ 2<small>AWS CLI で設定</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip">🔍 ステップ 3<small>設定内容を確認</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip done">📣 ステップ 4<small>エージェントへの案内</small></div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>管理コンソールで ACW モードを設定</h4>
+        <p>Connect Customer の管理画面の左側ナビゲーションメニューから、以下の順に選択します。</p>
+        <div class="crumbs">
+          <span class="crumb">[Users]</span><span class="crumb-sep">›</span>
+          <span class="crumb">[User management]</span><span class="crumb-sep">›</span>
+          <span class="crumb plain">設定するユーザーを選択</span><span class="crumb-sep">›</span>
+          <span class="crumb">[Edit]</span><span class="crumb-sep">›</span>
+          <span class="crumb">[Contact handling] セクション</span>
+        </div>
+        <p>[Contact handling] セクションで、チャネルごとに以下を設定します。</p>
+        <div class="field-grid">
+          <div class="field-card"><strong>🎛️ ACW setting</strong>Enabled、Disabled、On-demand のいずれかを選択</div>
+          <div class="field-card"><strong>⏱️ Timeout (seconds)</strong>Enabled または On-demand の場合に ACW のタイムアウトを秒数で入力 (Disabled の場合は入力不可)</div>
+        </div>
+        <p>各チャネルには、[Auto-accept contacts] の設定も個別に用意されています。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>AWS CLI で ACW モードを設定</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">チャネル単位で ACW 設定を更新</span></div>
+          <pre><code class="language-bash"># 音声チャネルは ACW を無効化し、チャットチャネルはオンデマンド (タイムアウト 300 秒) に設定
+aws connect update-user-config \
+  --instance-id "$INSTANCE_ID" \
+  --user-id "$USER_ID" \
+  --after-contact-work-configs '[
+    {
+      "Channel": "VOICE",
+      "AfterContactWorkConfig": {"AfterContactWorkMode": "OFF"}
+    },
+    {
+      "Channel": "CHAT",
+      "AfterContactWorkConfig": {"AfterContactWorkMode": "ON_DEMAND", "AfterContactWorkTimeLimit": 300}
+    }
+  ]'</code></pre>
+        </div>
+        <p>このコマンドは、指定したユーザーの ACW 設定をチャネル単位で更新します。音声チャネルは <code class="inline">OFF</code> のため、コンタクト終了後すぐに [Available] に戻ります。チャットチャネルは <code class="inline">ON_DEMAND</code> のため、エージェントが ACW をリクエストしたチャットのみ、最大 300 秒の ACW が適用されます。</p>
+        <div class="migrate">
+          <div class="migrate-lane old">
+            <span class="ml-title">📦 従来の API</span>
+            <code class="inline">UpdateUserPhoneConfig</code><br/>
+            すべてのチャネルに同じ ACW タイムアウトを適用
+          </div>
+          <div class="migrate-arrow">→</div>
+          <div class="migrate-lane new">
+            <span class="ml-title">✨ 置き換える API</span>
+            <code class="inline">UpdateUserConfig</code><br/>
+            チャネルごとに異なる値を設定できる
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>設定内容を確認</h4>
+        <div class="code-block">
+          <div class="code-header"><span class="code-lang">Bash</span><span class="code-title">チャネル別 ACW 設定を確認</span></div>
+          <pre><code class="language-bash"># ユーザーのチャネル別 ACW 設定を確認
+aws connect describe-user \
+  --instance-id "$INSTANCE_ID" \
+  --user-id "$USER_ID" \
+  --query 'User.AfterContactWorkConfigs'</code></pre>
+        </div>
+        <p>このコマンドは、<code class="inline">DescribeUser</code> API のレスポンスからチャネルごとの ACW 設定 (<code class="inline">AfterContactWorkMode</code> と <code class="inline">AfterContactWorkTimeLimit</code>) を抽出して表示します。意図したモードとタイムアウトが各チャネルに反映されているかを確認します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>エージェントへの案内 (On-demand の場合)</h4>
+        <p>On-demand を設定したエージェントには、ACW が必要なコンタクトでは<span class="highlight">対応中 (コンタクトに接続している間)</span>に CCP の [Enable after contact work] を選択するよう案内します。カスタム CCP を利用している場合は、<a href="https://github.com/amazon-connect/amazon-connect-streams" target="_blank" rel="noopener noreferrer" class="aws-link">Connect Customer Streams JS ライブラリ</a>を使用して ACW のリクエスト機能を組み込みます。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🎯 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>📈 エージェントの稼働率向上</strong>後処理が不要なコンタクトで ACW を経由しないため、エージェントは次のコンタクトにすぐ対応できる</div>
+        <div class="merit-item"><strong>👥 役割に応じた運用</strong>定型的な大量受電の担当者と、複雑な問い合わせの担当者で ACW の扱いを分けられる</div>
+        <div class="merit-item"><strong>🤝 エージェントの裁量の尊重</strong>On-demand モードにより、メモの記録などが必要かどうかをエージェント自身が判断できる</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>🔧 技術面</h3>
+        <div class="merit-item"><strong>🎚️ チャネル単位のきめ細かな制御</strong>同じエージェントでも、音声、チャット、タスク、E メールで異なる ACW モードとタイムアウトを設定できる</div>
+        <div class="merit-item"><strong>🤖 API による一括設定</strong><code class="inline">UpdateUserConfig</code> と <code class="inline">CreateUser</code> で ACW モードを指定できるため、多数のエージェントの設定をスクリプトやプロビジョニングの仕組みで管理できる</div>
+        <div class="merit-item"><strong>👀 コンタクト単位の可視化</strong><code class="inline">DescribeContact</code> の <code class="inline">AgentContactHandlingConfig</code> で、コンタクトに対して ACW が要求されたかを確認できる</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🚫 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">✗</span><span>コンタクト単位の ACW 設定 (<code class="inline">AgentContactHandlingConfig</code>) は、Connect Customer の<strong class="w">エージェントワークスペースと CCP からのみ設定</strong>でき、その他の認証情報からの <code class="inline">UpdateContact</code> 呼び出しでは <code class="inline">InvalidRequestException</code> で失敗する</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">AgentContactHandlingConfig</code> は外部音声 (external audio) のコンタクトでは更新できない</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>On-demand モードで ACW をリクエストできるのは、<strong class="w">エージェントがコンタクトに接続している間</strong>であり、コンタクト終了時点の選択内容に従って動作が決まる</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span>チャットチャネルの ACW タイムアウトの上限は 5,400 秒 (90 分)</span></div>
+      <div class="check-item"><span class="cross-icon">✗</span><span><code class="inline">DescribeContact</code> の <code class="inline">AgentContactHandlingConfig</code> は要求された設定を示すもので、エージェントが実際に ACW に入ったかどうかは示さない</span></div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card wide">
+        <h4>🧑‍💻 AWS SDK の型の変更 (AfterContactWorkTimeLimit のオプション化)</h4>
+        <p><code class="inline">AfterContactWorkTimeLimit</code> がオプション化されたことに伴い、AWS SDK for Go v2、Rust、Kotlin の新しいバージョンでは型が変わり、<strong class="w">既存コードでコンパイルエラーが発生する可能性</strong>があります。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>SDK / ツール</th><th>影響</th><th>型の変更</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>AWS SDK for Go v2</td><td><span class="chip warn sm">影響あり</span></td><td><code class="inline">int32</code> から <code class="inline">*int32</code></td></tr>
+              <tr><td>AWS SDK for Rust</td><td><span class="chip warn sm">影響あり</span></td><td><code class="inline">Option&lt;i32&gt;</code></td></tr>
+              <tr><td>AWS SDK for Kotlin</td><td><span class="chip warn sm">影響あり</span></td><td><code class="inline">Int?</code></td></tr>
+              <tr><td class="wrap">Java、Python、JavaScript、.NET の SDK と AWS CLI</td><td><span class="chip ok sm">影響なし</span></td><td>-</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>ドキュメントでは、特定の値が必要な場合は <code class="inline">AfterContactWorkTimeLimit</code> を明示的に設定し、レスポンスに値がない場合は未設定として扱うことが推奨されています。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔀 PhoneConfig との同時指定不可</h4>
+        <p><code class="inline">PhoneConfig.AfterContactWorkTimeLimit</code> と <code class="inline">AfterContactWorkConfigs</code> は同時に指定できません。チャネル別の設定には <code class="inline">AfterContactWorkConfigs</code> の利用が推奨されています。</p>
+      </div>
+      <div class="consider-card">
+        <h4>📝 後処理時間の確保</h4>
+        <p>ACW を無効化すると、コンタクト終了後にメモの記録などを行う時間が確保されなくなるため、後処理の要否を業務ごとに確認したうえでモードを選択することが望ましいです。</p>
+      </div>
+      <div class="consider-card wide">
+        <h4>📢 音声チャネルの設定が影響する範囲</h4>
+        <p>Outbound Campaigns の通話とカスタマーファーストコールバックの ACW は [Voice] の設定に従うため、<strong class="w">音声チャネルの設定変更がこれらの通話にも影響する</strong>点に注意してください。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>📞 ユースケース 1: 定型的な大量受電を担当するエージェント</h4>
+      <p><span class="label">シナリオ</span>: 予約受付や簡単な照会など、通話中に対応が完結する定型的な問い合わせを大量に処理するエージェントがいる。毎回の ACW が不要で、次の通話へすぐに移ってほしい。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">実装例: 音声チャネルの ACW を無効化</span></div>
+        <pre><code class="language-json">[
+  {
+    "Channel": "VOICE",
+    "AfterContactWorkConfig": {"AfterContactWorkMode": "OFF"}
+  }
+]</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: 通話終了後すぐに [Available] に戻るため、ACW による待ち時間がなくなり、エージェントあたりの処理件数の向上が期待できる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🧩 ユースケース 2: 複雑な問い合わせを担当するエージェント</h4>
+      <p><span class="label">シナリオ</span>: 技術サポートや苦情対応など、コンタクトによっては詳細なメモや関連部署への引き継ぎが必要になるエージェントがいる。ただし、すべてのコンタクトで後処理が必要なわけではない。</p>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">実装例: 音声チャネルをオンデマンド (600 秒) に設定</span></div>
+        <pre><code class="language-json">[
+  {
+    "Channel": "VOICE",
+    "AfterContactWorkConfig": {"AfterContactWorkMode": "ON_DEMAND", "AfterContactWorkTimeLimit": 600}
+  }
+]</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: エージェントは後処理が必要な通話でのみ対応中に [Enable after contact work] を選択し、最大 600 秒の ACW でメモを記録できる。後処理が不要な通話では、そのまま次の通話を受けられる。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>🔀 ユースケース 3: チャネルごとに ACW の扱いを変えるマルチチャネルエージェント</h4>
+      <p><span class="label">シナリオ</span>: 1 人のエージェントが音声、チャット、E メールを兼務している。音声は定型対応が中心、チャットは内容によってメモが必要、E メールは返信後に記録を残す運用としたい。</p>
+      <div class="channel-grid">
+        <div class="channel-card off">
+          <span class="ch-name">🎧 VOICE</span>
+          定型対応が中心
+          <span class="ch-mode"><span class="chip ok sm">OFF (Disabled)</span></span>
+          タイムアウト: 適用されない
+        </div>
+        <div class="channel-card od">
+          <span class="ch-name">💬 CHAT</span>
+          内容によってメモが必要
+          <span class="ch-mode"><span class="chip warn sm">ON_DEMAND</span></span>
+          タイムアウト: 300 秒
+        </div>
+        <div class="channel-card on">
+          <span class="ch-name">✉️ EMAIL</span>
+          返信後に記録を残す
+          <span class="ch-mode"><span class="chip info sm">ON (Enabled)</span></span>
+          タイムアウト: 900 秒
+        </div>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang">JSON</span><span class="code-title">実装例: チャネル別に ACW モードを組み合わせ</span></div>
+        <pre><code class="language-json">[
+  {
+    "Channel": "VOICE",
+    "AfterContactWorkConfig": {"AfterContactWorkMode": "OFF"}
+  },
+  {
+    "Channel": "CHAT",
+    "AfterContactWorkConfig": {"AfterContactWorkMode": "ON_DEMAND", "AfterContactWorkTimeLimit": 300}
+  },
+  {
+    "Channel": "EMAIL",
+    "AfterContactWorkConfig": {"AfterContactWorkMode": "ON", "AfterContactWorkTimeLimit": 900}
+  }
+]</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: チャネルの特性に合わせて ACW の動作を最適化でき、エージェントの時間を必要な後処理に集中させられる。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-banner">
+      <div class="pb-icon">🏷️</div>
+      <div>
+        <span class="pb-main">本機能に関する追加料金の記載なし</span>
+        公式発表では、本機能に関する追加料金は記載されていません。Amazon Connect Customer は従量課金制です。料金はリージョン、通信の種類、サードパーティプロバイダーによって異なる場合があるため、最新の情報は料金ページで確認してください。
+      </div>
+    </div>
+    <h3>📊 Amazon Connect Customer の主な料金 (料金ページの記載)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>チャネル</th><th>単位</th><th>料金</th><th>備考</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>🎧 音声</td><td>1 分あたり</td><td class="num">$0.038</td><td>別途、標準の電話料金が適用</td></tr>
+          <tr><td>💬 チャット</td><td>送受信メッセージ 1 件あたり</td><td class="num">$0.010</td><td>-</td></tr>
+          <tr><td>✉️ E メール</td><td>送受信 1 件あたり</td><td class="num">$0.080</td><td>-</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>🧮 料金例</h3>
+    <p class="small-text">以下は、Amazon Connect Customer の音声料金のみを用いた試算です。電話料金は別途発生します。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th>月額料金 (概算、電話料金を除く)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>音声 1,000 分</td><td class="num">$38.00</td></tr>
+          <tr><td>音声 10,000 分</td><td class="num">$380.00</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <div class="price-banner">
+      <div class="pb-icon">🗺️</div>
+      <div>
+        <span class="pb-main">すべての商用リージョンと AWS GovCloud (US-West) リージョン</span>
+        Amazon Connect Customer が提供されているすべての商用リージョンと AWS GovCloud (US-West) リージョンで利用できます。Amazon Connect Customer の対応リージョンには、アジアパシフィック (東京) リージョン (<code class="inline">ap-northeast-1</code>) が含まれています。対応リージョンの全一覧は <a href="https://docs.aws.amazon.com/connect/latest/adminguide/regions.html#amazonconnect_region" target="_blank" rel="noopener noreferrer" class="aws-link">Connect Customer のリージョンに関するドキュメント</a>を参照してください。
+      </div>
+    </div>
+  </div>
+
+  <!-- 関連サービス -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🖥️ コンタクトコントロールパネル (CCP) / エージェントワークスペース</strong>On-demand モードで、エージェントが ACW をリクエストまたは取り消すためのインターフェイス</div>
+      <div class="related-card"><strong>📚 Amazon Connect Streams JS ライブラリ</strong>カスタム CCP で ACW のリクエスト機能を実装するためのライブラリ</div>
+      <div class="related-card"><strong>⚡ 自動受け入れ (Auto-accept)</strong>ACW と同じ [Contact handling] セクションでチャネルごとに設定できる機能。組み合わせることで、エージェントがコンタクトを受けるまでの流れを最適化できる</div>
+      <div class="related-card"><strong>🔁 キュー内コールバック</strong>エージェントファーストコールバックは <code class="inline">AgentFirstCallbackAfterContactWorkConfig</code> で、カスタマーファーストコールバックは [Voice] の設定で ACW を制御する</div>
+      <div class="related-card"><strong>📣 Amazon Connect Outbound Campaigns</strong>キャンペーンの通話の ACW は [Voice] の設定に従う</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📝 まとめ</h2>
+    <p>
+      Amazon Connect Customer で、エージェントごと、チャネルごとに ACW を <span class="highlight">Enabled、Disabled、On-demand</span> から選択できるようになり、すべてのコンタクトに一律で ACW を適用する必要がなくなりました。管理者は、エージェントの役割やチャネルの特性を踏まえて後処理が本当に必要な業務を洗い出し、段階的に設定を見直すことを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🔍 業務を洗い出す</strong>
+        エージェントの役割やチャネルの特性を踏まえて、後処理が本当に必要な業務を洗い出す
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>📞 定型対応は Disabled</strong>
+        後処理が不要な定型対応は Disabled とし、コンタクト終了後すぐに [Available] に戻す
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🙋 必要に応じて On-demand</strong>
+        内容によって後処理が必要な対応は On-demand とし、エージェントに ACW のリクエスト方法を案内する
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 4</span>
+        <strong>🧑‍💻 SDK の影響を確認</strong>
+        API で設定を管理している場合は、AWS SDK for Go v2、Rust、Kotlin の型の変更による影響を事前に確認する
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-connect-disable-acw/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/configure-agents.html" target="_blank" rel="noopener noreferrer" class="aws-link">Configure agent settings in Connect Customer</a></li>
+      <li><a href="https://docs.aws.amazon.com/cli/latest/reference/connect/update-user-config.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS CLI リファレンス: update-user-config</a></li>
+      <li><a href="https://docs.aws.amazon.com/connect/latest/adminguide/regions.html#amazonconnect_region" target="_blank" rel="noopener noreferrer" class="aws-link">Connect Customer のリージョン</a></li>
+    </ul>
+    <h4>API 変更・サンプルコード</h4>
+    <ul>
+      <li><a href="https://awsapichanges.com/archive/changes/7b2daa-connect.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: Amazon Connect Service (2026/12/28)</a></li>
+      <li><a href="https://github.com/amazon-connect/amazon-connect-streams" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Connect Streams (GitHub)</a></li>
+    </ul>
+    <h4>製品・料金</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/connect/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Connect 製品ページ</a></li>
+      <li><a href="https://aws.amazon.com/connect/pricing/" target="_blank" rel="noopener noreferrer" class="aws-link">Amazon Connect 料金ページ</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E',
+            fontFamily: "'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif"
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>

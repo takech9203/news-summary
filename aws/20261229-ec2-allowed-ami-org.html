@@ -1,0 +1,1798 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amazon EC2 - Allowed AMIs で AWS Organizations の組織と OU を指定可能に</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+:root {
+  --aws-squid-ink: #232F3E;
+  --aws-dark-squid: #1A242F;
+  --aws-orange: #FF9900;
+  --aws-smile-orange: #FFAD33;
+  --aws-white: #FFFFFF;
+  --aws-light-gray: #D5DBDB;
+  --aws-teal: #00A1C9;
+  --aws-purple: #8C4FFF;
+  --aws-green: #1D8102;
+  --aws-red: #D13212;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background-color: var(--aws-squid-ink);
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+  color: var(--aws-light-gray);
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 20px;
+  margin: 0;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header { margin-bottom: 32px; }
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.service-badge {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 14px;
+  border-radius: 16px;
+}
+
+.service-badge.outline {
+  background: transparent;
+  color: var(--aws-smile-orange);
+  border: 1px solid var(--aws-orange);
+}
+
+.service-badge.teal {
+  background: rgba(0, 161, 201, 0.15);
+  color: #9EE3F5;
+  border: 1px solid var(--aws-teal);
+}
+
+.service-badge.new {
+  background: rgba(29, 129, 2, 0.2);
+  color: #A5E3A7;
+  border: 1px solid #4CAF50;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin: 0 0 8px 0;
+  line-height: 1.3;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: var(--aws-light-gray);
+}
+
+.subtitle .date {
+  color: var(--aws-smile-orange);
+  font-weight: 600;
+}
+
+h2, .section-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aws-orange);
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 28px 0 10px 0;
+}
+
+.section {
+  background: var(--aws-dark-squid);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.section > p { margin: 10px 0; }
+
+.highlight {
+  background-color: rgba(255, 153, 0, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--aws-orange);
+}
+
+code.inline {
+  font-family: 'Courier New', Consolas, Menlo, 'Noto Sans JP', monospace;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--aws-smile-orange);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+.small-text { font-size: 14px; }
+
+/* 統計カード */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.2), rgba(0, 161, 201, 0.15));
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.stat-card .stat-icon { font-size: 26px; }
+.stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--aws-white);
+  margin-top: 4px;
+  line-height: 1.3;
+}
+.stat-card .stat-value small { font-size: 15px; font-weight: 600; }
+.stat-card .stat-label { font-size: 13px; margin-top: 6px; }
+
+/* 組織パスの構造 */
+.path-box {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 18px 16px 14px 16px;
+  margin: 18px 0;
+}
+
+.path-box-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 0 0 14px 0;
+}
+
+.path-anatomy {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.seg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 96px;
+}
+
+.seg-val {
+  font-family: 'Courier New', Consolas, Menlo, monospace;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--aws-white);
+  padding: 8px 14px;
+  border-radius: 6px;
+  border: 2px solid;
+  white-space: nowrap;
+}
+
+.seg-label {
+  font-size: 12px;
+  margin-top: 6px;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.seg-label strong { display: block; color: var(--aws-white); font-size: 13px; }
+
+.seg.org .seg-val { border-color: var(--aws-orange); background: rgba(255, 153, 0, 0.15); }
+.seg.root .seg-val { border-color: var(--aws-teal); background: rgba(0, 161, 201, 0.15); }
+.seg.ou1 .seg-val { border-color: var(--aws-purple); background: rgba(140, 79, 255, 0.15); }
+.seg.ou2 .seg-val { border-color: #4CAF50; background: rgba(29, 129, 2, 0.18); }
+
+.seg-sep {
+  font-family: 'Courier New', Consolas, Menlo, monospace;
+  font-size: 24px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.5);
+  padding-top: 8px;
+}
+
+.path-note {
+  text-align: center;
+  font-size: 13px;
+  margin-top: 12px;
+}
+
+/* Before/After */
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.before-box, .after-box {
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.before-box {
+  background: rgba(209, 50, 18, 0.12);
+  border: 1px solid rgba(209, 50, 18, 0.5);
+}
+
+.after-box {
+  background: rgba(29, 129, 2, 0.12);
+  border: 1px solid rgba(29, 129, 2, 0.6);
+}
+
+.before-box h3, .after-box h3 {
+  margin: 0 0 10px 0;
+  font-size: 16px;
+}
+
+.before-box h3 { color: #FF6B4A; }
+.after-box h3 { color: #4CAF50; }
+
+.before-box ul, .after-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.before-box li, .after-box li { margin: 6px 0; }
+
+/* ImageProviders リストの比較 */
+.provider-visual {
+  background: #0F1620;
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 0 0 12px 0;
+  font-size: 13px;
+}
+
+.provider-visual .pv-title {
+  font-size: 12px;
+  color: var(--aws-light-gray);
+  margin-bottom: 6px;
+}
+
+.provider-item {
+  font-family: 'Courier New', Consolas, Menlo, monospace;
+  padding: 3px 10px;
+  margin: 4px 0;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-white);
+}
+
+.provider-item.more {
+  text-align: center;
+  border-style: dashed;
+  color: var(--aws-light-gray);
+  font-family: 'Noto Sans JP', sans-serif;
+}
+
+.provider-item.org {
+  background: rgba(29, 129, 2, 0.2);
+  border: 2px solid #4CAF50;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.provider-item.alias {
+  color: #9EE3F5;
+}
+
+.pv-caption {
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+.pv-caption.bad { color: #FFB3A3; }
+.pv-caption.good { color: #A5E3A7; }
+
+/* 注記ボックス */
+.diagram-caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aws-white);
+  margin: 22px 0 0 0;
+}
+
+.diagram-note, .info-box {
+  font-size: 14px;
+  color: var(--aws-light-gray);
+  background: rgba(0, 161, 201, 0.1);
+  border-left: 3px solid var(--aws-teal);
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin: 12px 0;
+}
+
+.warn-box {
+  background: rgba(255, 153, 0, 0.1);
+  border-left: 3px solid var(--aws-orange);
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  margin: 14px 0;
+}
+
+.warn-box strong, .info-box strong, .diagram-note strong { color: var(--aws-white); }
+
+/* フロー図 */
+.flow-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.flow-step {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 140px;
+  max-width: 220px;
+  font-size: 13px;
+  color: var(--aws-white);
+}
+
+.flow-step .fs-icon { display: block; font-size: 24px; line-height: 1.3; }
+.flow-step small { display: block; color: var(--aws-light-gray); font-size: 11px; margin-top: 2px; }
+.flow-step code.inline { font-size: 11px; }
+.flow-step.teal { border-color: var(--aws-teal); }
+.flow-step.green { border-color: #4CAF50; background: rgba(29, 129, 2, 0.12); }
+.flow-step.red { border-color: #FF6B4A; background: rgba(209, 50, 18, 0.1); }
+.flow-step.purple { border-color: var(--aws-purple); }
+
+.flow-arrow {
+  color: var(--aws-orange);
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* Mermaid */
+.mermaid-container {
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+  border: 2px solid rgba(255, 153, 0, 0.3);
+  overflow-x: auto;
+}
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+}
+
+/* カード */
+.card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-left: 4px solid var(--aws-orange);
+}
+
+.card h4 {
+  margin: 0 0 8px 0;
+  color: var(--aws-white);
+  font-size: 16px;
+}
+
+.card p { margin: 4px 0; font-size: 14px; }
+.card ul { margin: 0; padding-left: 20px; font-size: 14px; }
+.card li { margin: 5px 0; }
+
+.card.teal { border-left-color: var(--aws-teal); border-color: rgba(0, 161, 201, 0.35); border-left-width: 4px; }
+.card.purple { border-left-color: var(--aws-purple); border-color: rgba(140, 79, 255, 0.35); border-left-width: 4px; }
+.card.green { border-left-color: #4CAF50; border-color: rgba(76, 175, 80, 0.35); border-left-width: 4px; }
+
+.card .card-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.card .card-sub {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--aws-light-gray);
+  margin-top: 2px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+/* チップ */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 13px;
+  padding: 2px 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--aws-white);
+}
+
+.chip.code { font-family: 'Courier New', Consolas, Menlo, 'Noto Sans JP', monospace; color: var(--aws-smile-orange); font-weight: 700; font-size: 12px; }
+.chip.ok { border-color: rgba(76, 175, 80, 0.7); color: #A5E3A7; background: rgba(29, 129, 2, 0.12); }
+.chip.ng { border-color: rgba(255, 107, 74, 0.7); color: #FFB3A3; background: rgba(209, 50, 18, 0.12); }
+.chip.info { border-color: rgba(0, 161, 201, 0.7); color: #9EE3F5; background: rgba(0, 161, 201, 0.12); }
+
+/* テーブル */
+.table-wrap { overflow-x: auto; margin: 12px 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  background: rgba(255, 153, 0, 0.15);
+  color: var(--aws-orange);
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+td {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--aws-light-gray);
+  vertical-align: top;
+}
+
+td:first-child { color: var(--aws-white); font-weight: 500; }
+td code.inline { font-size: 0.86em; }
+td.nowrap { white-space: nowrap; }
+tr.focus td { background: rgba(255, 153, 0, 0.09); color: var(--aws-white); }
+tr.focus td:first-child { border-left: 3px solid var(--aws-orange); }
+
+.actor {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 1px 10px;
+  border-radius: 10px;
+  white-space: nowrap;
+  margin: 2px 4px 2px 0;
+}
+
+.actor.mgmt { background: rgba(255, 153, 0, 0.18); border: 1px solid var(--aws-orange); color: var(--aws-smile-orange); }
+.actor.deleg { background: rgba(140, 79, 255, 0.18); border: 1px solid var(--aws-purple); color: #C9B0FF; }
+.actor.builder { background: rgba(0, 161, 201, 0.18); border: 1px solid var(--aws-teal); color: #9EE3F5; }
+.actor.consumer { background: rgba(29, 129, 2, 0.2); border: 1px solid #4CAF50; color: #A5E3A7; }
+
+/* API カード */
+.api-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.api-item {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.api-item .api-name {
+  font-family: 'Courier New', Consolas, Menlo, monospace;
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 13px;
+  word-break: break-all;
+  display: block;
+  margin-bottom: 4px;
+}
+
+.api-item .api-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0 8px;
+  margin-bottom: 4px;
+}
+
+.api-item .api-tag.new { color: #A5E3A7; border: 1px solid #4CAF50; background: rgba(29, 129, 2, 0.18); }
+.api-item .api-tag.upd { color: #9EE3F5; border: 1px solid var(--aws-teal); background: rgba(0, 161, 201, 0.15); }
+
+/* 料金 / リージョン */
+.price-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(29, 129, 2, 0.16), rgba(0, 161, 201, 0.1));
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.price-banner .pb-icon { font-size: 40px; flex-shrink: 0; }
+.price-banner .pb-main { font-size: 20px; font-weight: 700; color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* コードブロック */
+.code-block {
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 12px 0;
+  border: 1px solid rgba(255, 153, 0, 0.2);
+}
+
+.code-header {
+  background: #16213e;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.code-lang { color: var(--aws-orange); font-weight: bold; }
+.code-title { color: var(--aws-light-gray); text-align: right; }
+
+.code-block pre { margin: 0; padding: 0; overflow-x: auto; }
+
+.code-block code {
+  font-family: 'Courier New', Consolas, Menlo, 'Noto Sans JP', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px !important;
+  display: block;
+}
+
+/* チェックリスト */
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 15px;
+}
+
+.check-icon { color: #4CAF50; font-size: 16px; flex-shrink: 0; }
+.cross-icon { color: #FF6B4A; font-size: 16px; flex-shrink: 0; }
+
+.prereq-num {
+  background: rgba(0, 161, 201, 0.25);
+  border: 1px solid var(--aws-teal);
+  color: var(--aws-white);
+  font-weight: 700;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ステップ概要 */
+.step-flow {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0 10px 0;
+}
+
+.step-chip {
+  background: var(--aws-dark-squid);
+  border: 2px solid var(--aws-orange);
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--aws-white);
+  min-width: 140px;
+  max-width: 170px;
+}
+
+.step-chip b { display: block; color: var(--aws-smile-orange); font-size: 12px; }
+.step-chip small { display: block; color: var(--aws-light-gray); font-size: 11px; margin-top: 2px; }
+.step-chip.deleg { border-color: var(--aws-purple); }
+.step-chip.builder { border-color: var(--aws-teal); }
+.step-chip.consumer { border-color: #4CAF50; }
+.step-arrow { color: var(--aws-orange); font-size: 18px; font-weight: 700; align-self: center; }
+
+.step-legend {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.step-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.step-legend .lg-mgmt::before { background: var(--aws-orange); }
+.step-legend .lg-deleg::before { background: var(--aws-purple); }
+.step-legend .lg-builder::before { background: var(--aws-teal); }
+.step-legend .lg-consumer::before { background: #4CAF50; }
+
+.step {
+  display: flex;
+  gap: 14px;
+  margin: 22px 0;
+  align-items: flex-start;
+}
+
+.step-num {
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+
+.step-body { flex: 1; min-width: 0; }
+.step-body h4 { margin: 2px 0 6px 0; color: var(--aws-white); font-size: 16px; }
+.step-body p { margin: 4px 0; font-size: 14px; }
+
+/* メリット */
+.merit-col {
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 14px;
+}
+
+.merit-col h3 { margin: 0 0 10px 0; font-size: 17px; }
+.merit-col.biz { background: rgba(255, 153, 0, 0.08); border: 1px solid rgba(255, 153, 0, 0.4); }
+.merit-col.biz h3 { color: var(--aws-smile-orange); }
+.merit-col.tech { background: rgba(0, 161, 201, 0.08); border: 1px solid rgba(0, 161, 201, 0.45); }
+.merit-col.tech h3 { color: #4FC3E8; }
+
+.merit-item { margin: 10px 0; }
+.merit-item strong { color: var(--aws-white); display: block; }
+
+/* 組織パスの記録対象 */
+.coverage {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.coverage-col {
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.coverage-col h4 { margin: 0 0 8px 0; font-size: 15px; }
+.coverage-col.yes { background: rgba(29, 129, 2, 0.1); border: 1px solid rgba(76, 175, 80, 0.55); }
+.coverage-col.yes h4 { color: #4CAF50; }
+.coverage-col.no { background: rgba(209, 50, 18, 0.08); border: 1px solid rgba(255, 107, 74, 0.45); }
+.coverage-col.no h4 { color: #FF6B4A; }
+.coverage-col .check-item { font-size: 14px; margin: 7px 0; }
+
+/* 制限事項 */
+.limit-group {
+  background: rgba(209, 50, 18, 0.07);
+  border: 1px solid rgba(255, 107, 74, 0.4);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+
+.limit-group .check-item { font-size: 14px; margin: 9px 0; }
+
+.consider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.consider-card {
+  background: rgba(255, 153, 0, 0.06);
+  border: 1px solid rgba(255, 153, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.consider-card h4 { margin: 0 0 6px 0; color: var(--aws-smile-orange); font-size: 15px; }
+.consider-card p { margin: 4px 0; }
+.consider-card.wide { grid-column: 1 / -1; }
+.consider-card .flow-diagram { justify-content: flex-start; margin: 10px 0 4px 0; }
+
+/* 所有者と系譜の比較 */
+.owner-lineage {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin: 12px 0;
+}
+
+.ol-card {
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.ol-card .ol-icon { font-size: 28px; display: block; }
+.ol-card strong { display: block; color: var(--aws-white); font-size: 15px; margin: 4px 0; }
+.ol-card.owner { background: rgba(255, 153, 0, 0.1); border: 1px solid rgba(255, 153, 0, 0.5); }
+.ol-card.lineage { background: rgba(140, 79, 255, 0.1); border: 1px solid rgba(140, 79, 255, 0.5); }
+.ol-plus { align-self: center; font-size: 26px; font-weight: 700; color: var(--aws-orange); }
+
+/* ユースケース */
+.usecase {
+  background: rgba(255, 153, 0, 0.08);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  border-radius: 8px;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.usecase h4 {
+  margin: 0 0 10px 0;
+  color: var(--aws-smile-orange);
+  font-size: 17px;
+}
+
+.usecase p { margin: 6px 0; font-size: 14px; }
+
+.usecase .label {
+  color: var(--aws-white);
+  font-weight: 600;
+}
+
+.usecase .effect {
+  background: rgba(29, 129, 2, 0.15);
+  border-left: 3px solid #4CAF50;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* 関連サービス */
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.related-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.related-card strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* まとめ */
+.summary-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.summary-action {
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.4);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.summary-action .sa-num {
+  display: inline-block;
+  background: var(--aws-orange);
+  color: var(--aws-squid-ink);
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.summary-action strong { color: var(--aws-white); display: block; margin-bottom: 4px; }
+
+/* リンク */
+.aws-link { color: var(--aws-teal); text-decoration: none; word-break: break-all; }
+.aws-link:hover { color: var(--aws-smile-orange); }
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  color: var(--aws-light-gray);
+}
+
+footer h4 { color: var(--aws-white); font-size: 13px; margin: 14px 0 4px 0; }
+footer ul { margin: 6px 0; padding-left: 20px; }
+footer li { margin: 4px 0; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .before-after, .grid-2, .consider-grid, .coverage { grid-template-columns: 1fr; }
+  .owner-lineage { grid-template-columns: 1fr; }
+  .ol-plus { text-align: center; }
+  .stat-row { grid-template-columns: 1fr 1fr; }
+  .flow-arrow, .step-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
+  .flow-step, .step-chip { max-width: 100%; width: 100%; }
+  .consider-card .flow-diagram { justify-content: center; }
+  .price-banner { flex-direction: column; text-align: center; }
+  .seg { min-width: 72px; }
+  .seg-val { font-size: 16px; padding: 6px 10px; }
+  h1 { font-size: 24px; }
+  .section { padding: 18px; }
+}
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/styles/atom-one-dark.min.css">
+</head>
+<body>
+<div class="container">
+
+  <!-- ヘッダー -->
+  <div class="header">
+    <div class="badge-row">
+      <span class="service-badge">Amazon EC2</span>
+      <span class="service-badge outline">Allowed AMIs</span>
+      <span class="service-badge outline">組織パス</span>
+      <span class="service-badge teal">AWS Organizations</span>
+      <span class="service-badge new">✨ 追加料金なし</span>
+    </div>
+    <h1>🖼️ Amazon EC2 - Allowed AMIs で AWS Organizations の組織と OU を指定可能に</h1>
+    <div class="subtitle">
+      <span class="date">📅 リリース日: 2026 年 12 月 29 日</span> | Amazon EC2 (Elastic Compute Cloud) | Image organization path stamping (AMI への組織パスの記録) と Allowed AMIs での組織パス指定
+    </div>
+  </div>
+
+  <!-- 概要 -->
+  <div class="section">
+    <h2>📋 概要</h2>
+    <p>
+      Amazon EC2 は、AMI (Amazon Machine Image) の所有アカウントが属する AWS Organizations の<span class="highlight">組織パスを AMI に記録 (スタンプ) する機能</span>と、その組織パスを <span class="highlight">Allowed AMIs の許可条件として指定する機能</span>を発表しました。組織パスは <code class="inline">o-123/r-xxx/ou-def/ou-abc/</code> のように、組織 ID、ルート ID、OU (組織単位) の階層を上位から並べた形式で、IAM の <code class="inline">aws:PrincipalOrgPaths</code> 条件キーと同じ書式です。
+    </p>
+    <p>
+      この機能を有効にすると、そのリージョンで新しく作成される AMI に、所有アカウントの組織パスが自動的に付与されます。組織パスは、AMI を特定のアカウントと共有した場合、組織全体と共有した場合、パブリックに公開した場合のいずれでも AMI に保持されます。AMI の利用者は組織パスを確認して AMI の出所を把握し、組織パスで AMI を絞り込むことができます。
+    </p>
+    <p>
+      さらに、Allowed AMIs の <code class="inline">ImageProviders</code> に組織パスを指定することで、組織全体または特定の OU で作成された AMI のみを許可できます。個々のアカウント ID のリストを維持する代わりに 1 つの設定で AMI ガバナンスを大規模に適用できるため、マルチアカウント環境を運用するプラットフォームチームやセキュリティチームにとって有用なアップデートです。すべての AWS リージョンで追加料金なしで利用できます。
+    </p>
+
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-icon">🏢</div>
+        <div class="stat-value">1 <small>つ</small></div>
+        <div class="stat-label">組織全体の AMI を許可する<br/>組織パス <code class="inline">o-123/*</code></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔌</div>
+        <div class="stat-value">5 + 1 <small>API</small></div>
+        <div class="stat-label">新規 API 5 つと<br/>更新 API 1 つ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">追加料金なし</div>
+        <div class="stat-label">What's New の記載による</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌍</div>
+        <div class="stat-value">全リージョン</div>
+        <div class="stat-label">すべての AWS リージョン<br/>有効化はリージョンごと</div>
+      </div>
+    </div>
+
+    <div class="path-box">
+      <p class="path-box-title">🧭 組織パスの構造 (例: <code class="inline">o-123/r-xxx/ou-def/ou-abc/</code>)</p>
+      <div class="path-anatomy">
+        <div class="seg org">
+          <span class="seg-val">o-123</span>
+          <span class="seg-label"><strong>組織 ID</strong>AWS Organizations</span>
+        </div>
+        <span class="seg-sep">/</span>
+        <div class="seg root">
+          <span class="seg-val">r-xxx</span>
+          <span class="seg-label"><strong>ルート ID</strong>組織のルート</span>
+        </div>
+        <span class="seg-sep">/</span>
+        <div class="seg ou1">
+          <span class="seg-val">ou-def</span>
+          <span class="seg-label"><strong>OU ID</strong>上位の OU</span>
+        </div>
+        <span class="seg-sep">/</span>
+        <div class="seg ou2">
+          <span class="seg-val">ou-abc</span>
+          <span class="seg-label"><strong>OU ID</strong>所有アカウントが<br/>属する OU</span>
+        </div>
+        <span class="seg-sep">/</span>
+      </div>
+      <p class="path-note">⬆️ 上位から順に並べた形式で、IAM の <code class="inline">aws:PrincipalOrgPaths</code> 条件キーと同じ書式</p>
+    </div>
+  </div>
+
+  <!-- Before / After -->
+  <div class="section">
+    <h2>🔄 アップデート前後の比較</h2>
+    <p class="small-text">
+      このアップデート以前は、Allowed AMIs で信頼できる AMI 提供元を指定する方法は、AWS が定義したエイリアス (<code class="inline">amazon</code>、<code class="inline">aws-marketplace</code>、<code class="inline">aws-backup-vault</code>) か、12 桁の AWS アカウント ID に限られていました。今回のアップデートにより、組織構造に基づいた AMI ガバナンスが可能になりました。
+    </p>
+    <div class="before-after">
+      <div class="before-box">
+        <h3>❌ Before: アカウント ID を列挙</h3>
+        <div class="provider-visual">
+          <div class="pv-title">ImageProviders (イメージ)</div>
+          <div class="provider-item">"111122223333"</div>
+          <div class="provider-item">"444455556666"</div>
+          <div class="provider-item">"777788889999"</div>
+          <div class="provider-item more">⋮ AMI 作成アカウントの数だけ列挙</div>
+          <div class="pv-caption bad">⚠️ 1 つの ImageCriterion あたり最大 200 個</div>
+        </div>
+        <ul>
+          <li>組織内の AMI 作成アカウントを許可するには、アカウント ID を 1 つずつ <code class="inline">ImageProviders</code> に列挙する必要があった</li>
+          <li>AMI 作成アカウントの追加や削除のたびに、Allowed AMIs の条件を更新する運用が必要だった</li>
+          <li><code class="inline">ImageProviders</code> は 1 つの <code class="inline">ImageCriterion</code> あたり最大 200 個という上限があり、アカウント数が多い組織では管理が煩雑になりやすかった</li>
+          <li>共有された AMI がどの組織、どの OU で作成されたものかを、AMI の属性から直接確認する手段がなかった</li>
+        </ul>
+      </div>
+      <div class="after-box">
+        <h3>✅ After: 組織パスで指定</h3>
+        <div class="provider-visual">
+          <div class="pv-title">ImageProviders (イメージ)</div>
+          <div class="provider-item org">"o-123/*"</div>
+          <div class="provider-item alias">"amazon"</div>
+          <div class="pv-caption good">✓ OU にアカウントを追加しても条件の更新は不要</div>
+        </div>
+        <ul>
+          <li><code class="inline">o-123/*</code> のような組織パスを 1 つ指定するだけで、組織全体で作成された AMI を許可できるようになった</li>
+          <li>OU 単位の組織パスを指定することで、特定の OU (例: プラットフォームチームの OU) で作成された AMI のみを許可できるようになった</li>
+          <li>OU 内にアカウントを追加しても、Allowed AMIs の条件を更新する必要がなくなった</li>
+          <li><code class="inline">DescribeImages</code> の <code class="inline">OwnerOrganizationPaths</code> フィールドや <code class="inline">owner-organization-path</code> フィルターで、AMI の出所となる組織パスを確認、検索できるようになった</li>
+        </ul>
+      </div>
+    </div>
+    <p class="small-text">※ 上の ImageProviders の値は説明用の例です。</p>
+  </div>
+
+  <!-- アーキテクチャ図 -->
+  <div class="section">
+    <h2>🏗️ アーキテクチャ図</h2>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+flowchart TD
+    subgraph Org["🏢 AWS Organizations o-123"]
+        Mgmt["👑 管理アカウント<br/>信頼されたアクセスを有効化<br/>EnableAwsOrganizationsManagement"]
+        subgraph Platform["📂 プラットフォーム OU ou-abc"]
+            Builder["🛠️ AMI 作成アカウント<br/>CreateImage / CopyImage"]
+            AMI[("🖼️ ゴールデン AMI<br/>OwnerOrganizationPaths<br/>o-123/r-xxx/ou-def/ou-abc/")]
+            Builder --> AMI
+        end
+        subgraph Workload["📂 ワークロード OU"]
+            Policy{"🔍 Allowed AMIs<br/>ImageProviders<br/>o-123/*"}
+            Launch["⚙️ インスタンス起動"]
+        end
+    end
+    External[("🌐 組織パスを持たない AMI<br/>外部の AMI<br/>機能有効化前の AMI")]
+    Reject["🚫 検出と起動を拒否"]
+
+    Mgmt -.->|リージョンごとに有効化| Builder
+    AMI -.->|AMI 共有| Policy
+    External -.->|AMI 共有| Policy
+    Policy -->|組織パスが一致| Launch
+    Policy -->|一致しない| Reject
+
+    classDef cloud fill:none,stroke:#CCCCCC,stroke-width:2px,color:#666666
+    classDef layer fill:none,stroke:#E1BEE7,stroke-width:2px,color:#666666
+    classDef process fill:#FFFFFF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef internal fill:#E8F1FF,stroke:#4A90E2,stroke-width:2px,color:#333333
+    classDef database fill:#E8EAF6,stroke:#C5CAE9,stroke-width:2px,color:#283593
+    classDef input fill:#E9F7EC,stroke:#66BB6A,stroke-width:2px,color:#333333
+    classDef decision fill:#F3E5F5,stroke:#7B61FF,stroke-width:2px,color:#333333
+    classDef error fill:#FFEBEE,stroke:#F44336,stroke-width:2px,color:#333333
+
+    class Org cloud
+    class Platform,Workload layer
+    class Mgmt internal
+    class Builder,Launch process
+    class AMI database
+    class External input
+    class Policy decision
+    class Reject error
+      </pre>
+    </div>
+    <div class="diagram-note">
+      管理アカウントがリージョンごとに組織パスの記録を有効化すると、組織内のアカウントが作成した AMI に組織パスが付与されます。利用側アカウントの Allowed AMIs は組織パスを評価し、条件に一致する AMI のみ検出と起動を許可します。<strong>組織パスを持たない AMI は、組織パスの条件には一致しません。</strong>
+    </div>
+
+    <p class="diagram-caption">🔁 補足図: セットアップから AMI の利用までの流れ</p>
+    <div class="mermaid-container">
+      <pre class="mermaid">
+sequenceDiagram
+    participant M as 👑 管理アカウント
+    participant O as 🏢 AWS Organizations
+    participant E as ⚙️ Amazon EC2 各リージョン
+    participant B as 🛠️ AMI 作成アカウント
+    participant C as 👤 AMI 利用アカウント
+
+    M->>O: enable-aws-service-access
+    Note over M,O: 組織に対して 1 回だけ実行
+    M->>E: enable-aws-organizations-management
+    E-->>M: 統合と組織パスの記録を有効化
+    Note over M,E: AMI を作成するリージョンごとに実行
+    B->>E: CreateImage などで AMI を作成
+    E-->>B: AMI に所有アカウントの組織パスを記録
+    B->>C: AMI を共有
+    C->>E: Allowed AMIs に組織パスの条件を設定
+    Note over C,E: 監査モードでは利用を制限せず評価結果を表示
+    C->>E: AMI を検出してインスタンスを起動
+    alt 組織パスが一致
+        E-->>C: 検出と起動を許可
+    else 一致しない
+        E-->>C: 検出と起動を拒否
+    end
+      </pre>
+    </div>
+  </div>
+
+  <!-- 主要機能 -->
+  <div class="section">
+    <h2>⚡ 主要機能</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h4><span class="card-num">1</span>🏷️ AMI への組織パスの記録<span class="card-sub">Image organization path stamping</span></h4>
+        <ul>
+          <li>機能を有効にしたリージョンで、以下の API により作成された AMI に、所有アカウントの組織パスが記録される
+            <div class="chip-row">
+              <span class="chip code">CreateImage</span>
+              <span class="chip code">CopyImage</span>
+              <span class="chip code">RegisterImage</span>
+              <span class="chip code">ImportImage</span>
+              <span class="chip code">CreateRestoreImageTask</span>
+            </div>
+          </li>
+          <li>組織パスは AMI の作成時に設定され、後から削除されることはない。また、既存の AMI に遡って付与 (バックフィル) されることもない</li>
+          <li>組織パスは AMI の所有者を反映するもので、AMI の作成元となったイメージの系譜 (リネージ) を表すものではない</li>
+          <li>各 AMI が持つ組織パスは最大 1 つ (所有アカウントのパス) である</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h4><span class="card-num">2</span>🔍 Allowed AMIs での組織パス指定</h4>
+        <ul>
+          <li><code class="inline">ImageProviders</code> に組織パスを指定できるようになった (例: 組織全体は <code class="inline">o-123/*</code>、特定の OU は <code class="inline">o-123/r-xxx/ou-def/</code>)</li>
+          <li>宣言型ポリシーのドキュメントでは、<code class="inline">o-a1b2c3d4e5/r-ab12/ou-ab12-a1b2c3d4/*</code> の形式で OU とその子 OU を指定できること、組織 ID、ルート ID、OU ID は完全な値で指定し、<code class="inline">*</code> は最後のセグメントでのみ使用できることが記載されている</li>
+          <li>組織パスを持たない AMI は、組織パスの条件には一致しない</li>
+        </ul>
+      </div>
+      <div class="card purple">
+        <h4><span class="card-num">3</span>📊 組織パスの表示とフィルタリング</h4>
+        <ul>
+          <li><code class="inline">DescribeImages</code> のレスポンスに <code class="inline">OwnerOrganizationPaths</code> フィールドが追加された</li>
+          <li><code class="inline">owner-organization-path</code> フィルターで、特定の組織パスを持つ AMI を検索できる</li>
+          <li>EC2 コンソールの [AMIs] 画面で [Owner organization path] 列を確認し、絞り込みに利用できる</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h4><span class="card-num">4</span>🔗 AWS Organizations との統合管理 API</h4>
+        <ul>
+          <li>統合の有効化、無効化と、機能単位の有効化、無効化、状態確認を行う 5 つの新しい API が追加された</li>
+          <li>統合のオン、オフは<strong>管理アカウント</strong>から、機能の操作は<strong>管理アカウント</strong>または <strong>Amazon EC2 の委任管理者</strong>から実行する</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>🎯 組織パスの指定例</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ImageProviders の指定例</th><th>許可される AMI</th></tr>
+        </thead>
+        <tbody>
+          <tr class="focus"><td class="nowrap"><code class="inline">o-123/*</code></td><td>組織全体で作成された AMI</td></tr>
+          <tr><td class="nowrap"><code class="inline">o-123/r-xxx/ou-def/</code></td><td>特定の OU で作成された AMI</td></tr>
+          <tr><td class="nowrap"><code class="inline">o-123/r-xxx/ou-def/ou-abc/</code></td><td>プラットフォーム OU で作成された AMI (ユースケース 1 の例)</td></tr>
+          <tr><td><code class="inline">o-a1b2c3d4e5/r-ab12/ou-ab12-a1b2c3d4/*</code></td><td>OU とその子 OU で作成された AMI (宣言型ポリシーのドキュメントに記載の形式)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="chip-row">
+      <span class="chip info">ℹ️ 組織 ID、ルート ID、OU ID は完全な値で指定</span>
+      <span class="chip info">ℹ️ <code class="inline">*</code> は最後のセグメントでのみ使用可能</span>
+      <span class="chip ng">✗ 組織パスを持たない AMI は一致しない</span>
+    </div>
+  </div>
+
+  <!-- 技術仕様 -->
+  <div class="section">
+    <h2>🔧 技術仕様</h2>
+
+    <h3 style="margin-top: 0;">📐 組織パスと関連コンポーネント</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>詳細</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="nowrap">組織パスの形式</td><td><code class="inline">aws:PrincipalOrgPaths</code> 条件キーと同じ形式 (例: <code class="inline">o-123/r-xxx/ou-def/ou-abc/</code>)</td></tr>
+          <tr class="focus"><td class="nowrap">機能名</td><td><code class="inline">image-organization-path-stamping</code></td></tr>
+          <tr><td class="nowrap">サービスプリンシパル</td><td><code class="inline">organizations.ec2.amazonaws.com</code></td></tr>
+          <tr><td class="nowrap">サービスリンクロール</td><td><code class="inline">AWSServiceRoleForEC2Organizations</code> (管理アカウントに作成)</td></tr>
+          <tr class="focus"><td class="nowrap">有効化の単位</td><td>AWS リージョンごと</td></tr>
+          <tr><td class="nowrap">記録対象の API</td><td><code class="inline">CreateImage</code>、<code class="inline">CopyImage</code>、<code class="inline">RegisterImage</code>、<code class="inline">ImportImage</code>、<code class="inline">CreateRestoreImageTask</code></td></tr>
+          <tr><td class="nowrap">確認用フィールド</td><td><code class="inline">DescribeImages</code> レスポンスの <code class="inline">OwnerOrganizationPaths</code></td></tr>
+          <tr><td class="nowrap">フィルター名</td><td><code class="inline">owner-organization-path</code></td></tr>
+          <tr><td class="nowrap"><code class="inline">ImageProviders</code> の上限</td><td>1 つの <code class="inline">ImageCriterion</code> あたり最大 200 個</td></tr>
+          <tr><td class="nowrap"><code class="inline">ImageCriterion</code> の上限</td><td><code class="inline">ImageCriteria</code> あたり最大 10 個</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>👥 実行主体ごとの操作</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>操作</th><th>実行できるアカウント</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>信頼されたアクセスの有効化</td><td><span class="actor mgmt">管理アカウント</span></td></tr>
+          <tr><td><code class="inline">EnableAwsOrganizationsManagement</code> / <code class="inline">DisableAwsOrganizationsManagement</code></td><td><span class="actor mgmt">管理アカウント</span></td></tr>
+          <tr><td><code class="inline">EnableAwsOrganizationsFeature</code> / <code class="inline">DisableAwsOrganizationsFeature</code> / <code class="inline">GetAwsOrganizationsFeatureState</code></td><td><span class="actor mgmt">管理アカウント</span><span class="actor deleg">Amazon EC2 の委任管理者</span></td></tr>
+          <tr><td>Allowed AMIs の設定</td><td><span class="actor consumer">AMI を利用する各アカウント</span> (または宣言型ポリシー)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>📝 API 変更履歴</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>サービス</th><th>変更内容</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="nowrap">2026/12/09</td>
+            <td><a href="https://awsapichanges.com/archive/changes/d66838-ec2.html" target="_blank" rel="noopener noreferrer" class="aws-link">ec2</a></td>
+            <td>5 new 1 updated api methods - AMI への組織パスのスタンプと、Allowed AMIs の ImageProviders への組織パス指定をサポート</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="api-list">
+      <div class="api-item">
+        <span class="api-tag new">新規</span>
+        <span class="api-name">EnableAwsOrganizationsManagement</span>
+        指定リージョンで Amazon EC2 と AWS Organizations の統合を有効化する。<code class="inline">Features</code> パラメーターに <code class="inline">image-organization-path-stamping</code> を指定すると、同じ呼び出しで機能も有効化される
+      </div>
+      <div class="api-item">
+        <span class="api-tag new">新規</span>
+        <span class="api-name">DisableAwsOrganizationsManagement</span>
+        統合を無効化する。機能が有効な間は <code class="inline">OperationNotPermitted</code> が返される
+      </div>
+      <div class="api-item">
+        <span class="api-tag new">新規</span>
+        <span class="api-name">EnableAwsOrganizationsFeature</span>
+        指定した機能を有効化する
+      </div>
+      <div class="api-item">
+        <span class="api-tag new">新規</span>
+        <span class="api-name">DisableAwsOrganizationsFeature</span>
+        指定した機能を無効化する。既存 AMI の組織パスは保持される
+      </div>
+      <div class="api-item">
+        <span class="api-tag new">新規</span>
+        <span class="api-name">GetAwsOrganizationsFeatureState</span>
+        機能の状態 (<code class="inline">enabled</code> または <code class="inline">disabled</code>) を取得する
+      </div>
+      <div class="api-item">
+        <span class="api-tag upd">更新</span>
+        <span class="api-name">DescribeImages</span>
+        レスポンスに <code class="inline">OwnerOrganizationPaths</code> (<code class="inline">Path</code> を含むリスト) が追加された
+      </div>
+    </div>
+
+    <h3>🔐 統合の有効化に必要な IAM 権限</h3>
+    <p class="small-text"><code class="inline">EnableAwsOrganizationsManagement</code> は呼び出し元の認証情報でサービスリンクロールを作成するため、以下のような権限が必要です (ドキュメントのポリシー例)。</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang">JSON</span>
+        <span class="code-title">管理アカウントで必要な IAM ポリシー例</span>
+      </div>
+      <pre><code class="language-json">{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Action": "ec2:EnableAwsOrganizationsManagement",
+            "Resource": "*"
+        },
+        {
+            "Effect": "Allow",
+            "Action": "iam:CreateServiceLinkedRole",
+            "Resource": "arn:aws:iam::*:role/aws-service-role/organizations.ec2.amazonaws.com/AWSServiceRoleForEC2Organizations",
+            "Condition": {
+                "StringEquals": {
+                    "iam:AWSServiceName": "organizations.ec2.amazonaws.com"
+                }
+            }
+        }
+    ]
+}</code></pre>
+    </div>
+
+    <h3>🚨 主なエラー</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>エラー</th><th>説明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="nowrap"><code class="inline">OrganizationsNotInUse</code></td><td>アカウントが AWS Organizations の組織に属していない</td></tr>
+          <tr><td class="nowrap"><code class="inline">OrganizationTrustedAccessNotEnabled</code></td><td><code class="inline">organizations.ec2.amazonaws.com</code> の信頼されたアクセスが有効になっていない、または統合がオンになっていない</td></tr>
+          <tr><td class="nowrap"><code class="inline">OperationNotPermitted</code></td><td>呼び出し元に操作の権限がない。または機能が有効な状態で統合を無効化しようとした</td></tr>
+          <tr><td class="nowrap"><code class="inline">InvalidParameterValue</code></td><td>認識されない機能名など、パラメーター値が無効</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 設定方法 -->
+  <div class="section">
+    <h2>🛠️ 設定方法</h2>
+
+    <h3 style="margin-top: 0;">✅ 前提条件</h3>
+    <div class="check-item"><span class="prereq-num">1</span><span>AWS Organizations で組織を作成済みであること</span></div>
+    <div class="check-item"><span class="prereq-num">2</span><span>管理アカウントで、信頼されたアクセスの有効化とサービスリンクロールの作成を行う権限があること</span></div>
+    <div class="check-item"><span class="prereq-num">3</span><span>AMI を利用するアカウントで、Allowed AMIs の設定権限 (<code class="inline">GetAllowedImagesSettings</code>、<code class="inline">EnableAllowedImagesSettings</code>、<code class="inline">DisableAllowedImagesSettings</code>、<code class="inline">ReplaceImageCriteriaInAllowedImagesSettings</code>) があること</span></div>
+
+    <h3>🗺️ 手順の全体像</h3>
+    <div class="step-flow">
+      <div class="step-chip"><b>STEP 1</b>信頼されたアクセスを有効化<small>組織に 1 回</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip"><b>STEP 2</b>統合と組織パスの記録を有効化<small>リージョンごと</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip deleg"><b>STEP 3</b>機能の状態を確認<small>管理アカウントまたは委任管理者</small></div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip builder"><b>STEP 4</b>AMI を作成し組織パスを確認</div>
+      <span class="step-arrow">→</span>
+      <div class="step-chip consumer"><b>STEP 5</b>Allowed AMIs に組織パスを設定</div>
+    </div>
+    <div class="step-legend">
+      <span class="lg-mgmt">管理アカウント</span>
+      <span class="lg-deleg">管理アカウントまたは委任管理者</span>
+      <span class="lg-builder">AMI 作成アカウント</span>
+      <span class="lg-consumer">AMI 利用アカウント</span>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>信頼されたアクセスを有効化する <span class="actor mgmt">管理アカウント</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash">aws organizations enable-aws-service-access \
+    --service-principal organizations.ec2.amazonaws.com</code></pre>
+        </div>
+        <p>AWS Organizations で Amazon EC2 のサービスプリンシパル <code class="inline">organizations.ec2.amazonaws.com</code> に対する信頼されたアクセスを有効化します。この操作は組織に対して 1 回だけ実行します。ただし、信頼されたアクセスの有効化だけでは不十分で、ステップ 2 の実行によってリージョンでのオンボーディングが完了します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>リージョンごとに統合と組織パスの記録を有効化する <span class="actor mgmt">管理アカウント</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash">aws ec2 enable-aws-organizations-management \
+    --features image-organization-path-stamping \
+    --region ap-northeast-1</code></pre>
+        </div>
+        <p>指定したリージョンで Amazon EC2 と AWS Organizations の統合を有効化し、同時に <code class="inline">image-organization-path-stamping</code> 機能を有効化します。管理アカウントにサービスリンクロール <code class="inline">AWSServiceRoleForEC2Organizations</code> がない場合は、このときに作成されます。<span class="highlight">AMI を作成するすべてのリージョンで実行してください。</span></p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>機能の状態を確認する <span class="actor mgmt">管理アカウント</span><span class="actor deleg">委任管理者</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash">aws ec2 get-aws-organizations-feature-state \
+    --feature image-organization-path-stamping \
+    --region ap-northeast-1</code></pre>
+        </div>
+        <p>組織パスの記録機能が有効になっているかを確認します。有効な場合は <code class="inline">"State": "enabled"</code> が返されます。この操作は管理アカウントまたは委任管理者から実行できます。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <h4>AMI を作成し、組織パスを確認する <span class="actor builder">AMI 作成アカウント</span></h4>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash"># 組織パスが記録された AMI を確認
+aws ec2 describe-images \
+    --image-ids ami-0abcdef1234567890 \
+    --query "Images[].OwnerOrganizationPaths"
+
+# 特定の組織パスを持つ AMI を検索
+aws ec2 describe-images \
+    --filters "Name=owner-organization-path,Values=o-123/r-xxx/ou-def/ou-abc/"</code></pre>
+        </div>
+        <p>AMI は従来どおりの方法で作成します。1 つ目のコマンドは、作成した AMI の <code class="inline">OwnerOrganizationPaths</code> を表示して、組織パスが記録されていることを確認します。2 つ目のコマンドは、<code class="inline">owner-organization-path</code> フィルターで特定の組織パスを持つ AMI を一覧表示します。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <h4>Allowed AMIs に組織パスを設定する <span class="actor consumer">AMI 利用アカウント</span></h4>
+        <div class="flow-diagram">
+          <div class="flow-step teal"><span class="fs-icon">🔎</span>監査モードで有効化<small><code class="inline">audit-mode</code></small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step"><span class="fs-icon">📝</span>組織パスを含む<br/>条件を設定</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step purple"><span class="fs-icon">📋</span>条件に一致しない<br/>AMI の利用を確認</div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step green"><span class="fs-icon">🛡️</span>有効化<small><code class="inline">enabled</code></small></div>
+        </div>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">Bash</span>
+            <span class="code-title">AWS CLI</span>
+          </div>
+          <pre><code class="language-bash"># 監査モードで有効化
+aws ec2 enable-allowed-images-settings --allowed-images-settings-state audit-mode
+
+# 組織パスを含む条件を設定
+aws ec2 replace-image-criteria-in-allowed-images-settings --cli-input-json file://criteria.json
+
+# 許可されない AMI から起動されたインスタンスを確認
+aws ec2 describe-instance-image-metadata \
+    --filters "Name=image-allowed,Values=false" \
+    --query "InstanceImageMetadata[*].[InstanceId,ImageMetadata.ImageId]" \
+    --output table
+
+# 影響がないことを確認したら有効化
+aws ec2 enable-allowed-images-settings --allowed-images-settings-state enabled</code></pre>
+        </div>
+        <p><code class="inline">criteria.json</code> の例を以下に示します。</p>
+        <div class="code-block">
+          <div class="code-header">
+            <span class="code-lang">JSON</span>
+            <span class="code-title">criteria.json</span>
+          </div>
+          <pre><code class="language-json">{
+    "ImageCriteria": [
+        {
+            "ImageProviders": [
+                "o-123/*"
+            ]
+        },
+        {
+            "ImageProviders": [
+                "amazon"
+            ]
+        }
+    ]
+}</code></pre>
+        </div>
+        <p>まず監査モードで Allowed AMIs を有効化し、組織パスを含む条件を設定します。監査モードでは AMI の利用は制限されず、各 AMI が条件に一致するかどうかが <code class="inline">ImageAllowed</code> で示されます。<code class="inline">describe-instance-image-metadata</code> で条件に一致しない AMI から起動されたインスタンスを確認し、業務への影響がないことを確かめてから <code class="inline">enabled</code> に切り替えます。</p>
+        <div class="warn-box">
+          💡 <strong>ポイント</strong>: Amazon ECS や Amazon EKS などの AWS マネージドサービスを利用する場合は、ドキュメントの推奨に従って <code class="inline">amazon</code> エイリアスも許可しておくと安全です。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メリット -->
+  <div class="section">
+    <h2>🌟 メリット</h2>
+    <div class="grid-2">
+      <div class="merit-col biz">
+        <h3>💼 ビジネス面</h3>
+        <div class="merit-item"><strong>📉 ガバナンス運用の負荷軽減</strong>アカウント ID のリストを維持する代わりに、組織パス 1 つで AMI の許可範囲を定義できます</div>
+        <div class="merit-item"><strong>📈 組織変更への追従</strong>OU にアカウントを追加しても Allowed AMIs の条件を更新する必要がないため、組織の拡大に合わせて自然にガバナンスを適用できます</div>
+        <div class="merit-item"><strong>🛡️ コンプライアンスの強化</strong>組織内の承認された OU で作成された AMI のみを利用させることで、未承認の AMI の利用リスクを低減できます</div>
+        <div class="merit-item"><strong>💰 追加コストなし</strong>本機能は追加料金なしで利用できます</div>
+      </div>
+      <div class="merit-col tech">
+        <h3>⚙️ 技術面</h3>
+        <div class="merit-item"><strong>🔍 AMI の出所の可視化</strong><code class="inline">OwnerOrganizationPaths</code> により、共有された AMI やパブリック AMI でもどの組織、どの OU で作成されたかを確認できます</div>
+        <div class="merit-item"><strong>🧩 既存の仕組みとの整合性</strong>組織パスは IAM の <code class="inline">aws:PrincipalOrgPaths</code> と同じ形式のため、IAM ポリシーと一貫した書式で組織構造を表現できます</div>
+        <div class="merit-item"><strong>📦 <code class="inline">ImageProviders</code> の上限への対応</strong>多数のアカウントを 1 つの組織パスにまとめられるため、1 つの <code class="inline">ImageCriterion</code> あたり 200 個という上限に余裕を持たせられます</div>
+        <div class="merit-item"><strong>📜 宣言型ポリシーとの併用</strong>宣言型ポリシーの <code class="inline">allowed_image_providers</code> でも組織パスを指定できるため、複数アカウント、複数リージョンに一括で適用できます</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- デメリット・制約事項 -->
+  <div class="section">
+    <h2>⚠️ デメリット・制約事項</h2>
+
+    <h3 style="margin-top: 0;">🏷️ 組織パスが記録される AMI と記録されない AMI</h3>
+    <div class="coverage">
+      <div class="coverage-col yes">
+        <h4>✅ 記録される</h4>
+        <div class="check-item"><span class="check-icon">✓</span><span>機能を有効化した後に、有効化したリージョンで作成された AMI</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>特定アカウントとの共有、組織全体との共有、パブリック公開のいずれでも保持される</span></div>
+        <div class="check-item"><span class="check-icon">✓</span><span>機能を無効化しても、既存 AMI の組織パスは保持される</span></div>
+      </div>
+      <div class="coverage-col no">
+        <h4>❌ 記録されない</h4>
+        <div class="check-item"><span class="cross-icon">✗</span><span>機能の有効化前に作成された既存の AMI (バックフィルなし)</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>機能を有効化していないリージョンで作成された AMI</span></div>
+        <div class="check-item"><span class="cross-icon">✗</span><span>組織パスを持たないこれらの AMI は、組織パスの条件には一致しない</span></div>
+      </div>
+    </div>
+
+    <h3>🚧 制限事項</h3>
+    <div class="limit-group">
+      <div class="check-item"><span class="cross-icon">⚠</span><span>組織パスは機能を有効化した後に作成された AMI にのみ記録され、既存の AMI には遡って付与されない</span></div>
+      <div class="check-item"><span class="cross-icon">⚠</span><span>機能を有効化していないリージョンで作成された AMI には組織パスが記録されない。有効化はリージョンごとに行う必要がある</span></div>
+      <div class="check-item"><span class="cross-icon">⚠</span><span>組織パスを持たない AMI は、組織パスの条件には一致しない</span></div>
+      <div class="check-item"><span class="cross-icon">⚠</span><span>組織パスは AMI の所有者を反映するもので、AMI の作成元イメージの系譜は表さない。AMI の系譜を追跡したい場合は、AMI ウォーターマークとの併用を検討する</span></div>
+      <div class="check-item"><span class="cross-icon">⚠</span><span>統合のオン、オフは管理アカウントからのみ実行でき、メンバーアカウントからの機能操作は <code class="inline">OperationNotPermitted</code> となる</span></div>
+      <div class="check-item"><span class="cross-icon">⚠</span><span>Allowed AMIs は、パブリック AMI や共有された AMI の検出と利用を制御する機能であり、アカウント自身が所有する AMI は条件にかかわらず利用できる</span></div>
+    </div>
+
+    <div class="owner-lineage">
+      <div class="ol-card owner">
+        <span class="ol-icon">🏷️</span>
+        <strong>組織パス</strong>
+        AMI の<b>所有者</b>を表す<br/>どの組織、どの OU で作成されたか
+      </div>
+      <span class="ol-plus">+</span>
+      <div class="ol-card lineage">
+        <span class="ol-icon">🧬</span>
+        <strong>AMI ウォーターマーク</strong>
+        AMI の<b>系譜</b>を表す<br/>来歴を派生 AMI に引き継ぐ
+      </div>
+    </div>
+
+    <h3>🤔 考慮すべき点</h3>
+    <div class="consider-grid">
+      <div class="consider-card">
+        <h4>🕰️ 有効化前の AMI の扱い</h4>
+        <p>機能の有効化前に作成した AMI を引き続き利用する場合は、所有アカウント ID など別の条件でも許可する必要があります。適用前に監査モードで影響範囲を確認することがドキュメントで推奨されています。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🔌 信頼されたアクセスの無効化</h4>
+        <p>AWS Organizations で Amazon EC2 の信頼されたアクセスを無効化すると、統合もオフになります。</p>
+      </div>
+      <div class="consider-card">
+        <h4>🧭 サービスプリンシパルの区別</h4>
+        <p>このサービスプリンシパル (<code class="inline">organizations.ec2.amazonaws.com</code>) は、Amazon VPC IP Address Manager (IPAM) や Capacity Manager など、AWS Organizations と個別に統合している他の EC2 機能とは別のものです。</p>
+      </div>
+      <div class="consider-card">
+        <h4>⚖️ 他の条件との組み合わせ</h4>
+        <p><code class="inline">CreationDateCondition</code> や <code class="inline">ScanResultCondition</code> などの条件と組み合わせる場合は、条件が厳しすぎるとインスタンス起動に失敗する可能性があるため、余裕を持った値を設定します。</p>
+      </div>
+      <div class="consider-card wide">
+        <h4>🔁 統合を無効化する順序</h4>
+        <p>統合を無効化する場合は、先に <code class="inline">image-organization-path-stamping</code> 機能を無効化する必要があります。機能を無効化しても、既存 AMI の組織パスは保持されます。</p>
+        <div class="flow-diagram">
+          <div class="flow-step"><span class="fs-icon">1️⃣</span>機能を無効化<small><code class="inline">DisableAwsOrganizationsFeature</code></small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step"><span class="fs-icon">2️⃣</span>統合を無効化<small><code class="inline">DisableAwsOrganizationsManagement</code></small></div>
+          <span class="flow-arrow">⇢</span>
+          <div class="flow-step red"><span class="fs-icon">🚫</span>順序が逆の場合<small><code class="inline">OperationNotPermitted</code></small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ユースケース -->
+  <div class="section">
+    <h2>💡 ユースケース</h2>
+
+    <div class="usecase">
+      <h4>1️⃣ プラットフォーム OU のゴールデン AMI のみを許可する</h4>
+      <p><span class="label">シナリオ</span>: プラットフォームチームが専用 OU (<code class="inline">o-123/r-xxx/ou-def/ou-abc/</code>) 配下の複数アカウントで、EC2 Image Builder を使ってゴールデン AMI を作成、配布している。ワークロードアカウントでは、このプラットフォーム OU で作成された AMI と AWS 提供の AMI のみを利用させたい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">Allowed AMIs の条件例</span>
+        </div>
+        <pre><code class="language-json">{
+    "ImageCriteria": [
+        {
+            "ImageProviders": [
+                "o-123/r-xxx/ou-def/ou-abc/"
+            ]
+        },
+        {
+            "ImageProviders": [
+                "amazon"
+            ]
+        }
+    ]
+}</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: プラットフォーム OU に AMI 作成用アカウントを追加しても、ワークロードアカウント側の Allowed AMIs を変更する必要がありません。プラットフォームチーム以外が作成した共有 AMI の利用を防止できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>2️⃣ 宣言型ポリシーで組織全体に一括適用する</h4>
+      <p><span class="label">シナリオ</span>: 数百のアカウントを持つ組織で、すべてのアカウントとリージョンに対して、自組織で作成された AMI と AWS 提供の AMI のみを許可したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">JSON</span>
+          <span class="code-title">宣言型ポリシーの例</span>
+        </div>
+        <pre><code class="language-json">{
+  "ec2_attributes": {
+    "allowed_images_settings": {
+      "state": {
+        "@@assign": "audit_mode"
+      },
+      "image_criteria": {
+        "criteria_1": {
+          "allowed_image_providers": {
+            "@@assign": [
+              "o-a1b2c3d4e5/*"
+            ]
+          }
+        },
+        "criteria_2": {
+          "allowed_image_providers": {
+            "@@assign": [
+              "amazon"
+            ]
+          }
+        }
+      }
+    }
+  }
+}</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: 宣言型ポリシーにより、Allowed AMIs の設定を複数アカウント、複数リージョンに一括で適用できます。まず <code class="inline">audit_mode</code> で影響を確認し、問題がなければ <code class="inline">enabled</code> に切り替えることで、安全に組織全体のガバナンスを強化できます。</div>
+    </div>
+
+    <div class="usecase">
+      <h4>3️⃣ 共有 AMI の出所の棚卸し</h4>
+      <p><span class="label">シナリオ</span>: セキュリティチームが、アカウント内で検出可能な AMI のうち、特定の OU で作成されたものを把握し、出所が不明な AMI を洗い出したい。</p>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-lang">Bash</span>
+          <span class="code-title">特定の OU で作成された AMI を一覧表示</span>
+        </div>
+        <pre><code class="language-bash"># 特定の OU で作成された AMI を一覧表示
+aws ec2 describe-images \
+    --filters "Name=owner-organization-path,Values=o-123/r-xxx/ou-def/ou-abc/" \
+    --query "Images[].[ImageId,Name,OwnerId]" \
+    --output table</code></pre>
+      </div>
+      <div class="effect">✅ <strong>効果</strong>: AMI に記録された組織パスを使って、AMI がどの組織、どの OU に由来するかを確認できます。Allowed AMIs の監査モードと組み合わせることで、適用前に許可範囲の妥当性を検証できます。</div>
+    </div>
+  </div>
+
+  <!-- 料金 -->
+  <div class="section">
+    <h2>💰 料金</h2>
+    <div class="price-banner">
+      <span class="pb-icon">🆓</span>
+      <div>
+        <span class="pb-main">追加料金なし</span>
+        What's New によると、本機能 (AMI への組織パスの記録と Allowed AMIs での組織パス指定) は追加料金なしで利用できます。AMI のスナップショットストレージやインスタンスの利用料金など、既存の料金は従来どおり発生します。
+      </div>
+    </div>
+    <h3>🧾 料金例</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>使用量</th><th>月額料金 (概算)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>組織パスの記録を有効化 (リージョン数を問わない)</td><td>追加料金なし</td></tr>
+          <tr><td>Allowed AMIs で組織パスを指定</td><td>追加料金なし</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 利用可能リージョン -->
+  <div class="section">
+    <h2>🌍 利用可能リージョン</h2>
+    <div class="price-banner">
+      <span class="pb-icon">🗺️</span>
+      <div>
+        <span class="pb-main">すべての AWS リージョン</span>
+        What's New によると、すべての AWS リージョンで利用可能です。
+      </div>
+    </div>
+    <div class="warn-box">
+      📍 <strong>注意</strong>: 組織パスの記録はリージョンごとに有効化する必要があるため、AMI を作成するすべてのリージョンで <code class="inline">EnableAwsOrganizationsManagement</code> を実行してください。
+    </div>
+  </div>
+
+  <!-- 関連サービス・機能 -->
+  <div class="section">
+    <h2>🔗 関連サービス・機能</h2>
+    <div class="related-grid">
+      <div class="related-card"><strong>🏢 AWS Organizations</strong>組織パスの基盤となるサービスです。信頼されたアクセスと委任管理者の仕組みを通じて Amazon EC2 と統合します</div>
+      <div class="related-card"><strong>📜 宣言型ポリシー (Declarative Policies)</strong>Allowed AMIs の設定を組織内の複数アカウント、複数リージョンに一括適用できます。<code class="inline">allowed_image_providers</code> で組織パスを指定できます</div>
+      <div class="related-card"><strong>🧬 AMI ウォーターマーク</strong>AMI の来歴を派生 AMI に引き継ぐ仕組みです。組織パスは所有者を、ウォーターマークは系譜を表すため、両者を組み合わせることで多面的な AMI ガバナンスを実現できます</div>
+      <div class="related-card"><strong>🔬 Amazon Inspector</strong>Allowed AMIs の <code class="inline">ScanResultCondition</code> と組み合わせ、脆弱性スキャン結果に基づいて AMI を制限できます</div>
+      <div class="related-card"><strong>📏 AWS Config</strong><code class="inline">ec2-instance-launched-with-allowed-ami</code> ルールで、Allowed AMIs の条件を満たさない AMI から起動されたインスタンスを検出できます</div>
+      <div class="related-card"><strong>🔐 IAM</strong>組織パスは <code class="inline">aws:PrincipalOrgPaths</code> 条件キーと同じ形式で、IAM ポリシーと一貫した組織構造の表現が可能です</div>
+    </div>
+  </div>
+
+  <!-- まとめ -->
+  <div class="section">
+    <h2>📌 まとめ</h2>
+    <p>
+      Allowed AMIs で AWS Organizations の組織や OU を指定できるようになったことで、<span class="highlight">アカウント ID の列挙に頼らず、組織構造に沿った AMI ガバナンスを追加料金なしで実現</span>できるようになりました。マルチアカウント環境を運用している場合は、以下の順序で適用することを推奨します。
+    </p>
+    <div class="summary-actions">
+      <div class="summary-action">
+        <span class="sa-num">STEP 1</span>
+        <strong>🏷️ 組織パスの記録を有効化</strong>
+        AMI を作成するすべてのリージョンで、組織パスの記録を有効化します
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 2</span>
+        <strong>🔎 監査モードで影響範囲を確認</strong>
+        監査モードで、条件に一致しない AMI の利用状況を確認します
+      </div>
+      <div class="summary-action">
+        <span class="sa-num">STEP 3</span>
+        <strong>🛡️ 組織パスの条件を適用</strong>
+        Allowed AMIs や宣言型ポリシーに組織パスの条件を適用します
+      </div>
+    </div>
+  </div>
+
+  <!-- フッター -->
+  <footer>
+    <p>📎 出典・参考リンク:</p>
+    <h4>公式発表</h4>
+    <ul>
+      <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/12/ec2-allowed-ami-org/" target="_blank" rel="noopener noreferrer" class="aws-link">公式発表 (What's New)</a></li>
+    </ul>
+    <h4>ドキュメント</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ami-organization-path.html" target="_blank" rel="noopener noreferrer" class="aws-link">Organization path on AMIs</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-organizations-enable.html" target="_blank" rel="noopener noreferrer" class="aws-link">Set up the Amazon EC2 integration with AWS Organizations</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-allowed-amis.html" target="_blank" rel="noopener noreferrer" class="aws-link">Control the discovery and use of AMIs with Allowed AMIs</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/manage-settings-allowed-amis.html" target="_blank" rel="noopener noreferrer" class="aws-link">Manage the settings for Allowed AMIs</a></li>
+      <li><a href="https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_declarative_syntax.html" target="_blank" rel="noopener noreferrer" class="aws-link">EC2 policy syntax and examples (宣言型ポリシー)</a></li>
+    </ul>
+    <h4>API リファレンス</h4>
+    <ul>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_EnableAwsOrganizationsManagement.html" target="_blank" rel="noopener noreferrer" class="aws-link">EnableAwsOrganizationsManagement</a></li>
+      <li><a href="https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_ImageCriterionRequest.html" target="_blank" rel="noopener noreferrer" class="aws-link">ImageCriterionRequest</a></li>
+      <li><a href="https://awsapichanges.com/archive/changes/d66838-ec2.html" target="_blank" rel="noopener noreferrer" class="aws-link">AWS API Changes: Amazon EC2 (2026/12/09)</a></li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'base',
+        themeVariables: {
+            primaryColor: '#FF9900',
+            primaryTextColor: '#232F3E',
+            primaryBorderColor: '#FF9900',
+            lineColor: '#FF9900',
+            secondaryColor: '#F5F5F5',
+            tertiaryColor: '#FAFAFA',
+            background: '#FFFFFF',
+            mainBkg: '#FFF3E0',
+            nodeBorder: '#FF9900',
+            clusterBkg: '#FFF8E1',
+            clusterBorder: '#FF9900',
+            edgeLabelBackground: '#FFFFFF',
+            textColor: '#232F3E'
+        }
+    });
+</script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11/build/highlight.min.js"></script>
+<script>hljs.highlightAll();</script>
+</body>
+</html>
